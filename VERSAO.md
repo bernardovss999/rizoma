@@ -1,7 +1,7 @@
-# Rizoma v0.0.5
+# Rizoma v0.0.6
 
-Versão lançada apenas com binário compilado (`Rizoma-v0.0.5.exe` anexado na Release do GitHub); o código-fonte desta etapa intermediária não foi arquivado localmente.
+Versão lançada apenas com binário compilado (`Rizoma-v0.0.6.exe` anexado na Release do GitHub); o código-fonte desta etapa intermediária não foi arquivado localmente.
 
 ## Notas
 
-- Início no desenho do T3 Code, cinco abas (Início, Memória, Modelos, Automações, Uso), Memória unificada.
+- Nomes com versão, Esforço, Acesso total, Modo Criar, Agentes do Rizoma, Claude Desktop, rolagem e mapa de esteiras.
