@@ -1,0 +1,2083 @@
+//! O Início no desenho do T3 Code, com a cara da Sett.
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT (https://github.com/pingdotgg/t3code).
+//! A estrutura e as medidas vêm da interface web do t3code (`apps/web/src/components`): a barra lateral de
+//! projetos e threads (`Sidebar.tsx`), o cabeçalho da conversa (`chat/ChatHeader.tsx`), a linha do tempo com a
+//! mensagem do usuário em bolha à direita, a resposta em texto corrido e o grupo de trabalho recolhível
+//! (`chat/MessagesTimeline.tsx`), o cartão de arquivos alterados (`chat/ChangedFilesTree.tsx`), o compositor
+//! flutuante com os controles em pílula e o botão redondo de enviar (`chat/ChatComposer.tsx`,
+//! `ComposerPrimaryActions.tsx`), o painel de diff (`DiffPanel.tsx`), a gaveta de terminal
+//! (`ThreadTerminalDrawer.tsx`), a paleta de comandos (`CommandPalette.tsx`) e os atalhos padrão
+//! (`packages/shared/src/keybindings.ts`). Reescrito em Rust/egui; os textos estão em português e as cores são
+//! as da Sett.
+
+use super::icones::{Icon, icon};
+use super::inicio::{markdown, plan_name, provider_of, target_logo};
+use super::*;
+use crate::t3::diff::{self, FileDiff, LineKind};
+use crate::t3::timeline::{StepKind, duration_label, elapsed_label, relative_time, step_title};
+use crate::threads::Role;
+use eframe::egui::{CornerRadius, Id, Key, KeyboardShortcut, Modifiers, Popup, RectAlign};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
+const BUBBLE: Color32 = Color32::from_rgb(200, 244, 233);
+const ADD_FG: Color32 = Color32::from_rgb(4, 120, 87);
+const DEL_FG: Color32 = Color32::from_rgb(185, 50, 36);
+const ADD_BG: Color32 = Color32::from_rgb(214, 245, 229);
+const DEL_BG: Color32 = Color32::from_rgb(252, 225, 219);
+const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
+const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
+const LINK: Color32 = Color32::from_rgb(30, 110, 130);
+/// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px).
+const LANE: f32 = 780.0;
+
+pub(super) struct Palette {
+    query: String,
+    index: usize,
+    focus: bool,
+}
+
+#[derive(Default)]
+pub(super) struct DiffView {
+    key: String,
+    files: Arc<Vec<FileDiff>>,
+    picked: Option<String>,
+    collapsed: HashSet<String>,
+    /// `true`: a pasta como está agora (git); `false`: o diff guardado na última resposta.
+    live: bool,
+    loading: bool,
+    note: String,
+    rx: Option<mpsc::Receiver<Option<String>>>,
+}
+
+#[derive(Default)]
+pub(super) struct Term {
+    /// 0 saída, 1 erro, 2 comando digitado, 3 aviso do terminal.
+    lines: Vec<(u8, String)>,
+    input: String,
+    run: Option<crate::term::Run>,
+    history: Vec<String>,
+    cursor: usize,
+    focus: bool,
+}
+
+pub(super) struct T3State {
+    pub side_open: bool,
+    pub diff_open: bool,
+    pub term_open: bool,
+    /// Altura da gaveta do terminal (280 px no t3code; aqui começa em 250).
+    term_height: f32,
+    collapsed: HashSet<String>,
+    open_groups: HashSet<String>,
+    closed_groups: HashSet<String>,
+    palette: Option<Palette>,
+    pub effort: String,
+    pub plan: bool,
+    /// `talk`, `plan` ou `create`. `plan` fica alinhado com o campo `plan`.
+    pub mode: String,
+    pub clip: bool,
+    /// Clique na barra de rolagem ou no botão do meio desce sozinho.
+    pub glide: bool,
+    pub agent_draft: bool,
+    pub agent_name: String,
+    pub agent_text: String,
+    pub agent_cli: String,
+    /// Modelo escolhido para o CLI da thread nova (vazio = o padrão do CLI).
+    pub model: String,
+    /// Modelos e esforços de cada CLI, lidos em segundo plano das fontes locais.
+    catalogs: HashMap<String, crate::t3::models::Catalog>,
+    catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
+    diff: DiffView,
+    term: Term,
+    git: HashMap<String, Option<diff::GitInfo>>,
+    git_rx: Option<mpsc::Receiver<(String, Option<diff::GitInfo>)>>,
+    git_at: f64,
+    parsed: HashMap<String, (usize, Arc<Vec<FileDiff>>)>,
+    pub focus_composer: bool,
+}
+
+impl T3State {
+    pub fn catalog(&self, label: &str) -> Option<&crate::t3::models::Catalog> {
+        self.catalogs.get(label)
+    }
+
+    /// Abre a paleta de comandos (usado pelas capturas de tela).
+    #[cfg(feature = "preview")]
+    pub fn open_palette(&mut self) {
+        self.palette = Some(Palette { query: String::new(), index: 0, focus: true });
+    }
+}
+
+impl Default for T3State {
+    fn default() -> Self {
+        Self {
+            side_open: true,
+            diff_open: false,
+            term_open: false,
+            term_height: 250.0,
+            collapsed: HashSet::new(),
+            open_groups: HashSet::new(),
+            closed_groups: HashSet::new(),
+            palette: None,
+            effort: String::new(),
+            plan: false,
+            mode: "talk".into(),
+            clip: false,
+            glide: false,
+            agent_draft: false,
+            agent_name: String::new(),
+            agent_text: String::new(),
+            agent_cli: "Claude Code".into(),
+            model: String::new(),
+            catalogs: HashMap::new(),
+            catalog_rx: None,
+            diff: DiffView::default(),
+            term: Term::default(),
+            git: HashMap::new(),
+            git_rx: None,
+            git_at: -100.0,
+            parsed: HashMap::new(),
+            focus_composer: true,
+        }
+    }
+}
+
+/// O que a paleta de comandos e os atalhos podem pedir.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Action {
+    NewThread,
+    OpenThread(String),
+    ToggleDiff,
+    ToggleTerminal,
+    ToggleSidebar,
+    Go(u8),
+    Target(Target),
+    Project(String),
+}
+
+/// `aaaa-mm-dd hh:mm:ss` em milissegundos (relógio local; só serve para diferenças).
+pub(super) fn stamp_ms(stamp: &str) -> u64 {
+    let num = |range: std::ops::Range<usize>| stamp.get(range).and_then(|t| t.parse::<i64>().ok()).unwrap_or(0);
+    let (y, m, d) = (num(0..4), num(5..7), num(8..10));
+    if y == 0 || m == 0 || d == 0 {
+        return 0;
+    }
+    // dias desde 1970 (algoritmo civil de Howard Hinnant)
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2.rem_euclid(400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + num(11..13) * 3600 + num(14..16) * 60 + num(17..19);
+    secs.max(0) as u64 * 1000
+}
+
+/// `hh:mm` de um carimbo `aaaa-mm-dd hh:mm:ss`.
+fn clock(stamp: &str) -> &str {
+    stamp.get(11..16).unwrap_or("")
+}
+
+/// A pontuação de um item da paleta para a consulta: a busca do t3code (`t3::keys::score`), em que maior é
+/// melhor. Cada palavra da consulta tem de casar (começo de palavra, trecho, ou um erro de digitação). Consulta
+/// vazia aceita tudo, na ordem original.
+pub(super) fn palette_score(query: &str, candidate: &str) -> Option<u32> {
+    if query.trim().is_empty() {
+        return Some(0);
+    }
+    crate::t3::keys::score(query, candidate).map(|(score, _)| score)
+}
+
+fn step_icon(kind: StepKind) -> Icon {
+    match kind {
+        StepKind::Command => Icon::Terminal,
+        StepKind::Read => Icon::Eye,
+        StepKind::Edit => Icon::Pencil,
+        StepKind::Search => Icon::Search,
+        StepKind::Web => Icon::Globe,
+        StepKind::Delegate | StepKind::Note => Icon::Chat,
+        StepKind::Plan => Icon::Check,
+        StepKind::Denied => Icon::Lock,
+        StepKind::Other => Icon::Wrench,
+    }
+}
+
+/// Botão em pílula com ícone e rótulo (cabeçalho da conversa).
+fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 46.0, 34.0), Sense::click());
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+    let fill = if active { mix(CARD, MINT, 0.55) } else { mix(CARD, Color32::WHITE, hover) };
+    ui.painter().rect_filled(rect, 11, fill);
+    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0)), which, INK);
+    ui.painter().galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+    response
+}
+
+/// Pílula que abre um menu (controles do compositor): logo ou ícone, rótulo e seta.
+fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, which: Option<Icon>, label: &str, enabled: bool) -> egui::Response {
+    // Com pouco espaço (painel de diff aberto), a pílula mostra só o ícone e o rótulo vai para a dica.
+    let compact = ui.data(|d| d.get_temp::<bool>(Id::new("t3-compacto"))).unwrap_or(false) && (logo.is_some() || which.is_some());
+    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, font(13.5, "dm-bold"), INK);
+    let lead = if logo.is_some() || which.is_some() { 24.0 } else { 0.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + lead + 40.0, 34.0), if enabled { Sense::click() } else { Sense::hover() });
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
+    ui.painter().rect_filled(rect, 17, mix(Color32::WHITE, MINT_LIGHT, hover * 0.5));
+    ui.painter().rect_stroke(rect, 17, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
+    let mut x = rect.left() + 12.0;
+    if let Some(logo) = logo {
+        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(20.0)), 1.0);
+        x += lead;
+    } else if let Some(which) = which {
+        icon(ui.painter(), Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(14.0)), which, INK);
+        x += lead;
+    }
+    let text = if enabled { INK } else { MUTED };
+    ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
+    if enabled {
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), Vec2::splat(12.0)), Icon::ChevronDown, MUTED);
+    }
+    if compact { response.on_hover_text(label) } else { response }
+}
+
+/// Botão redondo só com ícone.
+fn round_button(ui: &mut Ui, which: Icon, size: f32, fill: Color32, color: Color32, enabled: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
+    let press = if response.is_pointer_button_down_on() { 0.94 } else { 1.0 + 0.05 * hover };
+    ui.painter().circle_filled(rect.center(), size / 2.0 * press, if enabled { mix(fill, Color32::WHITE, hover * 0.18) } else { LINE.gamma_multiply(0.7) });
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.44)), which, if enabled { color } else { MUTED });
+    response
+}
+
+/// Botão pequeno sem moldura, com ícone e texto (ações de uma mensagem).
+pub(super) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(12.5), MUTED);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, 24.0), Sense::click());
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+    ui.painter().rect_filled(rect, 7, INK.gamma_multiply(0.07 * hover));
+    let color = mix(MUTED, INK, hover);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), which, color);
+    ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    response
+}
+
+/// `+N −N` em verde e vermelho.
+fn stat_text(ui: &mut Ui, adds: u32, dels: u32, size: f32) {
+    ui.spacing_mut().item_spacing.x = 6.0;
+    ui.label(RichText::new(format!("+{adds}")).monospace().size(size).color(ADD_FG));
+    ui.label(RichText::new(format!("−{dels}")).monospace().size(size).color(DEL_FG));
+}
+
+impl Desktop {
+    fn current_index(&self) -> Option<usize> {
+        self.current.as_ref().and_then(|id| self.threads.iter().position(|t| &t.id == id))
+    }
+
+    pub(super) fn open_thread(&mut self, id: &str) {
+        if let Some(thread) = self.threads.iter().find(|t| t.id == id) {
+            self.access = thread.access_kind().to_owned();
+            self.edit = self.access != "read";
+            self.project = thread.project.clone();
+            self.t3.effort = thread.effort.clone();
+            self.t3.mode = thread.work_mode().to_owned();
+            self.t3.plan = self.t3.mode == "plan";
+            self.t3.model = thread.model.clone();
+            if !thread.account.is_empty() {
+                self.ag.account = thread.account.clone();
+            }
+        }
+        self.current = Some(id.to_owned());
+        self.t3.focus_composer = true;
+    }
+
+    pub(super) fn new_thread(&mut self) {
+        self.current = None;
+        self.composer.clear();
+        self.t3.focus_composer = true;
+    }
+
+    fn run_action(&mut self, action: Action) {
+        match action {
+            Action::NewThread => self.new_thread(),
+            Action::OpenThread(id) => self.open_thread(&id),
+            Action::ToggleDiff => self.t3.diff_open = !self.t3.diff_open,
+            Action::ToggleTerminal => {
+                self.t3.term_open = !self.t3.term_open;
+                self.t3.term.focus = self.t3.term_open;
+            }
+            Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
+            Action::Go(page) => {
+                self.page = match page {
+                    1 => Page::Memory,
+                    2 => Page::Graph,
+                    3 => Page::Auto,
+                    _ => Page::Apps,
+                }
+            }
+            Action::Target(target) => {
+                self.target = Some(target);
+                self.t3.model.clear();
+                self.t3.effort.clear();
+                self.new_thread();
+            }
+            Action::Project(id) => {
+                self.project = id;
+                self.new_thread();
+            }
+        }
+    }
+
+    /// Os atalhos padrão do t3code que fazem sentido aqui.
+    fn t3_shortcuts(&mut self, ctx: &egui::Context) {
+        let mut action = None;
+        let mut palette = false;
+        ctx.input_mut(|i| {
+            let ctrl = Modifiers::COMMAND;
+            let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+            if i.consume_key(ctrl, Key::K) {
+                palette = true;
+            } else if i.consume_key(ctrl, Key::N) {
+                action = Some(Action::NewThread);
+            } else if i.consume_key(ctrl, Key::D) {
+                action = Some(Action::ToggleDiff);
+            } else if i.consume_key(ctrl, Key::J) {
+                action = Some(Action::ToggleTerminal);
+            } else if i.consume_key(ctrl, Key::B) {
+                action = Some(Action::ToggleSidebar);
+            } else if i.consume_key(ctrl_shift, Key::OpenBracket) || i.consume_key(ctrl_shift, Key::CloseBracket) {
+                // tratado abaixo, com a lista de threads
+            }
+        });
+        let (prev, next) = ctx.input(|i| {
+            let both = i.modifiers.command && i.modifiers.shift;
+            (both && i.key_pressed(Key::OpenBracket), both && i.key_pressed(Key::CloseBracket))
+        });
+        if prev || next {
+            let order: Vec<String> = crate::threads::by_project(&self.threads)
+                .into_iter()
+                .flat_map(|(_, list)| list)
+                .map(|i| self.threads[i].id.clone())
+                .collect();
+            if let Some(id) = crate::t3::timeline::adjacent(&order, self.current.as_ref(), next) {
+                action = Some(Action::OpenThread(id));
+            }
+        }
+        if palette {
+            self.t3.palette = match self.t3.palette {
+                Some(_) => None,
+                None => Some(Palette { query: String::new(), index: 0, focus: true }),
+            };
+        }
+        if let Some(action) = action {
+            self.run_action(action);
+        }
+    }
+
+    /// Lê os modelos e os esforços do CLI em segundo plano (alguns rodam o próprio CLI: um a dois segundos).
+    pub(super) fn ensure_catalog(&mut self, ctx: &egui::Context, label: &str) {
+        if let Some(rx) = &self.t3.catalog_rx
+            && let Ok((key, catalog)) = rx.try_recv()
+        {
+            self.t3.catalogs.insert(key, catalog);
+            self.t3.catalog_rx = None;
+        }
+        if label.is_empty() || self.t3.catalogs.contains_key(label) || self.t3.catalog_rx.is_some() {
+            return;
+        }
+        let (Some(provider), Some(Harness { delivery: harness::Delivery::Cli { exe, .. }, .. })) =
+            (provider_of(label), self.harnesses.iter().find(|h| h.label == label).cloned())
+        else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        let (key, wake) = (label.to_owned(), ctx.clone());
+        thread::spawn(move || {
+            let catalog = crate::t3::models::load(provider, &exe);
+            let _ = sender.send((key, catalog));
+            wake.request_repaint();
+        });
+        self.t3.catalog_rx = Some(receiver);
+    }
+
+    /// O branch e o estado do git da pasta, lidos em segundo plano a cada 8 s.
+    fn poll_git(&mut self, ctx: &egui::Context, cwd: &str) {
+        if let Some(rx) = &self.t3.git_rx
+            && let Ok((key, info)) = rx.try_recv()
+        {
+            self.t3.git.insert(key, info);
+            self.t3.git_rx = None;
+        }
+        let now = ctx.input(|i| i.time);
+        let due = now - self.t3.git_at > 8.0 || !self.t3.git.contains_key(cwd);
+        if cwd.is_empty() || self.t3.git_rx.is_some() || !due {
+            return;
+        }
+        self.t3.git_at = now;
+        let (sender, receiver) = mpsc::channel();
+        let (key, wake) = (cwd.to_owned(), ctx.clone());
+        thread::spawn(move || {
+            let info = diff::git_status(std::path::Path::new(&key));
+            let _ = sender.send((key, info));
+            wake.request_repaint();
+        });
+        self.t3.git_rx = Some(receiver);
+    }
+
+    pub(super) fn home(&mut self, ui: &mut Ui) {
+        let area = ui.max_rect();
+        self.t3_shortcuts(ui.ctx());
+        let current = self.current_index();
+        let cwd = current.map(|i| self.threads[i].cwd.clone()).unwrap_or_else(|| self.cwd.clone());
+        self.poll_git(ui.ctx(), &cwd);
+        self.poll_term();
+        // Barra lateral, terminal e diff deslizam ao abrir e fechar (a duração vem de `style.animation_time`).
+        egui::SidePanel::left("t3-barra")
+            .resizable(true)
+            .show_separator_line(false)
+            .default_width(284.0)
+            .width_range(236.0..=380.0)
+            .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 0 }).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
+            .show_animated_inside(ui, self.t3.side_open, |ui| self.t3_sidebar(ui));
+        let limit = (ui.available_height() * 0.7).max(180.0);
+        self.t3.term_height = self.t3.term_height.clamp(170.0, limit);
+        egui::TopBottomPanel::bottom("t3-terminal")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_height(self.t3.term_height)
+            .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 18, ne: 0, sw: 0, se: 0 }).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
+            .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal(ui, &cwd));
+        egui::SidePanel::right("t3-diff")
+            .resizable(true)
+            .default_width(470.0)
+            .width_range(340.0..=640.0)
+            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }))
+            .show_animated_inside(ui, self.t3.diff_open && current.is_some(), |ui| {
+                if let Some(index) = current {
+                    self.t3_diff(ui, index);
+                }
+            });
+        egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show_inside(ui, |ui| match current {
+            Some(index) => self.t3_chat(ui, index),
+            None => self.t3_draft(ui),
+        });
+        self.t3_palette(ui.ctx());
+        self.overlay_ui(ui.ctx(), area);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Barra lateral
+    // ------------------------------------------------------------------------------------------------------------
+
+    fn t3_sidebar(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        let width = ui.available_width();
+        // Busca: abre a paleta de comandos.
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
+        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+        ui.painter().rect_filled(rect, 11, PAPER.gamma_multiply(0.05 + 0.05 * hover));
+        ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, PALE.gamma_multiply(0.35)), StrokeKind::Inside);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 21.0, rect.center().y), Vec2::splat(15.0)), Icon::Search, PALE);
+        ui.painter().text(pos2(rect.left() + 38.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(15.0), SIDE_MUTED);
+        let kbd = Rect::from_center_size(pos2(rect.right() - 34.0, rect.center().y), vec2(52.0, 24.0));
+        ui.painter().rect_filled(kbd, 6, PAPER.gamma_multiply(0.10));
+        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl+K", font(11.5, "dm-bold"), PALE);
+        if response.on_hover_text("Buscar threads, projetos e comandos").clicked() {
+            self.t3.palette = Some(Palette { query: String::new(), index: 0, focus: true });
+        }
+        ui.add_space(12.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
+        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+        ui.painter().rect_filled(rect, 12, mix(MINT, MINT_LIGHT, hover));
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, INK);
+        ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), INK);
+        if response.on_hover_text("Ctrl+N").clicked() {
+            self.new_thread();
+        }
+        ui.add_space(14.0);
+        let footer = 104.0;
+        let mut action = None;
+        let mut delete = None;
+        let now_ms = stamp_ms(&crate::local::now_stamp());
+        let m = motion::get(ui.ctx());
+        egui::ScrollArea::vertical()
+            .id_salt("t3-threads")
+            .max_height((ui.available_height() - footer).max(120.0))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                if self.threads.is_empty() {
+                    ui.add(egui::Label::new(RichText::new("Nenhuma thread ainda. Escreva um pedido ao lado para começar.").size(13.5).color(SIDE_MUTED)).wrap());
+                }
+                for (project, list) in crate::threads::by_project(&self.threads) {
+                    let title = self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()).unwrap_or_else(|| project.clone());
+                    let closed = self.t3.collapsed.contains(&project);
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 * hover));
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(16.0)), Icon::Folder, PAPER);
+                    ui.painter().text(pos2(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, &title, font(15.0, "dm-bold"), PAPER);
+                    let plus = Rect::from_center_size(pos2(rect.right() - 38.0, rect.center().y), Vec2::splat(22.0));
+                    let plus_hit = ui.interact(plus, response.id.with("mais"), Sense::click());
+                    if hover > 0.0 || plus_hit.hovered() {
+                        icon(ui.painter(), plus.shrink(4.0), Icon::Plus, PALE.gamma_multiply(hover.max(if plus_hit.hovered() { 1.0 } else { 0.0 })));
+                    }
+                    icon(
+                        ui.painter(),
+                        Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(13.0)),
+                        if closed { Icon::ChevronRight } else { Icon::ChevronDown },
+                        PALE,
+                    );
+                    if plus_hit.on_hover_text("Nova thread neste projeto").clicked() {
+                        action = Some(Action::Project(project.clone()));
+                    } else if response.clicked() {
+                        if closed {
+                            self.t3.collapsed.remove(&project);
+                        } else {
+                            self.t3.collapsed.insert(project.clone());
+                        }
+                    }
+                    if closed {
+                        continue;
+                    }
+                    for index in list {
+                        let thread = &self.threads[index];
+                        let selected = self.current.as_deref() == Some(thread.id.as_str());
+                        let running = self.runs.contains_key(&thread.id);
+                        let (rect, response) = ui.allocate_exact_size(vec2(width, 48.0), Sense::click());
+                        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                        if selected || hover > 0.0 {
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 10, PAPER.gamma_multiply(if selected { 0.12 } else { 0.06 * hover }));
+                        }
+                        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 17.0, rect.top() + 17.0), Vec2::splat(15.0)), Icon::Chat, PALE);
+                        let text_x = rect.left() + 34.0;
+                        let max = rect.right() - text_x - 24.0;
+                        let mut name = thread.title.clone();
+                        while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(14.0), PAPER).size().x > max {
+                            name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                        }
+                        ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), PAPER);
+                        let rel = relative_time(now_ms, stamp_ms(&thread.updated));
+                        let mut x = text_x;
+                        let small = FontId::proportional(12.0);
+                        let rel_rect = ui.painter().text(pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, &rel, small.clone(), SIDE_MUTED);
+                        x = rel_rect.right();
+                        if thread.adds + thread.dels > 0 {
+                            let dot = ui.painter().text(pos2(x + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED);
+                            let add = ui.painter().text(pos2(dot.right() + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(11.5), ADD_SIDE);
+                            ui.painter().text(pos2(add.right() + 6.0, rect.top() + 34.0), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(11.5), DEL_SIDE);
+                        } else {
+                            let dot = ui.painter().text(pos2(x + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED);
+                            ui.painter().text(pos2(dot.right() + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, thread.target.label(), small, SIDE_MUTED);
+                        }
+                        let dot = pos2(rect.right() - 12.0, rect.center().y);
+                        if running {
+                            let pulse = 0.5 + 0.5 * ((m.now * 5.0) as f32).sin();
+                            ui.painter().circle_filled(dot, 4.0 + pulse * 1.5, AMBER);
+                            ui.ctx().request_repaint_after(Duration::from_millis(60));
+                        } else if thread.failed() {
+                            ui.painter().circle_filled(dot, 4.0, Color32::from_rgb(255, 120, 100));
+                        } else if !thread.messages.is_empty() {
+                            ui.painter().circle_filled(dot, 4.0, MINT);
+                        }
+                        if response.clicked() {
+                            action = Some(Action::OpenThread(thread.id.clone()));
+                        }
+                        let id = thread.id.clone();
+                        response.context_menu(|ui| {
+                            if ui.button("Apagar esta thread do Rizoma").clicked() {
+                                delete = Some(id.clone());
+                                ui.close();
+                            }
+                        });
+                    }
+                    ui.add_space(8.0);
+                }
+            });
+        // Rodapé: atalhos para as outras áreas e o estado ao vivo.
+        let width = ui.available_width();
+        let (line, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
+        ui.painter().line_segment([pos2(line.left() + 4.0, line.center().y), pos2(line.right() - 4.0, line.center().y)], Stroke::new(1.0_f32, PALE.gamma_multiply(0.25)));
+        for (which, label, overlay) in [(Icon::Gear, "Automações", super::agentico::Overlay::Automacao), (Icon::Bars, "Uso", super::agentico::Overlay::Uso)] {
+            let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
+            let on = self.ag.overlay == Some(overlay);
+            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+            ui.painter().rect_filled(rect, 9, if on { MINT.gamma_multiply(0.22) } else { PAPER.gamma_multiply(0.07 * hover) });
+            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0)), which, PAPER);
+            ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(15.0), PAPER);
+            if response.clicked() {
+                self.open_overlay(ui.ctx(), overlay);
+            }
+        }
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+        let live = self.fontes.is_some();
+        ui.painter().circle_filled(pos2(rect.left() + 16.0, rect.center().y), 3.5, if live { MINT } else { SIDE_MUTED });
+        let text = match &self.fontes {
+            Some(f) => format!("ao vivo · {} bots · {} rotinas ativas", f.bots.len(), f.routines.iter().filter(|r| r.active).count()),
+            None => "lendo o ecossistema…".into(),
+        };
+        ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), SIDE_MUTED);
+        if let Some(id) = delete {
+            if let Some(run) = self.runs.remove(&id)
+                && let Some(session) = &run.session
+            {
+                session.cancel();
+            }
+            self.threads.retain(|t| t.id != id);
+            if self.current.as_deref() == Some(id.as_str()) {
+                self.current = None;
+            }
+            self.save_threads();
+        }
+        if let Some(action) = action {
+            self.run_action(action);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Conversa
+    // ------------------------------------------------------------------------------------------------------------
+
+    fn sidebar_toggle(&mut self, ui: &mut Ui) {
+        if !self.t3.side_open {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            icon(ui.painter(), rect.shrink(6.0), Icon::Sidebar, if response.hovered() { INK } else { MUTED });
+            if response.on_hover_text("Mostrar a barra lateral (Ctrl+B)").clicked() {
+                self.t3.side_open = true;
+            }
+        }
+    }
+
+    fn t3_chat(&mut self, ui: &mut Ui, index: usize) {
+        let thread = self.threads[index].clone();
+        let git = self.t3.git.get(&thread.cwd).cloned().flatten();
+        egui::TopBottomPanel::top("t3-cabecalho")
+            .show_separator_line(false)
+            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 26, right: 20, top: 14, bottom: 8 }))
+            .show_inside(ui, |ui| {
+                ui.horizontal(|ui| {
+                    self.sidebar_toggle(ui);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        let room = (ui.available_width() - 360.0).max(160.0);
+                        ui.scope(|ui| {
+                            ui.set_max_width(room);
+                            ui.add(egui::Label::new(display(&thread.title, 25.0, INK)).truncate());
+                        });
+                        let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
+                        let mut parts = vec![project];
+                        match &thread.target {
+                            Target::Cli { .. } | Target::Agent { .. } => {
+                                if let Some(branch) = git.as_ref().and_then(|g| g.branch.clone()) {
+                                    parts.push(branch);
+                                } else if let Some(name) = std::path::Path::new(&thread.cwd).file_name() {
+                                    parts.push(name.to_string_lossy().into_owned());
+                                }
+                                if let Target::Agent { cli, .. } = &thread.target {
+                                    parts.push(format!("agente · {cli}"));
+                                }
+                            }
+                            Target::Bot { .. } => parts.push("bot do OpenBot".into()),
+                        }
+                        ui.label(RichText::new(parts.join("  •  ")).size(14.0).color(LINK));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let open = pill_button(ui, Icon::External, "Abrir em", false);
+                        Popup::menu(&open).align(RectAlign::BOTTOM_END).gap(6.0).show(|ui| {
+                            ui.set_min_width(250.0);
+                            let opened = match &thread.target {
+                                Target::Cli { label } | Target::Agent { cli: label, .. } => Some(label.clone()),
+                                Target::Bot { .. } => None,
+                            };
+                            if let Some(label) = opened
+                                && let Some(Harness { delivery: harness::Delivery::Cli { exe, style }, .. }) = self.harnesses.iter().find(|h| h.label == label).cloned()
+                            {
+                                // Com texto no compositor, o terminal abre a sessão interativa já com o pedido.
+                                let request = self.composer.trim().to_owned();
+                                let text = if request.is_empty() { format!("Terminal com {label}") } else { format!("Terminal com {label}, já com o pedido") };
+                                if ui.button(text).clicked() {
+                                    let dir = std::path::Path::new(&thread.cwd);
+                                    let result = if request.is_empty() {
+                                        harness::open_cli(&exe, dir)
+                                    } else {
+                                        harness::launch_cli(&exe, style, &crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project), dir)
+                                    };
+                                    match result {
+                                        Ok(()) => self.notice(format!("{label} abriu num terminal novo."), false),
+                                        Err(error) => self.notice(error.to_string(), true),
+                                    }
+                                    ui.close();
+                                }
+                            }
+                            if ui.button("Explorador de arquivos").clicked() {
+                                let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
+                                ui.close();
+                            }
+                            if ui.button("Copiar o caminho da pasta").clicked() {
+                                ui.ctx().copy_text(thread.cwd.clone());
+                                ui.close();
+                            }
+                        });
+                        if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
+                            self.run_action(Action::ToggleTerminal);
+                        }
+                        let label = if thread.adds + thread.dels > 0 { format!("Diff  +{} −{}", thread.adds, thread.dels) } else { "Diff".to_owned() };
+                        if pill_button(ui, Icon::Branch, &label, self.t3.diff_open).on_hover_text("Ctrl+D").clicked() {
+                            self.run_action(Action::ToggleDiff);
+                        }
+                    });
+                });
+            });
+        egui::TopBottomPanel::bottom("t3-compositor")
+            .show_separator_line(false)
+            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 0, right: 0, top: 4, bottom: 14 }))
+            .show_inside(ui, |ui| {
+                let full = ui.available_width();
+                let lane = (full - 40.0).min(LANE);
+                ui.horizontal(|ui| {
+                    ui.add_space(((full - lane) / 2.0).max(0.0));
+                    ui.vertical(|ui| {
+                        ui.set_width(lane);
+                        self.queue_ui(ui, index);
+                        self.t3_composer(ui, Some(index));
+                    });
+                });
+            });
+        egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show_inside(ui, |ui| self.t3_timeline(ui, index));
+    }
+
+    fn parsed_diff(&mut self, key: &str, text: &str) -> Arc<Vec<FileDiff>> {
+        if let Some((len, files)) = self.t3.parsed.get(key)
+            && *len == text.len()
+        {
+            return files.clone();
+        }
+        let files = Arc::new(diff::parse_unified(text));
+        self.t3.parsed.insert(key.to_owned(), (text.len(), files.clone()));
+        files
+    }
+
+    fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
+        let thread = self.threads[index].clone();
+        self.mark_seen(&thread);
+        let run_started = self.runs.get(&thread.id).map(|r| r.started);
+        let now = motion::get(ui.ctx()).now;
+        egui::ScrollArea::vertical()
+            .id_salt(("t3-conversa", &thread.id))
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                self.note_glide(ui);
+                let full = ui.available_width();
+                let lane = (full - 40.0).min(LANE);
+                ui.horizontal_top(|ui| {
+                    ui.add_space(((full - lane) / 2.0).max(0.0));
+                    ui.vertical(|ui| {
+                        ui.set_width(lane);
+                        ui.add_space(10.0);
+                        if thread.messages.is_empty() {
+                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(MUTED));
+                        }
+                        for (at, message) in thread.messages.iter().enumerate() {
+                            let last = at + 1 == thread.messages.len();
+                            // Cada mensagem nova sobe e aparece (as que já estavam na tela não animam).
+                            let t = self.appear(ui, &thread.id, &format!("{}#{at}", thread.id));
+                            ui.scope(|ui| {
+                                ui.multiply_opacity(t);
+                                ui.add_space(10.0 * (1.0 - t));
+                                match message.role {
+                                    Role::User => self.user_bubble(ui, message, lane),
+                                    Role::Note => {
+                                        ui.horizontal(|ui| {
+                                            let (r, _) = ui.allocate_exact_size(vec2(lane * 0.18, 12.0), Sense::hover());
+                                            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, LINE));
+                                            ui.label(RichText::new(&message.text).italics().size(13.0).color(MUTED));
+                                        });
+                                    }
+                                    Role::Agent => self.agent_message(ui, &thread, at, message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
+                                }
+                            });
+                            ui.add_space(14.0);
+                        }
+                        ui.add_space(6.0);
+                    });
+                });
+            });
+    }
+
+    /// A mensagem de quem pede: bolha à direita, com no máximo 80% da coluna.
+    fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32) {
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            Frame::new().fill(BUBBLE).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                ui.set_max_width(lane * 0.8 - 28.0);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(INK)).wrap().selectable(true));
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        ui.label(RichText::new(clock(&message.at)).size(11.5).color(LINK));
+                    });
+                });
+            });
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn agent_message(&mut self, ui: &mut Ui, thread: &Thread, at: usize, message: &crate::threads::Message, last: bool, lane: f32, running: Option<f64>) {
+        let key = format!("{}#{at}", thread.id);
+        let live = running.is_some() && message.ok.is_none();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+            ui.painter().circle_filled(tile.center(), 18.0, MINT);
+            crate::ecosystem::draw_logo(ui.painter(), &self.logos, target_logo(&thread.target), tile.shrink(6.0), 1.0);
+            ui.vertical(|ui| {
+                ui.set_width(lane - 48.0);
+                ui.horizontal(|ui| {
+                    ui.label(bold(thread.target.label(), 15.5, INK));
+                    ui.label(RichText::new(clock(&message.at)).size(12.5).color(MUTED));
+                    if message.ok == Some(false) {
+                        tag(ui, "com erro", CORAL.gamma_multiply(0.22), INK);
+                    }
+                    if !message.model.is_empty() {
+                        tag(ui, &crate::t3::models::versioned_label(&message.model, ""), PALE.gamma_multiply(0.6), INK);
+                    }
+                    if message.reverted {
+                        tag(ui, "desfeito", AMBER.gamma_multiply(0.25), INK);
+                    }
+                });
+                self.thinking_ui(ui, &key, message, live);
+                // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
+                let steps = message.tools.len();
+                if steps > 0 || live {
+                    let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
+                    let label = if live {
+                        let secs = running.unwrap_or(0.0) as u64;
+                        if steps > 0 {
+                            format!("Trabalhando há {} · {}", elapsed_label(secs), passos(steps))
+                        } else {
+                            format!("Trabalhando há {}", elapsed_label(secs))
+                        }
+                    } else if message.secs > 0.0 {
+                        format!("Trabalhou por {} · {}", duration_label((message.secs * 1000.0) as u64), passos(steps))
+                    } else {
+                        format!("Trabalhou · {}", passos(steps))
+                    };
+                    let galley = ui.painter().layout_no_wrap(label, FontId::proportional(13.5), INK);
+                    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 48.0, 32.0), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                    ui.painter().rect_filled(rect, 16, mix(CARD, Color32::WHITE, hover));
+                    ui.painter().rect_stroke(rect, 16, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, INK);
+                    let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 3.0) as f32).sin().abs() } else { 1.0 };
+                    ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, INK.gamma_multiply(shine));
+                    if response.clicked() {
+                        let (set, other) = if live { (&mut self.t3.closed_groups, open) } else { (&mut self.t3.open_groups, !open) };
+                        if other {
+                            set.insert(key.clone());
+                        } else {
+                            set.remove(&key);
+                        }
+                    }
+                    if open {
+                        let skip = steps.saturating_sub(60);
+                        for (i, tool) in message.tools.iter().enumerate().skip(skip) {
+                            let (name, detail) = tool.split_once(" · ").unwrap_or((tool.as_str(), ""));
+                            let active = live && i + 1 == steps;
+                            let (kind, title) = step_title(name, detail, active);
+                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 25.0), Sense::hover());
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)), step_icon(kind), MUTED);
+                            let mut title = title;
+                            let max = rect.width() - 44.0;
+                            while title.chars().count() > 8 && ui.painter().layout_no_wrap(title.clone(), FontId::proportional(13.5), MUTED).size().x > max {
+                                title = format!("{}…", title.chars().take(title.chars().count().saturating_sub(4)).collect::<String>().trim_end());
+                            }
+                            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(13.5), if active { INK } else { MUTED });
+                            if !detail.is_empty() {
+                                response.on_hover_text(detail);
+                            }
+                        }
+                    }
+                    ui.add_space(4.0);
+                }
+                self.todos_ui(ui, message);
+                if message.text.is_empty() && live {
+                    if steps == 0 && message.thinking.is_empty() {
+                        ui.label(RichText::new("Esperando a primeira resposta…").size(14.0).color(MUTED));
+                    }
+                } else {
+                    markdown(ui, &message.text);
+                }
+                // Arquivos alterados, com +/− quando há diff.
+                let files = self.parsed_diff(&key, &message.diff);
+                let mut paths: Vec<String> = files.iter().map(|f| f.path().to_owned()).collect();
+                for file in &message.files {
+                    let short = file.replace('\\', "/");
+                    if !paths.iter().any(|p| short.ends_with(p.as_str()) || p.ends_with(short.as_str())) {
+                        paths.push(short);
+                    }
+                }
+                if !paths.is_empty() {
+                    ui.add_space(6.0);
+                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                            icon(ui.painter(), r, Icon::File, INK);
+                            ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, 15.0, INK));
+                            let total = diff::total(&files);
+                            if !total.is_zero() {
+                                stat_text(ui, total.additions, total.deletions, 12.5);
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if !files.is_empty() && ghost_button(ui, Icon::Branch, "Abrir diff").clicked() {
+                                    self.t3.diff_open = true;
+                                    self.t3.diff.live = false;
+                                }
+                            });
+                        });
+                        for path in paths.iter().take(14) {
+                            let stat = files.iter().find(|f| f.path() == path).map(|f| (f.additions, f.deletions));
+                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 27.0), Sense::click());
+                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
+                            ui.painter().rect_filled(rect, 7, INK.gamma_multiply(0.05 * hover));
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(14.0)), Icon::File, MUTED);
+                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(13.0), INK);
+                            if let Some((adds, dels)) = stat {
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(12.5), DEL_FG);
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(12.5), ADD_FG);
+                            }
+                            if response.clicked() && stat.is_some() {
+                                self.t3.diff_open = true;
+                                self.t3.diff.live = false;
+                                self.t3.diff.picked = Some(path.clone());
+                            }
+                        }
+                        if paths.len() > 14 {
+                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(12.5).color(MUTED));
+                        }
+                    });
+                }
+                if message.ok.is_some() {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if ghost_button(ui, Icon::Copy, "Copiar").clicked() {
+                            ui.ctx().copy_text(message.text.clone());
+                            self.notice("Resposta copiada.", false);
+                        }
+                        if last && ghost_button(ui, Icon::Memory, "Guardar na memória").clicked() {
+                            self.draft = Some(Draft {
+                                memory: true,
+                                memory_project: Some(thread.project.clone()),
+                                title: format!("{} — {}", thread.title, thread.target.label()),
+                                body: message.text.clone(),
+                                source: format!("Rizoma / Início / thread {}", thread.id),
+                            });
+                        }
+                        if let Some(index) = self.threads.iter().position(|t| t.id == thread.id) {
+                            self.revert_button(ui, index, at);
+                        }
+                        if !message.usage.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(&message.usage).size(12.0).color(MUTED));
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Compositor
+    // ------------------------------------------------------------------------------------------------------------
+
+    pub(super) fn stop_run(&mut self, index: usize) {
+        let thread = self.threads[index].clone();
+        if let Some(run) = self.runs.remove(&thread.id)
+            && let Some(session) = &run.session
+        {
+            session.cancel();
+        }
+        if let Some(message) = self.threads[index].messages.last_mut() {
+            message.ok = Some(false);
+            let note = if matches!(thread.target, Target::Bot { .. }) { "Parei de acompanhar. A tarefa continua no OpenBot." } else { "Parado por você." };
+            if !message.text.is_empty() {
+                message.text.push_str("\n\n");
+            }
+            message.text.push_str(note);
+        }
+        self.save_threads();
+    }
+
+    fn t3_composer(&mut self, ui: &mut Ui, current: Option<usize>) {
+        let fixed = current.map(|i| self.threads[i].target.clone());
+        let target = fixed.clone().or_else(|| self.target.clone());
+        let running = current.is_some_and(|i| self.runs.contains_key(&self.threads[i].id));
+        let cli_label = match &target {
+            Some(Target::Cli { label }) => Some(label.clone()),
+            Some(Target::Agent { cli, .. }) => Some(cli.clone()),
+            _ => None,
+        };
+        let is_cli = cli_label.is_some();
+        let composer_rect = Frame::new()
+            .fill(CARD)
+            .stroke(Stroke::new(1.0_f32, LINE))
+            .corner_radius(18)
+            .shadow(Shadow { offset: [0, 5], blur: 22, spread: 0, color: INK.gamma_multiply(0.10) })
+            .inner_margin(Margin { left: 16, right: 12, top: 12, bottom: 10 })
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                if !self.contexts.is_empty() || !self.ag.images.is_empty() {
+                    self.context_chips(ui);
+                    ui.add_space(4.0);
+                }
+                let hint = match &target {
+                    Some(t) if running => format!("{} está trabalhando… Enter põe na fila", t.label()),
+                    Some(t) => format!("Escreva para {}… @ arquivo · / comando", t.label()),
+                    None => "Escolha um destino abaixo…".into(),
+                };
+                let picked = self.menu_keys(ui);
+                let edit = ui.add(
+                    egui::TextEdit::multiline(&mut self.composer)
+                        .id(Id::new(super::agentico::COMPOSER_ID))
+                        .frame(false)
+                        .hint_text(RichText::new(hint).color(MUTED))
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .font(FontId::proportional(15.5))
+                        .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
+                );
+                if self.t3.focus_composer && self.t3.palette.is_none() {
+                    edit.request_focus();
+                    self.t3.focus_composer = false;
+                }
+                let menu_open = !self.ag.menu.is_empty() || picked.is_some();
+                self.composer_menu(ui, &edit, picked);
+                let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+                ui.add_space(4.0);
+                let compact = ui.available_width() < 600.0;
+                ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), compact));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 8.0 };
+                    // Destino: CLI ou bot. Numa thread já aberta ele é fixo.
+                    let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher".into());
+                    let pill = dropdown_pill(ui, &self.logos, target.as_ref().map(target_logo), None, &label, fixed.is_none());
+                    if fixed.is_none() {
+                        Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
+                            ui.set_min_width(270.0);
+                            ui.label(bold("Agentes de código", 12.0, MUTED));
+                            let clis: Vec<String> = self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
+                            for cli in clis {
+                                let on = matches!(&self.target, Some(Target::Cli { label }) if *label == cli);
+                                if ui.selectable_label(on, &cli).clicked() {
+                                    self.target = Some(Target::Cli { label: cli });
+                                    self.t3.model.clear();
+                                    self.t3.effort.clear();
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            ui.label(bold("Agentes do Rizoma", 12.0, MUTED));
+                            for agent in self.agents.clone() {
+                                let on = matches!(&self.target, Some(Target::Agent { id, .. }) if *id == agent.id);
+                                if ui.selectable_label(on, format!("{} · {}", agent.name, agent.cli)).clicked() {
+                                    self.target = Some(Target::Agent { id: agent.id, name: agent.name, cli: agent.cli });
+                                    self.t3.model.clear();
+                                    self.t3.effort.clear();
+                                    ui.close();
+                                }
+                            }
+                            if ui.button("Criar agente do Rizoma…").clicked() {
+                                self.t3.agent_draft = true;
+                                if self.t3.agent_cli.is_empty() {
+                                    self.t3.agent_cli = "Claude Code".into();
+                                }
+                                ui.close();
+                            }
+                            ui.separator();
+                            ui.label(bold("Bots do OpenBot", 12.0, MUTED));
+                            let bots = self.fontes.as_ref().map(|f| f.bots.clone()).unwrap_or_default();
+                            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                                for bot in bots {
+                                    let on = matches!(&self.target, Some(Target::Bot { id, .. }) if *id == bot.id);
+                                    if ui.selectable_label(on, format!("{} · {}", bot.name, crate::ecosystem::pretty(&bot.model))).clicked() {
+                                        self.target = Some(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        });
+                    } else {
+                        pill.on_hover_text("O destino é fixo nesta thread. Abra uma thread nova para trocar.");
+                    }
+                    if is_cli {
+                        let cli = cli_label.clone().unwrap_or_default();
+                        self.ensure_catalog(ui.ctx(), &cli);
+                        let catalog = self.t3.catalogs.get(&cli).cloned();
+                        let model_label = if self.t3.model.is_empty() {
+                            catalog
+                                .as_ref()
+                                .and_then(|c| {
+                                    c.default_model.as_ref().and_then(|id| c.models.iter().find(|m| &m.id == id).map(|m| m.label.clone()))
+                                        .or_else(|| c.default_model.as_ref().map(|id| crate::t3::models::versioned_label(id, id)))
+                                })
+                                .map(|label| format!("Padrão · {label}"))
+                                .unwrap_or_else(|| "Modelo padrão".into())
+                        } else {
+                            catalog
+                                .as_ref()
+                                .and_then(|c| c.models.iter().find(|m| m.id == self.t3.model).map(|m| m.label.clone()))
+                                .unwrap_or_else(|| crate::t3::models::versioned_label(&self.t3.model, &self.t3.model))
+                        };
+                        let mut text = if self.t3.effort.is_empty() {
+                            model_label
+                        } else {
+                            format!("{model_label} · {}", crate::t3::models::effort_label(&self.t3.effort).to_lowercase())
+                        };
+                        // A conta faz parte da escolha do modelo, como a instância do provedor no t3code.
+                        let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
+                        if cli == "Claude Code" && !account.is_default() {
+                            text = format!("{text} · {}", account.name);
+                        }
+                        let logo = crate::ecosystem::harness_logo(&cli);
+                        let pill = dropdown_pill(ui, &self.logos, Some(logo), None, &text, true);
+                        Popup::menu(&pill)
+                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                            .align(RectAlign::TOP_START)
+                            .gap(6.0)
+                            .show(|ui| {
+                                ui.set_min_width(320.0);
+                                ui.set_max_width(380.0);
+                                if cli == "Claude Code" {
+                                    ui.label(bold("Conta do Claude", 12.0, MUTED));
+                                    for acc in self.ag.accounts.clone() {
+                                        let plan = self.ag_plan(&acc.id);
+                                        let label = if plan.is_empty() { acc.name.clone() } else { format!("{} · {plan}", acc.name) };
+                                        if ui.selectable_label(acc.id == account.id, label).clicked() {
+                                            self.set_account(ui.ctx(), &acc.id);
+                                        }
+                                    }
+                                    if ui.small_button("Gerenciar contas e uso…").clicked() {
+                                        self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
+                                        ui.close();
+                                    }
+                                    ui.separator();
+                                }
+                                ui.label(bold("Modelo", 12.0, MUTED));
+                                let Some(catalog) = &catalog else {
+                                    ui.horizontal(|ui| {
+                                        ui.spinner();
+                                        ui.label(RichText::new("Lendo os modelos deste CLI…").size(13.0).color(MUTED));
+                                    });
+                                    return;
+                                };
+                                let default = match &catalog.default_model {
+                                    Some(model) => {
+                                        let label = catalog
+                                            .models
+                                            .iter()
+                                            .find(|m| &m.id == model)
+                                            .map(|m| m.label.clone())
+                                            .unwrap_or_else(|| crate::t3::models::versioned_label(model, model));
+                                        format!("Padrão do CLI · {label}")
+                                    }
+                                    None => "Padrão do CLI".to_owned(),
+                                };
+                                if ui.selectable_label(self.t3.model.is_empty(), default).clicked() {
+                                    self.t3.model.clear();
+                                }
+                                egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
+                                    for model in &catalog.models {
+                                        if ui.selectable_label(self.t3.model == model.id, &model.label).on_hover_text(&model.id).clicked() {
+                                            self.t3.model = model.id.clone();
+                                        }
+                                    }
+                                });
+                                ui.separator();
+                                ui.label(bold("Esforço", 12.0, MUTED));
+                                let model = (!self.t3.model.is_empty()).then(|| self.t3.model.clone());
+                                let efforts = catalog.efforts_for(model.as_deref()).to_vec();
+                                if efforts.is_empty() {
+                                    ui.label(RichText::new("Este CLI não tem ajuste de esforço.").size(12.5).color(MUTED));
+                                    self.t3.effort.clear();
+                                } else {
+                                    if let Some(picked) = effort_track(ui, &self.t3.effort, &efforts) {
+                                        self.t3.effort = picked;
+                                    }
+                                    ui.label(RichText::new(effort_hint(&self.t3.effort)).size(12.0).color(MUTED));
+                                }
+                                ui.label(RichText::new(format!("Fonte: {}", catalog.source)).size(11.5).color(MUTED));
+                            });
+                        let mode_label = match self.t3.mode.as_str() {
+                            "plan" => "Planejar",
+                            "create" => "Criar",
+                            _ => "Conversar",
+                        };
+                        let mode_icon = match self.t3.mode.as_str() {
+                            "plan" => Icon::Check,
+                            "create" => Icon::Pencil,
+                            _ => Icon::Chat,
+                        };
+                        let pill = dropdown_pill(ui, &self.logos, None, Some(mode_icon), mode_label, true);
+                        Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
+                            ui.set_min_width(280.0);
+                            ui.label(bold("Modo", 12.0, MUTED));
+                            if ui.selectable_label(self.t3.mode == "talk", "Conversar").on_hover_text("O agente responde e trabalha direto.").clicked() {
+                                self.set_mode("talk");
+                                ui.close();
+                            }
+                            if ui.selectable_label(self.t3.mode == "plan", "Planejar").on_hover_text("O agente só propõe um plano, sem alterar nada.").clicked() {
+                                self.set_mode("plan");
+                                ui.close();
+                            }
+                            if ui.selectable_label(self.t3.mode == "create", "Criar").on_hover_text("O agente implementa na pasta e confere.").clicked() {
+                                self.set_mode("create");
+                                ui.close();
+                            }
+                        });
+                        let (perm_label, perm_icon) = if self.t3.mode == "plan" {
+                            ("Só leitura", Icon::Lock)
+                        } else {
+                            match self.access.as_str() {
+                                "full" => ("Acesso total", Icon::Terminal),
+                                "edit" => ("Pode editar", Icon::Pencil),
+                                _ => ("Só leitura", Icon::Lock),
+                            }
+                        };
+                        let pill = dropdown_pill(ui, &self.logos, None, Some(perm_icon), perm_label, true);
+                        Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
+                            ui.set_min_width(320.0);
+                            ui.label(bold("Permissões", 12.0, MUTED));
+                            if self.t3.mode == "plan" {
+                                ui.label(RichText::new("No modo Planejar o acesso fica em só leitura.").size(12.0).color(MUTED));
+                            }
+                            if ui.selectable_label(self.access == "read", "Só leitura").on_hover_text("O agente lê a pasta e não altera nada.").clicked() {
+                                self.set_access("read");
+                                ui.close();
+                            }
+                            if ui.selectable_label(self.access == "edit", "Pode editar").on_hover_text("O agente pode alterar arquivos da pasta. O diff aparece no fim.").clicked() {
+                                self.set_access("edit");
+                                ui.close();
+                            }
+                            if ui.selectable_label(self.access == "full", "Acesso total").on_hover_text("Acesso completo ao computador, fora da pasta. Use com um pedido que você entende. No OpenCode isso é o mesmo que pode editar.").clicked() {
+                                self.set_access("full");
+                                ui.close();
+                            }
+                        });
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
+                        if running && !has_text {
+                            if round_button(ui, Icon::Stop, 40.0, CORAL, Color32::WHITE, true).on_hover_text("Parar").clicked()
+                                && let Some(index) = current
+                            {
+                                self.stop_run(index);
+                            }
+                        } else {
+                            let ready = has_text && target.is_some();
+                            let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
+                            let clicked = round_button(ui, Icon::Send, 40.0, MINT, INK, ready).on_hover_text(tip).clicked();
+                            if (clicked || enter) && ready {
+                                self.send(ui.ctx());
+                                self.t3.focus_composer = true;
+                            }
+                        }
+                        let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
+                        let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { Color32::WHITE }, INK, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
+                        self.ag.clip_rect = Some(clip.rect);
+                        if clip.clicked() {
+                            self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);
+                        }
+                        self.context_ring(ui, current);
+                        if !compact {
+                            self.sent_badge(ui);
+                        }
+                    });
+                });
+                ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), false));
+                if self.t3.agent_draft {
+                    ui.add_space(8.0);
+                    self.agent_card(ui);
+                }
+            });
+        self.ag.composer_rect = Some(composer_rect.response.rect);
+    }
+
+    pub(super) fn set_mode(&mut self, mode: &str) {
+        self.t3.mode = mode.to_owned();
+        self.t3.plan = mode == "plan";
+    }
+
+    fn set_access(&mut self, access: &str) {
+        self.access = access.to_owned();
+        self.edit = access != "read";
+    }
+
+    /// Clique na faixa da direita da rolagem, ou o botão do meio, desce sozinho. A roda do mouse para.
+    fn note_glide(&mut self, ui: &mut Ui) {
+        let clip = ui.clip_rect();
+        let track = Rect::from_min_max(pos2(clip.right() - 16.0, clip.top()), clip.right_bottom());
+        let (pos, primary, middle, wheel) = ui.input(|i| {
+            (
+                i.pointer.interact_pos(),
+                i.pointer.primary_clicked(),
+                i.pointer.button_clicked(egui::PointerButton::Middle),
+                i.raw_scroll_delta.y != 0.0,
+            )
+        });
+        if wheel {
+            self.t3.glide = false;
+        }
+        if let Some(pos) = pos {
+            let on_track = primary && track.contains(pos);
+            let on_middle = middle && clip.contains(pos);
+            if on_track || on_middle {
+                self.t3.glide = !self.t3.glide;
+            }
+        }
+        if self.t3.glide {
+            ui.scroll_with_delta(vec2(0.0, -18.0));
+            ui.ctx().request_repaint();
+        }
+    }
+
+    pub(super) fn agent_card(&mut self, ui: &mut Ui) {
+        card(ui, |ui| {
+            ui.label(bold("Agente do Rizoma", 15.0, INK));
+            ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido. O bot do OpenBot continua no OpenBot.").size(12.5).color(MUTED));
+            ui.horizontal(|ui| {
+                ui.label("Nome");
+                ui.add(egui::TextEdit::singleline(&mut self.t3.agent_name).desired_width(220.0).hint_text("Revisor"));
+            });
+            let clis: Vec<String> = self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
+            ui.horizontal(|ui| {
+                ui.label("CLI");
+                egui::ComboBox::from_id_salt("agente-cli")
+                    .selected_text(if self.t3.agent_cli.is_empty() { "Claude Code" } else { self.t3.agent_cli.as_str() })
+                    .show_ui(ui, |ui| {
+                        for cli in clis {
+                            ui.selectable_value(&mut self.t3.agent_cli, cli.clone(), cli);
+                        }
+                    });
+            });
+            ui.add(egui::TextEdit::multiline(&mut self.t3.agent_text).desired_rows(3).desired_width(f32::INFINITY).hint_text("O que este agente deve fazer."));
+            ui.horizontal(|ui| {
+                if primary(ui, "Criar agente").clicked() {
+                    self.create_agent();
+                }
+                if secondary(ui, "Cancelar").clicked() {
+                    self.t3.agent_draft = false;
+                }
+            });
+        });
+    }
+
+    fn create_agent(&mut self) {
+        let name = self.t3.agent_name.trim().to_owned();
+        if name.is_empty() {
+            self.notice("Dê um nome ao agente.", true);
+            return;
+        }
+        let cli = if self.t3.agent_cli.is_empty() { "Claude Code".into() } else { self.t3.agent_cli.clone() };
+        let id = format!("ag{}", crate::local::now_stamp().replace([' ', ':', '-'], ""));
+        self.agents.push(crate::agentes::Agent {
+            id: id.clone(),
+            name: name.clone(),
+            instructions: self.t3.agent_text.trim().to_owned(),
+            cli: cli.clone(),
+            model: self.t3.model.clone(),
+            effort: self.t3.effort.clone(),
+        });
+        self.save_agents();
+        self.target = Some(Target::Agent { id, name: name.clone(), cli });
+        self.t3.agent_draft = false;
+        self.t3.agent_name.clear();
+        self.t3.agent_text.clear();
+        self.page = Page::Home;
+        self.notice(format!("“{name}” está pronto. A conversa usa o CLI dele."), false);
+    }
+
+    /// Thread nova: a chamada grande no centro, o compositor e o estado do ecossistema.
+    fn t3_draft(&mut self, ui: &mut Ui) {
+        let height = ui.available_height();
+        egui::ScrollArea::vertical().id_salt("t3-rascunho").auto_shrink([false, false]).show(ui, |ui| {
+            self.note_glide(ui);
+            let full = ui.available_width();
+            let lane = (full - 40.0).min(LANE);
+            ui.horizontal_top(|ui| {
+                ui.add_space(((full - lane) / 2.0).max(0.0));
+                ui.vertical(|ui| {
+                    ui.set_width(lane);
+                    ui.horizontal(|ui| self.sidebar_toggle(ui));
+                    ui.add_space((height * 0.10).clamp(12.0, 90.0));
+                    let m = motion::get(ui.ctx());
+                    let shown = |delay: f64| if m.on { ease_out_cubic(progress(m.now, self.page_at + delay, 0.55)) } else { 1.0 };
+                    let (rect, _) = ui.allocate_exact_size(vec2(lane, 118.0), Sense::hover());
+                    for (text, y, color, t) in [("O que vamos", 30.0, INK, shown(0.0)), ("construir hoje?", 86.0, TEAL, shown(0.1))] {
+                        ui.painter().text(pos2(rect.center().x, rect.top() + y + 18.0 * (1.0 - t)), Align2::CENTER_CENTER, text, font(52.0, "space"), color.gamma_multiply(t));
+                    }
+                    let project = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_else(|| self.project.clone());
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(format!("Thread nova no projeto {project}")).size(15.0).color(MUTED));
+                    });
+                    ui.add_space(16.0);
+                    self.t3_composer(ui, None);
+                    ui.add_space(8.0);
+                    // Faixa de contexto: projeto e pasta da thread nova.
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let pill = dropdown_pill(ui, &self.logos, None, Some(Icon::Memory), &project, true);
+                        Popup::menu(&pill).align(RectAlign::BOTTOM_START).gap(6.0).show(|ui| {
+                            ui.set_min_width(260.0);
+                            ui.label(bold("Projeto do AI Memory", 12.0, MUTED));
+                            ui.label(RichText::new("Uma pasta do computador muda o lugar de trabalho. O projeto do AI Memory continua o selecionado.").size(12.0).color(MUTED));
+                            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                                for entry in self.projects.clone() {
+                                    if ui.selectable_label(self.project == entry.id, &entry.title).clicked() {
+                                        self.project = entry.id;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            if let Some(fontes) = &self.fontes {
+                                for option in fontes.cwds.clone() {
+                                    let name = std::path::Path::new(&option).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(option.clone());
+                                    if ui.selectable_label(false, format!("Computador · {name}")).on_hover_text(&option).clicked() {
+                                        self.cwd = option;
+                                        ui.close();
+                                    }
+                                }
+                            }
+                            if ui.button("Escolher pasta do computador").clicked()
+                                && let Some(path) = crate::pick::pick_folder()
+                            {
+                                self.cwd = path;
+                                ui.close();
+                            }
+                        });
+                        if matches!(self.target, Some(Target::Cli { .. } | Target::Agent { .. })) {
+                            let name = std::path::Path::new(&self.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.clone());
+                            let pill = dropdown_pill(ui, &self.logos, None, Some(Icon::Folder), &name, true);
+                            Popup::menu(&pill).align(RectAlign::BOTTOM_START).gap(6.0).show(|ui| {
+                                ui.set_min_width(420.0);
+                                ui.label(bold("Pasta onde o agente trabalha", 12.0, MUTED));
+                                let mut options: Vec<String> = Vec::new();
+                                if let Some(local) = &self.local {
+                                    options.push(local.vault().display().to_string());
+                                }
+                                if let Some(fontes) = &self.fontes {
+                                    options.extend(fontes.cwds.iter().cloned());
+                                }
+                                options.dedup();
+                                for option in options {
+                                    if ui.selectable_label(self.cwd == option, &option).clicked() {
+                                        self.cwd = option;
+                                        ui.close();
+                                    }
+                                }
+                                if ui.button("Escolher no computador").clicked()
+                                    && let Some(path) = crate::pick::pick_folder()
+                                {
+                                    self.cwd = path;
+                                    ui.close();
+                                }
+                            });
+                            if let Some(branch) = self.t3.git.get(&self.cwd).cloned().flatten().and_then(|g| g.branch) {
+                                let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                                icon(ui.painter(), r, Icon::Branch, MUTED);
+                                ui.label(RichText::new(branch).size(13.0).color(MUTED));
+                            }
+                        }
+                    });
+                    ui.add_space(26.0);
+                    self.t3_pulse(ui);
+                    ui.add_space(20.0);
+                });
+            });
+        });
+    }
+
+    /// Agora no ecossistema: assinaturas, próximas rotinas e esteiras recentes.
+    fn t3_pulse(&mut self, ui: &mut Ui) {
+        let Some(fontes) = self.fontes.clone() else {
+            return;
+        };
+        ui.columns(3, |columns| {
+            card(&mut columns[0], |ui| {
+                ui.label(bold("Assinaturas", 15.0, INK));
+                if let Some(claude) = &fontes.subs.claude {
+                    ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(13.0));
+                    if let Some(week) = &claude.week {
+                        usage_bar(ui, week.pct, ui.available_width());
+                        ui.label(RichText::new(format!("{:.0}% da semana", week.pct)).size(11.5).color(MUTED));
+                    }
+                }
+                if let Some(desktop) = &fontes.subs.desktop {
+                    ui.label(RichText::new("Claude Desktop").size(13.0));
+                    if let Some(five) = &desktop.five {
+                        ui.label(RichText::new(format!("{:.0}% em 5 h · {:.0}% da semana", five.pct, desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0))).size(11.5).color(MUTED));
+                    }
+                }
+                if let Some(codex) = &fontes.subs.codex {
+                    ui.label(RichText::new(format!("ChatGPT · {}", plan_name(&codex.plan))).size(13.0));
+                    if let Some(window) = &codex.primary {
+                        usage_bar(ui, window.pct, ui.available_width());
+                        ui.label(RichText::new(format!("{:.0}% em {}", window.pct, fontes::window_name(window, "uso"))).size(11.5).color(MUTED));
+                    }
+                }
+                if ui.small_button("Abrir Uso").clicked() {
+                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
+                }
+            });
+            card(&mut columns[1], |ui| {
+                ui.label(bold("Próximas rotinas", 15.0, INK));
+                let mut next: Vec<_> = fontes.routines.iter().filter(|r| r.active && !r.next_run.is_empty()).collect();
+                next.sort_by_key(|r| fontes::stamp_key(&r.next_run));
+                if next.is_empty() {
+                    ui.label(RichText::new("Nenhuma rotina ativa com horário.").size(13.0).color(MUTED));
+                }
+                for routine in next.into_iter().take(3) {
+                    ui.add(egui::Label::new(RichText::new(&routine.name).size(13.0)).truncate());
+                    ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(11.5).color(MUTED));
+                }
+                if ui.small_button("Abrir Automações").clicked() {
+                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
+                }
+            });
+            card(&mut columns[2], |ui| {
+                ui.label(bold("Esteiras · 30 dias", 15.0, INK));
+                if fontes.chains.is_empty() {
+                    ui.label(RichText::new("Nenhuma mensagem entre bots.").size(13.0).color(MUTED));
+                }
+                for chain in fontes.chains.iter().take(4) {
+                    ui.label(RichText::new(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to))).size(13.0));
+                    ui.label(RichText::new(format!("{} mensagens", chain.count)).size(11.5).color(MUTED));
+                }
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Painel de diff
+    // ------------------------------------------------------------------------------------------------------------
+
+    fn t3_diff(&mut self, ui: &mut Ui, index: usize) {
+        let thread = self.threads[index].clone();
+        let saved = thread.messages.iter().rev().find(|m| !m.diff.is_empty()).map(|m| m.diff.clone()).unwrap_or_default();
+        // Recarrega quando muda a thread, a origem ou o diff guardado.
+        let key = format!("{}|{}|{}", thread.id, self.t3.diff.live, if self.t3.diff.live { 0 } else { saved.len() });
+        if self.t3.diff.key != key {
+            self.t3.diff.key = key;
+            self.t3.diff.note.clear();
+            if self.t3.diff.live {
+                self.t3.diff.files = Arc::new(Vec::new());
+                self.refresh_live_diff(ui.ctx(), &thread.cwd);
+            } else {
+                self.t3.diff.files = Arc::new(diff::parse_unified(&saved));
+                self.t3.diff.loading = false;
+            }
+        }
+        if let Some(rx) = &self.t3.diff.rx
+            && let Ok(answer) = rx.try_recv()
+        {
+            self.t3.diff.rx = None;
+            self.t3.diff.loading = false;
+            match answer {
+                Some(text) => self.t3.diff.files = Arc::new(diff::parse_unified(&text)),
+                None => self.t3.diff.note = "Esta pasta não é um repositório git.".into(),
+            }
+        }
+        let files = self.t3.diff.files.clone();
+        let total = diff::total(&files);
+        ui.horizontal(|ui| {
+            ui.label(display("Alterações", 23.0, INK));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                icon(ui.painter(), rect.shrink(7.0), Icon::Close, if response.hovered() { INK } else { MUTED });
+                if response.on_hover_text("Fechar (Ctrl+D)").clicked() {
+                    self.t3.diff_open = false;
+                }
+                if self.t3.diff.live {
+                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                    icon(ui.painter(), rect.shrink(6.0), Icon::Refresh, if response.hovered() { INK } else { MUTED });
+                    if response.on_hover_text("Atualizar o diff").clicked() {
+                        self.refresh_live_diff(ui.ctx(), &thread.cwd);
+                    }
+                }
+                if !total.is_zero() {
+                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| stat_text(ui, total.additions, total.deletions, 14.0));
+                    });
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if chip(ui, "Última resposta", !self.t3.diff.live).clicked() {
+                self.t3.diff.live = false;
+            }
+            if chip(ui, "Pasta agora", self.t3.diff.live).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
+                self.t3.diff.live = true;
+            }
+            if self.t3.diff.loading {
+                ui.spinner();
+            }
+        });
+        ui.add_space(4.0);
+        if files.is_empty() {
+            let text = if self.t3.diff.loading {
+                "Lendo as alterações…"
+            } else if !self.t3.diff.note.is_empty() {
+                self.t3.diff.note.as_str()
+            } else if self.t3.diff.live {
+                "Nenhuma alteração na pasta em relação ao último commit."
+            } else {
+                "Esta thread ainda não tem diff. Ele aparece quando o agente edita arquivos numa pasta com git."
+            };
+            ui.add(egui::Label::new(RichText::new(text).size(13.5).color(MUTED)).wrap());
+            return;
+        }
+        let picked = self.t3.diff.picked.clone().filter(|p| files.iter().any(|f| f.path() == p)).unwrap_or_else(|| files[0].path().to_owned());
+        // Árvore de arquivos.
+        let rows = diff::tree(&files);
+        let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
+        egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).show(ui, |ui| {
+            for row in &visible {
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+                let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
+                let selected = !row.is_dir && row.path == picked;
+                if selected {
+                    ui.painter().rect_filled(rect, 8, MINT.gamma_multiply(0.45));
+                } else if hover > 0.0 {
+                    ui.painter().rect_filled(rect, 8, INK.gamma_multiply(0.05 * hover));
+                }
+                let mut x = rect.left() + 8.0 + row.depth as f32 * 14.0;
+                if row.is_dir {
+                    let closed = self.t3.diff.collapsed.contains(&row.path);
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(11.0)), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, MUTED);
+                    x += 16.0;
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::Folder, MUTED);
+                    if response.clicked() {
+                        if closed {
+                            self.t3.diff.collapsed.remove(&row.path);
+                        } else {
+                            self.t3.diff.collapsed.insert(row.path.clone());
+                        }
+                    }
+                } else {
+                    x += 16.0;
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::File, INK);
+                    if response.clicked() {
+                        self.t3.diff.picked = Some(row.path.clone());
+                    }
+                }
+                ui.painter().text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &row.name, if row.is_dir { FontId::monospace(12.0) } else { FontId::monospace(13.0) }, INK);
+                if let Some(stat) = &row.stat {
+                    let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", stat.deletions), FontId::monospace(11.5), DEL_FG);
+                    ui.painter().text(pos2(del.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", stat.additions), FontId::monospace(11.5), ADD_FG);
+                }
+            }
+        });
+        ui.add_space(6.0);
+        // O diff do arquivo escolhido, empilhado (uma coluna), como o padrão do t3code.
+        let Some(file) = files.iter().find(|f| f.path() == picked) else {
+            return;
+        };
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            Frame::new().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    icon(ui.painter(), r, Icon::File, INK);
+                    ui.add(egui::Label::new(bold(file.path(), 14.0, INK)).truncate());
+                });
+            });
+            if file.binary {
+                ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(MUTED));
+            }
+            egui::ScrollArea::both().id_salt(("t3-diff-linhas", &picked)).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                let mono = FontId::monospace(12.5);
+                let mut shown = 0;
+                for hunk in &file.hunks {
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(600.0), 22.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 0, INK.gamma_multiply(0.04));
+                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &hunk.header, FontId::monospace(11.5), MUTED);
+                    for line in &hunk.lines {
+                        shown += 1;
+                        if shown > 3000 {
+                            break;
+                        }
+                        let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), INK);
+                        let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::hover());
+                        let (bg, sign, color) = match line.kind {
+                            LineKind::Add => (ADD_BG, "+", ADD_FG),
+                            LineKind::Del => (DEL_BG, "−", DEL_FG),
+                            LineKind::Context => (Color32::TRANSPARENT, "", MUTED),
+                        };
+                        if bg != Color32::TRANSPARENT {
+                            ui.painter().rect_filled(rect, 0, bg);
+                        }
+                        let number = line.new_no.or(line.old_no).map(|n| n.to_string()).unwrap_or_default();
+                        ui.painter().text(pos2(rect.left() + 46.0, rect.center().y), Align2::RIGHT_CENTER, number, FontId::monospace(11.5), MUTED);
+                        ui.painter().text(pos2(rect.left() + 60.0, rect.center().y), Align2::CENTER_CENTER, sign, mono.clone(), color);
+                        ui.painter().galley(pos2(rect.left() + 76.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+                    }
+                }
+                if shown > 3000 {
+                    ui.label(RichText::new("   Diff longo: mostrando as primeiras 3.000 linhas.").size(12.5).color(MUTED));
+                }
+            });
+        });
+    }
+
+    fn refresh_live_diff(&mut self, ctx: &egui::Context, cwd: &str) {
+        let (sender, receiver) = mpsc::channel();
+        let (path, wake) = (PathBuf::from(cwd), ctx.clone());
+        thread::spawn(move || {
+            let _ = sender.send(crate::sessions::git_diff(&path));
+            wake.request_repaint();
+        });
+        self.t3.diff.rx = Some(receiver);
+        self.t3.diff.loading = true;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Terminal
+    // ------------------------------------------------------------------------------------------------------------
+
+    fn poll_term(&mut self) {
+        let term = &mut self.t3.term;
+        let mut ended = false;
+        if let Some(run) = &term.run {
+            while let Ok(line) = run.lines.try_recv() {
+                match line {
+                    crate::term::Line::Out(text) => term.lines.push((0, text)),
+                    crate::term::Line::Err(text) => term.lines.push((1, text)),
+                    crate::term::Line::Exit(code) => {
+                        match code {
+                            Some(0) => {}
+                            Some(code) => term.lines.push((3, format!("terminou com código {code}"))),
+                            None => term.lines.push((3, "interrompido".into())),
+                        }
+                        ended = true;
+                    }
+                }
+            }
+        }
+        if ended {
+            term.run = None;
+            term.focus = true;
+        }
+        if term.lines.len() > 4000 {
+            let cut = term.lines.len() - 4000;
+            term.lines.drain(..cut);
+        }
+    }
+
+    fn t3_terminal(&mut self, ui: &mut Ui, cwd: &str) {
+        let running = self.t3.term.run.is_some();
+        // Alça no topo: arrastar muda a altura da gaveta.
+        let top = ui.max_rect().top() - 10.0;
+        let handle = Rect::from_min_max(pos2(ui.max_rect().left(), top), pos2(ui.max_rect().right(), top + 8.0));
+        let drag = ui.interact(handle, Id::new("t3-terminal-alca"), Sense::drag());
+        if drag.hovered() || drag.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            ui.painter().rect_filled(Rect::from_center_size(handle.center(), vec2(46.0, 3.0)), 2, PALE.gamma_multiply(0.6));
+        }
+        if drag.dragged() {
+            self.t3.term_height -= drag.drag_delta().y;
+        }
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+            icon(ui.painter(), r, Icon::Terminal, PAPER);
+            ui.label(bold("Terminal", 15.0, PAPER));
+            ui.add(egui::Label::new(RichText::new(cwd).size(12.0).color(SIDE_MUTED)).truncate());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                for (label, id) in [("Fechar", 0), ("Limpar", 1), ("Parar", 2)] {
+                    if id == 2 && !running {
+                        continue;
+                    }
+                    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(12.5, "dm-bold"), PAPER);
+                    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(22.0, 10.0), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 + 0.08 * hover));
+                    ui.painter().rect_stroke(rect, 9, Stroke::new(1.0_f32, PALE.gamma_multiply(0.35)), StrokeKind::Inside);
+                    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, if id == 2 { Color32::from_rgb(255, 170, 150) } else { PAPER });
+                    if response.clicked() {
+                        match id {
+                            0 => self.t3.term_open = false,
+                            1 => self.t3.term.lines.clear(),
+                            _ => {
+                                if let Some(run) = &self.t3.term.run {
+                                    run.kill();
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let input_height = 28.0;
+        egui::ScrollArea::vertical()
+            .id_salt("t3-terminal-saida")
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .max_height((ui.available_height() - input_height - 6.0).max(40.0))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                if self.t3.term.lines.is_empty() {
+                    ui.label(RichText::new("Rode um comando do PowerShell na pasta desta thread. Ex.: git status, npm test, cargo test.").monospace().size(12.5).color(SIDE_MUTED));
+                }
+                for (kind, text) in &self.t3.term.lines {
+                    let color = match kind {
+                        1 => Color32::from_rgb(255, 170, 150),
+                        2 => MINT,
+                        3 => SIDE_MUTED,
+                        _ => PAPER,
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).monospace().size(13.0).color(color)).wrap().selectable(true));
+                }
+            });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("PS >").monospace().size(13.5).color(SIDE_MUTED));
+            ui.visuals_mut().override_text_color = Some(PAPER);
+            ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
+            let edit = ui.add_enabled(
+                !running,
+                egui::TextEdit::singleline(&mut self.t3.term.input)
+                    .frame(false)
+                    .font(FontId::monospace(13.5))
+                    .text_color(MINT)
+                    .hint_text(RichText::new(if running { "rodando…" } else { "comando" }).color(SIDE_MUTED))
+                    .desired_width(f32::INFINITY),
+            );
+            if self.t3.term.focus && !running {
+                edit.request_focus();
+                self.t3.term.focus = false;
+            }
+            if edit.has_focus() {
+                let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+                let term = &mut self.t3.term;
+                if up && term.cursor > 0 {
+                    term.cursor -= 1;
+                    term.input = term.history[term.cursor].clone();
+                } else if down && term.cursor < term.history.len() {
+                    term.cursor += 1;
+                    term.input = term.history.get(term.cursor).cloned().unwrap_or_default();
+                }
+            }
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !self.t3.term.input.trim().is_empty() {
+                let command = self.t3.term.input.trim().to_owned();
+                self.t3.term.input.clear();
+                self.t3.term.lines.push((2, format!("PS > {command}")));
+                self.t3.term.history.push(command.clone());
+                self.t3.term.cursor = self.t3.term.history.len();
+                let wake = ui.ctx().clone();
+                match crate::term::run(&command, std::path::Path::new(cwd), move || wake.request_repaint()) {
+                    Ok(run) => self.t3.term.run = Some(run),
+                    Err(error) => {
+                        self.t3.term.lines.push((1, error.to_string()));
+                        self.t3.term.focus = true;
+                    }
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Paleta de comandos
+    // ------------------------------------------------------------------------------------------------------------
+
+    fn palette_items(&self) -> Vec<(&'static str, String, String, Action)> {
+        let mut items = vec![
+            ("Ações", "Nova thread".to_owned(), "Ctrl+N".to_owned(), Action::NewThread),
+            ("Ações", "Alternar o diff".to_owned(), "Ctrl+D".to_owned(), Action::ToggleDiff),
+            ("Ações", "Alternar o terminal".to_owned(), "Ctrl+J".to_owned(), Action::ToggleTerminal),
+            ("Ações", "Alternar a barra lateral".to_owned(), "Ctrl+B".to_owned(), Action::ToggleSidebar),
+            ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
+            ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
+            ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
+            ("Ações", "Abrir Uso".to_owned(), String::new(), Action::Go(4)),
+        ];
+        for harness in self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()) {
+            items.push(("Nova thread com", harness.label.clone(), "agente de código".into(), Action::Target(Target::Cli { label: harness.label.clone() })));
+        }
+        for agent in &self.agents {
+            items.push(("Nova thread com", agent.name.clone(), format!("agente · {}", agent.cli), Action::Target(Target::Agent { id: agent.id.clone(), name: agent.name.clone(), cli: agent.cli.clone() })));
+        }
+        if let Some(fontes) = &self.fontes {
+            for bot in &fontes.bots {
+                items.push(("Nova thread com", bot.name.clone(), "bot do OpenBot".into(), Action::Target(Target::Bot { id: bot.id.clone(), name: bot.name.clone() })));
+            }
+        }
+        let mut order: Vec<usize> = (0..self.threads.len()).collect();
+        order.sort_by(|a, b| self.threads[*b].updated.cmp(&self.threads[*a].updated));
+        for index in order.into_iter().take(40) {
+            let thread = &self.threads[index];
+            items.push(("Threads", thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
+        }
+        for project in &self.projects {
+            items.push(("Nova thread no projeto", project.title.clone(), String::new(), Action::Project(project.id.clone())));
+        }
+        items
+    }
+
+    fn t3_palette(&mut self, ctx: &egui::Context) {
+        let Some(mut palette) = self.t3.palette.take() else {
+            return;
+        };
+        let all = self.palette_items();
+        let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&palette.query, &item.1).map(|score| (score, i))).collect();
+        if !palette.query.trim().is_empty() {
+            matches.sort_by_key(|m| std::cmp::Reverse(m.0));
+        }
+        matches.truncate(60);
+        palette.index = palette.index.min(matches.len().saturating_sub(1));
+        let (up, down, enter, escape) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::Escape),
+            )
+        });
+        if down && palette.index + 1 < matches.len() {
+            palette.index += 1;
+        }
+        if up && palette.index > 0 {
+            palette.index -= 1;
+        }
+        let mut chosen = if enter { matches.get(palette.index).map(|m| m.1) } else { None };
+        let mut close = escape;
+        let screen = ctx.screen_rect();
+        let backdrop = egui::Area::new(Id::new("t3-paleta-fundo")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter().rect_filled(rect, 0, INK.gamma_multiply(0.35));
+            response.clicked()
+        });
+        let width = 580.0_f32.min(screen.width() - 40.0);
+        egui::Area::new(Id::new("t3-paleta"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + (screen.height() * 0.12).max(70.0)))
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .corner_radius(16)
+                    .shadow(Shadow { offset: [0, 18], blur: 48, spread: 0, color: INK.gamma_multiply(0.35) })
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 20.0);
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                            icon(ui.painter(), r.shrink(2.0), Icon::Search, MUTED);
+                            let edit = ui.add(
+                                egui::TextEdit::singleline(&mut palette.query)
+                                    .frame(false)
+                                    .font(FontId::proportional(16.5))
+                                    .hint_text("Buscar comandos, projetos e threads…")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if palette.focus {
+                                edit.request_focus();
+                                palette.focus = false;
+                            }
+                            if edit.changed() {
+                                palette.index = 0;
+                            }
+                        });
+                        ui.separator();
+                        egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                            if matches.is_empty() {
+                                ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(MUTED));
+                            }
+                            let mut group = "";
+                            for (position, (_, index)) in matches.iter().enumerate() {
+                                let (item_group, label, hint, _) = &all[*index];
+                                if *item_group != group && palette.query.trim().is_empty() {
+                                    group = item_group;
+                                    ui.add_space(4.0);
+                                    ui.label(bold(group, 12.0, MUTED));
+                                }
+                                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+                                let active = position == palette.index;
+                                if active || response.hovered() {
+                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(0.45) } else { INK.gamma_multiply(0.05) });
+                                }
+                                if active && (up || down) {
+                                    ui.scroll_to_rect(rect, None);
+                                }
+                                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), INK);
+                                ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.0), MUTED);
+                                if response.clicked() {
+                                    chosen = Some(*index);
+                                }
+                            }
+                        });
+                        ui.separator();
+                        ui.label(RichText::new("↑ ↓ navegar  ·  Enter escolher  ·  Esc fechar").size(12.0).color(MUTED));
+                    });
+            });
+        if backdrop.inner {
+            close = true;
+        }
+        if let Some(index) = chosen {
+            let action = all[index].3.clone();
+            self.run_action(action);
+            self.t3.focus_composer = true;
+            return;
+        }
+        if close {
+            self.t3.focus_composer = true;
+            return;
+        }
+        self.t3.palette = Some(palette);
+    }
+}
+
+fn passos(n: usize) -> String {
+    if n == 1 { "1 passo".into() } else { format!("{n} passos") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carimbo_vira_milissegundos_para_o_tempo_relativo() {
+        let a = stamp_ms("2026-11-18 09:00:00");
+        let b = stamp_ms("2026-11-18 11:30:00");
+        assert_eq!(b - a, 9_000_000);
+        assert_eq!(relative_time(b, a), "2h");
+        assert_eq!(stamp_ms("2026-03-01 00:00:00") - stamp_ms("2026-02-28 00:00:00"), 86_400_000, "virada de mês");
+        assert_eq!(stamp_ms("1970-01-02 00:00:00"), 86_400_000);
+        assert_eq!(stamp_ms("lixo"), 0);
+        assert_eq!(clock("2026-11-18 09:05:10"), "09:05");
+    }
+
+    #[test]
+    fn busca_da_paleta_casa_palavras_trechos_e_acentos() {
+        assert_eq!(palette_score("", "Nova thread"), Some(0));
+        let whole = palette_score("nova thread", "Nova thread").unwrap();
+        let part = palette_score("nova thr", "Nova thread").unwrap();
+        assert!(whole > part, "o nome inteiro vale mais que um trecho ({whole} > {part})");
+        assert_eq!(palette_score("xyz", "Nova thread"), None);
+        assert_eq!(palette_score("nova xyz", "Nova thread"), None, "toda palavra da busca tem de casar");
+        assert!(palette_score("automacoes", "Abrir Automações").is_some(), "sem acento também acha");
+    }
+
+    #[test]
+    fn rotulos_do_compositor() {
+        assert_eq!(passos(1), "1 passo");
+        assert_eq!(passos(6), "6 passos");
+        assert_eq!(step_icon(StepKind::Command), Icon::Terminal);
+    }
+}

@@ -1,9 +1,23 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod acervo;
+mod agentes;
+mod contas;
 mod desktop;
-mod graph;
+mod ecosystem;
+mod esteiras;
+mod fontes;
+mod harness;
 mod local;
 mod mcp;
+mod motion;
+mod openbot;
+mod pick;
+mod sessions;
+mod t3;
+mod term;
+mod threads;
+mod uso;
 
 fn main() -> local::Result<()> {
     let local = local::Local::load();
@@ -16,6 +30,7 @@ fn main() -> local::Result<()> {
             println!(
                 "{}",
                 serde_json::json!({
+                    "rizoma":env!("CARGO_PKG_VERSION"),
                     "ai_memory":status["version"],
                     "vault":local.vault_status()?,
                     "inventory":local.inventory()?.apps.len()
@@ -33,5 +48,16 @@ fn main() -> local::Result<()> {
             desktop::launch(local, None, "projects").map_err(|error| error.to_string().into())
         }
         _ => desktop::launch(local, None, "").map_err(|error| error.to_string().into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Cada versão do Rizoma precisa de uma entrada no histórico do README.
+    #[test]
+    fn historico_tem_a_versao_atual() {
+        let readme = include_str!("../README.md");
+        let entry = format!("### v{} — ", env!("CARGO_PKG_VERSION"));
+        assert!(readme.contains(&entry), "README sem a entrada {entry}");
     }
 }

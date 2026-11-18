@@ -1,0 +1,669 @@
+//! Início: o harness agêntico da Sett.
+//!
+//! Inspirado no t3code (threads por projeto, uma sessão do provedor por thread, streaming da resposta,
+//! passos, arquivos alterados e diff) e na ideia de times do OpenBot (mandar a tarefa a um bot e acompanhar a
+//! entrega). Os CLIs rodam sem console, pelo motor de `sessions.rs`; os bots recebem a mensagem pela API local
+//! do OpenBot e o Rizoma acompanha a entrega até a resposta.
+
+use super::*;
+use crate::fontes::status_pt;
+use crate::sessions::{self, Access, Event, Provider, Request};
+use crate::t3::markdown::{self as md, Block, Inline};
+use crate::threads::{self, Message, Role};
+
+pub(super) fn provider_of(label: &str) -> Option<Provider> {
+    match label {
+        "Claude Code" => Some(Provider::ClaudeCode),
+        "Codex CLI" => Some(Provider::Codex),
+        "OpenCode CLI" => Some(Provider::OpenCode),
+        "Hermes Agent" => Some(Provider::Hermes),
+        _ => None,
+    }
+}
+
+/// Acompanha uma mensagem enviada a um bot do OpenBot até a resposta, como `openbot-cli run --wait`.
+pub(super) fn follow_bot(local: Local, bot: String, text: String, ctx: egui::Context) -> mpsc::Receiver<Event> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let send = |event: Event| {
+            let _ = sender.send(event);
+            ctx.request_repaint();
+        };
+        let sent = match local.send_to_openbot_with(&bot, &text, false) {
+            Ok(sent) => sent,
+            Err(error) => {
+                send(Event::Error(error.to_string()));
+                send(Event::Done { ok: false, summary: String::new() });
+                return;
+            }
+        };
+        send(Event::Started { session_id: sent.delivery.clone() });
+        let mut last = String::new();
+        let mut warned = false;
+        // Até 45 minutos, de 2,5 em 2,5 s. Se o OpenBot reiniciar, a entrega continua no banco e a leitura volta.
+        for _ in 0..1080 {
+            thread::sleep(Duration::from_millis(2500));
+            let Ok(delivery) = local.openbot_delivery(&sent.agent_id, &sent.delivery) else {
+                continue;
+            };
+            if delivery.status != last {
+                last = delivery.status.clone();
+                send(Event::Tool { name: "OpenBot".into(), detail: status_pt(&delivery.status).into() });
+            }
+            if delivery.ended() {
+                let ok = delivery.status == "completed";
+                if let Some(answer) = delivery.answer {
+                    send(Event::Text(answer));
+                }
+                let summary = delivery.error.unwrap_or_else(|| {
+                    if ok { String::new() } else { format!("A entrega terminou {}.", status_pt(&delivery.status)) }
+                });
+                send(Event::Done { ok, summary });
+                return;
+            }
+            // Uma pergunta ou aprovação do bot trava a entrega até alguém responder no OpenBot.
+            let waiting = local.openbot_pending(&sent.agent_id).unwrap_or(0) > 0;
+            if waiting && !warned {
+                send(Event::Tool {
+                    name: "OpenBot".into(),
+                    detail: "esperando você: responda a pergunta ou a aprovação no OpenBot".into(),
+                });
+            }
+            warned = waiting;
+        }
+        send(Event::Done { ok: false, summary: "Sem resposta em 45 minutos. A tarefa continua no OpenBot.".into() });
+    });
+    receiver
+}
+
+pub(super) fn target_logo(target: &Target) -> crate::ecosystem::Logo {
+    match target {
+        Target::Cli { label } | Target::Agent { cli: label, .. } => crate::ecosystem::harness_logo(label),
+        Target::Bot { .. } => crate::ecosystem::Logo::OpenBot,
+    }
+}
+
+fn text_format(size: f32, strong: bool, italic: bool, strike: bool) -> egui::text::TextFormat {
+    egui::text::TextFormat {
+        font_id: if strong { font(size, "dm-bold") } else { FontId::proportional(size) },
+        color: INK,
+        italics: italic,
+        strikethrough: if strike { Stroke::new(1.0_f32, INK) } else { Stroke::NONE },
+        ..Default::default()
+    }
+}
+
+fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => job.append(text, 0.0, text_format(size, strong, italic, strike)),
+            Inline::Bold(inner) => push_inline(job, inner, size, true, italic, strike),
+            Inline::Italic(inner) => push_inline(job, inner, size, strong, true, strike),
+            Inline::Strike(inner) => push_inline(job, inner, size, strong, italic, true),
+            Inline::Code(code) => job.append(
+                code,
+                0.0,
+                egui::text::TextFormat {
+                    font_id: FontId::monospace(size - 1.5),
+                    color: Color32::from_rgb(20, 110, 98),
+                    background: Color32::from_rgb(232, 242, 238),
+                    ..Default::default()
+                },
+            ),
+            Inline::Link { text, .. } => job.append(
+                text,
+                0.0,
+                egui::text::TextFormat {
+                    font_id: FontId::proportional(size),
+                    color: Color32::from_rgb(30, 110, 130),
+                    underline: Stroke::new(1.0_f32, Color32::from_rgb(30, 110, 130)),
+                    ..Default::default()
+                },
+            ),
+            Inline::LineBreak => job.append("\n", 0.0, text_format(size, strong, italic, strike)),
+        }
+    }
+}
+
+/// Uma linha de texto com negrito, itálico, riscado, código e links já formatados.
+fn inline_job(inlines: &[Inline], size: f32, strong: bool) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    push_inline(&mut job, inlines, size, strong, false, false);
+    job
+}
+
+fn inline_label(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool) {
+    let mut job = inline_job(inlines, size, strong);
+    job.wrap.max_width = ui.available_width();
+    ui.add(egui::Label::new(job).selectable(true).wrap());
+}
+
+/// O Markdown das respostas, no desenho do t3code: títulos, parágrafos, listas aninhadas e de tarefas, blocos de
+/// código com a linguagem e o botão de copiar, citações, tabelas e régua. A leitura do texto é de
+/// `crate::t3::markdown`, que aceita Markdown pela metade enquanto a resposta chega.
+pub(super) fn markdown(ui: &mut Ui, text: &str) {
+    blocks_ui(ui, &md::parse(text));
+}
+
+fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
+    for block in blocks {
+        match block {
+            Block::Heading { level, text } => {
+                ui.add_space(6.0);
+                let size = match level {
+                    1 => 20.0,
+                    2 => 18.0,
+                    3 => 16.5,
+                    _ => 15.0,
+                };
+                inline_label(ui, text, size, true);
+            }
+            Block::Paragraph(text) => inline_label(ui, text, 15.0, false),
+            Block::List { ordered, start, items } => {
+                for (index, item) in items.iter().enumerate() {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let (rect, _) = ui.allocate_exact_size(vec2(24.0, 21.0), Sense::hover());
+                        match item.checked {
+                            Some(done) => {
+                                let mark = Rect::from_center_size(rect.center(), Vec2::splat(13.0));
+                                ui.painter().rect_stroke(mark, 3, Stroke::new(1.2_f32, MUTED), StrokeKind::Inside);
+                                if done {
+                                    super::icones::icon(ui.painter(), mark.shrink(1.5), super::icones::Icon::Check, TEAL);
+                                }
+                            }
+                            None if *ordered => {
+                                ui.painter().text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}.", *start + index as u64), FontId::proportional(14.5), MUTED);
+                            }
+                            None => {
+                                ui.painter().circle_filled(rect.center() - vec2(2.0, 0.0), 2.4, INK);
+                            }
+                        }
+                        ui.vertical(|ui| {
+                            ui.set_width(ui.available_width());
+                            blocks_ui(ui, &item.blocks);
+                        });
+                    });
+                }
+            }
+            Block::CodeBlock { lang, code, .. } => {
+                Frame::new().fill(Color32::from_rgb(236, 240, 236)).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(11.5).color(MUTED));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.small_button("Copiar").clicked() {
+                                ui.ctx().copy_text(code.clone());
+                            }
+                        });
+                    });
+                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
+                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(13.0).color(INK)).selectable(true).extend());
+                    });
+                });
+            }
+            Block::Quote(inner) => {
+                let response = Frame::new()
+                    .inner_margin(Margin { left: 14, right: 0, top: 0, bottom: 0 })
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        blocks_ui(ui, inner);
+                    })
+                    .response;
+                let bar = Rect::from_min_max(response.rect.left_top(), pos2(response.rect.left() + 3.0, response.rect.bottom()));
+                ui.painter().rect_filled(bar, 2, MUTED.gamma_multiply(0.45));
+            }
+            Block::Table { header, rows, .. } => {
+                egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
+                    egui::Grid::new(ui.next_auto_id()).striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
+                        for cell in header {
+                            ui.label(inline_job(cell, 14.0, true));
+                        }
+                        ui.end_row();
+                        for row in rows {
+                            for cell in row {
+                                ui.label(inline_job(cell, 14.0, false));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
+            }
+            Block::Rule => {
+                ui.separator();
+            }
+        }
+        ui.add_space(4.0);
+    }
+}
+
+impl Desktop {
+    pub(super) fn save_threads(&mut self) {
+        let Some(local) = &self.local else {
+            return;
+        };
+        if let Err(error) = threads::save(&local.data_path("harness-threads.json"), &self.threads) {
+            self.notice(format!("Não gravei as threads: {error}"), true);
+        }
+    }
+
+    pub(super) fn save_agents(&mut self) {
+        let Some(local) = &self.local else {
+            return;
+        };
+        if let Err(error) = crate::agentes::save(&local.data_path("agentes.json"), &self.agents) {
+            self.notice(format!("Não gravei os agentes: {error}"), true);
+        }
+    }
+
+    fn work_mode(&self) -> String {
+        match self.t3.mode.as_str() {
+            "talk" | "plan" | "create" => self.t3.mode.clone(),
+            _ => {
+                if self.t3.plan {
+                    "plan".into()
+                } else {
+                    "talk".into()
+                }
+            }
+        }
+    }
+
+    fn thread_index(&self, id: &str) -> Option<usize> {
+        self.threads.iter().position(|t| t.id == id)
+    }
+
+    /// Lê os eventos de cada conversa em andamento e atualiza a última mensagem da thread.
+    pub(super) fn poll_runs(&mut self, ctx: &egui::Context, now: f64) {
+        let mut finished = Vec::new();
+        let mut changed = false;
+        let ids: Vec<String> = self.runs.keys().cloned().collect();
+        for id in ids {
+            let Some(index) = self.thread_index(&id) else {
+                self.runs.remove(&id);
+                continue;
+            };
+            let events: Vec<Event> = {
+                let Some(run) = self.runs.get(&id) else { continue };
+                let receiver = match &run.session {
+                    Some(session) => &session.events,
+                    None => &run.events,
+                };
+                let mut list = Vec::new();
+                loop {
+                    match receiver.try_recv() {
+                        Ok(event) => list.push(event),
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            list.push(Event::Done { ok: false, summary: "A sessão terminou sem resposta.".into() });
+                            break;
+                        }
+                    }
+                }
+                list
+            };
+            if events.is_empty() {
+                continue;
+            }
+            changed = true;
+            let started = self.runs.get(&id).map(|r| r.started).unwrap_or(now);
+            let account = self.threads[index].account.clone();
+            let mut rate: Vec<(String, f64, i64)> = Vec::new();
+            let thread = &mut self.threads[index];
+            let is_bot = matches!(thread.target, Target::Bot { .. });
+            for event in events {
+                let Some(message) = thread.messages.last_mut().filter(|m| m.role == Role::Agent) else {
+                    break;
+                };
+                match event {
+                    Event::Started { session_id } => {
+                        if !is_bot && !session_id.is_empty() {
+                            thread.session = Some(session_id);
+                        }
+                    }
+                    Event::Text(text) => message.text.push_str(&text),
+                    Event::Tool { name, detail } => {
+                        let line = if detail.is_empty() { name } else { format!("{name} · {detail}") };
+                        message.tools.push(line);
+                    }
+                    Event::FileChange { path } => {
+                        if !message.files.contains(&path) {
+                            message.files.push(path);
+                        }
+                    }
+                    Event::Usage { input_tokens, output_tokens, cost_usd } => {
+                        let mut usage = format!(
+                            "{} de entrada · {} de saída",
+                            fontes::human_tokens(input_tokens),
+                            fontes::human_tokens(output_tokens)
+                        );
+                        if let Some(cost) = cost_usd {
+                            usage.push_str(&format!(" · {}", fontes::money(cost)));
+                        }
+                        message.usage = usage;
+                    }
+                    Event::Done { ok, summary } => {
+                        if message.ok != Some(false) {
+                            message.ok = Some(ok);
+                        }
+                        message.secs = (now - started).max(0.0) as f32;
+                        if !summary.trim().is_empty() && (message.text.trim().is_empty() || !ok) {
+                            if !message.text.is_empty() {
+                                message.text.push_str("\n\n");
+                            }
+                            message.text.push_str(summary.trim());
+                        }
+                        finished.push(id.clone());
+                    }
+                    Event::Error(error) => {
+                        message.ok = Some(false);
+                        if !message.text.is_empty() {
+                            message.text.push_str("\n\n");
+                        }
+                        message.text.push_str(&format!("Erro: {error}"));
+                    }
+                    Event::Thinking(text) => message.thinking.push_str(&text),
+                    Event::Todo(list) => message.todos = list,
+                    Event::Context { model, used } => {
+                        message.context_used = used;
+                        if !model.is_empty() {
+                            message.model = model;
+                        }
+                    }
+                    Event::Models(list) => {
+                        // A janela de contexto do modelo que respondeu (o `modelUsage` do fim do turno).
+                        if let Some(main) = list.iter().find(|m| m.model == message.model).or_else(|| list.iter().max_by(|a, b| a.cost_usd.total_cmp(&b.cost_usd))) {
+                            message.context_window = main.context_window;
+                            if message.model.is_empty() {
+                                message.model = main.model.clone();
+                            }
+                        }
+                        message.models = list;
+                    }
+                    Event::RateLimit { window, pct, resets_at } => rate.push((window, pct, resets_at)),
+                }
+            }
+            thread.updated = crate::local::now_stamp();
+            for (window, pct, resets_at) in rate {
+                self.apply_rate_limit(&account, &window, pct, resets_at, now);
+            }
+        }
+        for id in finished {
+            self.runs.remove(&id);
+            if let Some(index) = self.thread_index(&id) {
+                let thread = &mut self.threads[index];
+                if thread.edit && !matches!(thread.target, Target::Bot { .. })
+                    && let Some(diff) = sessions::git_diff(std::path::Path::new(&thread.cwd))
+                    && let Some(message) = thread.messages.last_mut()
+                {
+                    let total = crate::t3::diff::total(&crate::t3::diff::parse_unified(&diff));
+                    message.diff = diff;
+                    thread.adds = total.additions;
+                    thread.dels = total.deletions;
+                }
+                if self.current.as_deref() != Some(id.as_str()) {
+                    self.notice(format!("“{}” terminou.", self.threads[index].title), false);
+                }
+            }
+            self.sent_at = Some(now);
+            // A fila do t3code: a próxima mensagem sai quando o turno termina.
+            self.drain_queue(ctx, &id);
+        }
+        if changed {
+            self.save_threads();
+            ctx.request_repaint();
+        }
+        if !self.runs.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    /// Envia o compositor: para a thread aberta ou para uma thread nova. `/comando` roda aqui; com a thread
+    /// trabalhando, a mensagem vai para a fila (como o `queue` do t3code) e sai quando o turno terminar.
+    pub(super) fn send(&mut self, ctx: &egui::Context) {
+        let request = self.composer.trim().to_owned();
+        if request.is_empty() && self.contexts.is_empty() {
+            return;
+        }
+        if let Some((name, arg)) = crate::t3::composer::parse_command(&request)
+            && self.run_command(ctx, &name, &arg)
+        {
+            self.composer.clear();
+            return;
+        }
+        let request = if request.is_empty() { "Leia o contexto anexado.".to_owned() } else { request };
+        let index = match self.current.clone().and_then(|id| self.thread_index(&id)) {
+            Some(index) => index,
+            None => {
+                let Some(target) = self.target.clone() else {
+                    self.notice("Escolha para quem vai o pedido.", true);
+                    return;
+                };
+                let stamp = crate::local::now_stamp();
+                let id = format!("t{}-{}", stamp.replace([' ', ':', '-'], ""), self.threads.len());
+                let mode = self.work_mode();
+                self.threads.push(Thread {
+                    id: id.clone(),
+                    title: threads::title_from(&request),
+                    project: self.project.clone(),
+                    target,
+                    cwd: self.cwd.clone(),
+                    edit: self.access != "read",
+                    access: self.access.clone(),
+                    mode: mode.clone(),
+                    session: None,
+                    created: stamp.clone(),
+                    updated: stamp,
+                    messages: Vec::new(),
+                    adds: 0,
+                    dels: 0,
+                    effort: self.t3.effort.clone(),
+                    plan: mode == "plan",
+                    model: self.t3.model.clone(),
+                    account: String::new(),
+                    notice_next: String::new(),
+                });
+                self.current = Some(id);
+                self.threads.len() - 1
+            }
+        };
+        let contexts = std::mem::take(&mut self.contexts);
+        let images = std::mem::take(&mut self.ag.images);
+        self.composer.clear();
+        if self.threads[index].running() || self.runs.contains_key(&self.threads[index].id) {
+            let id = self.threads[index].id.clone();
+            self.ag.queue.entry(id).or_default().push(super::agentico::Queued { text: request, contexts, images });
+            self.notice("Na fila: sai quando o turno atual terminar.", false);
+            return;
+        }
+        self.dispatch_turn(ctx, index, request, contexts, images);
+    }
+
+    /// Manda um pedido para a thread `index`: grava a mensagem, tira o ponto de restauração (com edição e git) e
+    /// começa a sessão do CLI ou a entrega ao bot.
+    pub(super) fn dispatch_turn(&mut self, ctx: &egui::Context, index: usize, request: String, contexts: Vec<Context>, images: Vec<String>) {
+        let mentions = crate::t3::composer::mentions(&request);
+        let mut prompt = threads::prompt_with(&request, &contexts, &mentions, &self.threads[index].project);
+        let notice = std::mem::take(&mut self.threads[index].notice_next);
+        if !notice.is_empty() {
+            prompt = format!("{notice}\n\n{prompt}");
+        }
+        let stamp = crate::local::now_stamp();
+        let mut shown = request.clone();
+        for context in &contexts {
+            shown.push_str(&format!("\n\n[Contexto: {} — {}]", context.title, context.source));
+        }
+        for image in &images {
+            shown.push_str(&format!("\n\n[Imagem: {image}]"));
+        }
+        let is_current = self.current.as_deref() == Some(self.threads[index].id.as_str());
+        let screen = threads::TurnSettings { access: self.access.clone(), mode: self.work_mode(), effort: self.t3.effort.clone(), model: self.t3.model.clone() };
+        let settings = threads::turn_settings(is_current, screen, &self.threads[index]);
+        // Troca de modelo no meio da thread: um divisor na linha do tempo, como o `modelSwitch` do t3code.
+        let previous = self.threads[index].messages.iter().rev().find(|m| m.role == Role::Agent && !m.model.is_empty()).map(|m| m.model.clone());
+        if !settings.model.is_empty()
+            && let Some(previous) = previous
+            && !previous.eq_ignore_ascii_case(&settings.model)
+            && crate::t3::models::versioned_label(&previous, "") != crate::t3::models::versioned_label(&settings.model, "")
+        {
+            let label = crate::t3::models::versioned_label(&settings.model, "");
+            self.threads[index].messages.push(Message { role: Role::Note, text: format!("Modelo trocado para {label}"), at: stamp.clone(), ok: Some(true), ..Default::default() });
+        }
+        if matches!(&self.threads[index].target, Target::Cli { label } | Target::Agent { cli: label, .. } if label == "Claude Code") && self.threads[index].account.is_empty() {
+            self.threads[index].account = self.ag.account.clone();
+        }
+        settings.apply(&mut self.threads[index]);
+        self.threads[index].messages.push(Message { role: Role::User, text: shown, at: stamp.clone(), ok: Some(true), ..Default::default() });
+        self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, ..Default::default() });
+        self.threads[index].updated = stamp;
+        // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code).
+        let editing = !matches!(self.threads[index].target, Target::Bot { .. }) && self.threads[index].access_kind() != "read" && self.threads[index].work_mode() != "plan";
+        if editing {
+            let turn = self.threads[index].messages.len();
+            let reference = crate::t3::checkpoint::ref_name(&self.threads[index].id, turn);
+            if let Ok(Some(point)) = crate::t3::checkpoint::capture(std::path::Path::new(&self.threads[index].cwd), &reference)
+                && let Some(message) = self.threads[index].messages.last_mut()
+            {
+                message.checkpoint = point;
+            }
+        }
+        let now = ctx.input(|i| i.time);
+        let thread = self.threads[index].clone();
+        let launch = match &thread.target {
+            Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), true)),
+            Target::Cli { label } => Ok((label.clone(), String::new(), prompt, thread.model.clone(), thread.effort.clone(), false)),
+            Target::Agent { id, .. } => match self.agents.iter().find(|agent| &agent.id == id) {
+                Some(agent) => Ok((
+                    agent.cli.clone(),
+                    String::new(),
+                    crate::agentes::with_instructions(&agent.instructions, &prompt),
+                    if thread.model.is_empty() { agent.model.clone() } else { thread.model.clone() },
+                    if thread.effort.is_empty() { agent.effort.clone() } else { thread.effort.clone() },
+                    false,
+                )),
+                None => Err("Este agente do Rizoma não está mais salvo.".into()),
+            },
+        };
+        let result: Result<Run> = match launch {
+            Err(error) => Err(error),
+            Ok((_, id, prompt, _, _, true)) => match self.local.clone() {
+                Some(local) => Ok(Run {
+                    events: follow_bot(local, id, prompt, ctx.clone()),
+                    session: None,
+                    started: now,
+                }),
+                None => Err("Rizoma indisponível.".into()),
+            },
+            Ok((label, _, prompt, model, effort, false)) => {
+                let found = self.harnesses.iter().find(|h| h.label == label).cloned();
+                match (found, provider_of(&label)) {
+                    (Some(Harness { delivery: harness::Delivery::Cli { exe, .. }, .. }), Some(provider)) => {
+                        let wake = ctx.clone();
+                        let mut request = Request::new(provider, exe, prompt, PathBuf::from(&thread.cwd));
+                        request.resume = thread.session.clone();
+                        request.access = match thread.access_kind() {
+                            "full" => Access::Full,
+                            "edit" => Access::EditFiles,
+                            _ => Access::ReadOnly,
+                        };
+                        request.isolated = self.isolated;
+                        request.plan = thread.work_mode() == "plan";
+                        request.create = thread.work_mode() == "create";
+                        request.effort = (!effort.is_empty()).then_some(effort);
+                        request.images = images.iter().map(PathBuf::from).collect();
+                        if provider == Provider::ClaudeCode {
+                            request.extra_env = self.account_env(&thread);
+                        }
+                        if !model.is_empty() {
+                            request.model_provider = self
+                                .t3
+                                .catalog(&label)
+                                .and_then(|c| c.models.iter().find(|m| m.id == model).and_then(|m| m.model_provider.clone()));
+                            request.model = Some(model);
+                        }
+                        sessions::spawn(request, move || wake.request_repaint()).map(|session| {
+                            let (_, idle) = mpsc::channel();
+                            Run { events: idle, session: Some(session), started: now }
+                        })
+                    }
+                    _ => Err(format!("{label} não está instalado neste computador.").into()),
+                }
+            }
+        };
+        match result {
+            Ok(run) => {
+                self.runs.insert(thread.id.clone(), run);
+            }
+            Err(error) => {
+                if let Some(message) = self.threads[index].messages.last_mut() {
+                    message.ok = Some(false);
+                    message.text = format!("Não consegui começar: {error}");
+                }
+            }
+        }
+        self.save_threads();
+    }
+}
+
+/// Nome do plano do Codex como a OpenAI mostra.
+pub(super) fn plan_name(plan: &str) -> String {
+    match plan {
+        "" => "sem dado".into(),
+        "plus" => "Plus".into(),
+        "pro" => "Pro".into(),
+        "team" => "Team".into(),
+        "business" => "Business".into(),
+        "enterprise" => "Enterprise".into(),
+        "free" => "Free".into(),
+        other => other.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bug visto na primeira conversa real: a resposta mostrava `**`, crases e asteriscos em vez de negrito,
+    /// código e itálico.
+    #[test]
+    fn markdown_da_resposta_vira_negrito_codigo_e_italico() {
+        let blocks = md::parse("- **Início virou um harness** com `cargo test` e *Ferramentas e modelos*");
+        let Block::List { items, .. } = &blocks[0] else { panic!("lista") };
+        let Block::Paragraph(inlines) = &items[0].blocks[0] else { panic!("parágrafo") };
+        let job = inline_job(inlines, 15.0, false);
+        assert_eq!(job.text, "Início virou um harness com cargo test e Ferramentas e modelos");
+        assert!(job.sections.iter().any(|s| s.format.italics), "o trecho entre asteriscos fica em itálico");
+        assert!(job.sections.iter().any(|s| s.format.font_id == font(15.0, "dm-bold")), "negrito");
+        assert!(job.sections.iter().any(|s| s.format.font_id == FontId::monospace(13.5)), "código");
+    }
+
+    /// Bug visto na captura: a resposta em Markdown não quebrava linha e passava da largura da conversa.
+    #[test]
+    fn markdown_quebra_dentro_da_largura() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut used = 0.0;
+        let text = "- **Início virou um harness agêntico** (inspirado no t3code e no OpenBot). Agora tem threads por projeto e conversa com Claude Code, Codex, OpenCode, Hermes ou bots do OpenBot, com resposta ao vivo e diff.\n\nTexto comum também longo o bastante para precisar quebrar em mais de uma linha dentro da conversa.";
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.allocate_ui(vec2(320.0, 2000.0), |ui| {
+                    ui.set_width(320.0);
+                    markdown(ui, text);
+                    used = ui.min_rect().width();
+                });
+            });
+        });
+        assert!(used > 100.0 && used <= 321.0, "largura usada {used}");
+    }
+
+    #[test]
+    fn so_os_clis_com_motor_de_sessao_viram_destino() {
+        assert!(provider_of("Claude Code").is_some());
+        assert!(provider_of("Codex CLI").is_some());
+        assert!(provider_of("OpenCode CLI").is_some());
+        assert!(provider_of("Hermes Agent").is_some());
+        assert!(provider_of("Grok Bot").is_none(), "app sem entrada externa");
+        assert_eq!(plan_name("plus"), "Plus");
+        assert_eq!(plan_name(""), "sem dado");
+    }
+}

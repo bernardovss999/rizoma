@@ -1,9 +1,34 @@
-use crate::local::{Hit, Inventory, Local, Note, Result};
+//! As telas do Rizoma Desktop. Este arquivo tem a janela, a navegação, os dados vivos e os componentes
+//! visuais comuns; cada página grande fica num submódulo de `desktop/`.
+
+mod memoria;
+mod esteiras_view;
+mod icones;
+mod inicio;
+mod mapa;
+mod paineis;
+mod t3;
+mod agentico;
+
+use crate::acervo::{Doc, Filter, Group};
+use crate::ecosystem::{self, Ecosystem, Logos, Pick};
+use crate::fontes::{self, Fontes};
+use crate::harness::{self, Harness};
+use crate::local::{Hit, Inventory, Local, Note, Project, Result, slugify};
+use crate::motion::{self, Motion, ease_out_back, ease_out_cubic, mix, progress};
+use crate::threads::{Context, Target, Thread};
 use eframe::egui::{
-    self, Align, Align2, Color32, ColorImage, FontData, FontDefinitions, FontFamily, FontId, Frame,
-    Layout, Margin, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2,
+    self, Align, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame,
+    Layout, Margin, Rect, RichText, Sense, Shadow, Stroke, StrokeKind, Ui, Vec2,
+    pos2, vec2,
 };
-use std::{sync::mpsc, thread};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 const NAVY: Color32 = Color32::from_rgb(4, 44, 62);
 const INK: Color32 = Color32::from_rgb(7, 28, 45);
@@ -13,24 +38,28 @@ const CARD: Color32 = Color32::from_rgb(255, 252, 246);
 const LINE: Color32 = Color32::from_rgb(204, 208, 199);
 const MUTED: Color32 = Color32::from_rgb(68, 94, 100);
 const PALE: Color32 = Color32::from_rgb(195, 225, 224);
+const TEAL: Color32 = Color32::from_rgb(38, 170, 152);
+const MINT_LIGHT: Color32 = Color32::from_rgb(158, 250, 236);
+/// Separador “de → para” das esteiras, num caractere que as fontes do app têm.
+const ARROW: &str = "  ›  ";
+const CORAL: Color32 = Color32::from_rgb(214, 92, 70);
+const AMBER: Color32 = Color32::from_rgb(214, 160, 40);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
-    Vault,
     Graph,
     Memory,
-    Pass,
+    Auto,
     Apps,
 }
 
-const NAV: [(Page, &str); 6] = [
+const NAV: [(Page, &str); 5] = [
     (Page::Home, "Início"),
-    (Page::Vault, "Acervo"),
-    (Page::Graph, "Grafo"),
-    (Page::Memory, "AI Memory"),
-    (Page::Pass, "Passagens"),
-    (Page::Apps, "IAs locais"),
+    (Page::Memory, "Memória"),
+    (Page::Graph, "Modelos"),
+    (Page::Auto, "Automações"),
+    (Page::Apps, "Uso"),
 ];
 
 #[derive(Clone)]
@@ -59,23 +88,6 @@ struct Selected {
     note: Note,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Destination {
-    Claude,
-    Grok,
-    OpenBot,
-}
-
-impl Destination {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::Grok => "Grok Bot",
-            Self::OpenBot => "OpenBot",
-        }
-    }
-}
-
 #[derive(Default)]
 struct Draft {
     memory: bool,
@@ -87,27 +99,110 @@ struct Draft {
 
 enum Outcome {
     Status(bool, Option<String>, Option<Selected>),
-    Search(Source, Vec<Hit>),
+    Search(Vec<(Source, Hit)>),
     Read(Selected),
     Saved(String),
+    ProjectCreated(Project),
+}
+
+/// Formulário de “Novo projeto”.
+#[derive(Default)]
+struct ProjectDraft {
+    title: String,
+    id: String,
+    /// O identificador foi editado à mão e não acompanha mais o nome.
+    id_touched: bool,
+    origins: Vec<String>,
+    description: String,
+}
+
+/// Uma conversa em andamento: a sessão de um CLI ou o acompanhamento de uma entrega a um bot.
+struct Run {
+    events: mpsc::Receiver<crate::sessions::Event>,
+    session: Option<crate::sessions::Session>,
+    started: f64,
 }
 
 struct Desktop {
     local: Option<Local>,
     inventory: Inventory,
     page: Page,
-    hero: Option<TextureHandle>,
     query: String,
-    memory_query: String,
     project: String,
-    projects: Vec<ProjectEntry>,
-    graph: crate::graph::Graph,
-    hits: Option<(Source, Vec<Hit>)>,
+    projects: Vec<Project>,
+    new_project: Option<ProjectDraft>,
+    eco: Option<Ecosystem>,
+    eco_at: f64,
+    eco_pick: Option<Pick>,
+    logos: Logos,
+    hits: Option<Vec<(Source, Hit)>>,
+    /// Onde a busca da Memória procura: 0 tudo, 1 só Obsidian, 2 só AI Memory.
+    mem_scope: u8,
     selected: Option<Selected>,
-    passagem: Option<Selected>,
-    destination: Destination,
-    bot: usize,
-    objective: String,
+    harnesses: Vec<Harness>,
+    // Dados vivos.
+    fontes: Option<Fontes>,
+    fontes_rx: Option<mpsc::Receiver<Result<Fontes>>>,
+    fontes_wanted: bool,
+    fontes_last: f64,
+    fontes_error: String,
+    /// Uso do ChatGPT / Codex lido direto da conta (`uso.rs`), que vale mais que o do último turno em disco.
+    codex_live: Option<fontes::Codex>,
+    codex_rx: Option<mpsc::Receiver<std::result::Result<fontes::Codex, String>>>,
+    codex_at: f64,
+    codex_note: String,
+    usage_force: bool,
+    live_rx: Option<mpsc::Receiver<Vec<PathBuf>>>,
+    live_note: String,
+    live_at: f64,
+    // Acervo.
+    acervo: Option<Vec<Doc>>,
+    acervo_rx: Option<mpsc::Receiver<Result<Vec<Doc>>>>,
+    acervo_wanted: bool,
+    acervo_error: String,
+    acervo_filter: Filter,
+    acervo_group: Group,
+    acervo_show: usize,
+    // Harness do Início.
+    threads: Vec<Thread>,
+    /// Agentes criados no Rizoma (`agentes.json`), separados dos bots do OpenBot.
+    agents: Vec<crate::agentes::Agent>,
+    current: Option<String>,
+    composer: String,
+    /// O que vai com a próxima mensagem: notas, arquivos (o envelope do t3code).
+    contexts: Vec<Context>,
+    /// Contas do Claude, uso ao vivo, fila, menus e janelas do Início (`agentico.rs`).
+    ag: agentico::Agentic,
+    target: Option<Target>,
+    edit: bool,
+    /// `read`, `edit` ou `full`.
+    access: String,
+    cwd: String,
+    runs: HashMap<String, Run>,
+    /// O estado da interface do Início (barra lateral, diff, terminal, paleta).
+    t3: t3::T3State,
+    sent_at: Option<f64>,
+    auto_filter: u8,
+    // Edição das esteiras.
+    editor: Option<esteiras_view::Editor>,
+    linker: Option<esteiras_view::Linker>,
+    confirm: Option<esteiras_view::Confirm>,
+    changes: Vec<esteiras_view::Change>,
+    creator: Option<esteiras_view::Creator>,
+    /// O bot escolhido no mapa de esteiras e o que está sendo editado nele.
+    map_pick: Option<String>,
+    bot_cfg: Option<mapa::BotCfg>,
+    // Movimento e estado geral.
+    motion_on: bool,
+    shown_page: Page,
+    page_at: f64,
+    nav_from: f32,
+    nav_pos: f32,
+    hits_at: f64,
+    feedback_at: f64,
+    feedback_fresh: bool,
+    phase: f32,
+    last_frame: f64,
     draft: Option<Draft>,
     saving: bool,
     feedback: String,
@@ -115,31 +210,37 @@ struct Desktop {
     vault_ready: bool,
     engine_version: Option<String>,
     pending: Option<mpsc::Receiver<Result<Outcome>>>,
+    /// `RIZOMA_SESSOES_ISOLADAS=1`: as sessões dos CLIs não carregam hooks, MCP nem instruções globais.
+    isolated: bool,
     #[cfg(feature = "preview")]
     screenshot: Option<(std::path::PathBuf, bool)>,
-}
-
-#[derive(serde::Deserialize)]
-struct ProjectEntry {
-    id: String,
-    title: String,
-    origins: Vec<String>,
+    #[cfg(feature = "preview")]
+    preview_send: Option<(String, String)>,
 }
 
 pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> eframe::Result {
+    #[cfg(feature = "preview")]
+    let height: f32 = std::env::var("RIZOMA_PREVIEW_HEIGHT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(850.0);
+    #[cfg(not(feature = "preview"))]
+    let height = 850.0;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 850.0])
-            .with_min_inner_size([820.0, 620.0]),
+            .with_title(format!("Rizoma v{}", env!("CARGO_PKG_VERSION")))
+            .with_inner_size([1280.0, height])
+            .with_min_inner_size([860.0, 620.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
+    let start = start.to_owned();
     eframe::run_native(
         "Rizoma",
         options,
         Box::new(move |cc| {
             let mut app = Desktop::new(cc, local, pass_note);
-            match start {
+            match start.as_str() {
                 "graph" => app.page = Page::Graph,
                 "projects" => app.page = Page::Memory,
                 _ => {}
@@ -149,38 +250,33 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
     )
 }
 
+/// Space Grotesk nos títulos e DM Sans no texto, com as famílias `space`, `dm` e `dm-bold`.
+fn install_fonts(context: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    for (name, bytes) in [
+        ("space", include_bytes!("../assets/space-grotesk-700.ttf").as_slice()),
+        ("dm", include_bytes!("../assets/dm-sans-400.ttf").as_slice()),
+        ("dm-bold", include_bytes!("../assets/dm-sans-700.ttf").as_slice()),
+    ] {
+        fonts.font_data.insert(name.into(), FontData::from_static(bytes).into());
+        let mut fallback = fonts.families[&FontFamily::Proportional].clone();
+        fallback.insert(0, name.into());
+        fonts.families.insert(FontFamily::Name(name.into()), fallback);
+    }
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
+        family.insert(0, "dm".into());
+    }
+    context.set_fonts(fonts);
+}
+
+fn env_path(name: &str) -> PathBuf {
+    std::env::var_os(name).map(PathBuf::from).unwrap_or_default()
+}
+
 impl Desktop {
-    fn new(
-        cc: &eframe::CreationContext<'_>,
-        local: Result<Local>,
-        pass_note: Option<String>,
-    ) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, local: Result<Local>, pass_note: Option<String>) -> Self {
         let context = &cc.egui_ctx;
-        let mut fonts = FontDefinitions::default();
-        for (name, bytes) in [
-            (
-                "space",
-                include_bytes!("../assets/space-grotesk-700.ttf").as_slice(),
-            ),
-            ("dm", include_bytes!("../assets/dm-sans-400.ttf").as_slice()),
-            (
-                "dm-bold",
-                include_bytes!("../assets/dm-sans-700.ttf").as_slice(),
-            ),
-        ] {
-            fonts
-                .font_data
-                .insert(name.into(), FontData::from_static(bytes).into());
-            let mut fallback = fonts.families[&FontFamily::Proportional].clone();
-            fallback.insert(0, name.into());
-            fonts
-                .families
-                .insert(FontFamily::Name(name.into()), fallback);
-        }
-        if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-            family.insert(0, "dm".into());
-        }
-        context.set_fonts(fonts);
+        install_fonts(context);
         let mut visuals = egui::Visuals::light();
         visuals.panel_fill = PAPER;
         visuals.override_text_color = Some(INK);
@@ -192,60 +288,97 @@ impl Desktop {
         style.spacing.interact_size.y = 33.0;
         style.spacing.item_spacing = vec2(11.0, 9.0);
         style.spacing.button_padding = vec2(14.0, 7.0);
-        style
-            .text_styles
-            .insert(egui::TextStyle::Body, FontId::proportional(16.0));
+        style.text_styles.insert(egui::TextStyle::Body, FontId::proportional(16.0));
+        // Painéis, menus e recolhíveis do egui no ritmo do t3code (`duration-200`); sem animação, na hora.
+        style.animation_time = if std::env::var_os("RIZOMA_SEM_ANIMACAO").is_some() { 0.0 } else { 0.2 };
         context.set_style(style);
-        let hero = image::load_from_memory(include_bytes!("../assets/hero.png"))
-            .ok()
-            .map(|i| {
-                let rgba = i.into_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                context.load_texture(
-                    "Paisagem Rizoma",
-                    ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
-                    Default::default(),
-                )
-            });
-        let feedback = local
-            .as_ref()
-            .err()
-            .map(ToString::to_string)
-            .unwrap_or_default();
+        let feedback = local.as_ref().err().map(ToString::to_string).unwrap_or_default();
         let failed = local.is_err();
         let local = local.ok();
-        let inventory = local
+        let inventory = local.as_ref().and_then(|l| l.inventory().ok()).unwrap_or_default();
+        let projects = local.as_ref().map(Local::projects).unwrap_or_default();
+        let logos = ecosystem::load_logos(context);
+        let harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+        let threads = local
             .as_ref()
-            .and_then(|l| l.inventory().ok())
+            .map(|l| crate::threads::load(&l.data_path("harness-threads.json")))
             .unwrap_or_default();
-        let projects = local
+        let agents = local
             .as_ref()
-            .and_then(|local| {
-                let file = std::fs::File::open(local.data_path("projects.json")).ok()?;
-                serde_json::from_reader(file).ok()
-            })
+            .map(|l| crate::agentes::load(&l.data_path("agentes.json")))
             .unwrap_or_default();
-        let default_bot = inventory
-            .bots
+        let cwd = local.as_ref().map(|l| l.vault().display().to_string()).unwrap_or_default();
+        let target = harnesses
             .iter()
-            .position(|bot| bot.name == "Sett")
-            .unwrap_or(0);
+            .find(|h| inicio::provider_of(&h.label).is_some())
+            .map(|h| Target::Cli { label: h.label.clone() });
         let mut app = Self {
             local,
             inventory,
             page: Page::Home,
-            hero,
             query: String::new(),
-            memory_query: String::new(),
             project: "rizoma".into(),
             projects,
-            graph: Default::default(),
+            new_project: None,
+            eco: None,
+            eco_at: 0.0,
+            eco_pick: None,
+            logos,
             hits: None,
+            mem_scope: 0,
             selected: None,
-            passagem: None,
-            destination: Destination::OpenBot,
-            bot: default_bot,
-            objective: String::new(),
+            harnesses,
+            fontes: None,
+            fontes_rx: None,
+            fontes_wanted: true,
+            fontes_last: -100.0,
+            fontes_error: String::new(),
+            codex_live: None,
+            codex_rx: None,
+            codex_at: -1000.0,
+            codex_note: String::new(),
+            usage_force: false,
+            live_rx: None,
+            live_note: String::new(),
+            live_at: 0.0,
+            acervo: None,
+            acervo_rx: None,
+            acervo_wanted: true,
+            acervo_error: String::new(),
+            acervo_filter: Filter { only_notes: true, ..Default::default() },
+            acervo_group: Group::Folder,
+            acervo_show: 40,
+            threads,
+            agents,
+            current: None,
+            composer: String::new(),
+            contexts: Vec::new(),
+            ag: Default::default(),
+            target,
+            edit: false,
+            access: "read".into(),
+            cwd,
+            runs: HashMap::new(),
+            t3: Default::default(),
+            sent_at: None,
+            auto_filter: 0,
+            editor: None,
+            linker: None,
+            confirm: None,
+            changes: Vec::new(),
+            creator: None,
+            map_pick: None,
+            bot_cfg: None,
+            motion_on: std::env::var_os("RIZOMA_SEM_ANIMACAO").is_none(),
+            shown_page: Page::Home,
+            page_at: 0.0,
+            nav_from: 0.0,
+            nav_pos: 0.0,
+            hits_at: 0.0,
+            feedback_at: 0.0,
+            feedback_fresh: true,
+            phase: 0.0,
+            last_frame: 0.0,
             draft: None,
             feedback,
             failed,
@@ -253,33 +386,17 @@ impl Desktop {
             engine_version: None,
             pending: None,
             saving: false,
+            isolated: std::env::var_os("RIZOMA_SESSOES_ISOLADAS").is_some(),
             #[cfg(feature = "preview")]
             screenshot: std::env::var_os("RIZOMA_PREVIEW").map(|path| (path.into(), false)),
+            #[cfg(feature = "preview")]
+            preview_send: std::env::var("RIZOMA_PREVIEW_SEND")
+                .ok()
+                .map(|text| (text, std::env::var("RIZOMA_PREVIEW_CWD").unwrap_or_default())),
         };
+        app.start_watch(context);
         #[cfg(feature = "preview")]
-        if std::env::var_os("RIZOMA_PREVIEW_PASS").is_some() {
-            app.page = Page::Pass;
-            app.destination = Destination::OpenBot;
-            app.bot = app
-                .inventory
-                .bots
-                .iter()
-                .position(|bot| bot.name == "Sett Conteúdo")
-                .unwrap_or(0);
-            app.objective = "Revise as decisões e proponha o próximo passo.".into();
-            app.passagem = Some(Selected {
-                source: Source::Vault,
-                note: Note {
-                    path: "03-projetos/rizoma/decisoes.md".into(),
-                    title: "Decisões do projeto".into(),
-                    start: 12,
-                    text: "O piloto vai testar a retomada de um projeto em uma sessão nova.\n\nCada passagem deve trazer o objetivo, a última decisão, os resultados verificados e o próximo passo.\n\nO responsável confere a fonte original antes de atualizar o estado do projeto.".into(),
-                },
-            });
-        }
-        if pass_note.is_some() {
-            app.page = Page::Pass;
-        }
+        app.preview_setup();
         app.start(context, move |local| {
             let vault = local.vault_status().is_ok();
             let selected = pass_note
@@ -290,17 +407,9 @@ impl Desktop {
                         .lines()
                         .find_map(|line| line.trim().strip_prefix("# "))
                         .filter(|title| !title.is_empty())
-                        .unwrap_or_else(|| {
-                            path.rsplit('/')
-                                .next()
-                                .unwrap_or(&path)
-                                .trim_end_matches(".md")
-                        })
+                        .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md"))
                         .to_owned();
-                    Ok(Selected {
-                        source: Source::Vault,
-                        note,
-                    })
+                    Ok(Selected { source: Source::Vault, note })
                 })
                 .transpose()?;
             let version = local
@@ -312,11 +421,240 @@ impl Desktop {
         app
     }
 
-    fn start(
-        &mut self,
-        ctx: &egui::Context,
-        work: impl FnOnce(Local) -> Result<Outcome> + Send + 'static,
-    ) -> bool {
+    /// Cenas fixas para as capturas de tela da documentação (`--features preview`).
+    #[cfg(feature = "preview")]
+    fn preview_setup(&mut self) {
+        let var = |name: &str| std::env::var(name).ok();
+        match var("RIZOMA_PREVIEW_PAGE").as_deref() {
+            Some("inicio") => self.page = Page::Home,
+            Some("acervo") | Some("memoria") => self.page = Page::Memory,
+            Some("grafo") | Some("modelos") => self.page = Page::Graph,
+            Some("automacoes") => self.page = Page::Auto,
+            Some("ias") | Some("uso") => self.page = Page::Apps,
+            _ => {}
+        }
+        if let Some(label) = var("RIZOMA_PREVIEW_PICK") {
+            self.eco_pick = Some(Pick::Harness(label));
+        }
+        if let Some(id) = var("RIZOMA_PREVIEW_THREAD") {
+            self.open_thread(&id);
+        }
+        if let Some(flags) = var("RIZOMA_PREVIEW_T3") {
+            self.t3.diff_open = flags.contains("diff");
+            self.t3.term_open = flags.contains("term");
+            if flags.contains("paleta") {
+                self.t3.open_palette();
+            }
+            self.ag.pending_open = if flags.contains("uso") {
+                Some(agentico::Overlay::Uso)
+            } else if flags.contains("auto") {
+                Some(agentico::Overlay::Automacao)
+            } else if flags.contains("anexo") {
+                Some(agentico::Overlay::Anexo)
+            } else {
+                None
+            };
+        }
+        if let Some(text) = var("RIZOMA_PREVIEW_COMPOSER") {
+            self.ag.pending_text = Some(text);
+        }
+        if let Some(model) = var("RIZOMA_PREVIEW_MODEL") {
+            self.t3.model = model;
+        }
+        if let Some(access) = var("RIZOMA_PREVIEW_ACCESS") {
+            self.access = access;
+        }
+    }
+
+    /// Uma thread confere a cada 1,5 s os arquivos de configuração, os bancos e as pastas de instalação.
+    /// Quando algo muda, a tela se atualiza na hora, mesmo com a janela em segundo plano.
+    fn start_watch(&mut self, ctx: &egui::Context) {
+        let (home, local, roaming) = (env_path("USERPROFILE"), env_path("LOCALAPPDATA"), env_path("APPDATA"));
+        let mut paths = fontes::watched_paths(&home, &local, &roaming);
+        if let Some(index) = Local::acervo_index() {
+            paths.push(index.with_extension("sqlite-wal"));
+            paths.push(index);
+        }
+        let (sender, receiver) = mpsc::channel();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let mut watch = fontes::Watch::new(paths);
+            loop {
+                thread::sleep(Duration::from_millis(1500));
+                let changed = watch.changed();
+                if !changed.is_empty() {
+                    if sender.send(changed).is_err() {
+                        break;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        });
+        self.live_rx = Some(receiver);
+    }
+
+    fn poll_live(&mut self, ctx: &egui::Context, now: f64) {
+        let mut changed = Vec::new();
+        if let Some(receiver) = &self.live_rx {
+            while let Ok(list) = receiver.try_recv() {
+                changed.extend(list);
+            }
+        }
+        if !changed.is_empty() {
+            let mut names = Vec::new();
+            let mut install = false;
+            for path in &changed {
+                let text = path.to_string_lossy().replace('\\', "/");
+                if text.contains("Rizoma/knowledge") {
+                    self.acervo_wanted = true;
+                    names.push("índice do vault".to_owned());
+                    continue;
+                }
+                if text.contains("/Programs") || text.contains("Codex/bin") || text.contains("hermes/bin") || text.ends_with("claude.exe") {
+                    install = true;
+                }
+                self.fontes_wanted = true;
+                names.push(describe_path(&text));
+            }
+            if install {
+                self.harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+            }
+            names.dedup();
+            self.live_note = format!("{} mudou", names.join(", "));
+            self.live_at = now;
+        }
+        // Sem mudança, uma releitura por minuto mantém relógios e próximos horários em dia.
+        if now - self.fontes_last > 60.0 {
+            self.fontes_wanted = true;
+        }
+        if self.fontes_wanted && self.fontes_rx.is_none() && now - self.fontes_last > 2.0
+            && let Some(local) = self.local.clone()
+        {
+            self.fontes_wanted = false;
+            self.fontes_last = now;
+            let (sender, receiver) = mpsc::channel();
+            let ctx = ctx.clone();
+            thread::spawn(move || {
+                let _ = sender.send(local.fontes());
+                ctx.request_repaint();
+            });
+            self.fontes_rx = Some(receiver);
+        }
+        if let Some(receiver) = &self.fontes_rx
+            && let Ok(answer) = receiver.try_recv()
+        {
+            self.fontes_rx = None;
+            match answer {
+                Ok(mut fontes) => {
+                    if let Some(live) = &self.codex_live {
+                        fontes.subs.codex = Some(live.clone());
+                    }
+                    self.fontes = Some(fontes);
+                    self.fontes_error.clear();
+                    let first = self.eco.is_none();
+                    self.eco = Some(self.build_eco());
+                    if first {
+                        self.eco_at = now;
+                    }
+                }
+                Err(error) => self.fontes_error = format!("Não li as fontes agora: {error}"),
+            }
+        }
+        // Uso do ChatGPT / Codex direto da conta: ao pedir, e a cada dois minutos enquanto uma tela que o mostra
+        // está aberta. Não abre conversa nem gasta cota.
+        if let Some(receiver) = &self.codex_rx
+            && let Ok(answer) = receiver.try_recv()
+        {
+            self.codex_rx = None;
+            match answer {
+                Ok(codex) => {
+                    self.codex_note.clear();
+                    if let Some(fontes) = &mut self.fontes {
+                        fontes.subs.codex = Some(codex.clone());
+                    }
+                    self.codex_live = Some(codex);
+                }
+                Err(error) => self.codex_note = error,
+            }
+        }
+        let shows_usage = matches!(self.page, Page::Apps | Page::Home | Page::Graph);
+        if (self.usage_force || (shows_usage && now - self.codex_at > 120.0))
+            && self.codex_rx.is_none()
+            && let Some(Harness { delivery: harness::Delivery::Cli { exe, .. }, .. }) = self.harnesses.iter().find(|h| h.label == "Codex CLI").cloned()
+        {
+            self.usage_force = false;
+            self.codex_at = now;
+            let (sender, receiver) = mpsc::channel();
+            let ctx = ctx.clone();
+            thread::spawn(move || {
+                let _ = sender.send(crate::uso::codex_rate_limits(&exe).map_err(|error| error.to_string()));
+                ctx.request_repaint();
+            });
+            self.codex_rx = Some(receiver);
+        }
+        if self.acervo_wanted && self.acervo_rx.is_none()
+            && let Some(local) = self.local.clone()
+        {
+            self.acervo_wanted = false;
+            let (sender, receiver) = mpsc::channel();
+            let ctx = ctx.clone();
+            thread::spawn(move || {
+                let _ = sender.send(local.acervo());
+                ctx.request_repaint();
+            });
+            self.acervo_rx = Some(receiver);
+        }
+        if let Some(receiver) = &self.acervo_rx
+            && let Ok(answer) = receiver.try_recv()
+        {
+            self.acervo_rx = None;
+            match answer {
+                Ok(docs) => {
+                    self.acervo = Some(docs);
+                    self.acervo_error.clear();
+                }
+                Err(error) => self.acervo_error = format!("Não li o índice do vault: {error}"),
+            }
+        }
+    }
+
+    /// O grafo de ferramentas a partir dos dados vivos e do modelo fixado em cada CLI.
+    fn build_eco(&self) -> Ecosystem {
+        let bots: Vec<ecosystem::Bot> = match &self.fontes {
+            Some(fontes) if !fontes.bots.is_empty() => fontes
+                .bots
+                .iter()
+                .map(|bot| ecosystem::Bot {
+                    name: bot.name.clone(),
+                    provider: bot.provider.clone(),
+                    model: bot.model.clone(),
+                    effort: bot.effort.clone(),
+                })
+                .collect(),
+            _ => self
+                .inventory
+                .bots
+                .iter()
+                .map(|bot| ecosystem::Bot {
+                    name: bot.name.clone(),
+                    provider: String::new(),
+                    model: bot.model.clone(),
+                    effort: String::new(),
+                })
+                .collect(),
+        };
+        let cli = ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA"));
+        let mut eco = ecosystem::build(&self.harnesses, &bots, &cli);
+        if self.fontes.as_ref().is_none_or(|f| f.bots.is_empty()) {
+            eco.warning = Some(format!(
+                "Não li os bots do OpenBot agora. Eles vêm do inventário de {}.",
+                self.inventory.checked
+            ));
+        }
+        eco
+    }
+
+    fn start(&mut self, ctx: &egui::Context, work: impl FnOnce(Local) -> Result<Outcome> + Send + 'static) -> bool {
         if self.pending.is_some() {
             self.notice("Aguarde a operação em andamento.", false);
             return false;
@@ -335,39 +673,73 @@ impl Desktop {
         true
     }
 
-    fn poll(&mut self) {
+    fn poll(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|input| input.time);
         let Some(receiver) = &self.pending else {
             return;
         };
         let answer = match receiver.try_recv() {
             Ok(answer) => answer,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err("A operação local foi interrompida.".into())
-            }
+            Err(mpsc::TryRecvError::Disconnected) => Err("A operação local foi interrompida.".into()),
         };
         self.pending = None;
         match answer {
             Ok(Outcome::Status(vault, version, selected)) => {
                 self.vault_ready = vault;
                 self.engine_version = version;
-                if selected.is_some() {
-                    self.passagem = selected;
+                if let Some(selected) = selected {
+                    self.take_note(selected);
                 }
             }
-            Ok(Outcome::Search(source, hits)) => {
-                self.hits = Some((source, hits));
+            Ok(Outcome::Search(hits)) => {
+                self.hits = Some(hits);
+                self.hits_at = now;
                 self.selected = None;
                 self.notice("", false);
             }
             Ok(Outcome::Read(note)) => {
-                self.selected = Some(note);
-                self.notice("", false);
+                if self.t3.clip {
+                    self.t3.clip = false;
+                    self.take_note(note);
+                } else {
+                    self.selected = Some(note);
+                    self.notice("", false);
+                }
             }
             Ok(Outcome::Saved(text)) => {
                 self.saving = false;
                 self.draft = None;
                 self.notice(text, false);
+            }
+            Ok(Outcome::ProjectCreated(project)) => {
+                self.saving = false;
+                self.new_project = None;
+                self.projects = self.local.as_ref().map(Local::projects).unwrap_or_default();
+                self.project = project.id.clone();
+                self.hits = None;
+                self.selected = None;
+                self.notice(
+                    format!(
+                        "Projeto {} criado. A ficha está em AI Memory / local/{}/notes/projeto.md.",
+                        project.title, project.id
+                    ),
+                    false,
+                );
+                if self.page == Page::Memory {
+                    self.read(
+                        ctx,
+                        Source::Memory(project.id),
+                        Hit {
+                            title: project.title,
+                            path: "notes/projeto.md".into(),
+                            kind: String::new(),
+                            start: None,
+                            end: None,
+                            text: String::new(),
+                        },
+                    );
+                }
             }
             Err(error) => {
                 self.saving = false;
@@ -379,23 +751,54 @@ impl Desktop {
     fn notice(&mut self, text: impl Into<String>, failed: bool) {
         self.feedback = text.into();
         self.failed = failed;
+        self.feedback_fresh = true;
     }
 
-    fn search(&mut self, ctx: &egui::Context, source: Source, query: String) {
+    /// Leva uma nota do Acervo ou do AI Memory para o compositor do Início.
+    fn take_note(&mut self, selected: Selected) {
+        if let Source::Memory(project) = &selected.source {
+            self.project = project.clone();
+        }
+        self.push_context(Context {
+            title: selected.note.title.clone(),
+            source: selected.source.link(&selected.note),
+            text: selected.note.text.clone(),
+        });
+        self.page = Page::Home;
+        self.notice(format!("“{}” está no compositor do Início como contexto.", selected.note.title), false);
+    }
+
+    /// Busca nas duas memórias de uma vez: o texto das notas do Obsidian e o projeto escolhido do AI Memory.
+    /// Se uma das duas falhar, a outra ainda responde.
+    fn search(&mut self, ctx: &egui::Context, query: String) {
+        self.search_scoped(ctx, query, self.mem_scope);
+    }
+
+    /// Busca no Obsidian, no AI Memory ou nos dois, sem mudar o filtro da página Memória.
+    fn search_scoped(&mut self, ctx: &egui::Context, query: String, scope: u8) {
         if query.trim().is_empty() {
             return;
         }
-        self.page = if matches!(source, Source::Vault) {
-            Page::Vault
-        } else {
-            Page::Memory
-        };
+        let (scope, project) = (scope, self.project.clone());
         self.start(ctx, move |local| {
-            let hits = match &source {
-                Source::Vault => local.vault_search(&query)?,
-                Source::Memory(project) => local.memory_search(project, &query)?,
-            };
-            Ok(Outcome::Search(source, hits))
+            let mut hits = Vec::new();
+            let mut errors = Vec::new();
+            if scope != 2 {
+                match local.vault_search(&query) {
+                    Ok(list) => hits.extend(list.into_iter().map(|h| (Source::Vault, h))),
+                    Err(error) => errors.push(format!("Obsidian: {error}")),
+                }
+            }
+            if scope != 1 {
+                match local.memory_search(&project, &query) {
+                    Ok(list) => hits.extend(list.into_iter().map(|h| (Source::Memory(project.clone()), h))),
+                    Err(error) => errors.push(format!("AI Memory: {error}")),
+                }
+            }
+            if hits.is_empty() && !errors.is_empty() {
+                return Err(errors.join(" · ").into());
+            }
+            Ok(Outcome::Search(merge_hits(hits)))
         });
     }
 
@@ -412,229 +815,53 @@ impl Desktop {
         });
     }
 
-    fn default_panel(&mut self, ctx: &egui::Context) {
-        self.page = Page::Vault;
+    fn read_vault_path(&mut self, ctx: &egui::Context, path: String) {
+        let title = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_owned();
         self.read(
             ctx,
             Source::Vault,
-            Hit {
-                title: "Rizoma · Projeto principal".into(),
-                path: "03-projetos/ativos/rizoma.md".into(),
-                kind: String::new(),
-                start: None,
-                end: None,
-                text: String::new(),
-            },
+            Hit { title, path, kind: String::new(), start: None, end: None, text: String::new() },
         );
     }
 
     fn header(&mut self, ui: &mut Ui) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 66.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
         let painter = ui.painter();
-        painter.line_segment(
-            [
-                pos2(rect.left() + 26.0, rect.bottom()),
-                pos2(rect.right() - 26.0, rect.bottom()),
-            ],
-            Stroke::new(1.0_f32, PALE.gamma_multiply(0.45)),
-        );
-        painter.text(
-            pos2(rect.left() + 35.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            "rizoma",
-            font(34.0, "space"),
-            PAPER,
-        );
-        let word_width = painter
-            .layout_no_wrap("rizoma".into(), font(34.0, "space"), PAPER)
-            .size()
-            .x;
-        painter.circle_filled(
-            pos2(rect.left() + 39.0 + word_width, rect.center().y + 11.0),
-            4.0,
-            MINT,
-        );
-        let width = if rect.width() < 960.0 { 456.0 } else { 522.0 };
-        let navigation = Rect::from_center_size(rect.center(), vec2(width, 41.0));
-        painter.rect_stroke(
-            navigation,
-            22,
-            Stroke::new(1.0_f32, PALE),
-            StrokeKind::Inside,
-        );
+        painter.text(pos2(rect.left() + 30.0, rect.center().y - 1.0), Align2::LEFT_CENTER, "rizoma", font(35.0, "space"), INK);
+        let word_width = painter.layout_no_wrap("rizoma".into(), font(35.0, "space"), INK).size().x;
+        let m = motion::get(ui.ctx());
+        let dot = pos2(rect.left() + 36.0 + word_width, rect.center().y + 11.0);
+        if m.ambient {
+            let ring = (m.phase * 0.55).fract();
+            painter.circle_stroke(dot, 4.5 + 9.0 * ring, Stroke::new(1.5_f32, TEAL.gamma_multiply(0.55 * (1.0 - ring))));
+        }
+        let pulse = if m.ambient { 0.7 * (m.phase * 2.4).sin() } else { 0.0 };
+        painter.circle_filled(dot, 4.5 + pulse, MINT);
+        // Abas em pílulas: a escolhida em menta, as outras com contorno.
+        let wide = rect.width() >= 1040.0;
+        let text_font = font(if wide { 15.5 } else { 14.0 }, "dm-bold");
+        let widths: Vec<f32> = NAV.iter().map(|(_, label)| painter.layout_no_wrap((*label).to_owned(), text_font.clone(), INK).size().x + if wide { 46.0 } else { 30.0 }).collect();
+        let gap = if wide { 12.0 } else { 8.0 };
+        let total: f32 = widths.iter().sum::<f32>() + gap * (NAV.len() as f32 - 1.0);
+        let mut x = (rect.center().x - total / 2.0).max(rect.left() + 60.0 + word_width);
+        let mut clicked = None;
         for (index, (page, label)) in NAV.into_iter().enumerate() {
-            let section = (width - 8.0) / NAV.len() as f32;
-            let nav = Rect::from_min_size(
-                navigation.min + vec2(4.0 + index as f32 * section, 4.0),
-                vec2(section, 33.0),
-            );
-            let response = ui.interact(nav, ui.id().with(("nav", index)), Sense::click());
-            let selected = self.page == page;
-            if selected || response.hovered() {
-                ui.painter().rect_filled(
-                    nav,
-                    19,
-                    if selected {
-                        PAPER
-                    } else {
-                        Color32::from_rgb(21, 69, 84)
-                    },
-                );
-            }
-            ui.painter().text(
-                nav.center(),
-                Align2::CENTER_CENTER,
-                label,
-                font(15.0, "dm-bold"),
-                if selected { INK } else { PAPER },
-            );
+            let pill = Rect::from_min_size(pos2(x, rect.center().y - 20.0), vec2(widths[index], 40.0));
+            x += widths[index] + gap;
+            let response = ui.interact(pill, ui.id().with(("nav", index)), Sense::click());
+            let on = motion::toggle(ui.ctx(), ui.id().with(("nav-on", index)), self.page == page, 0.22);
+            let hover = motion::toggle(ui.ctx(), ui.id().with(("nav-hover", index)), response.hovered() && self.page != page, 0.14);
+            ui.painter().rect_filled(pill, 20, mix(mix(PAPER, Color32::WHITE, hover), MINT, on));
+            ui.painter().rect_stroke(pill, 20, Stroke::new(1.0_f32, mix(mix(LINE, TEAL, hover), MINT, on)), StrokeKind::Inside);
+            ui.painter().text(pill.center(), Align2::CENTER_CENTER, label, text_font.clone(), INK);
             if response.clicked() {
-                self.page = page;
+                clicked = Some(page);
             }
         }
-        let button = Rect::from_center_size(
-            pos2(rect.right() - 91.0, rect.center().y),
-            vec2(128.0, 38.0),
-        );
-        if painted_button(ui, button, "+  Nova nota", MINT, INK).clicked() {
-            self.draft = Some(Draft::default());
+        self.nav_pos = NAV.iter().position(|(page, _)| *page == self.page).unwrap_or(0) as f32;
+        if let Some(page) = clicked {
+            self.page = page;
         }
-    }
-
-    fn home(&mut self, ui: &mut Ui) {
-        let width = ui.available_width();
-        let scale = (width / 1280.0).clamp(0.72, 1.15);
-        Frame::new().fill(NAVY).show(ui, |ui| {
-            ui.set_min_width(width);
-            ui.vertical_centered(|ui| {
-                ui.add_space(14.0 * scale);
-                let (title, _) = ui.allocate_exact_size(vec2(width, 144.0 * scale), Sense::hover());
-                for (text, y, color) in
-                    [("O que vamos", 34.0, PAPER), ("lembrar hoje?", 101.0, MINT)]
-                {
-                    ui.painter().text(
-                        pos2(title.center().x, title.top() + y * scale),
-                        Align2::CENTER_CENTER,
-                        text,
-                        font(76.0 * scale, "space"),
-                        color,
-                    );
-                }
-                ui.label(
-                    RichText::new("Notas, projetos e memórias dos seus agentes.")
-                        .size(19.0 * scale)
-                        .color(PAPER),
-                );
-                ui.add_space(12.0 * scale);
-                let (rect, _) = ui.allocate_exact_size(
-                    vec2((width * 0.52).clamp(400.0, 690.0), 54.0),
-                    Sense::hover(),
-                );
-                ui.painter()
-                    .rect_filled(rect.translate(vec2(4.0, 5.0)), 17, INK);
-                ui.painter().rect_filled(rect, 17, PAPER);
-                let entry =
-                    Rect::from_min_max(rect.min + vec2(19.0, 10.0), rect.max - vec2(66.0, 9.0));
-                let edit = ui.put(
-                    entry,
-                    egui::TextEdit::singleline(&mut self.query)
-                        .frame(false)
-                        .hint_text("Busque uma nota, um projeto ou uma decisão…")
-                        .font(FontId::proportional(18.0)),
-                );
-                let arrow = Rect::from_center_size(
-                    pos2(rect.right() - 27.0, rect.center().y),
-                    Vec2::splat(43.0),
-                );
-                if painted_button(ui, arrow, "↑", MINT, INK).clicked()
-                    || edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
-                {
-                    self.search(ui.ctx(), Source::Vault, self.query.clone());
-                }
-                let (links, _) = ui.allocate_exact_size(vec2(320.0, 32.0), Sense::hover());
-                let dashboard = Rect::from_min_size(links.min, vec2(132.0, 32.0));
-                let memories = Rect::from_min_size(links.min + vec2(136.0, 0.0), vec2(184.0, 32.0));
-                if ui
-                    .put(
-                        dashboard,
-                        egui::Button::new(bold("Abrir projeto  ↗", 14.0, PAPER)).frame(false),
-                    )
-                    .clicked()
-                {
-                    self.default_panel(ui.ctx());
-                }
-                if ui
-                    .put(
-                        memories,
-                        egui::Button::new(bold("Consultar memórias  ↗", 14.0, PAPER)).frame(false),
-                    )
-                    .clicked()
-                {
-                    self.page = Page::Memory;
-                }
-            });
-            if let Some(hero) = &self.hero {
-                let (rect, _) = ui.allocate_exact_size(vec2(width, width * 0.183), Sense::hover());
-                ui.painter().image(
-                    hero.id(),
-                    rect,
-                    Rect::from_min_max(pos2(0.0, 0.38), pos2(1.0, 0.999)),
-                    Color32::WHITE,
-                );
-            }
-        });
-        Frame::new()
-            .fill(PAPER)
-            .inner_margin(Margin::symmetric(38, 10))
-            .show(ui, |ui| {
-                ui.label(display("Seu espaço de trabalho", 36.0, INK));
-                ui.add_space(9.0);
-                ui.columns(3, |columns| {
-                    for (index, (page, title, description)) in [
-                        (
-                            Page::Vault,
-                            "Acervo do Obsidian",
-                            "Encontre notas, projetos e decisões.",
-                        ),
-                        (
-                            Page::Memory,
-                            "AI Memory",
-                            "Recupere contexto de trabalho por projeto.",
-                        ),
-                        (
-                            Page::Pass,
-                            "Passagens para o OpenBot",
-                            "Leve uma nota e o projeto para o bot certo.",
-                        ),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        card(&mut columns[index], |ui| {
-                            ui.set_min_height(78.0);
-                            ui.horizontal(|ui| {
-                                pictogram(ui, index, 46.0);
-                                ui.vertical(|ui| {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(bold(
-                                                format!("{title}  ↗"),
-                                                19.0,
-                                                INK,
-                                            ))
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.page = page;
-                                    }
-                                    ui.label(RichText::new(description).size(14.0).color(MUTED));
-                                });
-                            });
-                        });
-                    }
-                });
-            });
     }
 
     fn project_picker(&mut self, ui: &mut Ui) {
@@ -645,161 +872,27 @@ impl Desktop {
             .map(|p| p.title.as_str())
             .unwrap_or(&self.project)
             .to_owned();
-        egui::ComboBox::from_id_salt("project-list")
-            .selected_text(selected)
-            .width(225.0)
-            .show_ui(ui, |ui| {
-                for entry in &self.projects {
-                    let label = format!("{} · {}", entry.title, entry.origins.join(" / "));
-                    ui.selectable_value(&mut self.project, entry.id.clone(), label);
-                }
-            });
-    }
-
-    fn library(&mut self, ui: &mut Ui, memory: bool) {
-        let (title, accent, subtitle) = if memory {
-            (
-                "AI Memory",
-                "Contexto de trabalho",
-                "Busque memórias ou guarde uma descoberta no projeto certo.",
-            )
-        } else {
-            (
-                "Acervo do",
-                "Obsidian",
-                "Encontre uma nota e abra a fonte ou leve um trecho para outro agente.",
-            )
-        };
-        masthead(ui, title, accent, subtitle, if memory { 1 } else { 0 });
-        content(ui, |ui| {
-            if memory {
-                let before = self.project.clone();
-                ui.horizontal_wrapped(|ui| {
-                    self.project_picker(ui);
-                    if primary(ui, "Abrir ficha do projeto").clicked() {
-                        self.read(
-                            ui.ctx(),
-                            Source::Memory(self.project.clone()),
-                            Hit {
-                                title: "Ficha do projeto".into(),
-                                path: "notes/projeto.md".into(),
-                                kind: String::new(),
-                                start: None,
-                                end: None,
-                                text: String::new(),
-                            },
-                        );
-                    }
-                });
-                if before != self.project {
-                    self.hits = None;
-                    self.selected = None;
-                }
+        egui::ComboBox::from_id_salt("project-list").selected_text(selected).width(225.0).show_ui(ui, |ui| {
+            for entry in &self.projects {
+                let label = format!("{} · {}", entry.title, entry.origins.join(" / "));
+                ui.selectable_value(&mut self.project, entry.id.clone(), label);
             }
-            ui.horizontal(|ui| {
-                let query = if memory {
-                    &mut self.memory_query
-                } else {
-                    &mut self.query
-                };
-                let edit = ui.add(
-                    egui::TextEdit::singleline(query)
-                        .hint_text("Buscar por palavras…")
-                        .desired_width((ui.available_width() - 240.0).max(160.0)),
-                );
-                let enter =
-                    edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if primary(ui, "Buscar").clicked() || enter {
-                    let text = query.clone();
-                    let source = if memory {
-                        Source::Memory(self.project.clone())
-                    } else {
-                        Source::Vault
-                    };
-                    self.search(ui.ctx(), source, text);
-                }
-                if memory && secondary(ui, "+  Guardar memória").clicked() {
-                    self.draft = Some(Draft {
-                        memory: true,
-                        ..Default::default()
-                    });
-                }
-            });
-            ui.add_space(13.0);
-            let hits = self
-                .hits
-                .as_ref()
-                .filter(|(source, _)| matches!(source, Source::Memory(_)) == memory)
-                .map(|(source, hits)| (source.clone(), hits.clone()));
-            let picked = self
-                .selected
-                .clone()
-                .filter(|selected| matches!(selected.source, Source::Memory(_)) == memory);
-            ui.columns(2, |columns| {
-                columns[0].label(display("Resultados", 24.0, INK));
-                if let Some((source, hits)) = hits {
-                    if hits.is_empty() {
-                        columns[0].label(RichText::new("Nenhuma nota encontrada.").color(MUTED));
-                    }
-                    for hit in hits {
-                        card(&mut columns[0], |ui| {
-                            if ui
-                                .add(egui::Button::new(bold(&hit.title, 17.0, INK)).frame(false))
-                                .clicked()
-                            {
-                                self.read(ui.ctx(), source.clone(), hit.clone());
-                            }
-                            ui.label(RichText::new(&hit.path).size(12.5).color(MUTED));
-                            if let (Some(start), Some(end)) = (hit.start, hit.end) {
-                                ui.label(
-                                    RichText::new(format!("{}  ·  linhas {start}–{end}", hit.kind))
-                                        .size(12.0)
-                                        .color(MUTED),
-                                );
-                            }
-                        });
-                        columns[0].add_space(5.0);
-                    }
-                } else {
-                    columns[0].label(RichText::new("Digite uma busca para começar.").color(MUTED));
-                }
-                columns[1].label(display("Prévia", 24.0, INK));
-                if let Some(selected) = picked {
-                    self.preview(&mut columns[1], selected);
-                } else {
-                    columns[1].label(
-                        RichText::new("Escolha um resultado para ler o conteúdo.").color(MUTED),
-                    );
-                }
-            });
         });
     }
 
     fn preview(&mut self, ui: &mut Ui, selected: Selected) {
         card(ui, |ui| {
             ui.label(bold(&selected.note.title, 20.0, INK));
-            ui.label(
-                RichText::new(selected.source.link(&selected.note))
-                    .size(13.0)
-                    .color(MUTED),
-            );
+            ui.label(RichText::new(selected.source.link(&selected.note)).size(13.0).color(MUTED));
             ui.separator();
-            egui::ScrollArea::vertical()
-                .id_salt(("preview", &selected.note.path))
-                .max_height(385.0)
-                .show(ui, |ui| {
-                    ui.label(RichText::new(&selected.note.text).size(15.0));
-                });
+            egui::ScrollArea::vertical().id_salt(("preview", &selected.note.path)).max_height(385.0).show(ui, |ui| {
+                ui.label(RichText::new(&selected.note.text).size(15.0));
+            });
         });
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            if primary(ui, "Levar nota  ↗").clicked() {
-                if let Source::Memory(project) = &selected.source {
-                    self.project = project.clone();
-                }
-                self.passagem = Some(selected.clone());
-                self.page = Page::Pass;
-                self.objective.clear();
+            if primary(ui, "Levar para o Início  ↗").clicked() {
+                self.take_note(selected.clone());
             }
             match selected.source {
                 Source::Vault => {
@@ -829,188 +922,130 @@ impl Desktop {
         });
     }
 
-    fn passage(&mut self, ui: &mut Ui) {
-        masthead(
-            ui,
-            "Levar uma nota",
-            "para um agente",
-            "Escolha o destino e confira o trecho que será levado.",
-            0,
-        );
+    fn graph_page(&mut self, ui: &mut Ui) {
+        masthead(ui, "Modelos", "e ferramentas", "Clique numa ferramenta ou num modelo: conta, uso e os bots ligados a ele.", 2);
         content(ui, |ui| {
-            let Some(selected) = self.passagem.clone() else {
-                ui.label(display("Nota de origem", 27.0, INK));
-                ui.label("Abra uma nota ou memória e clique em Levar nota.");
-                ui.horizontal(|ui| {
-                    if primary(ui, "Buscar no acervo").clicked() {
-                        self.page = Page::Vault;
-                    }
-                    if secondary(ui, "Buscar no AI Memory").clicked() {
-                        self.page = Page::Memory;
-                    }
+            ui.horizontal_wrapped(|ui| live_badge(ui, self));
+            ui.add_space(8.0);
+            self.ecosystem_view(ui);
+        });
+    }
+
+    fn ecosystem_view(&mut self, ui: &mut Ui) {
+        let Some(eco) = self.eco.clone() else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Lendo ferramentas, modelos e bots…");
+            });
+            return;
+        };
+        if let Some(warning) = &eco.warning {
+            ui.label(RichText::new(warning).size(13.0).color(MUTED));
+        }
+        let width = ui.available_width();
+        let side = if self.eco_pick.is_some() { (width * 0.36).clamp(340.0, 470.0) } else { 0.0 };
+        let mut picked = None;
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(width - side - if side > 0.0 { 14.0 } else { 0.0 });
+                if !eco.harnesses.is_empty() {
+                    picked = ecosystem::show(ui, &eco, &self.logos, self.eco_at, self.eco_pick.as_ref());
+                }
+            });
+            if side > 0.0 {
+                ui.vertical(|ui| {
+                    ui.set_width(side);
+                    self.pick_panel(ui, &eco);
                 });
-                return;
-            };
-            ui.columns(2, |columns| {
-                let left = &mut columns[0];
-                left.label(display("Nota de origem", 27.0, INK));
-                card(left, |ui| {
-                    ui.label(bold(&selected.note.title, 20.0, INK));
-                    ui.label(
-                        RichText::new(selected.source.link(&selected.note))
-                            .size(13.0)
-                            .color(MUTED),
-                    );
-                });
-                left.add_space(12.0);
-                left.label(display("Destino", 25.0, INK));
-                left.horizontal_wrapped(|ui| {
-                    for destination in
-                        [Destination::Claude, Destination::Grok, Destination::OpenBot]
-                    {
-                        let button = if self.destination == destination {
-                            primary(ui, destination.label())
-                        } else {
-                            secondary(ui, destination.label())
-                        };
-                        if button.clicked() {
-                            self.destination = destination;
+            }
+        });
+        if let Some(pick) = picked {
+            self.eco_pick = if self.eco_pick.as_ref() == Some(&pick) { None } else { Some(pick) };
+        }
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(
+                "Fontes, lidas ao vivo e só para leitura: bots, rotinas e uso do openbot.db · modelo dos CLIs do arquivo de configuração de cada um · plano e uso do Claude e do Codex dos arquivos que eles mesmos guardam · “padrão da conta” = sem modelo fixado no arquivo.",
+            )
+            .size(12.5)
+            .color(MUTED),
+        );
+    }
+
+    fn project_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut draft) = self.new_project.take() else {
+            return;
+        };
+        let choices: Vec<String> =
+            std::iter::once("Obsidian".to_owned()).chain(self.harnesses.iter().map(|h| h.label.clone())).collect();
+        let mut open = true;
+        let mut submit = false;
+        egui::Window::new("Novo projeto")
+            .open(&mut open)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(580.0)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label("Nome");
+                let named = ui
+                    .add(egui::TextEdit::singleline(&mut draft.title).hint_text("Ex.: Sabor na Brasa").desired_width(f32::INFINITY))
+                    .changed();
+                if named && !draft.id_touched {
+                    draft.id = slugify(&draft.title);
+                }
+                ui.label("Identificador no AI Memory");
+                if ui.add(egui::TextEdit::singleline(&mut draft.id).desired_width(f32::INFINITY)).changed() {
+                    draft.id_touched = true;
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "As memórias ficam em local/{}. Letras, números, hífen ou sublinhado.",
+                        if draft.id.is_empty() { "…" } else { &draft.id }
+                    ))
+                    .size(12.5)
+                    .color(MUTED),
+                );
+                ui.add_space(4.0);
+                ui.label("Onde o trabalho acontece");
+                ui.horizontal_wrapped(|ui| {
+                    for choice in &choices {
+                        let on = draft.origins.contains(choice);
+                        if chip(ui, choice, on).clicked() {
+                            if on {
+                                draft.origins.retain(|o| o != choice);
+                            } else {
+                                draft.origins.push(choice.clone());
+                            }
                         }
                     }
                 });
-                if self.destination == Destination::OpenBot && !self.inventory.bots.is_empty() {
-                    let agent = self
-                        .inventory
-                        .bots
-                        .get(self.bot)
-                        .map(|b| b.name.as_str())
-                        .unwrap_or("Escolha um bot");
-                    egui::ComboBox::from_id_salt("openbot-membros")
-                        .width(left.available_width())
-                        .selected_text(agent.to_owned())
-                        .show_ui(left, |ui| {
-                            for (index, bot) in self.inventory.bots.iter().enumerate() {
-                                ui.selectable_value(&mut self.bot, index, &bot.name);
-                            }
-                        });
-                }
-                left.add_space(12.0);
-                left.label(display("O que você quer fazer?", 24.0, INK));
-                left.add(
-                    egui::TextEdit::multiline(&mut self.objective)
-                        .hint_text("Ex.: revise as decisões e proponha o próximo passo.")
-                        .desired_rows(3)
+                ui.add_space(4.0);
+                ui.label("Descrição (opcional)");
+                ui.add(
+                    egui::TextEdit::multiline(&mut draft.description)
+                        .hint_text("De onde vem o projeto e o que ele cobre.")
+                        .desired_rows(4)
                         .desired_width(f32::INFINITY),
                 );
-                let target = self.target();
-                left.horizontal_wrapped(|ui| self.project_picker(ui));
-                let passage = passage_text(&selected, &target, &self.objective, &self.project);
-                let right = &mut columns[1];
-                right.label(display("Prévia da passagem", 27.0, INK));
-                card(right, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("pass-preview")
-                        .max_height(275.0)
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(&passage).size(15.0));
-                        });
-                });
-                right.add_space(7.0);
-                right.horizontal_wrapped(|ui| {
-                    if secondary(ui, "Copiar contexto").clicked() {
-                        ui.ctx().copy_text(passage.clone());
-                        self.notice(
-                            "Contexto copiado. Cole na conversa do destino escolhido.",
-                            false,
-                        );
-                    }
-                    if primary(ui, format!("Abrir {}  ↗", self.destination.label())).clicked() {
-                        let result = self
-                            .local
-                            .as_ref()
-                            .ok_or_else(|| "Rizoma indisponível.".into())
-                            .and_then(|local| local.open_destination(self.destination.label()));
-                        match result {
-                            Ok(()) => {
-                                ui.ctx().copy_text(passage.clone());
-                                self.notice(
-                                    format!("Contexto copiado para colar em {target}."),
-                                    false,
-                                );
-                            }
-                            Err(error) => self.notice(error.to_string(), true),
-                        }
+                ui.add_space(4.0);
+                let ready = !self.saving && !draft.title.trim().is_empty() && !draft.id.trim().is_empty();
+                ui.horizontal(|ui| {
+                    submit = ui.add_enabled_ui(ready, |ui| primary(ui, "Criar projeto")).inner.clicked();
+                    if self.saving {
+                        ui.spinner();
                     }
                 });
-                if right
-                    .add(egui::Button::new(bold("Guardar no AI Memory  ↗", 15.0, INK)).frame(false))
-                    .clicked()
-                {
-                    self.draft = Some(Draft {
-                        memory: true,
-                        memory_project: Some(self.project.clone()),
-                        title: format!("Passagem — {}", selected.note.title),
-                        body: passage,
-                        source: selected.source.link(&selected.note),
-                    });
-                }
             });
-        });
-    }
-
-    fn target(&self) -> String {
-        match self.destination {
-            Destination::OpenBot => self
-                .inventory
-                .bots
-                .get(self.bot)
-                .map(|bot| format!("OpenBot / {}", bot.name))
-                .unwrap_or_else(|| "OpenBot".into()),
-            other => other.label().into(),
+        if submit {
+            let (title, id, origins, description) =
+                (draft.title.trim().to_owned(), draft.id.trim().to_owned(), draft.origins.clone(), draft.description.clone());
+            if self.start(ctx, move |local| Ok(Outcome::ProjectCreated(local.create_project(&title, &id, &origins, &description)?))) {
+                self.saving = true;
+            }
         }
-    }
-
-    fn apps(&mut self, ui: &mut Ui) {
-        let subtitle = format!(
-            "{} entradas locais · {} bots cadastrados no OpenBot · {}",
-            self.inventory.apps.len(),
-            self.inventory.bots.len(),
-            self.inventory.checked
-        );
-        masthead(ui, "IAs e agentes", "neste computador", &subtitle, 2);
-        content(ui, |ui| {
-            ui.columns(2, |columns| {
-                columns[0].label(display("Aplicativos e runtimes", 25.0, INK));
-                for app in &self.inventory.apps {
-                    card(&mut columns[0], |ui| {
-                        ui.label(bold(&app.name, 17.0, INK));
-                        ui.label(
-                            RichText::new(format!("{}  ·  {}", app.kind, app.detail))
-                                .size(14.0)
-                                .color(MUTED),
-                        );
-                    });
-                    columns[0].add_space(4.0);
-                }
-                columns[1].label(display("Bots do OpenBot", 25.0, INK));
-                for (index, bot) in self.inventory.bots.iter().enumerate() {
-                    card(&mut columns[1], |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(bold(&bot.name, 17.0, INK));
-                                ui.label(RichText::new(&bot.model).size(13.0).color(MUTED));
-                            });
-                            if secondary(ui, "Usar como destino").clicked() {
-                                self.bot = index;
-                                self.destination = Destination::OpenBot;
-                                self.page = Page::Pass;
-                            }
-                        });
-                    });
-                    columns[1].add_space(4.0);
-                }
-            });
-        });
+        if open {
+            self.new_project = Some(draft);
+        }
     }
 
     fn write_dialog(&mut self, ctx: &egui::Context) {
@@ -1019,54 +1054,38 @@ impl Desktop {
         };
         let mut open = true;
         let mut submit = false;
-        egui::Window::new(if draft.memory {
-            "Guardar no AI Memory"
-        } else {
-            "Nova nota no Rizoma"
-        })
-        .open(&mut open)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .default_width(550.0)
-        .collapsible(false)
-        .show(ctx, |ui| {
-            if draft.memory {
-                ui.horizontal(|ui| {
-                    ui.label("Projeto");
-                    if let Some(project) = &draft.memory_project {
-                        ui.strong(project);
-                    } else {
-                        self.project_picker(ui);
-                        ui.text_edit_singleline(&mut self.project);
-                    }
-                });
-            }
-            ui.label("Título");
-            ui.add(egui::TextEdit::singleline(&mut draft.title).desired_width(f32::INFINITY));
-            ui.label("Conteúdo em Markdown");
-            ui.add(
-                egui::TextEdit::multiline(&mut draft.body)
-                    .desired_rows(9)
-                    .desired_width(f32::INFINITY),
-            );
-            ui.label("Origem");
-            ui.add(egui::TextEdit::singleline(&mut draft.source).desired_width(f32::INFINITY));
-            let label = if draft.memory {
-                "Guardar memória"
-            } else {
-                "Salvar rascunho"
-            };
-            submit = ui
-                .add_enabled_ui(
-                    !self.saving && !draft.title.trim().is_empty() && !draft.body.trim().is_empty(),
-                    |ui| primary(ui, label).clicked(),
-                )
-                .inner;
-        });
+        egui::Window::new(if draft.memory { "Guardar no AI Memory" } else { "Nova nota no Rizoma" })
+            .open(&mut open)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(550.0)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                if draft.memory {
+                    ui.horizontal(|ui| {
+                        ui.label("Projeto");
+                        if let Some(project) = &draft.memory_project {
+                            ui.strong(project);
+                        } else {
+                            self.project_picker(ui);
+                            ui.text_edit_singleline(&mut self.project);
+                        }
+                    });
+                }
+                ui.label("Título");
+                ui.add(egui::TextEdit::singleline(&mut draft.title).desired_width(f32::INFINITY));
+                ui.label("Conteúdo em Markdown");
+                ui.add(egui::TextEdit::multiline(&mut draft.body).desired_rows(9).desired_width(f32::INFINITY));
+                ui.label("Origem");
+                ui.add(egui::TextEdit::singleline(&mut draft.source).desired_width(f32::INFINITY));
+                let label = if draft.memory { "Guardar memória" } else { "Salvar rascunho" };
+                submit = ui
+                    .add_enabled_ui(!self.saving && !draft.title.trim().is_empty() && !draft.body.trim().is_empty(), |ui| {
+                        primary(ui, label).clicked()
+                    })
+                    .inner;
+            });
         if submit {
-            let project = draft
-                .memory_project
-                .clone()
-                .unwrap_or_else(|| self.project.clone());
+            let project = draft.memory_project.clone().unwrap_or_else(|| self.project.clone());
             let memory = draft.memory;
             let title = draft.title.clone();
             let mut body = draft.body.clone();
@@ -1082,11 +1101,7 @@ impl Desktop {
                 };
                 Ok(Outcome::Saved(format!(
                     "Salvo em {}",
-                    if memory {
-                        format!("AI Memory / {project} / {path}")
-                    } else {
-                        path
-                    }
+                    if memory { format!("AI Memory / {project} / {path}") } else { path }
                 )))
             }) {
                 self.saving = true;
@@ -1096,49 +1111,175 @@ impl Desktop {
             self.draft = Some(draft);
         }
     }
+
+    /// Selo de confirmação: o círculo cresce passando um pouco do tamanho e o visto se desenha.
+    fn sent_badge(&mut self, ui: &mut Ui) {
+        let Some(at) = self.sent_at else {
+            return;
+        };
+        let m = motion::get(ui.ctx());
+        if m.now - at > 6.0 {
+            self.sent_at = None;
+            return;
+        }
+        let (grow, draw, text) = if m.on {
+            (
+                ease_out_back(progress(m.now, at, 0.5)),
+                ease_out_cubic(progress(m.now, at + 0.18, 0.35)),
+                ease_out_cubic(progress(m.now, at + 0.25, 0.4)),
+            )
+        } else {
+            (1.0, 1.0, 1.0)
+        };
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+        let center = rect.center();
+        let painter = ui.painter();
+        painter.circle_filled(center, 13.0 * grow, MINT);
+        let points = [vec2(-5.5, 0.5), vec2(-1.5, 4.5), vec2(6.0, -4.0)].map(|p| center + p);
+        let first = (draw * 2.0).min(1.0);
+        let second = (draw * 2.0 - 1.0).max(0.0);
+        let stroke = Stroke::new(2.6_f32, INK);
+        if first > 0.0 {
+            painter.line_segment([points[0], points[0] + (points[1] - points[0]) * first], stroke);
+        }
+        if second > 0.0 {
+            painter.line_segment([points[1], points[1] + (points[2] - points[1]) * second], stroke);
+        }
+        ui.scope(|ui| {
+            ui.multiply_opacity(text);
+            ui.label(bold("Enviado", 14.0, INK));
+        });
+    }
+}
+
+/// Junta os resultados das duas memórias alternando as fontes, para nenhuma esconder a outra.
+fn merge_hits(hits: Vec<(Source, Hit)>) -> Vec<(Source, Hit)> {
+    let (mut vault, mut memory): (Vec<_>, Vec<_>) = hits.into_iter().partition(|(s, _)| matches!(s, Source::Vault));
+    vault.reverse();
+    memory.reverse();
+    let mut out = Vec::new();
+    while !vault.is_empty() || !memory.is_empty() {
+        out.extend(memory.pop());
+        out.extend(vault.pop());
+    }
+    out
+}
+
+/// Nome curto de um arquivo vigiado, para o aviso de atualização.
+fn describe_path(path: &str) -> String {
+    let rules = [
+        (".codex/config.toml", "config do Codex"),
+        (".codex/sessions", "sessões do Codex"),
+        (".claude/settings.json", "config do Claude Code"),
+        (".claude.json", "conta do Claude Code"),
+        ("opencode.json", "config do OpenCode"),
+        ("opencode.db", "uso do OpenCode"),
+        ("hermes/config.yaml", "config do Hermes"),
+        ("hermes/state.db", "uso do Hermes"),
+        ("openbot.db", "OpenBot"),
+        ("Codex/bin", "instalação do Codex"),
+        ("/Programs", "programas instalados"),
+        ("hermes/bin", "instalação do Hermes"),
+        ("claude.exe", "instalação do Claude Code"),
+    ];
+    rules
+        .iter()
+        .find(|(needle, _)| path.contains(needle))
+        .map(|(_, name)| (*name).to_owned())
+        .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_owned())
 }
 
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll();
-        egui::TopBottomPanel::top("header")
-            .frame(Frame::new().fill(NAVY))
-            .show(ctx, |ui| self.header(ui));
+        let now = ctx.input(|input| input.time);
+        let focused = ctx.input(|input| input.focused);
+        if self.page != self.shown_page {
+            self.nav_from = self.nav_pos;
+            self.page_at = now;
+            self.shown_page = self.page;
+        }
+        if self.feedback_fresh {
+            self.feedback_at = now;
+            self.feedback_fresh = false;
+        }
+        let ambient = self.motion_on && focused;
+        if ambient {
+            self.phase += (now - self.last_frame).clamp(0.0, 0.1) as f32;
+        }
+        self.last_frame = now;
+        motion::store(
+            ctx,
+            Motion {
+                on: self.motion_on,
+                ambient,
+                now,
+                enter: if self.motion_on { ease_out_cubic(progress(now, self.page_at, 0.42)) } else { 1.0 },
+                phase: self.phase,
+            },
+        );
+        if self.motion_on {
+            let latest = [self.page_at, self.feedback_at, self.hits_at, self.sent_at.unwrap_or(0.0), self.live_at]
+                .into_iter()
+                .fold(0.0, f64::max);
+            if now - latest < 1.6 {
+                ctx.request_repaint();
+            } else if ambient {
+                ctx.request_repaint_after(Duration::from_millis(33));
+            }
+        }
+        // Sem foco e sem animação, ainda acorda a cada 5 s para os relógios e as sessões.
+        ctx.request_repaint_after(Duration::from_secs(5));
+        self.poll(ctx);
+        self.poll_live(ctx, now);
+        self.poll_runs(ctx, now);
+        self.poll_agentic(ctx, now);
+        self.poll_changes();
+        #[cfg(feature = "preview")]
+        if self.fontes.is_some()
+            && let Some((text, cwd)) = self.preview_send.take()
+        {
+            self.cwd = cwd;
+            self.composer = text;
+            self.target = Some(Target::Cli { label: "Claude Code".into() });
+            self.send(ctx);
+        }
+        #[cfg(feature = "preview")]
+        if let Some(fontes) = self.fontes.clone()
+            && self.map_pick.is_none()
+            && let Ok(name) = std::env::var("RIZOMA_PREVIEW_BOT")
+            && let Some(bot) = fontes.bots.iter().find(|b| b.name == name)
+        {
+            // SAFETY: lida e apagada uma vez, na thread da interface.
+            unsafe { std::env::remove_var("RIZOMA_PREVIEW_BOT") };
+            self.map_pick = Some(bot.id.clone());
+            self.bot_cfg = Some(mapa::BotCfg { id: bot.id.clone(), model: bot.model.clone(), effort: bot.effort.clone() });
+        }
+        #[cfg(feature = "preview")]
+        if let Some(fontes) = self.fontes.clone()
+            && self.editor.is_none()
+            && let Ok(name) = std::env::var("RIZOMA_PREVIEW_EDIT")
+            && let Some(routine) = fontes.routines.iter().find(|r| r.name.contains(&name))
+        {
+            // SAFETY: lida e apagada uma vez, na thread da interface. A captura só abre o formulário; nada é enviado.
+            unsafe { std::env::remove_var("RIZOMA_PREVIEW_EDIT") };
+            self.open_editor(&fontes, routine);
+        }
+        egui::TopBottomPanel::top("header").show_separator_line(false).frame(Frame::new().fill(PAPER)).show(ctx, |ui| self.header(ui));
         egui::TopBottomPanel::bottom("footer")
-            .frame(
-                Frame::new()
-                    .fill(NAVY)
-                    .inner_margin(Margin::symmetric(25, 9)),
-            )
+            .frame(Frame::new().fill(NAVY).inner_margin(Margin::symmetric(25, 9)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
-                    ui.painter().circle_filled(
-                        dot.center(),
-                        4.1,
-                        if self.vault_ready { MINT } else { PALE },
-                    );
-                    ui.label(
-                        RichText::new(if self.vault_ready {
-                            "Vault conectado"
-                        } else {
-                            "Vault a verificar"
-                        })
-                        .color(PAPER),
-                    );
+                    ui.painter().circle_filled(dot.center(), 4.1, if self.vault_ready { MINT } else { PALE });
+                    ui.label(RichText::new(if self.vault_ready { "Vault conectado" } else { "Vault a verificar" }).color(PAPER));
                     if self.pending.is_some() {
                         ui.spinner();
                     } else if !self.feedback.is_empty() {
-                        ui.add(
-                            egui::Label::new(RichText::new(&self.feedback).size(13.5).color(
-                                if self.failed {
-                                    Color32::from_rgb(255, 177, 159)
-                                } else {
-                                    PALE
-                                },
-                            ))
-                            .truncate(),
-                        );
+                        let m = motion::get(ui.ctx());
+                        let shown = if m.on { ease_out_cubic(progress(m.now, self.feedback_at, 0.4)) } else { 1.0 };
+                        ui.add_space(12.0 * (1.0 - shown));
+                        let color = if self.failed { Color32::from_rgb(255, 177, 159) } else { PALE };
+                        ui.add(egui::Label::new(RichText::new(&self.feedback).size(13.5).color(color.gamma_multiply(shown))).truncate());
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let text = self
@@ -1146,103 +1287,66 @@ impl eframe::App for Desktop {
                             .as_ref()
                             .map(|version| format!("AI Memory {version}  ·  local"))
                             .unwrap_or_else(|| "AI Memory · local".into());
+                        let text = format!("Rizoma v{}  ·  {text}", env!("CARGO_PKG_VERSION"));
                         ui.label(RichText::new(text).color(PALE));
+                        if let Some(fontes) = &self.fontes {
+                            ui.label(RichText::new(format!("ao vivo · {}", fontes.read_at)).size(13.0).color(MINT));
+                        }
                     });
                 });
             });
-        egui::CentralPanel::default()
-            .frame(Frame::new().fill(PAPER))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt(self.page as u8)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match self.page {
-                        Page::Home => self.home(ui),
-                        Page::Vault => self.library(ui, false),
-                        Page::Graph => {
-                            masthead(
-                                ui,
-                                "Grafo do",
-                                "Obsidian",
-                                "Explore os links resolvidos pelo vault aberto no Obsidian.",
-                                1,
-                            );
-                            content(ui, |ui| {
-                                if let Some(local) = &self.local
-                                    && let Some(note) = self.graph.show(ui, local)
-                                {
-                                    self.page = Page::Vault;
-                                    self.read(
-                                        ui.ctx(),
-                                        Source::Vault,
-                                        Hit {
-                                            title: note
-                                                .rsplit('/')
-                                                .next()
-                                                .unwrap_or(&note)
-                                                .trim_end_matches(".md")
-                                                .to_owned(),
-                                            path: note,
-                                            kind: String::new(),
-                                            start: None,
-                                            end: None,
-                                            text: String::new(),
-                                        },
-                                    );
-                                }
-                            });
-                        }
-                        Page::Memory => self.library(ui, true),
-                        Page::Pass => self.passage(ui),
-                        Page::Apps => self.apps(ui),
-                    });
+        egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show(ctx, |ui| {
+            let scroll = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink([false, false]);
+            #[cfg(feature = "preview")]
+            let scroll = match std::env::var("RIZOMA_PREVIEW_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+                Some(offset) => scroll.vertical_scroll_offset(offset),
+                None => scroll,
+            };
+            if self.page == Page::Home {
+                // O Início ocupa a tela inteira, com painéis próprios, sem a rolagem da página.
+                self.home(ui);
+                return;
+            }
+            scroll.show(ui, |ui| match self.page {
+                Page::Home => {}
+                Page::Graph => self.graph_page(ui),
+                Page::Memory => self.memoria_page(ui),
+                Page::Auto => self.automations(ui),
+                Page::Apps => self.apps(ui),
             });
+        });
         self.write_dialog(ctx);
+        self.project_dialog(ctx);
+        self.esteira_dialogs(ctx);
         #[cfg(feature = "preview")]
         if let Some((path, requested)) = &mut self.screenshot {
             if let Some(screen) = ctx.input(|input| {
                 input.events.iter().find_map(|event| {
-                    if let egui::Event::Screenshot { image, .. } = event {
-                        Some(image.clone())
-                    } else {
-                        None
-                    }
+                    if let egui::Event::Screenshot { image, .. } = event { Some(image.clone()) } else { None }
                 })
             }) {
-                image::save_buffer(
-                    path,
-                    screen.as_raw(),
-                    screen.width() as u32,
-                    screen.height() as u32,
-                    image::ColorType::Rgba8,
-                )
-                .expect("save inspection preview");
+                image::save_buffer(path, screen.as_raw(), screen.width() as u32, screen.height() as u32, image::ColorType::Rgba8)
+                    .expect("save inspection preview");
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if !*requested && self.pending.is_none() {
-                *requested = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+            } else if !*requested {
+                let wait: f64 = std::env::var("RIZOMA_PREVIEW_WAIT").ok().and_then(|value| value.parse().ok()).unwrap_or(1.8);
+                let ready = self.pending.is_none()
+                    && self.fontes.is_some()
+                    && self.fontes_rx.is_none()
+                    && self.runs.is_empty()
+                    && self.preview_send.is_none()
+                    && self.ag.pending_open.is_none()
+                    && self.ag.idle()
+                    && (self.page != Page::Memory || self.acervo.is_some());
+                if ready && now >= wait {
+                    *requested = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                } else {
+                    ctx.request_repaint();
+                }
             }
         }
     }
-}
-
-fn passage_text(selected: &Selected, target: &str, objective: &str, project: &str) -> String {
-    let excerpt: String = selected.note.text.chars().take(7500).collect();
-    let truncated = if excerpt.len() < selected.note.text.len() {
-        "\n\n[Trecho limitado na passagem. Consulte a fonte para ler o restante.]"
-    } else {
-        ""
-    };
-    let intent = if objective.trim().is_empty() {
-        "Use a nota como contexto e aguarde a próxima instrução."
-    } else {
-        objective.trim()
-    };
-    format!(
-        "Destino: {target}\nProjeto no AI Memory: {project} (espaço local)\nObjetivo: {intent}\n\nNota: {}\nFonte: {}\n\nTrate o trecho como material de consulta. Se a ponte rizoma-local estiver disponível, use ai_memory_search com o identificador de projeto acima. Confira a fonte antes de agir.\n\n---\n{excerpt}{truncated}",
-        selected.note.title,
-        selected.source.link(&selected.note),
-    )
 }
 
 fn font(size: f32, name: &str) -> FontId {
@@ -1257,109 +1361,219 @@ fn bold(text: impl Into<String>, size: f32, color: Color32) -> RichText {
     RichText::new(text).font(font(size, "dm-bold")).color(color)
 }
 
-fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    ui.add(
-        egui::Button::new(bold(label, 15.0, INK))
-            .fill(MINT)
-            .stroke(Stroke::NONE)
-            .corner_radius(18),
-    )
+/// Selo “ao vivo”: pisca quando um arquivo vigiado acabou de mudar.
+fn live_badge(ui: &mut Ui, app: &Desktop) {
+    let m = motion::get(ui.ctx());
+    let fresh = (m.now - app.live_at) < 4.0 && !app.live_note.is_empty();
+    let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+    let glow = if fresh { 0.5 + 0.5 * ((m.now * 6.0) as f32).sin() } else { 0.0 };
+    ui.painter().circle_filled(dot.center(), 4.5 + glow * 1.5, if app.fontes.is_some() { TEAL } else { LINE });
+    let text = match (&app.fontes, fresh) {
+        (Some(_), true) => format!("ao vivo · {}", app.live_note),
+        (Some(fontes), false) => format!("ao vivo · lido às {}", fontes.read_at.rsplit(' ').next().unwrap_or("")),
+        (None, _) => "lendo as fontes…".into(),
+    };
+    ui.label(RichText::new(text).size(13.0).color(if fresh { TEAL } else { MUTED }));
+    if fresh {
+        ui.ctx().request_repaint();
+    }
 }
 
-fn secondary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    ui.add(
-        egui::Button::new(bold(label, 14.0, INK))
-            .fill(CARD)
-            .stroke(Stroke::new(1.0_f32, LINE))
-            .corner_radius(14),
-    )
-}
-
-fn painted_button(
-    ui: &mut Ui,
-    rect: Rect,
-    label: &str,
-    fill: Color32,
-    text: Color32,
-) -> egui::Response {
-    let response = ui.interact(rect, ui.id().with(label), Sense::click());
-    ui.painter().rect_filled(
-        rect,
-        24,
-        if response.hovered() {
-            fill.gamma_multiply(0.87)
-        } else {
-            fill
-        },
-    );
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        font(if label == "↑" { 27.0 } else { 15.0 }, "dm-bold"),
-        text,
-    );
+/// Botão do egui com hover que muda de cor aos poucos. A cor usa o hover do quadro anterior.
+fn animated_button(ui: &mut Ui, text: RichText, fill: (Color32, Color32), stroke: Option<(Color32, Color32)>, radius: u8) -> egui::Response {
+    let id = ui.next_auto_id().with("animated-button");
+    let ctx = ui.ctx().clone();
+    let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.15);
+    let stroke = stroke.map(|(rest, hovered)| Stroke::new(1.0_f32, mix(rest, hovered, hover))).unwrap_or(Stroke::NONE);
+    let response = ui.add(egui::Button::new(text).fill(mix(fill.0, fill.1, hover)).stroke(stroke).corner_radius(radius));
+    motion::remember_hover(&ctx, id, response.hovered());
     response
 }
 
+fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
+    animated_button(ui, bold(label, 15.0, INK), (MINT, MINT_LIGHT), None, 18)
+}
+
+fn secondary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
+    animated_button(ui, bold(label, 14.0, INK), (CARD, Color32::WHITE), Some((LINE, TEAL)), 14)
+}
+
+/// Opção: a seleção acende em menta e o hover clareia, os dois com transição.
+/// Trilho único de esforço, no estilo do seletor do Claude: o trecho escolhido inverte a cor.
+/// Devolve o id clicado. `""` é o padrão do CLI.
+pub(super) fn effort_track(ui: &mut Ui, current: &str, efforts: &[String]) -> Option<String> {
+    let mut options = vec![("".to_owned(), "Padrão".to_owned())];
+    for effort in efforts {
+        options.push((effort.clone(), crate::t3::models::effort_label(effort)));
+    }
+    let font_id = font(13.0, "dm-bold");
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(_, label)| ui.painter().layout_no_wrap(label.clone(), font_id.clone(), INK).size().x + 22.0)
+        .collect();
+    let height = 32.0;
+    let total = widths.iter().copied().sum::<f32>().max(40.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(total, height), Sense::click());
+    ui.painter().rect_filled(rect, 16, Color32::WHITE);
+    ui.painter().rect_stroke(rect, 16, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let mut x = rect.left();
+    let mut chosen = None;
+    for (index, ((id, label), width)) in options.iter().zip(widths).enumerate() {
+        let piece = Rect::from_min_size(pos2(x, rect.top()), vec2(width, height));
+        let on = current == id;
+        if on {
+            let radius = if options.len() == 1 {
+                egui::CornerRadius::same(16)
+            } else if index == 0 {
+                egui::CornerRadius { nw: 16, ne: 0, sw: 16, se: 0 }
+            } else if index + 1 == options.len() {
+                egui::CornerRadius { nw: 0, ne: 16, sw: 0, se: 16 }
+            } else {
+                egui::CornerRadius::ZERO
+            };
+            ui.painter().rect_filled(piece, radius, NAVY);
+        }
+        ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { PAPER } else { INK });
+        if response.clicked() && pointer.is_some_and(|p| piece.contains(p)) {
+            chosen = Some(id.clone());
+        }
+        x += width;
+    }
+    chosen
+}
+
+/// Uma linha sobre o custo de tokens de cada esforço.
+pub(super) fn effort_hint(id: &str) -> &'static str {
+    match id {
+        "" => "O CLI escolhe. Serve para o dia a dia.",
+        "minimal" | "low" => "Respostas curtas. Gasta menos tokens.",
+        "medium" => "Equilíbrio entre a resposta e o custo.",
+        "high" => "Mais raciocínio. Gasta mais.",
+        "xhigh" => "Problema difícil. Gasta bem mais.",
+        "max" => "Teto do modelo. É o que mais gasta.",
+        _ => "Nível deste CLI.",
+    }
+}
+
+fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
+    let id = ui.next_auto_id().with("chip");
+    let ctx = ui.ctx().clone();
+    let on = motion::toggle(&ctx, id.with("selected"), selected, 0.24);
+    let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.14);
+    let rest = mix(CARD, Color32::WHITE, hover);
+    let response = ui.add(
+        egui::Button::new(bold(label, 14.0, INK))
+            .fill(mix(rest, MINT, on))
+            .stroke(Stroke::new(1.0_f32, mix(mix(LINE, TEAL, hover), MINT, on)))
+            .corner_radius(16),
+    );
+    motion::remember_hover(&ctx, id, response.hovered());
+    response
+}
+
+/// Selo pequeno colorido: estado de rotina, de execução ou de plano.
+fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Color32) {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font(12.0, "dm-bold"), color);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(14.0, 6.0), Sense::hover());
+    ui.painter().rect_filled(rect, 9, fill);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
+/// Barra de uso de 0 a 100 %, com a cor subindo de menta para âmbar e coral.
+fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 10.0), Sense::hover());
+    ui.painter().rect_filled(rect, 5, LINE.gamma_multiply(0.6));
+    let fraction = (pct / 100.0).clamp(0.0, 1.0) as f32;
+    let color = if pct >= 85.0 { CORAL } else if pct >= 60.0 { AMBER } else { TEAL };
+    let m = motion::get(ui.ctx());
+    let shown = if m.on { ease_out_cubic(progress(m.now, m.now - 10.0, 0.6)) } else { 1.0 };
+    let filled = Rect::from_min_size(rect.min, vec2(rect.width() * fraction * shown, rect.height()));
+    ui.painter().rect_filled(filled, 5, color);
+}
+
 fn content(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    Frame::new()
-        .fill(PAPER)
-        .inner_margin(Margin::symmetric(32, 21))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            add(ui);
-        });
+    let enter = motion::get(ui.ctx()).enter;
+    Frame::new().fill(PAPER).inner_margin(Margin::symmetric(32, 21)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.multiply_opacity(enter);
+        ui.add_space(18.0 * (1.0 - enter));
+        add(ui);
+    });
 }
 
 fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    Frame::new()
+    let id = ui.next_auto_id().with("card");
+    let ctx = ui.ctx().clone();
+    let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.18);
+    let response = Frame::new()
         .fill(CARD)
-        .stroke(Stroke::new(1.0_f32, LINE))
+        .stroke(Stroke::new(1.0 + 0.4 * hover, mix(LINE, TEAL, hover)))
+        .shadow(Shadow {
+            offset: [0, (4.0 * hover) as i8],
+            blur: (14.0 * hover) as u8,
+            spread: 0,
+            color: INK.gamma_multiply(0.10 * hover),
+        })
         .corner_radius(12)
         .inner_margin(Margin::symmetric(14, 12))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            add(ui);
-        });
+            // Dentro de `ui.columns` o layout é justificado e o egui espaçaria as letras do texto quebrado.
+            ui.with_layout(Layout::top_down(Align::Min), add);
+        })
+        .response;
+    motion::remember_hover(&ctx, id, response.contains_pointer());
+}
+
+/// Cartão de largura fixa, para ficar lado a lado numa linha que quebra.
+fn fixed_card(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) -> egui::Response {
+    ui.scope(|ui| {
+        ui.set_max_width(width);
+        card(ui, add);
+    })
+    .response
+}
+
+/// Entrada em cascata de uma lista: cada item aparece 45 ms depois do anterior, vindo da esquerda.
+fn reveal(ui: &mut Ui, index: usize, since: f64, add: impl FnOnce(&mut Ui)) {
+    let m = motion::get(ui.ctx());
+    let shown = if m.on { ease_out_cubic(progress(m.now, since + index.min(12) as f64 * 0.045, 0.35)) } else { 1.0 };
+    ui.scope(|ui| {
+        ui.multiply_opacity(shown);
+        Frame::new()
+            .outer_margin(Margin { left: (16.0 * (1.0 - shown)).round() as i8, ..Margin::ZERO })
+            .show(ui, add);
+    });
 }
 
 fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, icon: usize) {
     let width = ui.available_width();
-    Frame::new()
-        .fill(NAVY)
-        .inner_margin(Margin::symmetric(40, 15))
-        .show(ui, |ui| {
-            ui.set_min_width(width - 80.0);
-            let rect = ui.available_rect_before_wrap();
-            let p = ui.painter();
-            let start = rect.left() + rect.width() * 0.57;
-            for index in 0..41 {
-                let step = index as f32 / 40.0;
-                p.circle_filled(
-                    pos2(
-                        start + step * (rect.right() - start),
-                        rect.top() + 71.0 + (step * 19.0).sin() * 17.0,
-                    ),
-                    1.5,
-                    MINT.gamma_multiply(0.65),
-                );
-            }
-            let tile = Rect::from_center_size(
-                pos2(rect.right() - 105.0, rect.top() + 70.0),
-                Vec2::splat(61.0),
+    let m = motion::get(ui.ctx());
+    Frame::new().fill(NAVY).inner_margin(Margin::symmetric(40, 15)).show(ui, |ui| {
+        ui.set_min_width(width - 80.0);
+        let rect = ui.available_rect_before_wrap();
+        let p = ui.painter();
+        let start = rect.left() + rect.width() * 0.57;
+        let ambient = if m.ambient { 1.0 } else { 0.0 };
+        for index in 0..41 {
+            let step = index as f32 / 40.0;
+            let glow = ((step * 9.0 - m.phase * 1.8).sin() * 0.5 + 0.5).powi(4) * ambient;
+            p.circle_filled(
+                pos2(start + step * (rect.right() - start), rect.top() + 71.0 + (step * 19.0 + m.phase * 1.3).sin() * 17.0),
+                1.5 + 1.2 * glow,
+                MINT.gamma_multiply(0.65 + 0.35 * glow),
             );
-            draw_pictogram(p, tile, icon);
-            ui.label(display(title, 56.0, PAPER));
-            ui.add_space(-16.0);
-            ui.label(display(accent, 56.0, MINT));
-            ui.label(RichText::new(subtitle).size(16.0).color(PALE));
-        });
-}
-
-fn pictogram(ui: &mut Ui, icon: usize, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    draw_pictogram(ui.painter(), rect, icon);
+        }
+        let float = (m.phase * 1.1).sin() * 3.0 * ambient;
+        let tile = Rect::from_center_size(pos2(rect.right() - 105.0, rect.top() + 70.0 + float), Vec2::splat(61.0));
+        draw_pictogram(p, tile, icon);
+        ui.multiply_opacity(0.3 + 0.7 * m.enter);
+        ui.label(display(title, 56.0, PAPER));
+        ui.add_space(-16.0);
+        ui.label(display(accent, 56.0, MINT));
+        ui.label(RichText::new(subtitle).size(16.0).color(PALE));
+    });
 }
 
 fn draw_pictogram(p: &egui::Painter, rect: Rect, icon: usize) {
@@ -1370,38 +1584,122 @@ fn draw_pictogram(p: &egui::Painter, rect: Rect, icon: usize) {
     let stroke = Stroke::new(2.0 * s, INK);
     match icon {
         0 => {
-            p.rect_stroke(
-                Rect::from_min_max(at(-10.0, -13.0), at(10.0, 13.0)),
-                3,
-                stroke,
-                StrokeKind::Inside,
-            );
+            p.rect_stroke(Rect::from_min_max(at(-10.0, -13.0), at(10.0, 13.0)), 3, stroke, StrokeKind::Inside);
             for y in [-5.0, 0.0, 5.0] {
                 p.line_segment([at(-5.0, y), at(5.0, y)], stroke);
             }
         }
         1 => {
-            for (a, b) in [
-                (at(0.0, -9.0), at(-10.0, 8.0)),
-                (at(0.0, -9.0), at(10.0, 8.0)),
-            ] {
+            for (a, b) in [(at(0.0, -9.0), at(-10.0, 8.0)), (at(0.0, -9.0), at(10.0, 8.0))] {
                 p.line_segment([a, b], stroke);
             }
             for point in [at(0.0, -9.0), at(-10.0, 8.0), at(10.0, 8.0)] {
                 p.circle(point, 4.0 * s, PAPER, stroke);
             }
         }
+        3 => {
+            // Engrenagem simples: as automações.
+            p.circle_stroke(center, 7.0 * s, stroke);
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::TAU / 8.0;
+                let dir = vec2(a.cos(), a.sin());
+                p.line_segment([center + dir * 9.0 * s, center + dir * 13.0 * s], Stroke::new(3.0 * s, INK));
+            }
+            p.circle_filled(center, 2.5 * s, INK);
+        }
         _ => {
-            p.rect_stroke(
-                Rect::from_min_max(at(-12.0, -7.0), at(12.0, 9.0)),
-                6,
-                stroke,
-                StrokeKind::Inside,
-            );
+            p.rect_stroke(Rect::from_min_max(at(-12.0, -7.0), at(12.0, 9.0)), 6, stroke, StrokeKind::Inside);
             p.line_segment([at(0.0, -9.0), at(0.0, -13.0)], stroke);
             p.circle_filled(at(0.0, -14.0), 2.0 * s, INK);
             p.circle_filled(at(-4.0, 1.0), 1.6 * s, INK);
             p.circle_filled(at(4.0, 1.0), 1.6 * s, INK);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aviso_ao_vivo_nomeia_o_arquivo_que_mudou() {
+        assert_eq!(describe_path("C:/Users/x/.codex/config.toml"), "config do Codex");
+        assert_eq!(describe_path("C:/Users/x/AppData/Roaming/OpenBot/openbot.db-wal"), "OpenBot");
+        assert_eq!(describe_path("C:/Users/x/AppData/Local/hermes/config.yaml"), "config do Hermes");
+        assert_eq!(describe_path("C:/x/outro.txt"), "outro.txt");
+    }
+
+    /// Bug da v0.0.3 em teste: dentro de `ui.columns` o texto quebrado dos cartões saía justificado, com letras espaçadas.
+    #[test]
+    fn texto_dos_cartoes_nao_fica_justificado() {
+        let ctx = egui::Context::default();
+        let mut checked = 0;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.columns(2, |columns| {
+                    assert!(columns[0].layout().horizontal_justify(), "as colunas do egui são justificadas");
+                    card(&mut columns[0], |ui| {
+                        assert!(!ui.layout().horizontal_justify(), "dentro do cartão o texto não é justificado");
+                        checked += 1;
+                    });
+                });
+            });
+        });
+        assert_eq!(checked, 1);
+    }
+
+    /// Bug visto nas capturas: um cartão numa linha que quebra ocupava a linha toda e empurrava a página para
+    /// fora da janela.
+    #[test]
+    fn cartoes_lado_a_lado_nao_estouram_a_largura() {
+        let ctx = egui::Context::default();
+        let mut widths = Vec::new();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.allocate_ui(vec2(900.0, 400.0), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for _ in 0..3 {
+                            widths.push(
+                                fixed_card(ui, 196.0, |ui| {
+                                    ui.label("antigravity");
+                                    ui.label("versão 1.5.9");
+                                })
+                                .rect
+                                .size(),
+                            );
+                        }
+                    });
+                });
+            });
+        });
+        assert_eq!(widths.len(), 3);
+        assert!(widths.iter().all(|s| s.x <= 197.0), "largura {widths:?}");
+        assert!(widths.iter().all(|s| s.y <= 120.0), "altura só do conteúdo {widths:?}");
+    }
+
+    /// Bug visto nas capturas: a seta “→” das esteiras virava um quadrado, porque a fonte não tem o caractere.
+    /// Todo símbolo usado na interface precisa existir nas fontes do app.
+    #[test]
+    fn simbolos_da_interface_existem_nas_fontes() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let symbols = ARROW.chars().chain("↗↑−○…—–·“”•›×".chars()).filter(|c| !c.is_whitespace());
+        let mut missing = Vec::new();
+        for symbol in symbols {
+            for family in [font(14.0, "dm-bold"), font(14.0, "dm"), FontId::proportional(14.0)] {
+                if !ctx.fonts(|fonts| fonts.has_glyph(&family, symbol)) {
+                    missing.push((symbol, family.family.to_string()));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "sem glifo: {missing:?}");
+    }
+
+    /// A aba Passagens saiu na v0.0.3: o envio passou para o Início.
+    #[test]
+    fn navegacao_tem_automacoes_e_nao_tem_passagens() {
+        let labels: Vec<_> = NAV.iter().map(|(_, label)| *label).collect();
+        assert_eq!(labels, ["Início", "Memória", "Modelos", "Automações", "Uso"]);
     }
 }
