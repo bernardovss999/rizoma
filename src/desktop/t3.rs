@@ -96,6 +96,9 @@ pub(super) struct T3State {
     git_at: f64,
     parsed: HashMap<String, (usize, Arc<Vec<FileDiff>>)>,
     pub focus_composer: bool,
+    pub new_worktree: bool,
+    pub new_verify_command: Vec<String>,
+    verify_edit: Option<(String, String)>,
 }
 
 impl T3State {
@@ -140,6 +143,9 @@ impl Default for T3State {
             git_at: -100.0,
             parsed: HashMap::new(),
             focus_composer: true,
+            new_worktree: false,
+            new_verify_command: Vec::new(),
+            verify_edit: None,
         }
     }
 }
@@ -296,6 +302,9 @@ impl Desktop {
 
     pub(super) fn new_thread(&mut self) {
         self.current = None;
+        self.t3.new_worktree = false;
+        self.t3.new_verify_command.clear();
+        self.t3.verify_edit = None;
         self.composer.clear();
         self.t3.focus_composer = true;
     }
@@ -717,6 +726,9 @@ impl Desktop {
                                 let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
                                 ui.close();
                             }
+                            if !thread.worktree_from.is_empty() {
+                                ui.label(bold("Worktree Git", 12.5, TEAL)).on_hover_text(&thread.worktree_from);
+                            }
                             if ui.button("Copiar o caminho da pasta").clicked() {
                                 ui.ctx().copy_text(thread.cwd.clone());
                                 ui.close();
@@ -742,6 +754,7 @@ impl Desktop {
                     ui.add_space(((full - lane) / 2.0).max(0.0));
                     ui.vertical(|ui| {
                         ui.set_width(lane);
+                        self.approval_ui(ui, index);
                         self.queue_ui(ui, index);
                         self.t3_composer(ui, Some(index));
                     });
@@ -997,11 +1010,11 @@ impl Desktop {
     pub(super) fn stop_run(&mut self, index: usize) {
         let thread = &self.threads[index];
         let is_bot = matches!(thread.target, Target::Bot { .. });
-        if let Some(run) = self.runs.remove(&thread.id)
-            && let Some(session) = &run.session
-        {
+        if let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) {
             session.cancel();
+            return;
         }
+        self.runs.remove(&thread.id);
         if let Some(message) = self.threads[index].messages.last_mut() {
             message.ok = Some(false);
             let note = if is_bot { "Parei de acompanhar. A tarefa continua no OpenBot." } else { "Parado por você." };
@@ -1011,6 +1024,62 @@ impl Desktop {
             message.text.push_str(note);
         }
         self.save_threads();
+    }
+
+    fn approval_ui(&mut self, ui: &mut Ui, index: usize) {
+        let id = self.threads[index].id.clone();
+        let Some(session) = self.runs.get(&id).and_then(|run| run.session.as_ref()) else { return; };
+        let Some(approval) = session.approval() else {
+            if self.runs.get(&id).is_some_and(|run| run.verifying) {
+                ui.label(bold("Verificando o resultado…", 12.0, TEAL));
+            }
+            return;
+        };
+        let mut decision = None;
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(bold(format!("Autorizar {}?", approval.tool), 14.0, INK));
+            egui::ScrollArea::vertical().id_salt((&id, &approval.id)).max_height(140.0).show(ui, |ui| {
+                ui.label(RichText::new(&approval.detail).monospace().size(12.0));
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Autorizar uma vez").clicked() { decision = Some(true); }
+                if ui.button("Recusar").clicked() { decision = Some(false); }
+            });
+        });
+        if let Some(decision) = decision
+            && let Err(error) = session.decide(&approval.id, decision)
+        { self.notice(error, true); }
+    }
+
+    fn verification_menu(&mut self, ui: &mut Ui, index: Option<usize>, running: bool) {
+        let id = index.map(|i| self.threads[i].id.clone()).unwrap_or_default();
+        let active = index.map(|i| &self.threads[i].verify_command).unwrap_or(&self.t3.new_verify_command).clone();
+        let label = if active.is_empty() { "Configurar verificação" } else { "Comando de verificação" };
+        ui.menu_button(label, |ui| {
+            ui.set_min_width(330.0);
+            ui.label("Executa na pasta da conversa antes de concluir. O comando pode ler a resposta pelo stdin.");
+            if self.t3.verify_edit.as_ref().is_none_or(|(owner, _)| owner != &id) {
+                let command = if active.is_empty() { String::new() } else { serde_json::to_string(&active).unwrap_or_default() };
+                self.t3.verify_edit = Some((id, command));
+            }
+            let (_, draft) = self.t3.verify_edit.as_mut().expect("editor inicializado");
+            ui.add_enabled(!running, egui::TextEdit::singleline(draft).desired_width(330.0)
+                .hint_text("[\"cargo\",\"test\",\"--locked\"]"));
+            let parsed = crate::verify::parse_command(draft);
+            if let Err(error) = &parsed { ui.label(error); }
+            if ui.add_enabled(!running && parsed.is_ok(), egui::Button::new("Salvar")).clicked()
+                && let Ok(command) = parsed
+            {
+                if let Some(index) = index {
+                    self.threads[index].verify_command = command;
+                    self.save_threads();
+                } else {
+                    self.t3.new_verify_command = command;
+                }
+                ui.close();
+            }
+        });
     }
 
     fn t3_composer(&mut self, ui: &mut Ui, current: Option<usize>) {
@@ -1023,6 +1092,13 @@ impl Desktop {
             _ => None,
         };
         let is_cli = cli_label.is_some();
+        let supports_approval = match cli_label.as_deref() {
+            Some("Claude Code") => true,
+            Some("Codex CLI") => !self.isolated,
+            _ => false,
+        };
+        let can_steer = current.and_then(|index| self.runs.get(&self.threads[index].id))
+            .and_then(|run| run.session.as_ref()).is_some_and(|s| s.can_steer());
         let composer_rect = Frame::new()
             .fill(CARD)
             .stroke(Stroke::new(1.0_f32, LINE))
@@ -1245,6 +1321,7 @@ impl Desktop {
                             match self.access.as_str() {
                                 "full" => ("Acesso total", Icon::Terminal),
                                 "edit" => ("Pode editar", Icon::Pencil),
+                                "approve" => ("Pedir aprovação", Icon::Lock),
                                 _ => ("Só leitura", Icon::Lock),
                             }
                         };
@@ -1263,6 +1340,18 @@ impl Desktop {
                                 self.set_access("edit");
                                 ui.close();
                             }
+                            if supports_approval && ui.selectable_label(self.access == "approve", "Pedir aprovação")
+                                .on_hover_text("O provedor pede sua decisão ao chegar a uma ação que exige autorização.").clicked() {
+                                self.set_access("approve");
+                                ui.close();
+                            }
+                            if current.is_none() {
+                                ui.separator();
+                                ui.checkbox(&mut self.t3.new_worktree, "Usar worktree para esta conversa")
+                                    .on_hover_text("Abre uma cópia do último commit numa branch própria.");
+                            }
+                            ui.separator();
+                            self.verification_menu(ui, current, running);
                             if ui.selectable_label(self.access == "full", "Acesso total").on_hover_text("Acesso completo ao computador, fora da pasta. Use com um pedido que você entende. No OpenCode isso é o mesmo que pode editar.").clicked() {
                                 self.set_access("full");
                                 ui.close();
@@ -1286,6 +1375,13 @@ impl Desktop {
                                 self.send(ui.ctx());
                                 self.t3.focus_composer = true;
                             }
+                        }
+                        if let Some(index) = current
+                            && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty()
+                            && (ui.small_button("Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
+                                || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
+                        {
+                            self.steer_turn(index);
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
                         let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { Color32::WHITE }, INK, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");

@@ -311,8 +311,36 @@ impl Desktop {
                             save_now = true;
                         }
                     }
+                    Event::FirstText(ms) => message.first_text_ms = Some(ms),
+                    Event::ToolFailure => message.tool_failures += 1,
+                    Event::Verified(result) => message.verification = Some(result),
+                    Event::TurnDiff(diff) => {
+                        let count = crate::t3::diff::total(&crate::t3::diff::parse_unified(&diff));
+                        thread.adds = count.additions;
+                        thread.dels = count.deletions;
+                        message.diff = diff;
+                    }
+                    Event::SteerAccepted(text) => {
+                        message.pending_orientation = None;
+                        message.orientations.push(text);
+                        save_now = true;
+                    }
+                    Event::SteerRejected(_) => {
+                        if let Some(text) = message.pending_orientation.take() {
+                            thread.queue.insert(0, threads::Queued { text, ..Default::default() });
+                            self.ag.queue_edits.remove(&id);
+                            save_now = true;
+                        }
+                        if let Some(run) = self.runs.get_mut(&id) {
+                            run.pause_queue = true;
+                        }
+                    }
+                    Event::Verifying => {
+                        if let Some(run) = self.runs.get_mut(&id) { run.verifying = true; }
+                    }
+                    Event::Notice(_) | Event::Wake => {}
                     Event::Text(text) => {
-                        if message.first_text_ms.is_none() && !text.trim().is_empty() {
+                        if is_bot && message.first_text_ms.is_none() && !text.trim().is_empty() {
                             message.first_text_ms = Some(((now - started).max(0.0) * 1000.0).round() as u64);
                         }
                         message.text.push_str(&text);
@@ -339,10 +367,19 @@ impl Desktop {
                         message.usage_details = details;
                     }
                     Event::Done { ok, summary } => {
+                        if !ok && message.run_errors == 0 && summary != crate::sessions::CANCELLED
+                            && !message.verification.as_ref().is_some_and(|v| v.failed())
+                        {
+                            message.run_errors += 1;
+                        }
                         if message.ok != Some(false) {
                             message.ok = Some(ok);
                         }
                         message.secs = (now - started).max(0.0) as f32;
+                        message.finished_ms = threads::now_ms();
+                        if let Some(text) = message.pending_orientation.take() {
+                            thread.queue.insert(0, threads::Queued { text, ..Default::default() });
+                        }
                         if !summary.trim().is_empty() && (message.text.trim().is_empty() || !ok) {
                             if !message.text.is_empty() {
                                 message.text.push_str("\n\n");
@@ -354,6 +391,7 @@ impl Desktop {
                     }
                     Event::Error(error) => {
                         message.ok = Some(false);
+                        message.run_errors += 1;
                         if !message.text.is_empty() {
                             message.text.push_str("\n\n");
                         }
@@ -390,22 +428,16 @@ impl Desktop {
             ctx.request_repaint();
         }
         for (id, succeeded) in finished {
-            self.runs.remove(&id);
+            let run = self.runs.remove(&id);
+            let restart_queue = run.as_ref().is_some_and(|run| run.restart_queue);
+            let pause_queue = run.is_some_and(|run| run.pause_queue);
             if let Some(index) = self.thread_index(&id) {
-                let thread = &mut self.threads[index];
-                if let Some(message) = thread.messages.last_mut().filter(|m| !m.checkpoint.is_empty()) {
-                    let diff = crate::t3::checkpoint::diff_since(std::path::Path::new(&thread.cwd), &message.checkpoint).unwrap_or_default();
-                    let total = crate::t3::diff::total(&crate::t3::diff::parse_unified(&diff));
-                    message.diff = diff;
-                    thread.adds = total.additions;
-                    thread.dels = total.deletions;
-                }
                 if self.current.as_deref() != Some(id.as_str()) {
                     self.notice(format!("“{}” terminou.", self.threads[index].title), false);
                 }
             }
             self.sent_at = Some(now);
-            if succeeded {
+            if (succeeded && !pause_queue) || restart_queue {
                 self.drain_queue(ctx, &id);
             }
         }
@@ -445,14 +477,28 @@ impl Desktop {
                     return;
                 };
                 let stamp = crate::local::now_stamp();
-                let id = format!("t{}-{}", stamp.replace([' ', ':', '-'], ""), self.threads.len());
+                let id = format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id());
                 let mode = self.work_mode();
+                let mut cwd = self.cwd.clone();
+                let mut worktree_from = String::new();
+                if self.t3.new_worktree && !matches!(target, Target::Bot { .. }) {
+                    match crate::worktree::create(std::path::Path::new(&cwd), &id) {
+                        Ok(path) => {
+                            worktree_from = cwd;
+                            cwd = path.to_string_lossy().into_owned();
+                            self.t3.new_worktree = false;
+                        }
+                        Err(error) => { self.notice(error, true); return; }
+                    }
+                }
                 self.threads.push(Thread {
                     id: id.clone(),
                     title: threads::title_from(&request),
                     project: self.project.clone(),
                     target,
-                    cwd: self.cwd.clone(),
+                    cwd,
+                    worktree_from,
+                    verify_command: std::mem::take(&mut self.t3.new_verify_command),
                     edit: self.access != "read",
                     access: self.access.clone(),
                     mode: mode.clone(),
@@ -485,6 +531,23 @@ impl Desktop {
             return;
         }
         self.dispatch_turn(ctx, index, request, contexts, images);
+    }
+
+    pub(super) fn steer_turn(&mut self, index: usize) {
+        let text = self.composer.trim().to_owned();
+        let thread = &self.threads[index];
+        let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) else { return; };
+        match session.steer(&text) {
+            Ok(()) => {
+                if let Some(message) = self.threads[index].messages.last_mut() {
+                    message.pending_orientation = Some(text);
+                }
+                self.composer.clear();
+                self.save_threads();
+                self.t3.focus_composer = true;
+            }
+            Err(error) => self.notice(error, true),
+        }
     }
 
     /// Manda um pedido para a thread `index`: grava a mensagem, tira o ponto de restauração (com edição e git) e
@@ -522,7 +585,9 @@ impl Desktop {
         }
         settings.apply(&mut self.threads[index]);
         self.threads[index].messages.push(Message { role: Role::User, text: shown, at: stamp.clone(), ok: Some(true), ..Default::default() });
-        self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, ..Default::default() });
+        let idle_ms = self.threads[index].messages.iter().rev().find(|message| message.finished_ms > 0)
+            .map(|message| threads::now_ms().saturating_sub(message.finished_ms));
+        self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, idle_ms, ..Default::default() });
         self.threads[index].updated = stamp;
         // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code).
         let editing = !matches!(self.threads[index].target, Target::Bot { .. }) && self.threads[index].access_kind() != "read" && self.threads[index].work_mode() != "plan";
@@ -538,15 +603,16 @@ impl Desktop {
         let now = ctx.input(|i| i.time);
         let thread = &self.threads[index];
         let launch = match &thread.target {
-            Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), true)),
-            Target::Cli { label } => Ok((label.clone(), String::new(), prompt, thread.model.clone(), thread.effort.clone(), false)),
+            Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), String::new(), true)),
+            Target::Cli { label } => Ok((label.clone(), String::new(), prompt, thread.model.clone(), thread.effort.clone(), String::new(), false)),
             Target::Agent { id, .. } => match self.agents.iter().find(|agent| &agent.id == id) {
                 Some(agent) => Ok((
                     agent.cli.clone(),
                     String::new(),
-                    crate::agentes::with_instructions(&agent.instructions, &prompt),
+                    prompt,
                     if thread.model.is_empty() { agent.model.clone() } else { thread.model.clone() },
                     if thread.effort.is_empty() { agent.effort.clone() } else { thread.effort.clone() },
+                    agent.instructions.clone(),
                     false,
                 )),
                 None => Err("Este agente do Rizoma não está mais salvo.".into()),
@@ -554,15 +620,16 @@ impl Desktop {
         };
         let result: Result<Run> = match launch {
             Err(error) => Err(error),
-            Ok((_, id, prompt, _, _, true)) => match self.local.clone() {
+            Ok((_, id, prompt, _, _, _, true)) => match self.local.clone() {
                 Some(local) => Ok(Run {
                     events: follow_bot(local, id, prompt, ctx.clone()),
                     session: None,
                     started: now,
+                    restart_queue: false, pause_queue: false, verifying: false,
                 }),
                 None => Err("Rizoma indisponível.".into()),
             },
-            Ok((label, _, prompt, model, effort, false)) => {
+            Ok((label, _, prompt, model, effort, instructions, false)) => {
                 let found = self.harnesses.iter().find(|h| h.label == label).cloned();
                 match (found, provider_of(&label)) {
                     (Some(Harness { delivery: harness::Delivery::Cli { exe, .. }, .. }), Some(provider)) => {
@@ -572,11 +639,21 @@ impl Desktop {
                         request.access = match thread.access_kind() {
                             "full" => Access::Full,
                             "edit" => Access::EditFiles,
+                            "approve" => Access::Approve,
                             _ => Access::ReadOnly,
                         };
                         request.isolated = self.isolated;
                         request.plan = thread.work_mode() == "plan";
                         request.create = thread.work_mode() == "create";
+                        request.interactive = true;
+                        request.telemetry = true;
+                        request.stable_instructions = instructions;
+                        if editing || !thread.verify_command.is_empty() {
+                            request.verification = Some(crate::verify::Checks {
+                                checkpoint: thread.messages.last().map(|m| m.checkpoint.clone()).filter(|s| !s.is_empty()),
+                                command: thread.verify_command.clone(),
+                            });
+                        }
                         request.effort = (!effort.is_empty()).then_some(effort);
                         request.images = images.iter().map(PathBuf::from).collect();
                         if provider == Provider::ClaudeCode {
@@ -591,7 +668,7 @@ impl Desktop {
                         }
                         sessions::spawn(request, move || wake.request_repaint()).map(|session| {
                             let (_, idle) = mpsc::channel();
-                            Run { events: idle, session: Some(session), started: now }
+                            Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false }
                         })
                     }
                     _ => Err(format!("{label} não está instalado neste computador.").into()),
@@ -605,6 +682,7 @@ impl Desktop {
             Err(error) => {
                 if let Some(message) = self.threads[index].messages.last_mut() {
                     message.ok = Some(false);
+                    message.run_errors += 1;
                     message.text = format!("Não consegui começar: {error}");
                 }
             }

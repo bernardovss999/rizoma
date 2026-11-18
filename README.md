@@ -6,6 +6,16 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.0.9 — 18/11/2026
+
+- **Pedir aprovação** usa o canal de permissões do Claude Code e do Codex. **Orientar** envia texto ao turno ativo; o Claude recebe a orientação na próxima oportunidade. Se o provedor não confirmar o recebimento, o texto fica na fila para retomada manual.
+- **Usar worktree para esta conversa** cria uma branch a partir do último commit e mantém a conversa, o terminal e o diff na pasta isolada. A pasta e a branch continuam disponíveis após fechar a conversa.
+- Turnos com edição são conferidos com o Git quando há um ponto de restauração. Em **Permissões → Configurar verificação**, informe um comando de testes como array JSON, por exemplo ["cargo","test","--locked"]. Ele roda na pasta da conversa antes de a tarefa ser aceita e recebe a resposta pelo stdin, inclusive em consultas sem edição. Falha impede o envio automático da fila.
+- Com uma suíte configurada, o pedido informa ao agente que o aplicativo já fará a verificação. As instruções salvas do agente ficam no prefixo do provedor quando suportado. O Git prepara um único índice temporário para produzir o diff e conferir o turno.
+- **Uso** mostra passos de ferramenta, falhas, primeira resposta, tempo total e entrada por categoria. A pausa desde o turno anterior fica ao lado da gravação de cache.
+- O streaming do app-server do Codex preserva palavras distribuídas em vários fragmentos e separa mensagens distintas.
+- A suíte local roda com um comando: cargo test --release --locked. Os cenários reais usam os scripts em tests/benchmark e o relatório comparativo fica em ../Benchmark-Rizoma-v0.0.9.md.
+
 ### v0.0.8 — 18/11/2026
 
 - A fila do compositor salva mensagens e anexos na conversa. É possível editar a mensagem em espera. Quando o app reabre, o turno é interrompido ou falha, use **Retomar fila** para autorizar o próximo envio.

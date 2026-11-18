@@ -2,6 +2,7 @@
 
 mod acervo;
 mod agentes;
+mod bench_turn;
 mod contas;
 mod desktop;
 mod ecosystem;
@@ -18,6 +19,8 @@ mod t3;
 mod term;
 mod threads;
 mod uso;
+mod verify;
+mod worktree;
 
 fn main() -> local::Result<()> {
     let mut args = std::env::args().skip(1);
@@ -25,6 +28,9 @@ fn main() -> local::Result<()> {
     if command.as_deref() == Some("--version") {
         println!("Rizoma {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    if command.as_deref() == Some("--bench-turn") {
+        return bench_turn::run(args.next(), args.next());
     }
     let local = local::Local::load();
     match command.as_deref() {

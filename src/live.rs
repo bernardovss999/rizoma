@@ -1,0 +1,596 @@
+//! Integração com o stream JSON do Claude Code e o app-server do Codex.
+use super::{Access, Event, Provider, Request, TokenDetails, num_of, str_of};
+use serde_json::{Value, json};
+#[cfg(test)]
+#[path = "../tests/regression/codex_quebra_palavras_no_streaming.rs"]
+mod codex_quebra_palavras_no_streaming;
+#[cfg(test)]
+#[path = "../tests/regression/controle_do_turno_perdido.rs"]
+mod controle_do_turno_perdido;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::{Mutex, mpsc::Sender},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Approval {
+    pub id: String,
+    pub tool: String,
+    pub detail: String,
+}
+
+#[derive(Default)]
+struct State {
+    writer: Option<Sender<Value>>,
+    thread: String,
+    turn: String,
+    ready: bool,
+    pending: BTreeMap<String, (Approval, Value)>,
+    steer: Option<(String, String)>,
+    sequence: u64,
+}
+
+impl State {
+    fn send(&self, frame: Value) -> Result<(), String> {
+        self.writer
+            .as_ref()
+            .ok_or("O turno já encerrou.")?
+            .send(frame)
+            .map_err(|_| "O canal do provedor fechou.".into())
+    }
+
+    fn can_steer(&self) -> bool {
+        self.ready && self.writer.is_some() && self.pending.is_empty() && self.steer.is_none()
+    }
+
+    fn end(&mut self, mut events: Vec<Event>) -> Vec<Event> {
+        self.ready = false;
+        if let Some((_, text)) = self.steer.take() {
+            events.insert(0, Event::SteerRejected(text));
+        }
+        events
+    }
+
+    fn ask(&mut self, id: String, tool: String, detail: String, frame: &Value) -> Vec<Event> {
+        self.pending
+            .insert(id.clone(), (Approval { id, tool, detail }, frame.clone()));
+        vec![Event::Wake]
+    }
+}
+
+pub(super) struct Live {
+    provider: Provider,
+    state: Mutex<State>,
+}
+
+impl Live {
+    pub fn new(provider: Provider, writer: Sender<Value>) -> Self {
+        Self {
+            provider,
+            state: Mutex::new(State {
+                writer: Some(writer),
+                ..Default::default()
+            }),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn close(&self) {
+        let mut state = self.state();
+        state.writer = None;
+        state.ready = false;
+        state.pending.clear();
+    }
+
+    pub fn approval(&self) -> Option<Approval> {
+        self.state().pending.values().next().map(|(a, _)| a.clone())
+    }
+
+    pub fn decide(&self, id: &str, allow: bool) -> Result<(), String> {
+        let mut state = self.state();
+        let (_, frame) = state.pending.get(id).ok_or("Esse pedido já encerrou.")?;
+        state.send(approval_response(self.provider, frame, allow))?;
+        state.pending.remove(id);
+        Ok(())
+    }
+
+    pub fn can_steer(&self) -> bool {
+        self.state().can_steer()
+    }
+
+    pub fn steer(&self, text: &str) -> Result<(), String> {
+        let mut state = self.state();
+        if !state.can_steer() || text.trim().is_empty() {
+            return Err("Aguarde o provedor ou resolva o pedido de aprovação.".into());
+        }
+        state.sequence += 1;
+        let (id, frame) = match self.provider {
+            Provider::ClaudeCode => {
+                let id = claude_message_id(state.sequence);
+                let mut message = claude_user(text, &state.thread, true);
+                message["uuid"] = json!(id);
+                (id, message)
+            }
+            Provider::Codex => {
+                let id = format!("rizoma-steer-{}", state.sequence);
+                let frame = rpc(
+                    &id,
+                    "turn/steer",
+                    json!({
+                        "threadId":state.thread,"expectedTurnId":state.turn,"input":[text_input(text)]
+                    }),
+                );
+                (id, frame)
+            }
+            _ => unreachable!(),
+        };
+        state.send(frame)?;
+        state.steer = Some((id, text.into()));
+        Ok(())
+    }
+}
+
+fn rpc(id: &str, method: &str, params: Value) -> Value {
+    json!({"id":id,"method":method,"params":params})
+}
+
+fn text_input(text: &str) -> Value {
+    json!({"type":"text","text":text,"text_elements":[]})
+}
+
+fn claude_message_id(sequence: u64) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let tail = (nanos as u64 ^ sequence) & 0xffff_ffff_ffff;
+    let first = (nanos >> 32) as u32;
+    let second = ((nanos >> 16) & 0xffff) as u16;
+    let pid = std::process::id() & 0x0fff;
+    format!(
+        "{first:08x}-{second:04x}-4{pid:03x}-8{:03x}-{tail:012x}",
+        sequence & 0x0fff
+    )
+}
+
+fn claude_user(text: &str, session: &str, steer: bool) -> Value {
+    let mut frame = json!({"type":"user","message":{"role":"user","content":text},"parent_tool_use_id":null,"session_id":session});
+    if steer {
+        frame["priority"] = json!("next");
+    }
+    frame
+}
+
+fn approval_response(provider: Provider, frame: &Value, allow: bool) -> Value {
+    if provider == Provider::ClaudeCode {
+        let answer = if allow {
+            json!({"behavior":"allow","updatedInput":frame["request"]["input"]})
+        } else {
+            json!({"behavior":"deny","message":"A pessoa recusou esta ação."})
+        };
+        json!({"type":"control_response","response":{"subtype":"success","request_id":frame["request_id"],"response":answer}})
+    } else {
+        json!({"id":frame["id"],"result":{"decision":if allow {"accept"} else {"decline"}}})
+    }
+}
+
+pub(super) struct Driver {
+    req: Request,
+    streamed: HashSet<String>,
+    has_text: bool,
+    baseline: Option<Value>,
+    usage: Option<Usage>,
+    model: String,
+}
+
+impl Driver {
+    pub fn new(req: Request) -> Self {
+        Self {
+            req,
+            streamed: HashSet::new(),
+            has_text: false,
+            baseline: None,
+            usage: None,
+            model: String::new(),
+        }
+    }
+
+    pub fn start(&self, live: &Live) -> Result<(), String> {
+        let state = live.state();
+        if live.provider == Provider::ClaudeCode {
+            state.send(json!({"type":"control_request","request_id":"rizoma-init","request":{"subtype":"initialize"}}))?;
+            state.send(claude_user(
+                &self.req.effective_prompt(),
+                self.req.resume.as_deref().unwrap_or_default(),
+                false,
+            ))
+        } else {
+            state.send(rpc("rizoma-init", "initialize", json!({"clientInfo":{"name":"rizoma","title":"Rizoma","version":env!("CARGO_PKG_VERSION")}})))
+        }
+    }
+
+    pub fn line(&mut self, live: &Live, line: &str) -> Vec<Event> {
+        let Ok(frame) = serde_json::from_str::<Value>(line) else {
+            return Vec::new();
+        };
+        let mut state = live.state();
+        let result = if live.provider == Provider::ClaudeCode {
+            self.claude(&mut state, &frame, line)
+        } else {
+            self.codex(&mut state, &frame)
+        };
+        result.unwrap_or_else(|summary| state.end(vec![Event::Done { ok: false, summary }]))
+    }
+
+    fn claude(
+        &mut self,
+        state: &mut State,
+        frame: &Value,
+        line: &str,
+    ) -> Result<Vec<Event>, String> {
+        match str_of(frame, "type") {
+            Some("system") if frame["subtype"] == "init" => {
+                state.thread = str_of(frame, "session_id").unwrap_or_default().into()
+            }
+            Some("stream_event" | "assistant") if !state.thread.is_empty() => state.ready = true,
+            Some("control_request") => {
+                let id = str_of(frame, "request_id")
+                    .ok_or("O Claude enviou um pedido sem identificador.")?;
+                let request = &frame["request"];
+                if request["subtype"] == "can_use_tool" {
+                    let tool = str_of(request, "tool_name").unwrap_or("Ferramenta");
+                    let input = &request["input"];
+                    if self.req.effective_access() == Access::Approve
+                        && !matches!(tool, "AskUserQuestion" | "ExitPlanMode")
+                        && input.is_object()
+                    {
+                        return Ok(state.ask(
+                            id.into(),
+                            tool.into(),
+                            serde_json::to_string_pretty(input).unwrap_or_default(),
+                            frame,
+                        ));
+                    }
+                    state.send(approval_response(Provider::ClaudeCode, frame, false))?;
+                    return Ok(vec![Event::Notice(format!(
+                        "O pedido de {tool} exige outro modo ou uma resposta estruturada."
+                    ))]);
+                }
+                state.send(
+                    json!({"type":"control_response","response":{"subtype":"error","request_id":id,
+                    "error":"Solicitação não suportada pelo Rizoma."}}),
+                )?;
+                return Ok(Vec::new());
+            }
+            Some("control_cancel_request") => {
+                if let Some(id) = str_of(frame, "request_id") {
+                    state.pending.remove(id);
+                }
+                return Ok(vec![Event::Wake]);
+            }
+            Some("control_response") if frame["response"]["subtype"] == "error" => {
+                return Err(str_of(&frame["response"], "error")
+                    .unwrap_or("O Claude recusou iniciar o canal.")
+                    .into());
+            }
+            Some("command_lifecycle") if frame["state"] == "started" => {
+                let id = str_of(frame, "command_uuid");
+                if state
+                    .steer
+                    .as_ref()
+                    .is_some_and(|(pending, _)| Some(pending.as_str()) == id)
+                    && let Some((_, accepted)) = state.steer.take()
+                {
+                    return Ok(vec![Event::SteerAccepted(accepted)]);
+                }
+            }
+            Some("user") if frame["isReplay"] == true => {
+                let content = &frame["message"]["content"];
+                let text = content.as_str().or_else(|| content[0]["text"].as_str());
+                if state
+                    .steer
+                    .as_ref()
+                    .is_some_and(|(_, pending)| Some(pending.as_str()) == text)
+                    && let Some((_, accepted)) = state.steer.take()
+                {
+                    return Ok(vec![Event::SteerAccepted(accepted)]);
+                }
+            }
+            Some("result") => return Ok(state.end(super::parse_claude_line(line))),
+            _ => {}
+        }
+        Ok(super::parse_claude_line(line))
+    }
+
+    fn codex(&mut self, state: &mut State, frame: &Value) -> Result<Vec<Event>, String> {
+        if let Some(method) = str_of(frame, "method") {
+            return self.codex_event(state, method, frame);
+        }
+        let id = str_of(frame, "id").unwrap_or_default();
+        if state
+            .steer
+            .as_ref()
+            .is_some_and(|(expected, _)| expected == id)
+            && let Some((_, text)) = state.steer.take()
+        {
+            return Ok(vec![if frame.get("error").is_some() {
+                Event::SteerRejected(text)
+            } else {
+                Event::SteerAccepted(text)
+            }]);
+        }
+        if let Some(error) = frame.get("error") {
+            return Err(str_of(error, "message")
+                .unwrap_or("O Codex recusou a solicitação.")
+                .into());
+        }
+        let result = &frame["result"];
+        match id {
+            "rizoma-init" => {
+                state.send(json!({"method":"initialized"}))?;
+                let access = self.req.effective_access();
+                let sandbox = match access {
+                    Access::ReadOnly => "read-only",
+                    Access::EditFiles | Access::Approve => "workspace-write",
+                    Access::Full => "danger-full-access",
+                };
+                let policy = if access == Access::Approve {
+                    "on-request"
+                } else {
+                    "never"
+                };
+                let mut params = json!({"cwd":self.req.cwd,"sandbox":sandbox,"approvalPolicy":policy,"model":self.req.model});
+                if let Some(prefix) = self.req.stable_prefix() {
+                    params["developerInstructions"] = json!(prefix);
+                }
+                let method = if let Some(id) = &self.req.resume {
+                    params["threadId"] = json!(id);
+                    params["excludeTurns"] = json!(true);
+                    "thread/resume"
+                } else {
+                    "thread/start"
+                };
+                state.send(rpc("rizoma-thread", method, params))?;
+            }
+            "rizoma-thread" => {
+                state.thread = str_of(&result["thread"], "id")
+                    .ok_or("O Codex não retornou a conversa.")?
+                    .into();
+                self.model = str_of(result, "model").unwrap_or_default().into();
+                let mut input = vec![text_input(&self.req.effective_prompt())];
+                input.extend(
+                    self.req
+                        .images
+                        .iter()
+                        .map(|path| json!({"type":"localImage","path":path})),
+                );
+                state.send(rpc("rizoma-turn", "turn/start", json!({
+                    "threadId":state.thread,"input":input,"model":self.req.model,"effort":self.req.effort_flag()
+                })))?;
+                return Ok(vec![Event::Started {
+                    session_id: state.thread.clone(),
+                }]);
+            }
+            "rizoma-turn" => {
+                state.turn = str_of(&result["turn"], "id")
+                    .ok_or("O Codex não retornou o turno.")?
+                    .into();
+                state.ready = true;
+            }
+            _ => {}
+        }
+        Ok(Vec::new())
+    }
+
+    fn codex_text(&mut self, id: &str, text: &str) -> Option<Event> {
+        if text.is_empty() {
+            return None;
+        }
+        let new_item = self.streamed.insert(id.to_owned());
+        let separator = if new_item && self.has_text {
+            "\n\n"
+        } else {
+            ""
+        };
+        self.has_text = true;
+        Some(Event::Text(format!("{separator}{text}")))
+    }
+
+    fn codex_event(
+        &mut self,
+        state: &mut State,
+        method: &str,
+        frame: &Value,
+    ) -> Result<Vec<Event>, String> {
+        let params = &frame["params"];
+        if method == "turn/started"
+            && params["threadId"].as_str() == Some(state.thread.as_str())
+            && state.turn.is_empty()
+            && let Some(id) = str_of(&params["turn"], "id")
+        {
+            state.turn = id.to_owned();
+            state.ready = true;
+        }
+        let belongs = params["threadId"].as_str() == Some(state.thread.as_str())
+            && !state.turn.is_empty()
+            && params["turnId"].as_str() == Some(state.turn.as_str());
+        if let Some(id) = frame.get("id") {
+            if belongs
+                && self.req.effective_access() == Access::Approve
+                && matches!(
+                    method,
+                    "item/commandExecution/requestApproval" | "item/fileChange/requestApproval"
+                )
+            {
+                let tool = if method.contains("commandExecution") {
+                    "Comando do Codex"
+                } else {
+                    "Alteração de arquivo do Codex"
+                };
+                let detail = ["command", "cwd", "reason", "grantRoot"]
+                    .iter()
+                    .filter_map(|name| str_of(params, name))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Ok(state.ask(id.to_string(), tool.into(), detail, frame));
+            }
+            state.send(json!({"id":id,"error":{"code":-32601,"message":"Solicitação não aprovada pelo Rizoma."}}))?;
+            return Ok(Vec::new());
+        }
+        let mut events = Vec::new();
+        let item = &params["item"];
+        let item_id = str_of(item, "id").unwrap_or_default();
+        let kind = str_of(item, "type").unwrap_or_default();
+        if method == "thread/tokenUsage/updated"
+            && params["threadId"].as_str() == Some(state.thread.as_str())
+        {
+            let usage = &params["tokenUsage"];
+            if belongs && let (Some(total), Some(last)) = (usage.get("total"), usage.get("last")) {
+                self.usage.get_or_insert_with(Usage::default).add(
+                    total,
+                    last,
+                    self.baseline.as_ref(),
+                );
+                events.push(Event::Context {
+                    model: self.model.clone(),
+                    used: num_of(last, "inputTokens"),
+                });
+            }
+            self.baseline = usage.get("total").cloned();
+            return Ok(events);
+        }
+        if !belongs && method != "turn/completed" && method != "serverRequest/resolved" {
+            return Ok(events);
+        }
+        match method {
+            "serverRequest/resolved"
+                if params["threadId"].as_str() == Some(state.thread.as_str()) =>
+            {
+                state.pending.remove(&params["requestId"].to_string());
+                events.push(Event::Wake);
+            }
+            "item/agentMessage/delta" => {
+                if let (Some(delta), Some(id)) = (str_of(params, "delta"), str_of(params, "itemId"))
+                {
+                    events.extend(self.codex_text(id, delta));
+                }
+            }
+            "item/reasoning/summaryTextDelta" => {
+                if let Some(delta) = str_of(params, "delta") {
+                    events.push(Event::Thinking(delta.into()));
+                }
+            }
+            "item/started" => {
+                let detail = match kind {
+                    "commandExecution" => str_of(item, "command"),
+                    "mcpToolCall" | "dynamicToolCall" => str_of(item, "tool"),
+                    "fileChange" => str_of(&item["changes"][0], "path"),
+                    "webSearch" => str_of(item, "query"),
+                    _ => return Ok(events),
+                };
+                events.push(Event::Tool {
+                    name: kind.into(),
+                    detail: super::shorten(detail.unwrap_or_default(), 200),
+                });
+            }
+            "item/completed" => {
+                if kind == "agentMessage"
+                    && !self.streamed.contains(item_id)
+                    && let Some(text) = str_of(item, "text")
+                {
+                    events.extend(self.codex_text(item_id, text));
+                }
+                if kind == "fileChange" && item["status"] == "completed" {
+                    for change in item["changes"].as_array().into_iter().flatten() {
+                        if let Some(path) = str_of(change, "path") {
+                            events.push(Event::FileChange { path: path.into() });
+                        }
+                    }
+                }
+                if item["status"] == "failed" || item["exitCode"].as_i64().is_some_and(|c| c != 0) {
+                    events.push(Event::ToolFailure);
+                }
+            }
+            "turn/plan/updated" => events.push(Event::Todo(super::todo_items(&params["plan"]))),
+            "turn/completed" if params["threadId"].as_str() == Some(state.thread.as_str()) => {
+                let turn = &params["turn"];
+                if !state.turn.is_empty() && str_of(turn, "id") != Some(state.turn.as_str()) {
+                    return Ok(events);
+                }
+                if let Some(usage) = self.usage.take() {
+                    events.push(usage.event());
+                }
+                let ok = turn["status"] == "completed";
+                let summary = match str_of(turn, "status") {
+                    Some("completed") => String::new(),
+                    Some("interrupted") => super::CANCELLED.into(),
+                    _ => str_of(&turn["error"], "message")
+                        .unwrap_or("O turno do Codex falhou.")
+                        .into(),
+                };
+                events.push(Event::Done { ok, summary });
+                return Ok(state.end(events));
+            }
+            "error" if params["willRetry"] == true => {
+                events.push(Event::Notice("Codex vai tentar se reconectar.".into()))
+            }
+            _ => {}
+        }
+        Ok(events)
+    }
+}
+
+const TOKEN_KEYS: [&str; 5] = [
+    "inputTokens",
+    "cachedInputTokens",
+    "cacheWriteInputTokens",
+    "outputTokens",
+    "reasoningOutputTokens",
+];
+
+/// Adaptado de CodexTurnTokenUsage.ts do T3 Code (MIT). O primeiro total pode incluir turnos anteriores.
+#[derive(Default)]
+struct Usage(Option<[Option<u64>; 5]>);
+
+impl Usage {
+    fn add(&mut self, total: &Value, last: &Value, baseline: Option<&Value>) {
+        let incremental = baseline.filter(|previous| {
+            [0, 1, 3, 4]
+                .into_iter()
+                .all(|i| num_of(total, TOKEN_KEYS[i]) >= num_of(previous, TOKEN_KEYS[i]))
+        });
+        let delta = TOKEN_KEYS.map(|key| {
+            if let Some(previous) = incremental {
+                total[key].as_u64()?.checked_sub(previous[key].as_u64()?)
+            } else {
+                last[key].as_u64()
+            }
+        });
+        self.0 = Some(match self.0 {
+            None => delta,
+            Some(values) => {
+                std::array::from_fn(|i| values[i].zip(delta[i]).map(|(a, b)| a.saturating_add(b)))
+            }
+        });
+    }
+
+    fn event(self) -> Event {
+        let [input, read, write, output, reasoning] = self.0.unwrap_or_default();
+        Event::Usage {
+            input_tokens: input.unwrap_or_default(),
+            output_tokens: output.unwrap_or_default(),
+            cost_usd: None,
+            details: Some(TokenDetails {
+                uncached: input
+                    .zip(read)
+                    .and_then(|(n, r)| n.checked_sub(r)?.checked_sub(write.unwrap_or(0))),
+                cache_read: read,
+                cache_write: write,
+                reasoning,
+            }),
+        }
+    }
+}

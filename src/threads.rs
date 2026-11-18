@@ -50,6 +50,20 @@ pub struct Message {
     pub usage_details: Option<crate::sessions::TokenDetails>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_text_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<crate::verify::Result>,
+    #[serde(default)]
+    pub tool_failures: u64,
+    #[serde(default)]
+    pub run_errors: u64,
+    #[serde(default)]
+    pub finished_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orientations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_orientation: Option<String>,
     #[serde(default)]
     pub diff: String,
     #[serde(default)]
@@ -139,6 +153,10 @@ pub struct Thread {
     pub notice_next: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queue: Vec<Queued>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verify_command: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worktree_from: String,
 }
 
 impl Thread {
@@ -150,6 +168,9 @@ impl Thread {
             }
             message.text.push_str("A sessão foi interrompida. Envie uma mensagem para continuar.");
             message.ok = Some(false);
+            if let Some(text) = message.pending_orientation.take() {
+                self.queue.insert(0, Queued { text, ..Default::default() });
+            }
         }
     }
 
@@ -161,10 +182,10 @@ impl Thread {
         self.messages.last().is_some_and(|m| m.ok == Some(false))
     }
 
-    /// `read`, `edit` ou `full`. Thread antiga sem o campo usa `edit`.
+    /// Permissão salva nesta conversa. Thread antiga sem o campo usa `edit`.
     pub fn access_kind(&self) -> &str {
         match self.access.as_str() {
-            "read" | "edit" | "full" => self.access.as_str(),
+            "read" | "edit" | "approve" | "full" => self.access.as_str(),
             _ => {
                 if self.edit {
                     "edit"
@@ -218,6 +239,10 @@ impl TurnSettings {
 /// fila de outra thread (senão ele herdaria o modelo e as permissões da thread que está na tela).
 pub fn turn_settings(is_current: bool, screen: TurnSettings, thread: &Thread) -> TurnSettings {
     if is_current { screen } else { TurnSettings::of(thread) }
+}
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
 /// Título curto a partir do primeiro pedido: a primeira linha com texto, em até 60 caracteres.
@@ -378,6 +403,8 @@ mod tests {
             account: String::new(),
             notice_next: String::new(),
             queue: Vec::new(),
+            verify_command: Vec::new(),
+            worktree_from: String::new(),
         }
     }
 

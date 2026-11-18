@@ -66,7 +66,7 @@ pub(super) struct Agentic {
     limits_note: HashMap<String, String>,
     loading: HashSet<String>,
     channel: Option<(mpsc::Sender<UsageMsg>, mpsc::Receiver<UsageMsg>)>,
-    queue_edits: HashMap<String, (usize, String)>,
+    pub(super) queue_edits: HashMap<String, (usize, String)>,
     queue_ready: HashSet<String>,
     files: HashMap<String, Arc<Vec<String>>>,
     files_loading: HashSet<String>,
@@ -698,12 +698,12 @@ impl Desktop {
                 context_bar(ui, last.context_used, window, &crate::t3::models::versioned_label(&last.model, ""));
                 divider(ui);
             }
-            if let Some(last) = thread.messages.iter().rev().find(|m| m.usage_details.is_some() || m.first_text_ms.is_some()) {
+            if let Some(last) = thread.messages.iter().rev().find(|m| m.role == Role::Agent) {
                 section_title(ui, "Medição do último turno");
                 if let Some(details) = &last.usage_details {
                     ui.horizontal_wrapped(|ui| {
                         for (label, value) in [
-                            ("Entrada sem leitura de cache", details.uncached),
+                            ("Entrada nova", details.uncached),
                             ("Cache lido", details.cache_read),
                             ("Cache gravado", details.cache_write),
                             ("Raciocínio na saída", details.reasoning),
@@ -715,6 +715,11 @@ impl Desktop {
                     });
                 }
                 ui.horizontal_wrapped(|ui| {
+                    let attempts = format!("{} passos · {} falhas de ferramenta · {} erros do turno", last.tools.len(), last.tool_failures, last.run_errors);
+                    ui.label(RichText::new(attempts).size(12.0).color(MUTED));
+                    if let Some(ms) = last.idle_ms {
+                        ui.label(RichText::new(format!("Após {} de pausa", crate::t3::timeline::duration_label(ms))).size(12.0).color(MUTED));
+                    }
                     if let Some(ms) = last.first_text_ms {
                         ui.label(RichText::new(format!("Primeiro texto em {:.2} s", ms as f64 / 1000.0)).size(12.0).color(MUTED));
                     }
@@ -722,6 +727,10 @@ impl Desktop {
                         ui.label(RichText::new(format!("Turno em {:.2} s", last.secs)).size(12.0).color(MUTED));
                     }
                 });
+                if let Some(result) = &last.verification {
+                    ui.label(bold(result.label(), 12.0, if result.failed() { CORAL } else { TEAL }));
+                    if result.failed() { ui.collapsing("Saída da verificação", |ui| { ui.label(&result.detail); }); }
+                }
                 divider(ui);
             }
             let mut by_model: Vec<crate::sessions::ModelUse> = Vec::new();
@@ -1468,8 +1477,11 @@ impl Desktop {
                 self.save_threads();
             }
             QueueAction::Send => {
-                if running {
+                if let Some(run) = self.runs.get_mut(&id) {
+                    run.restart_queue = true;
+                    let is_cli = run.session.is_some();
                     self.stop_run(index);
+                    if is_cli { return; }
                 }
                 self.drain_queue(ui.ctx(), &id);
             }

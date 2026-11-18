@@ -54,6 +54,15 @@ use std::{
 };
 
 use serde_json::Value;
+use std::time::Instant as Clock;
+
+#[path = "live.rs"]
+mod live;
+
+#[cfg(test)]
+#[path = "../tests/regression/turno_aceito_sem_validar.rs"]
+mod turno_aceito_sem_validar;
+pub use live::Approval;
 
 use crate::local::{Result as Res, hidden};
 
@@ -96,6 +105,7 @@ impl Provider {
 pub enum Access {
     ReadOnly,
     EditFiles,
+    Approve,
     Full,
 }
 
@@ -130,6 +140,13 @@ pub struct Request {
     /// Imagens anexadas. Codex: `--image`. Claude, OpenCode e Hermes: o caminho vai no fim do pedido, para a
     /// ferramenta de leitura do agente abrir.
     pub images: Vec<PathBuf>,
+    /// Protocolo bidirecional no Início, mantendo disponível o CLI de uma rodada para integrações.
+    pub interactive: bool,
+    pub verification: Option<crate::verify::Checks>,
+    /// Instrumentação no instante em que o processo entrega o texto.
+    pub telemetry: bool,
+    pub stable_instructions: String,
+    pub verifier_guidance: bool,
 }
 
 /// O que vai antes do pedido no modo Planejar quando o CLI não tem esse modo (Codex e Hermes).
@@ -153,15 +170,34 @@ impl Request {
         if self.plan { Access::ReadOnly } else { self.access }
     }
 
-    /// O texto que vai pelo stdin. Plano (Codex e Hermes) ganha de Criar. Criar antepõe a instrução curta.
-    pub fn effective_prompt(&self) -> String {
-        let base = if self.plan && matches!(self.provider, Provider::Codex | Provider::Hermes) {
-            format!("{PLAN_INSTRUCTION}{}", self.prompt)
-        } else if self.create && !self.plan {
-            format!("{CREATE_INSTRUCTION}\n\n{}", self.prompt)
-        } else {
-            self.prompt.clone()
+    /// Guia salvo do agente, separado da conversa quando o provedor aceita um prefixo próprio.
+    pub(super) fn stable_prefix(&self) -> Option<&str> {
+        let text = self.stable_instructions.trim();
+        let supported = match self.provider {
+            Provider::ClaudeCode => text.len() <= 4000 && !text.contains('\0'),
+            Provider::Codex => live_provider(self).is_some(),
+            _ => false,
         };
+        (supported && !text.is_empty()).then_some(text)
+    }
+
+    /// Monta a mensagem mutável depois da configuração estável de instruções e ferramentas.
+    pub fn effective_prompt(&self) -> String {
+        let prompt = if self.verifier_guidance && !self.plan
+            && self.verification.as_ref().is_some_and(|checks| !checks.command.is_empty())
+        {
+            format!("A aplicação já executa a suíte de aceitação configurada após esta resposta. Evite repetir essa suíte ou tentar contornar uma permissão negada. Rode verificações próprias se o pedido exigir ou se forem necessárias para diagnosticar. Distinga os testes que você rodou da verificação automática.\n\n{}", self.prompt)
+        } else { self.prompt.clone() };
+        let base = if self.plan && matches!(self.provider, Provider::Codex | Provider::Hermes) {
+            format!("{PLAN_INSTRUCTION}{prompt}")
+        } else if self.create && !self.plan {
+            format!("{CREATE_INSTRUCTION}\n\n{prompt}")
+        } else {
+            prompt
+        };
+        let base = if self.stable_prefix().is_none() {
+            crate::agentes::with_instructions(&self.stable_instructions, &base)
+        } else { base };
         if self.images.is_empty() || self.provider == Provider::Codex {
             return base;
         }
@@ -185,6 +221,11 @@ impl Request {
             create: false,
             extra_env: Vec::new(),
             images: Vec::new(),
+            interactive: false,
+            verification: None,
+            telemetry: false,
+            stable_instructions: String::new(),
+            verifier_guidance: true,
         }
     }
 }
@@ -217,6 +258,15 @@ pub enum Event {
     Models(Vec<ModelUse>),
     /// A lista de tarefas do agente (Claude `TodoWrite`, Codex `todo_list`), inteira a cada atualização.
     Todo(Vec<TodoItem>),
+    ToolFailure,
+    FirstText(u64),
+    Verifying,
+    Verified(crate::verify::Result),
+    TurnDiff(String),
+    SteerAccepted(String),
+    SteerRejected(String),
+    Notice(String),
+    Wake,
 }
 
 /// Componentes fornecidos pelo harness. Ausência significa que o provedor não informou o valor.
@@ -290,12 +340,26 @@ pub(crate) fn drain_events(receiver: &Receiver<Event>) -> Vec<Event> {
 pub struct Session {
     pub events: Receiver<Event>,
     control: Arc<Control>,
+    live: Option<Arc<live::Live>>,
 }
 
 impl Session {
     /// Para a sessão (mata o processo e os filhos dele). O canal ainda entrega `Done { ok: false }`.
     pub fn cancel(&self) {
         self.control.cancel();
+        if let Some(live) = &self.live { live.close(); }
+    }
+
+    pub fn approval(&self) -> Option<Approval> { self.live.as_ref()?.approval() }
+
+    pub fn decide(&self, id: &str, allow: bool) -> Result<(), String> {
+        self.live.as_ref().ok_or("Este provedor está sem canal de aprovação.")?.decide(id, allow)
+    }
+
+    pub fn can_steer(&self) -> bool { self.live.as_ref().is_some_and(|live| live.can_steer()) }
+
+    pub fn steer(&self, text: &str) -> Result<(), String> {
+        self.live.as_ref().ok_or("Este provedor está sem canal de orientação.")?.steer(text)
     }
 }
 
@@ -317,16 +381,27 @@ fn os(items: &[&str]) -> Vec<OsString> {
 /// exceto no Hermes, que também recebe `--in`.
 pub fn build_args(req: &Request) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
+    let live = live_provider(req);
+    if live == Some(Provider::Codex) {
+        return os(&["app-server", "--stdio"]);
+    }
     let effort = req.effort_flag();
     let access = req.effective_access();
     let mut add = |items: &[&str]| args.extend(os(items));
     match req.provider {
         Provider::ClaudeCode => {
             add(&["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+            if live.is_some() {
+                add(&["--input-format", "stream-json", "--replay-user-messages"]);
+            }
+            if let Some(prefix) = req.stable_prefix() {
+                add(&[&format!("--append-system-prompt={prefix}")]);
+            }
             match (req.plan, access) {
                 (true, _) => add(&["--permission-mode", "plan"]),
                 (false, Access::ReadOnly) => add(&["--permission-mode", "dontAsk", "--allowedTools", "Read,Glob,Grep"]),
                 (false, Access::EditFiles) => add(&["--permission-mode", "acceptEdits"]),
+                (false, Access::Approve) => add(&["--permission-mode", "default", "--permission-prompt-tool", "stdio", "--permission-prompts", "host"]),
                 (false, Access::Full) => add(&["--permission-mode", "bypassPermissions"]),
             }
             if let Some(model) = &req.model {
@@ -345,7 +420,7 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
         Provider::Codex => {
             let sandbox = match access {
                 Access::ReadOnly => "read-only",
-                Access::EditFiles => "workspace-write",
+                Access::EditFiles | Access::Approve => "workspace-write",
                 Access::Full => "danger-full-access",
             };
             add(&["exec"]);
@@ -379,7 +454,7 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
             match access {
                 Access::ReadOnly => add(&["--agent", "plan"]),
                 // O OpenCode não tem flag mais larga que --auto.
-                Access::EditFiles | Access::Full => add(&["--auto"]),
+                Access::EditFiles | Access::Approve | Access::Full => add(&["--auto"]),
             }
             if let Some(model) = &req.model {
                 add(&["--model", model]);
@@ -397,7 +472,7 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
             args.push(req.cwd.clone().into_os_string());
             let toolsets = match access {
                 Access::ReadOnly => "web,vision,skills,todo,clarify,session_search",
-                Access::EditFiles => "file,web,vision,skills,todo,clarify,session_search",
+                Access::EditFiles | Access::Approve => "file,web,vision,skills,todo,clarify,session_search",
                 Access::Full => "file,web,vision,skills,todo,clarify,session_search,terminal,code_execution",
             };
             args.extend(os(&["-t", toolsets]));
@@ -432,6 +507,14 @@ fn build_env(req: &Request) -> Vec<(String, String)> {
     env
 }
 
+fn live_provider(req: &Request) -> Option<Provider> {
+    match req.provider {
+        Provider::ClaudeCode if req.interactive => Some(req.provider),
+        Provider::Codex if req.interactive && !req.isolated => Some(req.provider),
+        _ => None,
+    }
+}
+
 struct Plan {
     label: &'static str,
     exe: PathBuf,
@@ -440,6 +523,9 @@ struct Plan {
     cwd: PathBuf,
     stdin: Vec<u8>,
     parse: fn(&str) -> Vec<Event>,
+    live: Option<(Provider, Request)>,
+    verification: Option<crate::verify::Checks>,
+    telemetry: bool,
     /// Texto em blocos inteiros (Codex, OpenCode): o motor separa um bloco do outro com `\n\n`.
     blocks: bool,
     /// Pastas temporárias criadas para a sessão, apagadas no fim.
@@ -459,6 +545,10 @@ fn plan_for(req: &Request) -> Res<Plan> {
     if req.provider == Provider::Hermes && req.isolated && (req.model.is_none() || req.model_provider.is_none()) {
         return Err("O Hermes isolado não lê o perfil do usuário: informe model e model_provider (ex.: gpt-6-luna e openai-codex).".into());
     }
+    let live_provider = live_provider(req);
+    if req.effective_access() == Access::Approve && live_provider.is_none() {
+        return Err("Aprovações exigem Claude Code ou Codex com canal interativo.".into());
+    }
     let mut env = build_env(req);
     let mut cleanup = Vec::new();
     if req.isolated && req.provider == Provider::OpenCode {
@@ -471,7 +561,7 @@ fn plan_for(req: &Request) -> Res<Plan> {
     }
     let (parse, blocks): (fn(&str) -> Vec<Event>, bool) = match req.provider {
         Provider::ClaudeCode => (parse_claude_line, false),
-        Provider::Codex => (parse_codex_line, true),
+        Provider::Codex => (parse_codex_line, live_provider.is_none()),
         Provider::OpenCode => (parse_opencode_line, true),
         Provider::Hermes => (parse_hermes_line, false),
     };
@@ -481,7 +571,10 @@ fn plan_for(req: &Request) -> Res<Plan> {
         args: build_args(req),
         env,
         cwd: req.cwd.clone(),
-        stdin: req.effective_prompt().into_bytes(),
+        stdin: if live_provider.is_some() { Vec::new() } else { req.effective_prompt().into_bytes() },
+        live: live_provider.map(|provider| (provider, req.clone())),
+        verification: req.verification.clone(),
+        telemetry: req.telemetry,
         parse,
         blocks,
         cleanup,
@@ -509,7 +602,7 @@ struct Control {
 
 impl Control {
     fn cancel(&self) {
-        self.cancelled.store(true, Ordering::SeqCst);
+        if self.cancelled.swap(true, Ordering::AcqRel) { return; }
         if let Some(pid) = *self.pid.lock().unwrap_or_else(|e| e.into_inner()) {
             kill_tree(pid);
         }
@@ -517,7 +610,7 @@ impl Control {
 }
 
 /// Mata o processo e os filhos dele (os CLIs rodam comandos e servidores MCP como filhos).
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
         let mut kill = Command::new("taskkill");
@@ -540,11 +633,12 @@ struct Stream {
     done: bool,
     any_text: bool,
     last_text: String,
+    started_at: Option<Clock>,
 }
 
 impl Stream {
     fn new(tx: Sender<Event>, wake: Box<dyn Fn() + Send>, blocks: bool) -> Self {
-        Self { tx, wake, blocks, started: false, done: false, any_text: false, last_text: String::new() }
+        Self { tx, wake, blocks, started: false, done: false, any_text: false, last_text: String::new(), started_at: None }
     }
 
     /// Falso quando ninguém mais lê o canal.
@@ -558,6 +652,11 @@ impl Stream {
             Event::Text(text) => {
                 if text.is_empty() {
                     return true;
+                }
+                if !text.trim().is_empty()
+                    && let Some(started_at) = self.started_at.take()
+                {
+                    let _ = self.tx.send(Event::FirstText(started_at.elapsed().as_millis() as u64));
                 }
                 if self.blocks {
                     let separado = if self.any_text { format!("\n\n{text}") } else { text.clone() };
@@ -585,6 +684,7 @@ impl Stream {
 }
 
 fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
+    let started_at = Clock::now();
     let mut command = Command::new(&plan.exe);
     command
         .args(&plan.args)
@@ -603,13 +703,26 @@ fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
     let (tx, rx) = mpsc::channel();
 
     // O pedido entra por uma thread: um pedido grande não pode travar enquanto o processo ainda não lê o stdin.
-    if let Some(mut stdin) = child.stdin.take() {
-        let pedido = plan.stdin.clone();
+    let stdin = child.stdin.take().expect("stdin configurado");
+    let driver = plan.live.map(|(provider, req)| {
+        let (input, frames) = mpsc::channel();
+        (Arc::new(live::Live::new(provider, input)), live::Driver::new(req), frames)
+    });
+    let live = driver.as_ref().map(|(live, _, _)| Arc::clone(live));
+    let mut stdin = std::io::BufWriter::new(stdin);
+    let driver = if let Some((live, driver, frames)) = driver {
         thread::spawn(move || {
-            let _ = stdin.write_all(&pedido);
-            // ao sair da função o stdin fecha e o CLI vê o fim do pedido
+            for frame in frames {
+                if serde_json::to_writer(&mut stdin, &frame).is_err()
+                    || stdin.write_all(b"\n").and_then(|_| stdin.flush()).is_err() { break; }
+            }
         });
-    }
+        Some((live, driver))
+    } else {
+        let pedido = plan.stdin;
+        thread::spawn(move || { let _ = stdin.write_all(&pedido); });
+        None
+    };
     let stderr_tail = Arc::new(Mutex::new(String::new()));
     let stderr_thread = child.stderr.take().map(|stderr| {
         let tail = Arc::clone(&stderr_tail);
@@ -620,11 +733,27 @@ fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
     let thread_control = Arc::clone(&control);
     thread::spawn(move || {
         let mut stream = Stream::new(tx, Box::new(wake), plan.blocks);
+        if plan.telemetry { stream.started_at = Some(started_at); }
+        let mut driver = driver;
+        if let Some((live, driver)) = &driver
+            && let Err(summary) = driver.start(live)
+        {
+            stream.push(Event::Done { ok: false, summary });
+            live.close();
+        }
+        let mut terminal = None;
         if let Some(stdout) = stdout {
             read_lines(stdout, |line| {
-                for event in (plan.parse)(line) {
+                let events = match &mut driver {
+                    Some((live, driver)) => driver.line(live, line),
+                    None => (plan.parse)(line),
+                };
+                for event in events {
+                    if matches!(event, Event::Done { .. }) && (driver.is_some() || plan.verification.is_some()) {
+                        terminal = Some(event);
+                        return false;
+                    }
                     if !stream.push(event) {
-                        // a tela fechou a sessão: não há para quem trabalhar
                         thread_control.cancel();
                         return false;
                     }
@@ -632,12 +761,48 @@ fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
                 true
             });
         }
-        finish(&mut child, &thread_control, &mut stream, plan.label, stderr_thread, &stderr_tail);
+        if let Some((live, _)) = &driver { live.close(); }
+        if let Some(terminal) = terminal {
+            // Já temos o resultado autoritativo. Fechar o processo libera o canal antes da verificação.
+            let _ = child.wait();
+            *thread_control.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            let terminal = verify_terminal(terminal, plan.verification.as_ref(), &plan.cwd, &thread_control, &mut stream);
+            stream.push(terminal);
+        }
+        finish(&mut child, &thread_control, &mut stream, plan.label, stderr_thread, &stderr_tail,
+            plan.verification.as_ref().map(|checks| (checks, plan.cwd.as_path())), driver.is_some());
         for dir in &plan.cleanup {
             let _ = std::fs::remove_dir_all(dir);
         }
     });
-    Ok(Session { events: rx, control })
+    Ok(Session { events: rx, control, live })
+}
+
+fn verify_terminal(terminal: Event, checks: Option<&crate::verify::Checks>, cwd: &Path, control: &Control, stream: &mut Stream) -> Event {
+    if let Some(checks) = checks {
+        if control.cancelled.load(Ordering::Acquire) {
+            return Event::Done { ok: false, summary: CANCELLED.into() };
+        }
+        let answer = match &terminal {
+            Event::Done { ok: true, summary } if !summary.trim().is_empty() => Some(summary.clone()),
+            Event::Done { ok: true, .. } => Some(stream.last_text.clone()),
+            _ => None,
+        };
+        if answer.is_some() { stream.push(Event::Verifying); }
+        let (result, diff) = crate::verify::run(checks, cwd, answer.as_deref(), || control.cancelled.load(Ordering::Acquire));
+        if let Some(diff) = diff { stream.push(Event::TurnDiff(diff)); }
+        if answer.is_some() {
+            let ok = !result.failed();
+            stream.push(Event::Verified(result));
+            if control.cancelled.load(Ordering::Acquire) {
+                return Event::Done { ok: false, summary: CANCELLED.into() };
+            }
+            if !ok {
+                return Event::Done { ok: false, summary: "A verificação do turno falhou.".into() };
+            }
+        }
+    }
+    terminal
 }
 
 /// Lê linha a linha, tolerando bytes que não são UTF-8 (`lines()` pararia no primeiro).
@@ -684,6 +849,8 @@ fn finish(
     label: &str,
     stderr_thread: Option<thread::JoinHandle<()>>,
     stderr_tail: &Mutex<String>,
+    verification: Option<(&crate::verify::Checks, &Path)>,
+    requires_terminal: bool,
 ) {
     let status = child.wait();
     *control.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -698,8 +865,15 @@ fn finish(
         return;
     }
     match status {
+        Ok(status) if status.success() && requires_terminal => {
+            stream.push(Event::Done { ok: false, summary: format!("{label} fechou o canal antes de confirmar o turno.") });
+        }
         Ok(status) if status.success() => {
-            stream.push(Event::Done { ok: true, summary: String::new() });
+            let terminal = Event::Done { ok: true, summary: String::new() };
+            let terminal = if let Some((checks, cwd)) = verification {
+                verify_terminal(terminal, Some(checks), cwd, control, stream)
+            } else { terminal };
+            stream.push(terminal);
         }
         other => {
             let tail = stderr_tail.lock().unwrap_or_else(|e| e.into_inner()).trim().to_string();
@@ -861,7 +1035,10 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
                 .and_then(|m| m.get("content"))
                 .and_then(Value::as_array)
                 .is_some_and(|blocks| blocks.iter().any(|b| b.get("is_error").and_then(Value::as_bool) == Some(true)));
-            if !failed {
+            if failed {
+                let blocks = v["message"]["content"].as_array().into_iter().flatten();
+                events.extend(blocks.filter(|b| b["type"] == "tool_result" && b["is_error"] == true).map(|_| Event::ToolFailure));
+            } else {
                 if let Some(path) = v.get("tool_use_result").and_then(|r| str_of(r, "filePath")) {
                     events.push(Event::FileChange { path: path.to_string() });
                 }
@@ -1897,7 +2074,7 @@ mod tests {
         }
     }
 
-    fn plano_filho(modo: &str, stdin: &str, blocks: bool) -> Plan {
+    pub(super) fn plano_filho(modo: &str, stdin: &str, blocks: bool) -> Plan {
         Plan {
             label: "Filho",
             exe: std::env::current_exe().unwrap(),
@@ -1906,12 +2083,15 @@ mod tests {
             cwd: std::env::temp_dir(),
             stdin: stdin.as_bytes().to_vec(),
             parse: eventos_eco,
+            live: None,
+            verification: None,
+            telemetry: false,
             blocks,
             cleanup: Vec::new(),
         }
     }
 
-    fn espera_fim(sessao: &Session, limite: Duration) -> Vec<Event> {
+    pub(super) fn espera_fim(sessao: &Session, limite: Duration) -> Vec<Event> {
         let inicio = Instant::now();
         let mut eventos = Vec::new();
         while inicio.elapsed() < limite {

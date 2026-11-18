@@ -121,6 +121,9 @@ struct Run {
     events: mpsc::Receiver<crate::sessions::Event>,
     session: Option<crate::sessions::Session>,
     started: f64,
+    restart_queue: bool,
+    pause_queue: bool,
+    verifying: bool,
 }
 
 struct Desktop {

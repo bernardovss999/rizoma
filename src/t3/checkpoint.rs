@@ -34,7 +34,9 @@ fn git_output(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String,
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        let error = String::from_utf8_lossy(&out.stderr);
+        let output = String::from_utf8_lossy(&out.stdout);
+        Err([error.trim(), output.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"))
     }
 }
 
@@ -85,11 +87,22 @@ fn with_working_index<T>(
 }
 
 /// Compara a pasta com o ponto anterior ao turno e preserva o índice real.
+#[cfg(test)]
 pub(crate) fn diff_since(cwd: &Path, checkpoint: &str) -> Option<String> {
     let top = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"], None).ok()?);
     with_working_index(&top, Some(checkpoint), |index| {
         git_output(&top, &["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", checkpoint, "--"], Some(index))
     }).ok().map(crate::sessions::limit_diff)
+}
+
+/// Produz o diff e, se necessário, verifica conflitos e espaços no mesmo índice privado.
+pub(crate) fn inspect_since(cwd: &Path, checkpoint: &str, check: bool) -> Result<(String, Option<Result<(), String>>), String> {
+    let top = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"], None)?);
+    with_working_index(&top, Some(checkpoint), |index| {
+        let diff = git_output(&top, &["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", checkpoint, "--"], Some(index))?;
+        let status = check.then(|| git_output(&top, &["diff", "--cached", "--check", "--no-ext-diff", "--no-textconv", checkpoint, "--"], Some(index)).map(|_| ()));
+        Ok((crate::sessions::limit_diff(diff), status))
+    })
 }
 
 /// Volta a pasta ao ponto: os arquivos do ponto voltam como eram e os arquivos novos que não estavam no ponto saem.
