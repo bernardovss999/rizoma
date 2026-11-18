@@ -97,6 +97,21 @@ pub struct Message {
     /// O turno foi desfeito pelo ponto de restauração.
     #[serde(default)]
     pub reverted: bool,
+    /// Turno de autocorreção pedido pelo Rizoma depois de uma verificação reprovada (só um por entrega).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_fix: bool,
+}
+
+/// O motivo da reprovação quando o último turno do agente falhou na verificação e ainda não teve autocorreção.
+pub fn autofix_due(thread: &Thread) -> Option<String> {
+    if matches!(thread.target, Target::Bot { .. }) {
+        return None;
+    }
+    let last = thread.messages.last().filter(|m| m.role == Role::Agent)?;
+    if last.auto_fix || last.ok != Some(false) {
+        return None;
+    }
+    last.verification.as_ref().filter(|v| v.failed()).map(|v| v.detail.clone())
 }
 
 impl Default for Role {
@@ -157,6 +172,13 @@ pub struct Thread {
     pub verify_command: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub worktree_from: String,
+    /// Carrega os servidores MCP do usuário no Claude. Desligado (o padrão) é o modo enxuto: menos contexto e arranque
+    /// mais rápido.
+    #[serde(default)]
+    pub mcp: bool,
+    /// O título já foi gerado por IA (ou escrito pela pessoa): não gera de novo.
+    #[serde(default)]
+    pub titled: bool,
 }
 
 impl Thread {
@@ -405,6 +427,8 @@ mod tests {
             queue: Vec::new(),
             verify_command: Vec::new(),
             worktree_from: String::new(),
+            mcp: false,
+            titled: false,
         }
     }
 
@@ -419,6 +443,24 @@ mod tests {
         assert_eq!(thread.access_kind(), "full");
         assert_eq!(thread.work_mode(), "create");
         assert_eq!(thread.target.label(), "Revisor");
+    }
+
+    #[test]
+    fn autocorrecao_so_uma_vez_e_so_quando_a_verificacao_reprovou() {
+        let reprovado = crate::verify::Result { diff_ok: Some(true), tests_ok: Some(false), detail: "AssertionError: aceitou '+1,00'".into() };
+        let mut t = thread("t", "p", "2026-11-18 10:00:00");
+        t.messages.push(Message { role: Role::Agent, ok: Some(false), verification: Some(reprovado.clone()), ..Default::default() });
+        assert_eq!(autofix_due(&t).as_deref(), Some("AssertionError: aceitou '+1,00'"));
+        t.messages.last_mut().unwrap().auto_fix = true;
+        assert_eq!(autofix_due(&t), None, "a correção que também reprovou não pede outra");
+        t.messages.last_mut().unwrap().auto_fix = false;
+        t.messages.last_mut().unwrap().verification = None;
+        assert_eq!(autofix_due(&t), None, "falha sem verificação (erro, cancelamento) não vira correção");
+        t.messages.last_mut().unwrap().verification = Some(reprovado);
+        t.target = Target::Bot { id: "b".into(), name: "Bot".into() };
+        assert_eq!(autofix_due(&t), None, "bots do OpenBot não têm verificação");
+        let prompt = crate::sessions::autofix_prompt(&"x".repeat(9000));
+        assert!(prompt.contains("reprovou") && prompt.chars().count() < 4500, "motivo cortado");
     }
 
     #[test]

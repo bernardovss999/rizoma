@@ -243,6 +243,22 @@ pub fn open_cli(exe: &Path, dir: &Path) -> crate::local::Result<()> {
     Ok(())
 }
 
+/// Abre o Claude Code interativo num terminal novo, retomando a sessão da thread, com a conta dela.
+pub fn resume_cli(exe: &Path, dir: &Path, session: &str, env: &[(String, String)]) -> crate::local::Result<()> {
+    if session.is_empty() || !session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Sessão inválida.".into());
+    }
+    let mut command = Command::new(exe);
+    command.args(["--resume", session]).current_dir(dir);
+    for (k, v) in env {
+        command.env(k, v);
+    }
+    #[cfg(windows)]
+    command.creation_flags(0x0000_0010);
+    command.spawn()?;
+    Ok(())
+}
+
 /// O runtime do OpenBot que corresponde a este harness (campo `provider` dos bots).
 pub fn runtime_of(label: &str) -> Option<&'static str> {
     let label = label.to_lowercase();

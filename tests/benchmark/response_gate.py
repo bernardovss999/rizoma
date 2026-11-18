@@ -13,6 +13,7 @@ def main():
     ap.add_argument("--work",type=Path,required=True)
     ap.add_argument("--report",type=Path,required=True)
     ap.add_argument("--rounds",type=int,default=2)
+    ap.add_argument("--no-fix",action="store_true",help="sem a rodada de autocorreção")
     args=ap.parse_args()
     rows=[]
     for i in range(args.rounds):
@@ -22,7 +23,8 @@ def main():
         result=rizoma(cwd,"resposta",args.rizoma.resolve(),verify=verify,stable_instructions=(
             "Para respostas com limite de palavras, mire aproximadamente o centro do intervalo. "
             "Quando a faixa for de 450 a 750 palavras, cerca de 600 palavras é o alvo de redação. "
-            "Seja específico sobre evidência e hipóteses."))
+            "Seja específico sobre evidência e hipóteses."),
+            auto_fix=not args.no_fix)
         result["quality"]=score(cwd,"resposta",result["answer"])
         result["pass"]=result["ok"] and all(result["quality"].values())
         rows.append(dict(round=i+1,**result))

@@ -6,6 +6,40 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.0.10 — 18/11/2026
+
+- **Títulos por IA.** Depois do primeiro pedido, o Haiku dá um título curto à conversa, com o prompt de título do t3code. A chamada é mais enxuta que a do t3code: sem ferramentas, sem hooks, sem MCP, sem gravar sessão, com prompt de sistema curto e esforço baixo, numa pasta vazia. Medido em 18/11/2026: US$ 0,0001 e 1,4 s com cache, contra US$ 0,0027 e 3,3 s no formato do t3code. Se a pessoa já renomeou a conversa, o título dela fica. `RIZOMA_SEM_TITULO_IA=1` desliga.
+- **Commit e PR pelo painel** (botão no cabeçalho da conversa). Lista as alterações; o Haiku escreve a mensagem de commit e o título e a descrição do PR (prompts do t3code). Os botões são: Commit, Commit e push, Criar ramo (quando a conversa está no ramo principal) e Abrir o PR (`gh pr create`). Usa o `git` e o `gh` deste computador, com a identidade e os hooks da pessoa. Nada é enviado sem clique.
+- **Histórico de uso em matriz** (aba Uso; resumo de 7 dias na gaveta Uso do Início). Lê as transcrições do Claude Code de todas as contas e do Codex, de forma incremental: 3,3 GB em 8,3 s na primeira leitura; depois, só o que cresceu. Mostra:
+  - modelo × conta, máquina, períodos de 24 h, 7, 30 e 90 dias;
+  - por entrada: headless `claude -p`, TUI, Desktop, OpenBot, Codex;
+  - entrada nova, cache lido e gravado, saída e raciocínio, economia do cache e custo por milhão;
+  - barras por dia.
+
+  Os preços vêm do LiteLLM (como no t3code); modelo sem preço é mostrado como tal. Para juntar várias máquinas, aponte todas para a mesma pasta sincronizada em **Pasta dos resumos por máquina**. `Rizoma.exe --uso [dias]` imprime o mesmo resumo.
+- **Gastar menos no Claude.** As medições foram feitas com o Sonnet 5.5 em 18/11/2026:
+  - Todo turno leva `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, a variável documentada que desliga a chamada auxiliar ao Haiku feita a cada execução (917 tokens por turno, medido) e a telemetria.
+  - **Modo enxuto** (padrão nas conversas novas): o Claude não carrega os servidores MCP do usuário. Numa tarefa curta, custou US$ 0,043 e 4,4 s, contra US$ 0,072–0,081 e 6,5–16 s com os MCP. Para usar ferramentas MCP, ligue em **Permissões → Carregar os MCP do Claude**.
+- **Claude pré-aquecido.** Enquanto você digita numa conversa do Claude, o Rizoma abre o processo com os mesmos argumentos do envio. Os resultados medidos:
+  - Numa pergunta curta, a mediana do primeiro texto caiu de ~3,9 s para ~3,2 s.
+  - Na tarefa de código inteira (A/B com 4 rodadas), a diferença ficou dentro do ruído: 15,9 s contra 15,3 s sem pré-aquecer.
+
+  O processo parado não chama o modelo e fecha em 5 min, ao trocar de conversa ou ao mudar modelo, conta ou permissão. `RIZOMA_SEM_PREAQUECER=1` desliga.
+- **Autocorreção.** Quando a verificação reprova o turno, o Rizoma devolve o motivo ao agente uma vez, na mesma sessão. Uma nota na conversa avisa. A fila espera, e o gasto da segunda rodada aparece normalmente.
+  - No código, o Rizoma passou 8/8 com a autocorreção, contra 3/4 sem ela; só uma execução precisou da segunda rodada.
+  - Na resposta longa com verificador, passou 4/4, mas 3 delas precisaram da segunda rodada. O custo mediano subiu de ~US$ 0,05 para ~US$ 0,15.
+
+  `RIZOMA_SEM_AUTOCORRECAO=1` desliga.
+- **Continuar no Claude interativo.** Em **Abrir em → Continuar esta conversa no Claude interativo (TUI)**, a mesma sessão abre no Claude Code de terminal, com a conta da conversa.
+- **Testes de interface com cliques de verdade** (`egui_kittest`, só nos testes). O app inteiro roda e os botões são achados pelo rótulo de acessibilidade. Os testes cobrem:
+  - o commit real num repositório temporário pelo painel;
+  - a matriz de uso e o filtro de máquina;
+  - a chave de MCP da conversa;
+  - a barra lateral.
+
+  Os botões desenhados à mão ganharam rótulo de acessibilidade.
+- O comparativo com T3 Code e Claude Code nativo, com mais rodadas, fica em `../Benchmark-Rizoma-v0.0.10.md`.
+
 ### v0.0.9 — 18/11/2026
 
 - **Pedir aprovação** usa o canal de permissões do Claude Code e do Codex. **Orientar** envia texto ao turno ativo; o Claude recebe a orientação na próxima oportunidade. Se o provedor não confirmar o recebimento, o texto fica na fila para retomada manual.
@@ -229,6 +263,7 @@ A ponte oferece busca, leitura e captura no Obsidian e busca, leitura e escrita 
 
 - `src/desktop.rs`: janela, navegação, dados vivos e componentes. Em `src/desktop/`: `t3.rs` (o Início no desenho do T3 Code), `agentico.rs` (janelas dentro do Início, contas, uso ao vivo, menus `@` e `/`, fila, raciocínio, plano, contexto e desfazer), `inicio.rs` (envio, acompanhamento e Markdown), `icones.rs` (ícones de traço), `memoria.rs`, `mapa.rs` (mapa de esteiras e painel do bot), `esteiras_view.rs` (edição de rotinas), `paineis.rs` (Automações, Uso e o painel de Modelos).
 - `src/t3/`: a lógica portada do t3code, sem interface: `diff.rs`, `timeline.rs`, `markdown.rs`, `models.rs`, `keys.rs`, `composer.rs` (gatilhos, busca de arquivos, comandos), `limits.rs` (janelas, ritmo, contexto) e `checkpoint.rs` (pontos de restauração no git). `src/contas.rs`: contas do Claude, estado e `/usage`. `src/sessions.rs` é o motor de sessões dos CLIs. Escritos pelo Sett Claude.
+- v0.0.10: `src/textgen.rs` (títulos, commit e PR pelo Haiku), `src/gitops.rs` (status, commit, push, ramo e PR), `src/ledger.rs` (histórico incremental, preços e matriz), `src/desktop/extras.rs` (as telas disso e o pré-aquecimento) e `src/desktop/ui_tests.rs` (testes de clique).
 - `src/term.rs` (terminal), `src/uso.rs` (uso do Codex pela conta), `src/threads.rs`, `src/fontes.rs`, `src/esteiras.rs`, `src/acervo.rs`, `src/ecosystem.rs`, `src/openbot.rs`, `src/harness.rs`, `src/local.rs`, `src/mcp.rs`, `src/motion.rs`.
 - **Origem e licenças.** O Início, `src/t3/` e partes de `src/sessions.rs` são adaptados do [t3code](https://github.com/pingdotgg/t3code), MIT, Copyright (c) 2026 T3 Tools Inc.; o aviso está no topo de cada arquivo. Do [OpenBot](https://github.com/nightly-labs/openbot), cuja licença é PolyForm Noncommercial 1.0.0 (não permite uso comercial), nenhuma linha de código foi copiada: vieram só ideias e o contrato da API local, o mesmo do `openbot-cli` que acompanha o app.
 - Os mockups de interface da v0.0.5 foram gerados pelo Sett Conteúdo com a geração de imagens do Codex.

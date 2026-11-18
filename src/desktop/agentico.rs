@@ -26,6 +26,7 @@ pub(super) enum Overlay {
     Uso,
     Automacao,
     Anexo,
+    Git,
 }
 
 enum QueueAction {
@@ -187,7 +188,7 @@ impl Desktop {
         self.account_of(&thread.account).env().into_iter().collect()
     }
 
-    fn claude_exe(&self) -> Option<PathBuf> {
+    pub(super) fn claude_exe(&self) -> Option<PathBuf> {
         self.harnesses.iter().find_map(|h| match &h.delivery {
             harness::Delivery::Cli { exe, .. } if is_claude(&h.label) => Some(exe.clone()),
             _ => None,
@@ -348,7 +349,7 @@ impl Desktop {
     }
 
     /// A conta da thread aberta, ou a escolhida para as threads novas.
-    fn current_account(&self) -> Account {
+    pub(super) fn current_account(&self) -> Account {
         let id = self.current.as_ref().and_then(|id| self.threads.iter().find(|t| &t.id == id)).map(|t| t.account.clone()).unwrap_or_default();
         self.account_of(&id)
     }
@@ -400,7 +401,7 @@ impl Desktop {
         let veil = match which {
             Overlay::Anexo => 0.0,
             Overlay::Uso => 0.16,
-            Overlay::Automacao => 0.26,
+            Overlay::Automacao | Overlay::Git => 0.26,
         };
         painter.rect_filled(area, 0, NAVY.gamma_multiply(veil * t));
         let mut close = false;
@@ -424,6 +425,12 @@ impl Desktop {
             Overlay::Automacao => {
                 let width = 860.0_f32.min(area.width() - 50.0);
                 let height = (area.height() - 70.0).min(600.0);
+                let rect = Rect::from_center_size(area.center(), vec2(width, height));
+                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
+            }
+            Overlay::Git => {
+                let width = 680.0_f32.min(area.width() - 50.0);
+                let height = (area.height() - 70.0).min(640.0);
                 let rect = Rect::from_center_size(area.center(), vec2(width, height));
                 (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
             }
@@ -456,6 +463,7 @@ impl Desktop {
                             Overlay::Uso => ("Uso", 28.0),
                             Overlay::Automacao => ("Automações", 28.0),
                             Overlay::Anexo => ("Anexar contexto", 20.0),
+                            Overlay::Git => ("Commit e PR", 28.0),
                         };
                         ui.label(display(title, size, INK));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -477,12 +485,17 @@ impl Desktop {
                     if which != Overlay::Anexo {
                         divider(ui);
                     }
-                    let footer = if which == Overlay::Anexo { 0.0 } else { 74.0 };
+                    let footer = if matches!(which, Overlay::Anexo | Overlay::Git) { 0.0 } else { 74.0 };
                     let body = (ui.available_height() - footer).max(80.0);
                     egui::ScrollArea::vertical().id_salt(("t3-janela-rolagem", which as u8)).max_height(body).auto_shrink([false, false]).show(ui, |ui| match which {
-                        Overlay::Uso => self.usage_body(ui, true),
+                        Overlay::Uso => {
+                            self.usage_body(ui, true);
+                            divider(ui);
+                            self.history_compact(ui);
+                        }
                         Overlay::Automacao => self.automation_body(ui),
                         Overlay::Anexo => self.attach_body(ui),
+                        Overlay::Git => self.git_body(ui),
                     });
                     match which {
                         Overlay::Uso => {
@@ -513,7 +526,7 @@ impl Desktop {
                                 }
                             });
                         }
-                        Overlay::Anexo => {}
+                        Overlay::Anexo | Overlay::Git => {}
                     }
                 })
                 .response;
@@ -1692,12 +1705,12 @@ impl Desktop {
 
 const LINK: Color32 = Color32::from_rgb(30, 110, 130);
 
-fn section_title(ui: &mut Ui, text: &str) {
+pub(super) fn section_title(ui: &mut Ui, text: &str) {
     ui.label(display(text, 18.0, INK));
     ui.add_space(4.0);
 }
 
-fn ago(secs: f64) -> String {
+pub(super) fn ago(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     if s < 60 {
         format!("{s} s")
@@ -1800,7 +1813,7 @@ fn fit_text(ui: &Ui, text: &str, font_id: FontId, max: f32) -> String {
 }
 
 /// Separador fino entre as seções das janelas.
-fn divider(ui: &mut Ui) {
+pub(super) fn divider(ui: &mut Ui) {
     ui.add_space(8.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, LINE));
@@ -1825,15 +1838,15 @@ fn draw_outline(ui: &Ui, rect: Rect, hovered: bool, lead: Option<Icon>, label: &
 }
 
 /// Botão em pílula branca com contorno (Atualizar agora, Adicionar conta, Abrir a aba inteira).
-fn outline_button(ui: &mut Ui, lead: Option<Icon>, label: &str, active: bool) -> egui::Response {
+pub(super) fn outline_button(ui: &mut Ui, lead: Option<Icon>, label: &str, active: bool) -> egui::Response {
     let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + if lead.is_some() { 48.0 } else { 28.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
     draw_outline(ui, rect, response.hovered() || active, lead, label, None);
-    response
+    labeled(response, label)
 }
 
 /// Botão menta em pílula (Nova rotina, Escolher imagem).
-fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> egui::Response {
+pub(super) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> egui::Response {
     let w = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK).size().x + 50.0;
     let (rect, response) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
@@ -1842,7 +1855,7 @@ fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> egui::Response {
     ui.painter().rect_filled(r, 18, mix(MINT, MINT_LIGHT, h));
     icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, INK);
     ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(14.0, "dm-bold"), INK);
-    response
+    labeled(response, label)
 }
 
 /// Caixa de seleção com logo, rótulo e seta (abre um menu).
@@ -1859,7 +1872,7 @@ fn select_box(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, 
     }
     ui.painter().galley(pos2(rect.left() + 14.0 + lead, rect.center().y - galley.size().y / 2.0), galley, INK);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(13.0)), Icon::ChevronDown, INK);
-    response
+    labeled(response, label)
 }
 
 /// Linha de menu com logo opcional e o visto no item escolhido.
@@ -1877,7 +1890,7 @@ fn menu_row(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, la
     if selected {
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(13.0)), Icon::Check, INK);
     }
-    response
+    labeled(response, label)
 }
 
 /// O glifo de barras do esforço (`EffortGlyph` do t3code), em verde-água.
@@ -1930,7 +1943,7 @@ fn removable_chip(ui: &mut Ui, which: Icon, label: &str, hover: &str) -> bool {
     clicked_x
 }
 
-fn close_button(ui: &mut Ui) -> egui::Response {
+pub(super) fn close_button(ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     ui.painter().circle_filled(rect.center(), 15.0, INK.gamma_multiply(0.06 + 0.06 * h));

@@ -147,11 +147,30 @@ pub struct Request {
     pub telemetry: bool,
     pub stable_instructions: String,
     pub verifier_guidance: bool,
+    /// Modo enxuto: o Claude não carrega os servidores MCP do usuário (`--strict-mcp-config`). Medido em 18/11/2026
+    /// numa tarefa curta com Sonnet 5.5: US$ 0,043 e 4,4 s contra US$ 0,072–0,081 e 6,5–16 s com os MCP do usuário.
+    pub lean: bool,
 }
+
+/// Desliga a chamada auxiliar ao Haiku que o Claude Code faz em cada execução (917 tokens por turno, medido) e a
+/// telemetria. Variável documentada do Claude Code; não muda o modelo, as ferramentas nem a identificação do cliente.
+pub const CLAUDE_QUIET_ENV: (&str, &str) = ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
 
 /// O que vai antes do pedido no modo Planejar quando o CLI não tem esse modo (Codex e Hermes).
 pub const PLAN_INSTRUCTION: &str = "Modo Planejar: não altere arquivos e não rode comandos que mudem algo. Investigue o \
 necessário e responda com um plano numerado do que você faria, com os arquivos envolvidos e os riscos. Pedido:\n\n";
+
+/// Pedido de correção depois de uma verificação que falhou (uma tentativa, na mesma sessão). O agente recebe o motivo
+/// real da falha em vez de a tarefa ficar dada como pronta.
+pub fn autofix_prompt(detail: &str) -> String {
+    let detail = detail.trim();
+    let detail: String = if detail.chars().count() > 4000 { detail.chars().take(4000).collect::<String>() + "\n[…]" } else { detail.to_owned() };
+    format!(
+        "A verificação automática do Rizoma reprovou a sua última entrega:\n\n{detail}\n\nCorrija a causa com o menor diff possível. \
+Para respostas em texto, reescreva a resposta inteira já corrigida. Confira o ponto que falhou antes de terminar; \
+o Rizoma roda a verificação de novo."
+    )
+}
 
 /// O que vai antes do pedido no modo Criar, em qualquer CLI.
 pub const CREATE_INSTRUCTION: &str = "Modo Criar: implemente o pedido na pasta, com o menor diff que resolve, e confira com um teste ou um comando curto.";
@@ -226,6 +245,7 @@ impl Request {
             telemetry: false,
             stable_instructions: String::new(),
             verifier_guidance: true,
+            lean: false,
         }
     }
 }
@@ -415,6 +435,8 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
             }
             if req.isolated {
                 add(&["--setting-sources", "project,local", "--strict-mcp-config"]);
+            } else if req.lean {
+                add(&["--strict-mcp-config"]);
             }
         }
         Provider::Codex => {
@@ -502,6 +524,9 @@ fn build_env(req: &Request) -> Vec<(String, String)> {
         // O Hermes é Python: sem isso o stdin e o stdout podem sair na página de código do Windows.
         env.push(("PYTHONUTF8".into(), "1".into()));
         env.push(("PYTHONIOENCODING".into(), "utf-8".into()));
+    }
+    if req.provider == Provider::ClaudeCode {
+        env.push((CLAUDE_QUIET_ENV.0.into(), CLAUDE_QUIET_ENV.1.into()));
     }
     env.extend(req.extra_env.iter().cloned());
     env
@@ -683,8 +708,9 @@ impl Stream {
     }
 }
 
-fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
-    let started_at = Clock::now();
+/// Abre o processo. No modo ao vivo devolve o canal de quadros JSON do stdin; no modo de uma rodada escreve o pedido
+/// e fecha o stdin.
+fn launch(plan: &Plan) -> Res<(Child, Option<Sender<Value>>)> {
     let mut command = Command::new(&plan.exe);
     command
         .args(&plan.args)
@@ -697,32 +723,116 @@ fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
     }
     hidden(&mut command);
     let mut child = command.spawn().map_err(|e| format!("Não foi possível iniciar {}: {e}", plan.label))?;
-
-    let control = Arc::new(Control::default());
-    *control.pid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id());
-    let (tx, rx) = mpsc::channel();
-
     // O pedido entra por uma thread: um pedido grande não pode travar enquanto o processo ainda não lê o stdin.
-    let stdin = child.stdin.take().expect("stdin configurado");
-    let driver = plan.live.map(|(provider, req)| {
-        let (input, frames) = mpsc::channel();
-        (Arc::new(live::Live::new(provider, input)), live::Driver::new(req), frames)
-    });
-    let live = driver.as_ref().map(|(live, _, _)| Arc::clone(live));
-    let mut stdin = std::io::BufWriter::new(stdin);
-    let driver = if let Some((live, driver, frames)) = driver {
+    let mut stdin = std::io::BufWriter::new(child.stdin.take().expect("stdin configurado"));
+    if plan.live.is_some() {
+        let (input, frames) = mpsc::channel::<Value>();
         thread::spawn(move || {
             for frame in frames {
                 if serde_json::to_writer(&mut stdin, &frame).is_err()
                     || stdin.write_all(b"\n").and_then(|_| stdin.flush()).is_err() { break; }
             }
         });
-        Some((live, driver))
+        Ok((child, Some(input)))
     } else {
-        let pedido = plan.stdin;
+        let pedido = plan.stdin.clone();
         thread::spawn(move || { let _ = stdin.write_all(&pedido); });
-        None
+        Ok((child, None))
+    }
+}
+
+/// Um Claude Code já aberto e inicializado, à espera da primeira mensagem da conversa. Abrir o processo antes do
+/// envio tira o arranque do caminho: medido em 18/11/2026 com Sonnet 5.5, a mediana do primeiro texto caiu de ~3,9 s
+/// para ~3,2 s depois do envio. O processo parado não chama o modelo. Ao sair do escopo sem uso, ele é encerrado.
+pub struct Warm {
+    key: String,
+    child: Option<Child>,
+    input: Sender<Value>,
+    born: Clock,
+}
+
+impl Warm {
+    pub fn age_secs(&self) -> f64 { self.born.elapsed().as_secs_f64() }
+
+    /// O processo serve para este pedido: mesmos argumentos, ambiente e pasta, e ainda vivo.
+    pub fn fits(&mut self, req: &Request) -> bool {
+        let alive = self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        alive && warm_probe(req).and_then(|r| plan_for(&r).ok()).is_some_and(|plan| warm_key(&plan) == self.key)
+    }
+}
+
+impl Drop for Warm {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            kill_tree(child.id());
+            let _ = child.wait();
+        }
+    }
+}
+
+fn warm_key(plan: &Plan) -> String {
+    format!("{:?}|{:?}|{:?}|{}", plan.exe, plan.args, plan.env, plan.cwd.display())
+}
+
+/// O pedido de teste do pré-aquecimento: o texto não importa (vai depois); só Claude no modo ao vivo.
+fn warm_probe(req: &Request) -> Option<Request> {
+    if req.provider != Provider::ClaudeCode || !req.interactive {
+        return None;
+    }
+    let mut probe = req.clone();
+    probe.prompt = ".".into();
+    probe.images.clear();
+    Some(probe)
+}
+
+/// Abre e inicializa o Claude antes do envio.
+pub fn prewarm(req: &Request) -> Res<Warm> {
+    let probe = warm_probe(req).ok_or("Só o Claude Code no modo ao vivo é pré-aquecido.")?;
+    let plan = plan_for(&probe)?;
+    let (child, input) = launch(&plan)?;
+    let input = input.ok_or("Canal ao vivo indisponível.")?;
+    let _ = input.send(live::initialize_frame());
+    Ok(Warm { key: warm_key(&plan), child: Some(child), input, born: Clock::now() })
+}
+
+/// Começa a sessão usando o processo pré-aquecido quando ele serve; senão abre outro (e o pré-aquecido é encerrado).
+pub fn spawn_warm(req: Request, warm: Option<Warm>, wake: impl Fn() + Send + 'static) -> Res<Session> {
+    let plan = plan_for(&req)?;
+    let reuse = warm.and_then(|mut warm| {
+        if !warm.fits(&req) {
+            return None;
+        }
+        let child = warm.child.take()?;
+        Some((child, warm.input.clone()))
+    });
+    spawn_from(plan, reuse, wake)
+}
+
+fn spawn_plan(plan: Plan, wake: impl Fn() + Send + 'static) -> Res<Session> {
+    spawn_from(plan, None, wake)
+}
+
+fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() + Send + 'static) -> Res<Session> {
+    let started_at = Clock::now();
+    let prewarmed = warm.is_some();
+    let (mut child, input) = match warm {
+        Some((child, input)) => (child, Some(input)),
+        None => launch(&plan)?,
     };
+
+    let control = Arc::new(Control::default());
+    *control.pid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id());
+    let (tx, rx) = mpsc::channel();
+
+    let driver = match (plan.live, input) {
+        (Some((provider, req)), Some(input)) => {
+            let mut driver = live::Driver::new(req);
+            driver.initialized = prewarmed;
+            Some((Arc::new(live::Live::new(provider, input)), driver))
+        }
+        _ => None,
+    };
+    let live = driver.as_ref().map(|(live, _)| Arc::clone(live));
     let stderr_tail = Arc::new(Mutex::new(String::new()));
     let stderr_thread = child.stderr.take().map(|stderr| {
         let tail = Arc::clone(&stderr_tail);
@@ -2062,8 +2172,90 @@ mod tests {
                 std::process::exit(3);
             }
             "texto" => eco("resposta final".as_bytes()),
+            // Imita o Claude no modo ao vivo: responde ao `initialize` e, na mensagem do usuário, devolve quantos
+            // `initialize` recebeu.
+            "claude_vivo" => {
+                println!();
+                let mut inits = 0;
+                for line in std::io::stdin().lock().lines() {
+                    let line = line.unwrap_or_default();
+                    if line.contains("\"initialize\"") {
+                        inits += 1;
+                        println!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"rizoma-init"}}}}"#);
+                    } else if line.contains("\"type\":\"user\"") {
+                        println!(r#"{{"type":"system","subtype":"init","session_id":"s-vivo"}}"#);
+                        println!(r#"{{"type":"result","subtype":"success","is_error":false,"result":"inits={inits}","session_id":"s-vivo"}}"#);
+                        std::io::stdout().flush().unwrap();
+                        std::process::exit(0);
+                    }
+                    std::io::stdout().flush().unwrap();
+                }
+            }
             _ => {}
         }
+    }
+
+    #[test]
+    fn claude_enxuto_desliga_mcp_do_usuario_e_trafego_extra() {
+        let mut req = pedido(Provider::ClaudeCode);
+        assert!(!contem_sequencia(&build_args(&req), &["--strict-mcp-config"]), "padrão do Request carrega MCP");
+        req.lean = true;
+        assert!(contem_sequencia(&build_args(&req), &["--strict-mcp-config"]));
+        assert!(build_env(&req).contains(&(CLAUDE_QUIET_ENV.0.to_string(), CLAUDE_QUIET_ENV.1.to_string())));
+        assert!(!build_env(&pedido(Provider::Codex)).iter().any(|(k, _)| k == CLAUDE_QUIET_ENV.0), "só no Claude");
+        req.isolated = true;
+        let args = build_args(&req);
+        assert_eq!(args.iter().filter(|a| *a == "--strict-mcp-config").count(), 1, "sem flag repetida");
+    }
+
+    #[test]
+    fn processo_preaquecido_serve_so_para_o_mesmo_pedido() {
+        let mut req = Request::new(Provider::ClaudeCode, std::env::current_exe().unwrap(), "primeiro texto", std::env::temp_dir());
+        req.interactive = true;
+        let key = |r: &Request| warm_key(&plan_for(&warm_probe(r).unwrap()).unwrap());
+        let base = key(&req);
+        let mut outro_texto = req.clone();
+        outro_texto.prompt = "outra coisa".into();
+        outro_texto.images = vec![PathBuf::from("C:\\x.png")];
+        assert_eq!(key(&outro_texto), base, "o texto e as imagens vão depois, pelo stdin");
+        let mut outro_modelo = req.clone();
+        outro_modelo.model = Some("claude-sonnet-5-5".into());
+        assert_ne!(key(&outro_modelo), base);
+        let mut outra_conta = req.clone();
+        outra_conta.extra_env = vec![("CLAUDE_CONFIG_DIR".into(), "C:\\conta2".into())];
+        assert_ne!(key(&outra_conta), base);
+        let mut retomada = req.clone();
+        retomada.resume = Some("s1".into());
+        assert_ne!(key(&retomada), base);
+        let mut uma_rodada = req.clone();
+        uma_rodada.interactive = false;
+        assert!(warm_probe(&uma_rodada).is_none());
+        assert!(warm_probe(&pedido(Provider::Codex)).is_none());
+    }
+
+    #[test]
+    fn processo_preaquecido_recebe_initialize_uma_vez_so() {
+        let mut req = Request::new(Provider::ClaudeCode, std::env::current_exe().unwrap(), "oi", std::env::temp_dir());
+        req.interactive = true;
+        let plano = || {
+            let mut p = plano_filho("claude_vivo", "", false);
+            p.parse = parse_claude_line;
+            p.live = Some((Provider::ClaudeCode, req.clone()));
+            p
+        };
+        // Sem pré-aquecer: o motor manda o initialize.
+        let sessao = spawn_from(plano(), None, || {}).unwrap();
+        let eventos = espera_fim(&sessao, Duration::from_secs(60));
+        assert_eq!(eventos.last(), Some(&Event::Done { ok: true, summary: "inits=1".into() }), "{eventos:?}");
+        // Pré-aquecido: o initialize já foi; o motor não repete.
+        let p = plano();
+        let (child, input) = launch(&p).unwrap();
+        let input = input.unwrap();
+        input.send(live::initialize_frame()).unwrap();
+        thread::sleep(Duration::from_millis(300));
+        let sessao = spawn_from(p, Some((child, input)), || {}).unwrap();
+        let eventos = espera_fim(&sessao, Duration::from_secs(60));
+        assert_eq!(eventos.last(), Some(&Event::Done { ok: true, summary: "inits=1".into() }), "{eventos:?}");
     }
 
     /// O libtest escreve `test <nome> ... ` antes da saída do teste, na mesma linha: o marcador pode estar no meio dela.

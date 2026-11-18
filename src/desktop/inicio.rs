@@ -437,6 +437,25 @@ impl Desktop {
                 }
             }
             self.sent_at = Some(now);
+            // Autocorreção: a verificação reprovou a entrega; o agente recebe o motivo uma vez, na mesma sessão.
+            if !succeeded
+                && std::env::var_os("RIZOMA_SEM_AUTOCORRECAO").is_none()
+                && let Some(index) = self.thread_index(&id)
+                && let Some(detail) = threads::autofix_due(&self.threads[index])
+            {
+                self.threads[index].messages.push(Message {
+                    role: Role::Note,
+                    text: "A verificação reprovou a entrega. O Rizoma pediu uma correção automática (uma tentativa).".into(),
+                    at: crate::local::now_stamp(),
+                    ok: Some(true),
+                    ..Default::default()
+                });
+                self.dispatch_turn(ctx, index, crate::sessions::autofix_prompt(&detail), Vec::new(), Vec::new());
+                if let Some(message) = self.threads[index].messages.last_mut() {
+                    message.auto_fix = true;
+                }
+                continue;
+            }
             if (succeeded && !pause_queue) || restart_queue {
                 self.drain_queue(ctx, &id);
             }
@@ -514,9 +533,13 @@ impl Desktop {
                     account: String::new(),
                     notice_next: String::new(),
                     queue: Vec::new(),
+                    mcp: self.t3.mcp,
+                    titled: false,
                 });
                 self.current = Some(id);
-                self.threads.len() - 1
+                let index = self.threads.len() - 1;
+                self.request_title(ctx, index, &request);
+                index
             }
         };
         let contexts = std::mem::take(&mut self.contexts);
@@ -630,48 +653,27 @@ impl Desktop {
                 None => Err("Rizoma indisponível.".into()),
             },
             Ok((label, _, prompt, model, effort, instructions, false)) => {
-                let found = self.harnesses.iter().find(|h| h.label == label).cloned();
-                match (found, provider_of(&label)) {
-                    (Some(Harness { delivery: harness::Delivery::Cli { exe, .. }, .. }), Some(provider)) => {
+                match self.cli_request(thread, &label, prompt, model, effort, instructions) {
+                    Some(mut request) => {
                         let wake = ctx.clone();
-                        let mut request = Request::new(provider, exe, prompt, PathBuf::from(&thread.cwd));
-                        request.resume = thread.session.clone();
-                        request.access = match thread.access_kind() {
-                            "full" => Access::Full,
-                            "edit" => Access::EditFiles,
-                            "approve" => Access::Approve,
-                            _ => Access::ReadOnly,
-                        };
-                        request.isolated = self.isolated;
-                        request.plan = thread.work_mode() == "plan";
-                        request.create = thread.work_mode() == "create";
-                        request.interactive = true;
                         request.telemetry = true;
-                        request.stable_instructions = instructions;
                         if editing || !thread.verify_command.is_empty() {
                             request.verification = Some(crate::verify::Checks {
                                 checkpoint: thread.messages.last().map(|m| m.checkpoint.clone()).filter(|s| !s.is_empty()),
                                 command: thread.verify_command.clone(),
                             });
                         }
-                        request.effort = (!effort.is_empty()).then_some(effort);
                         request.images = images.iter().map(PathBuf::from).collect();
-                        if provider == Provider::ClaudeCode {
-                            request.extra_env = self.account_env(thread);
-                        }
-                        if !model.is_empty() {
-                            request.model_provider = self
-                                .t3
-                                .catalog(&label)
-                                .and_then(|c| c.models.iter().find(|m| m.id == model).and_then(|m| m.model_provider.clone()));
-                            request.model = Some(model);
-                        }
-                        sessions::spawn(request, move || wake.request_repaint()).map(|session| {
+                        let warm = match self.ex.warm.take() {
+                            Some((id, warm)) if id == thread.id => Some(warm),
+                            _ => None, // de outra thread: sai do escopo e o processo é encerrado
+                        };
+                        sessions::spawn_warm(request, warm, move || wake.request_repaint()).map(|session| {
                             let (_, idle) = mpsc::channel();
                             Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false }
                         })
                     }
-                    _ => Err(format!("{label} não está instalado neste computador.").into()),
+                    None => Err(format!("{label} não está instalado neste computador.").into()),
                 }
             }
         };
@@ -688,6 +690,70 @@ impl Desktop {
             }
         }
         self.save_threads();
+    }
+}
+
+impl Desktop {
+    /// O CLI, o modelo, o esforço e a instrução fixa de uma thread de CLI ou de agente do Rizoma.
+    pub(super) fn cli_spec(&self, thread: &Thread) -> Option<(String, String, String, String)> {
+        match &thread.target {
+            Target::Bot { .. } => None,
+            Target::Cli { label } => Some((label.clone(), thread.model.clone(), thread.effort.clone(), String::new())),
+            Target::Agent { id, .. } => self.agents.iter().find(|agent| &agent.id == id).map(|agent| {
+                (
+                    agent.cli.clone(),
+                    if thread.model.is_empty() { agent.model.clone() } else { thread.model.clone() },
+                    if thread.effort.is_empty() { agent.effort.clone() } else { thread.effort.clone() },
+                    agent.instructions.clone(),
+                )
+            }),
+        }
+    }
+
+    /// O pedido ao CLI de uma thread, com tudo o que muda os argumentos do processo. O envio e o pré-aquecimento usam
+    /// esta mesma função: assim o processo aberto antes serve exatamente para o turno.
+    pub(super) fn cli_request(&self, thread: &Thread, label: &str, prompt: String, model: String, effort: String, instructions: String) -> Option<Request> {
+        let found = self.harnesses.iter().find(|h| h.label == label)?;
+        let (harness::Delivery::Cli { exe, .. }, Some(provider)) = (&found.delivery, provider_of(label)) else { return None };
+        let mut request = Request::new(provider, exe.clone(), prompt, PathBuf::from(&thread.cwd));
+        request.resume = thread.session.clone();
+        request.access = match thread.access_kind() {
+            "full" => Access::Full,
+            "edit" => Access::EditFiles,
+            "approve" => Access::Approve,
+            _ => Access::ReadOnly,
+        };
+        request.isolated = self.isolated;
+        request.plan = thread.work_mode() == "plan";
+        request.create = thread.work_mode() == "create";
+        request.interactive = true;
+        request.lean = !thread.mcp;
+        request.stable_instructions = instructions;
+        request.effort = (!effort.is_empty()).then_some(effort);
+        if provider == Provider::ClaudeCode {
+            request.extra_env = self.account_env(thread);
+        }
+        if !model.is_empty() {
+            request.model_provider = self
+                .t3
+                .catalog(label)
+                .and_then(|c| c.models.iter().find(|m| m.id == model).and_then(|m| m.model_provider.clone()));
+            request.model = Some(model);
+        }
+        Some(request)
+    }
+
+    /// O pedido que o próximo envio da thread aberta faria, com as configurações da tela (para pré-aquecer).
+    pub(super) fn next_request(&self, index: usize) -> Option<Request> {
+        let mut thread = self.threads[index].clone();
+        let screen = threads::TurnSettings { access: self.access.clone(), mode: self.work_mode(), effort: self.t3.effort.clone(), model: self.t3.model.clone() };
+        screen.apply(&mut thread);
+        if matches!(&thread.target, Target::Cli { label } | Target::Agent { cli: label, .. } if label == "Claude Code") && thread.account.is_empty() {
+            thread.account = self.ag.account.clone();
+        }
+        let (label, model, effort, instructions) = self.cli_spec(&thread)?;
+        let request = self.cli_request(&thread, &label, ".".into(), model, effort, instructions)?;
+        (request.provider == Provider::ClaudeCode).then_some(request)
     }
 }
 

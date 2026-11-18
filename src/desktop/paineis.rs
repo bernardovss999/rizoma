@@ -429,6 +429,8 @@ impl Desktop {
             let width = ui.available_width().min(760.0);
             ui.allocate_ui(vec2(width, 0.0), |ui| card(ui, |ui| self.usage_body(ui, false)));
             ui.add_space(14.0);
+            self.history_ui(ui);
+            ui.add_space(14.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label(display("Assinaturas e uso", 25.0, INK));
                 if secondary(ui, "Atualizar agora").on_hover_text("Relê agora as contas, os limites e o uso.").clicked() {

@@ -1,0 +1,170 @@
+//! Testes de interface com cliques de verdade: o app inteiro roda no `egui_kittest`, os botões são achados pelo rótulo
+//! de acessibilidade (AccessKit) e clicados com o ponteiro simulado, quadro a quadro. Antes da v0.0.10 a interface só
+//! era conferida por capturas de tela.
+
+use super::*;
+use crate::ledger::{Prices, Row, Tokens};
+use egui_kittest::{Harness, kittest::Queryable};
+use std::time::Duration;
+
+fn app(setup: impl FnOnce(&mut Desktop)) -> Harness<'static, Desktop> {
+    let mut harness = Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
+        let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+        app.motion_on = false;
+        app
+    });
+    setup(harness.state_mut());
+    harness.run_steps(6);
+    harness
+}
+
+fn thread_in(cwd: &str, title: &str) -> Thread {
+    let raw = serde_json::json!({
+        "id": "t-ui", "title": title, "project": "rizoma",
+        "target": {"kind": "cli", "label": "Claude Code"}, "cwd": cwd,
+        "messages": [{"role": "user", "text": "pedido de teste", "ok": true}],
+    });
+    serde_json::from_value(raw).unwrap()
+}
+
+/// Roda quadros até `done` valer, dando tempo às leituras em segundo plano.
+fn until(h: &mut Harness<'static, Desktop>, what: &str, mut done: impl FnMut(&mut Harness<'static, Desktop>) -> bool) {
+    for _ in 0..300 {
+        h.run_steps(2);
+        if done(h) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    panic!("a interface não chegou a: {what}");
+}
+
+/// Rola a página com a roda do mouse (o ponteiro no meio da janela) até o rótulo ficar inteiro na tela.
+fn wheel_until_visible(h: &mut Harness<'static, Desktop>, label: &str) {
+    for _ in 0..40 {
+        let rect = h.get_by_label(label).rect();
+        if rect.min.y > 60.0 && rect.max.y < 790.0 {
+            return;
+        }
+        let down = rect.min.y > 790.0;
+        let input = h.input_mut();
+        input.events.push(egui::Event::PointerMoved(pos2(640.0, 430.0)));
+        input.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, if down { -240.0 } else { 240.0 }), modifiers: Default::default() });
+        h.run_steps(3);
+    }
+    panic!("{label} não ficou visível rolando a página");
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").current_dir(dir).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn temp_repo() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("rizoma-ui-git-{}-{}", std::process::id(), crate::threads::now_ms()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for args in [
+        vec!["init", "-q", "-b", "main"],
+        vec!["config", "user.email", "teste@rizoma.local"],
+        vec!["config", "user.name", "Teste"],
+        vec!["config", "commit.gpgsign", "false"],
+        vec!["config", "core.hooksPath", if cfg!(windows) { "NUL" } else { "/dev/null" }],
+    ] {
+        git(&dir, &args);
+    }
+    std::fs::write(dir.join("a.txt"), "um\n").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "inicio"]);
+    dir
+}
+
+#[test]
+fn clique_em_commit_e_pr_faz_o_commit_de_verdade() {
+    let repo = temp_repo();
+    std::fs::write(repo.join("nota.txt"), "nova\n").unwrap();
+    let cwd = repo.to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_in(&cwd, "Conversa de teste"));
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Commit e PR").click();
+    until(&mut h, "a lista de alterações", |h| h.query_by_label_contains("Alterações (1)").is_some());
+    assert!(h.query_by_label("nota.txt").is_some(), "o arquivo novo aparece na lista");
+    h.state_mut().test_git_subject("Adiciona nota de teste");
+    h.run_steps(2);
+    h.get_by_label("Commit").click();
+    until(&mut h, "o commit feito", |h| h.state().test_git_note().contains("feito"));
+    assert_eq!(git(&repo, &["log", "-1", "--format=%s"]), "Adiciona nota de teste");
+    assert!(git(&repo, &["status", "--porcelain"]).is_empty(), "nada ficou para trás");
+    let thread = &h.state().threads[0];
+    assert!(thread.messages.last().is_some_and(|m| m.role == crate::threads::Role::Note && m.text.contains("Commit")), "a conversa registra o commit");
+    // O app lê o Git da pasta em segundo plano: fecha o app e espera essas leituras soltarem os arquivos.
+    drop(h);
+    let removed = crate::gitops::remove_tree(&repo, Duration::from_secs(5));
+    assert!(!repo.exists(), "a pasta do teste ficou no temp: {removed:?}");
+}
+
+#[test]
+fn clique_nas_permissoes_liga_o_mcp_so_desta_conversa() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_in(&cwd, "Conversa MCP"));
+        app.open_thread("t-ui");
+    });
+    assert!(!h.state().t3.mcp, "modo enxuto é o padrão");
+    h.get_by_label("Só leitura").click();
+    h.run_steps(4);
+    h.get_by_label("Carregar os MCP do Claude").click();
+    h.run_steps(4);
+    assert!(h.state().t3.mcp);
+    assert!(h.state().threads[0].mcp, "gravado na conversa");
+}
+
+#[test]
+fn barra_lateral_abre_conversa_e_nova_thread_por_clique() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_in(&cwd, "Conversa da barra"));
+    });
+    assert!(h.state().current.is_none());
+    h.get_by_label("Conversa da barra").click();
+    h.run_steps(4);
+    assert_eq!(h.state().current.as_deref(), Some("t-ui"));
+    h.get_by_label("Nova thread").click();
+    h.run_steps(4);
+    assert!(h.state().current.is_none());
+}
+
+#[test]
+fn matriz_de_uso_mostra_contas_e_abre_a_quebra_do_modelo_por_clique() {
+    let today = crate::ledger::local_day(crate::threads::now_ms() as i64, crate::ledger::local_offset_secs());
+    let t = |out: u64| Tokens { uncached: 1_000, cache_read: 90_000, cache_write: 9_000, output: out, requests: 3, ..Default::default() };
+    let rows = vec![
+        Row { day: today.clone(), host: "PC".into(), account: "Padrão".into(), provider: "claude".into(), model: "claude-sonnet-5-5".into(), surface: "sdk-cli".into(), tokens: t(2_000) },
+        Row { day: today.clone(), host: "PC".into(), account: "Trabalho".into(), provider: "claude".into(), model: "claude-sonnet-5-5".into(), surface: "cli".into(), tokens: t(500) },
+        Row { day: today, host: "NOTE".into(), account: "Codex".into(), provider: "codex".into(), model: "gpt-6.2-sol".into(), surface: "codex_exec".into(), tokens: t(100) },
+    ];
+    let prices = Prices::from_litellm(r#"{"claude-sonnet-5-5":{"input_cost_per_token":0.000003,"output_cost_per_token":0.000015,"cache_read_input_token_cost":0.0000003,"cache_creation_input_token_cost":0.00000375}}"#);
+    let mut h = app(|app| {
+        app.test_history(rows, prices);
+        app.page = Page::Apps;
+    });
+    h.run_steps(4);
+    assert!(h.query_by_label("Modelo × conta").is_some());
+    assert!(h.query_by_label("Claude · Trabalho").is_some(), "uma coluna por conta");
+    assert!(h.query_by_label("Headless (claude -p / SDK)").is_some(), "linha por entrada");
+    assert!(h.query_by_label_contains("Sem preço conhecido: gpt-6.2-sol").is_some(), "modelo sem preço é dito, não inventado");
+    wheel_until_visible(&mut h, "claude-sonnet-5-5");
+    h.get_by_label("claude-sonnet-5-5").click();
+    h.run_steps(4);
+    assert_eq!(h.state().test_picked().as_deref(), Some("claude-sonnet-5-5"));
+    assert!(h.query_by_label("Quebra · claude-sonnet-5-5").is_some());
+    wheel_until_visible(&mut h, "Todas as máquinas");
+    h.get_by_label("Todas as máquinas").click();
+    h.run_steps(3);
+    h.get_by_label("NOTE").click();
+    h.run_steps(4);
+    assert_eq!(h.state().ex.host, "NOTE");
+    assert!(h.query_by_label("Claude · Trabalho").is_none(), "o filtro de máquina tira a conta de outra máquina");
+}

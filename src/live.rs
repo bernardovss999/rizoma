@@ -177,7 +177,14 @@ fn approval_response(provider: Provider, frame: &Value, allow: bool) -> Value {
     }
 }
 
+/// O pedido de inicialização do canal do Claude (também usado no pré-aquecimento).
+pub(super) fn initialize_frame() -> Value {
+    json!({"type":"control_request","request_id":"rizoma-init","request":{"subtype":"initialize"}})
+}
+
 pub(super) struct Driver {
+    /// O processo já recebeu o `initialize` (pré-aquecido): mandar de novo seria recusado.
+    pub initialized: bool,
     req: Request,
     streamed: HashSet<String>,
     has_text: bool,
@@ -189,6 +196,7 @@ pub(super) struct Driver {
 impl Driver {
     pub fn new(req: Request) -> Self {
         Self {
+            initialized: false,
             req,
             streamed: HashSet::new(),
             has_text: false,
@@ -201,7 +209,9 @@ impl Driver {
     pub fn start(&self, live: &Live) -> Result<(), String> {
         let state = live.state();
         if live.provider == Provider::ClaudeCode {
-            state.send(json!({"type":"control_request","request_id":"rizoma-init","request":{"subtype":"initialize"}}))?;
+            if !self.initialized {
+                state.send(initialize_frame())?;
+            }
             state.send(claude_user(
                 &self.req.effective_prompt(),
                 self.req.resume.as_deref().unwrap_or_default(),

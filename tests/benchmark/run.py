@@ -77,7 +77,11 @@ def rizoma(cwd, kind, exe, **overrides):
         verify = [sys.executable, "-B", "-c", CODE_CHECK]
     case = dict(provider=provider, exe=str(CLAUDE if provider=="claude" else CODEX), cwd=str(cwd),
                 prompt=CASES[kind], model=MODEL, effort=EFFORT, isolated=provider=="claude",
-                verify=verify, read_only=kind=="resposta")
+                verify=verify, read_only=kind=="resposta",
+                # v0.0.10: o Início abre o Claude enquanto a pessoa digita; o relógio começa no envio.
+                prewarm_ms=3000 if provider=="claude" else 0,
+                # v0.0.10: verificação reprovada ganha uma rodada de correção na mesma sessão (gasto somado).
+                auto_fix=True)
     case.update(overrides)
     entry, out = cwd.parent / f"{cwd.name}-in.json", cwd.parent / f"{cwd.name}-out.json"
     entry.write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
@@ -90,6 +94,9 @@ def rizoma(cwd, kind, exe, **overrides):
         if ev.get("details"):
             report["tokens"] = {**ev["details"], "output":ev["output_tokens"]}
             report["cost_usd"] = ev.get("cost_usd")
+    if report.get("tokens_total") and all(v is not None for v in report["tokens_total"].values()):
+        report["tokens"] = report["tokens_total"]
+        report["cost_usd"] = report.get("cost_total")
     report["answer"] = report.pop("text","")
     return report
 
@@ -203,6 +210,8 @@ def main():
                     result = {"t3":lambda: t3(cwd,kind,args.t3_data.resolve()),
                               "rizoma":lambda:rizoma(cwd,kind,args.rizoma.resolve()),
                               "rizoma-controle":lambda:rizoma(cwd,kind,args.rizoma.resolve(),no_verifier_guidance=True),
+                              "rizoma-frio":lambda:rizoma(cwd,kind,args.rizoma.resolve(),prewarm_ms=0),
+                              "rizoma-sem-correcao":lambda:rizoma(cwd,kind,args.rizoma.resolve(),auto_fix=False),
                               "nativo":lambda:native_claude(cwd,kind)}[arm]()
                     result["quality"] = score(cwd,kind,result.get("answer",""))
                     result["pass"] = result["ok"] and all(result["quality"].values())

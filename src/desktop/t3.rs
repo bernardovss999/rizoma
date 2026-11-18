@@ -99,6 +99,8 @@ pub(super) struct T3State {
     pub new_worktree: bool,
     pub new_verify_command: Vec<String>,
     verify_edit: Option<(String, String)>,
+    /// MCP do usuário no Claude para a thread aberta (ou a próxima nova). Desligado = modo enxuto.
+    pub mcp: bool,
 }
 
 impl T3State {
@@ -146,6 +148,7 @@ impl Default for T3State {
             new_worktree: false,
             new_verify_command: Vec::new(),
             verify_edit: None,
+            mcp: false,
         }
     }
 }
@@ -220,7 +223,7 @@ fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Res
     ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0)), which, INK);
     ui.painter().galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, INK);
-    response
+    labeled(response, label)
 }
 
 /// Pílula que abre um menu (controles do compositor): logo ou ícone, rótulo e seta.
@@ -246,6 +249,7 @@ fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo
     if enabled {
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), Vec2::splat(12.0)), Icon::ChevronDown, MUTED);
     }
+    let response = labeled(response, label);
     if compact { response.on_hover_text(label) } else { response }
 }
 
@@ -256,7 +260,7 @@ fn round_button(ui: &mut Ui, which: Icon, size: f32, fill: Color32, color: Color
     let press = if response.is_pointer_button_down_on() { 0.94 } else { 1.0 + 0.05 * hover };
     ui.painter().circle_filled(rect.center(), size / 2.0 * press, if enabled { mix(fill, Color32::WHITE, hover * 0.18) } else { LINE.gamma_multiply(0.7) });
     icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.44)), which, if enabled { color } else { MUTED });
-    response
+    labeled(response, which.name())
 }
 
 /// Botão pequeno sem moldura, com ícone e texto (ações de uma mensagem).
@@ -268,7 +272,7 @@ pub(super) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Respo
     let color = mix(MUTED, INK, hover);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), which, color);
     ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
-    response
+    labeled(response, label)
 }
 
 /// `+N −N` em verde e vermelho.
@@ -292,6 +296,7 @@ impl Desktop {
             self.t3.mode = thread.work_mode().to_owned();
             self.t3.plan = self.t3.mode == "plan";
             self.t3.model = thread.model.clone();
+            self.t3.mcp = thread.mcp;
             if !thread.account.is_empty() {
                 self.ag.account = thread.account.clone();
             }
@@ -503,7 +508,7 @@ impl Desktop {
         ui.painter().rect_filled(rect, 12, mix(MINT, MINT_LIGHT, hover));
         icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, INK);
         ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), INK);
-        if response.on_hover_text("Ctrl+N").clicked() {
+        if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
             self.new_thread();
         }
         ui.add_space(14.0);
@@ -592,6 +597,7 @@ impl Desktop {
                         } else if !thread.messages.is_empty() {
                             ui.painter().circle_filled(dot, 4.0, MINT);
                         }
+                        let response = labeled(response, &thread.title);
                         if response.clicked() {
                             action = Some(Action::OpenThread(thread.id.clone()));
                         }
@@ -617,7 +623,7 @@ impl Desktop {
             ui.painter().rect_filled(rect, 9, if on { MINT.gamma_multiply(0.22) } else { PAPER.gamma_multiply(0.07 * hover) });
             icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0)), which, PAPER);
             ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(15.0), PAPER);
-            if response.clicked() {
+            if labeled(response, label).clicked() {
                 self.open_overlay(ui.ctx(), overlay);
             }
         }
@@ -722,6 +728,21 @@ impl Desktop {
                                     ui.close();
                                 }
                             }
+                            // A mesma conversa no Claude interativo: você digita no TUI de verdade, na mesma sessão.
+                            if let (Target::Cli { label } | Target::Agent { cli: label, .. }, Some(session)) = (&thread.target, &thread.session)
+                                && label == "Claude Code"
+                                && let Some(exe) = self.claude_exe()
+                                && ui.button("Continuar esta conversa no Claude interativo (TUI)")
+                                    .on_hover_text("Abre o Claude Code num terminal com --resume desta sessão e a conta da thread. Em medições publicadas (futin/claude-agents-dashboard#143), o uso interativo consumiu menos da janela de 5 horas por token que o headless.")
+                                    .clicked()
+                            {
+                                let env = self.account_env(&thread);
+                                match harness::resume_cli(&exe, std::path::Path::new(&thread.cwd), session, &env) {
+                                    Ok(()) => self.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
+                                    Err(error) => self.notice(error.to_string(), true),
+                                }
+                                ui.close();
+                            }
                             if ui.button("Explorador de arquivos").clicked() {
                                 let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
                                 ui.close();
@@ -734,6 +755,13 @@ impl Desktop {
                                 ui.close();
                             }
                         });
+                        if !matches!(thread.target, Target::Bot { .. })
+                            && pill_button(ui, Icon::Check, "Commit e PR", self.ag.overlay == Some(super::agentico::Overlay::Git))
+                                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição escritas pelo Haiku")
+                                .clicked()
+                        {
+                            self.open_git(ui.ctx(), index);
+                        }
                         if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
                             self.run_action(Action::ToggleTerminal);
                         }
@@ -1349,6 +1377,18 @@ impl Desktop {
                                 ui.separator();
                                 ui.checkbox(&mut self.t3.new_worktree, "Usar worktree para esta conversa")
                                     .on_hover_text("Abre uma cópia do último commit numa branch própria.");
+                            }
+                            ui.separator();
+                            let mut mcp = self.t3.mcp;
+                            if ui.checkbox(&mut mcp, "Carregar os MCP do Claude")
+                                .on_hover_text("Desligado (padrão) é o modo enxuto: o Claude não carrega os servidores MCP do usuário. Numa tarefa curta medida, isso custou 40% menos e começou mais rápido. Ligue quando a conversa precisar dessas ferramentas.")
+                                .changed()
+                            {
+                                self.t3.mcp = mcp;
+                                if let Some(index) = current {
+                                    self.threads[index].mcp = mcp;
+                                    self.save_threads();
+                                }
                             }
                             ui.separator();
                             self.verification_menu(ui, current, running);

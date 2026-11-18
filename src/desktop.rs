@@ -9,6 +9,9 @@ mod mapa;
 mod paineis;
 mod t3;
 mod agentico;
+mod extras;
+#[cfg(test)]
+mod ui_tests;
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};
@@ -177,6 +180,8 @@ struct Desktop {
     contexts: Vec<Context>,
     /// Contas do Claude, uso ao vivo, fila, menus e janelas do Início (`agentico.rs`).
     ag: agentico::Agentic,
+    /// Títulos por IA, commit e PR, histórico em matriz e o Claude pré-aquecido (`extras.rs`).
+    ex: extras::Extras,
     target: Option<Target>,
     edit: bool,
     /// `read`, `edit` ou `full`.
@@ -368,6 +373,7 @@ impl Desktop {
             cwd,
             runs: HashMap::new(),
             t3: Default::default(),
+            ex: Default::default(),
             sent_at: None,
             auto_filter: 0,
             editor: None,
@@ -1243,6 +1249,7 @@ impl eframe::App for Desktop {
         self.poll_live(ctx, now);
         self.poll_runs(ctx, now);
         self.poll_agentic(ctx, now);
+        self.poll_extras(ctx, now);
         self.poll_changes();
         #[cfg(feature = "preview")]
         if self.fontes.is_some()
@@ -1363,6 +1370,14 @@ impl eframe::App for Desktop {
             self.save_threads();
         }
     }
+}
+
+/// Dá nome de botão a um controle desenhado à mão: leitores de tela e os testes de clique (`egui_kittest`) o acham
+/// pelo rótulo.
+fn labeled(response: egui::Response, label: &str) -> egui::Response {
+    let enabled = response.sense.senses_click();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response
 }
 
 fn font(size: f32, name: &str) -> FontId {

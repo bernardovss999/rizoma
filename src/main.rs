@@ -8,7 +8,9 @@ mod desktop;
 mod ecosystem;
 mod esteiras;
 mod fontes;
+mod gitops;
 mod harness;
+mod ledger;
 mod local;
 mod mcp;
 mod motion;
@@ -17,6 +19,7 @@ mod pick;
 mod sessions;
 mod t3;
 mod term;
+mod textgen;
 mod threads;
 mod uso;
 mod verify;
@@ -33,6 +36,34 @@ fn main() -> local::Result<()> {
         return bench_turn::run(args.next(), args.next());
     }
     let local = local::Local::load();
+    if command.as_deref() == Some("--uso") {
+        let local = local?;
+        let days: i64 = args.next().and_then(|d| d.parse().ok()).unwrap_or(7);
+        let started = std::time::Instant::now();
+        let accounts = contas::load(&local.data_path("claude-contas.json"));
+        let data = local.data_path("");
+        let (rows, read) = ledger::refresh(&data, &ledger::share_dir(&data), &accounts, &mut |_, _| {})?;
+        let prices = ledger::prices(&data);
+        let today = ledger::local_day(threads::now_ms() as i64, ledger::local_offset_secs());
+        let m = ledger::matrix(&rows, &ledger::day_minus(&today, days - 1), "", &prices);
+        let (cost, unpriced) = ledger::matrix_cost(&m, &prices);
+        let cell = |t: &ledger::Tokens, model: Option<&str>| serde_json::json!({
+            "requests": t.requests, "uncached": t.uncached, "cache_read": t.cache_read, "cache_write": t.cache_write,
+            "output": t.output, "cache_hit": (t.cache_hit() * 1000.0).round() / 10.0,
+            "usd": model.and_then(|m| prices.cost(m, t)).map(|c| (c * 100.0).round() / 100.0),
+        });
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+            "dias": days, "lidos_mb": read / 1_000_000, "segundos": started.elapsed().as_secs_f64(),
+            "maquinas": m.hosts, "contas": m.accounts, "custo_usd": (cost * 100.0).round() / 100.0, "sem_preco": unpriced,
+            "por_modelo": m.models.iter().map(|k| (k.clone(), cell(&m.by_model[k], Some(k)))).collect::<serde_json::Map<_, _>>(),
+            "por_entrada": m.by_surface.iter().map(|(k, t)| {
+                let mut c = cell(t, None);
+                c["usd"] = serde_json::json!((m.surface_cost.get(k).copied().unwrap_or(0.0) * 100.0).round() / 100.0);
+                (k.clone(), c)
+            }).collect::<serde_json::Map<_, _>>(),
+        }))?);
+        return Ok(());
+    }
     match command.as_deref() {
         Some("--mcp") => mcp::serve(&local?),
         Some("--status") => {

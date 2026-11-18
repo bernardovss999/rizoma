@@ -38,6 +38,26 @@ pub enum Icon {
     More,
 }
 
+impl Icon {
+    /// O nome do botão que só tem este ícone (acessibilidade e testes de clique).
+    pub fn name(self) -> &'static str {
+        match self {
+            Icon::Send => "Enviar",
+            Icon::Stop => "Parar",
+            Icon::Clip => "Anexar contexto",
+            Icon::Close => "Fechar",
+            Icon::Search => "Buscar",
+            Icon::Plus => "Adicionar",
+            Icon::Copy => "Copiar",
+            Icon::Refresh => "Atualizar",
+            Icon::Sidebar => "Barra lateral",
+            Icon::More => "Mais opções",
+            Icon::Play => "Rodar",
+            _ => "Botão",
+        }
+    }
+}
+
 /// Desenha `icon` dentro de `rect` (quadrado), na cor dada.
 pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let s = rect.width().min(rect.height()) / 16.0;
