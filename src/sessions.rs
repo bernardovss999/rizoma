@@ -197,7 +197,12 @@ pub enum Event {
     Text(String),
     Tool { name: String, detail: String },
     FileChange { path: String },
-    Usage { input_tokens: u64, output_tokens: u64, cost_usd: Option<f64> },
+    Usage {
+        input_tokens: u64,
+        output_tokens: u64,
+        cost_usd: Option<f64>,
+        details: Option<TokenDetails>,
+    },
     /// Sempre o último evento. `summary` é a resposta final (ou o motivo, quando `ok` é falso).
     Done { ok: bool, summary: String },
     Error(String),
@@ -214,6 +219,15 @@ pub enum Event {
     Todo(Vec<TodoItem>),
 }
 
+/// Componentes fornecidos pelo harness. Ausência significa que o provedor não informou o valor.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TokenDetails {
+    pub uncached: Option<u64>,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
+    pub reasoning: Option<u64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModelUse {
     pub model: String,
@@ -221,6 +235,8 @@ pub struct ModelUse {
     pub output_tokens: u64,
     pub cost_usd: f64,
     pub context_window: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<TokenDetails>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -249,6 +265,27 @@ fn todo_items(list: &Value) -> Vec<TodoItem> {
 
 /// Resumo do `Done { ok: false }` de uma sessão cancelada por `Session::cancel`.
 pub const CANCELLED: &str = "Sessão cancelada.";
+
+pub(crate) fn drain_events(receiver: &Receiver<Event>) -> Vec<Event> {
+    let mut events = Vec::new();
+    loop {
+        match receiver.try_recv() {
+            Ok(event) => {
+                let done = matches!(event, Event::Done { .. });
+                events.push(event);
+                if done {
+                    break;
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => break,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                events.push(Event::Done { ok: false, summary: "A sessão terminou sem resposta.".into() });
+                break;
+            }
+        }
+    }
+    events
+}
 
 pub struct Session {
     pub events: Receiver<Event>,
@@ -833,11 +870,18 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
         Some("result") => {
             let usage = v.get("usage").cloned().unwrap_or(Value::Null);
             // os três campos cobrados da entrada (cache lido e escrito incluídos); a saída já tem o pensamento
-            let input = num_of(&usage, "input_tokens") + num_of(&usage, "cache_read_input_tokens") + num_of(&usage, "cache_creation_input_tokens");
+            let details = TokenDetails {
+                uncached: usage["input_tokens"].as_u64(),
+                cache_read: usage["cache_read_input_tokens"].as_u64(),
+                cache_write: usage["cache_creation_input_tokens"].as_u64(),
+                reasoning: usage["output_tokens_details"]["thinking_tokens"].as_u64(),
+            };
+            let input = details.uncached.unwrap_or(0) + details.cache_read.unwrap_or(0) + details.cache_write.unwrap_or(0);
             events.push(Event::Usage {
                 input_tokens: input,
                 output_tokens: num_of(&usage, "output_tokens"),
                 cost_usd: v.get("total_cost_usd").and_then(Value::as_f64),
+                details: (details != TokenDetails::default()).then_some(details),
             });
             if let Some(models) = v.get("modelUsage").and_then(Value::as_object) {
                 let list: Vec<ModelUse> = models
@@ -848,6 +892,12 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
                         output_tokens: num_of(u, "outputTokens"),
                         cost_usd: u.get("costUSD").and_then(Value::as_f64).unwrap_or(0.0),
                         context_window: num_of(u, "contextWindow"),
+                        details: Some(TokenDetails {
+                            uncached: u["inputTokens"].as_u64(),
+                            cache_read: u["cacheReadInputTokens"].as_u64(),
+                            cache_write: u["cacheCreationInputTokens"].as_u64(),
+                            reasoning: None,
+                        }),
                     })
                     .collect();
                 if !list.is_empty() {
@@ -972,11 +1022,20 @@ pub fn parse_codex_line(line: &str) -> Vec<Event> {
         }
         Some("turn.completed") => {
             let usage = v.get("usage").cloned().unwrap_or(Value::Null);
-            // o cache já está dentro de input_tokens e o raciocínio dentro de output_tokens
+            // O Codex já inclui os campos de cache na entrada e o raciocínio na saída.
+            let cached = usage["cached_input_tokens"].as_u64();
+            let details = TokenDetails {
+                uncached: usage["input_tokens"].as_u64().zip(cached)
+                    .and_then(|(total, read)| total.checked_sub(read)),
+                cache_read: cached,
+                cache_write: usage["cache_write_input_tokens"].as_u64(),
+                reasoning: usage["reasoning_output_tokens"].as_u64(),
+            };
             events.push(Event::Usage {
                 input_tokens: num_of(&usage, "input_tokens"),
                 output_tokens: num_of(&usage, "output_tokens"),
                 cost_usd: None,
+                details: (details != TokenDetails::default()).then_some(details),
             });
             events.push(Event::Done { ok: true, summary: String::new() });
         }
@@ -1035,6 +1094,7 @@ pub fn parse_opencode_line(line: &str) -> Vec<Event> {
                 input_tokens: num_of(tokens, "input") + num_of(cache, "read") + num_of(cache, "write"),
                 output_tokens: num_of(tokens, "output") + num_of(tokens, "reasoning"),
                 cost_usd: cost,
+                details: None,
             });
         }
         Some("error") => {
@@ -1084,6 +1144,7 @@ pub fn parse_hermes_line(line: &str) -> Vec<Event> {
                 input_tokens: num_of(&tokens, "input"),
                 output_tokens: num_of(&tokens, "output"),
                 cost_usd: None,
+                details: None,
             });
             let ok = v.get("exit_code").and_then(Value::as_i64).unwrap_or(0) == 0;
             let summary = str_of(&v, "text").unwrap_or("").to_string();
@@ -1148,12 +1209,16 @@ pub fn git_diff(cwd: &Path) -> Option<String> {
             }
         }
     }
-    if out.len() > DIFF_LIMIT {
-        let cut = (0..=DIFF_LIMIT).rev().find(|i| out.is_char_boundary(*i)).unwrap_or(0);
-        out.truncate(cut);
-        out.push_str("\n[diff cortado: passou do limite]\n");
+    Some(limit_diff(out))
+}
+
+pub(crate) fn limit_diff(mut diff: String) -> String {
+    if diff.len() > DIFF_LIMIT {
+        let cut = (0..=DIFF_LIMIT).rev().find(|i| diff.is_char_boundary(*i)).unwrap_or(0);
+        diff.truncate(cut);
+        diff.push_str("\n[diff cortado: passou do limite]\n");
     }
-    Some(out)
+    diff
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1269,7 +1334,9 @@ mod tests {
         assert_eq!(
             parse_claude_line(CLAUDE_RESULTADO),
             vec![
-                Event::Usage { input_tokens: 4 + 29379 + 60316, output_tokens: 114, cost_usd: Some(0.25037719999999997) },
+                Event::Usage { input_tokens: 4 + 29379 + 60316, output_tokens: 114, cost_usd: Some(0.25037719999999997), details: Some(TokenDetails {
+                    uncached: Some(4), cache_read: Some(60316), cache_write: Some(29379), reasoning: Some(0),
+                }) },
                 Event::Done { ok: true, summary: "feito".into() },
             ]
         );
@@ -1279,7 +1346,9 @@ mod tests {
     fn claude_resultado_com_erro_vira_erro_permissao_negada_e_fim_sem_sucesso() {
         let eventos = parse_claude_line(CLAUDE_RESULTADO_COM_ERRO);
         assert_eq!(eventos.len(), 4, "{eventos:?}");
-        assert_eq!(eventos[0], Event::Usage { input_tokens: 13, output_tokens: 7, cost_usd: Some(0.01) });
+        assert_eq!(eventos[0], Event::Usage { input_tokens: 13, output_tokens: 7, cost_usd: Some(0.01), details: Some(TokenDetails {
+            uncached: Some(3), cache_read: Some(10), cache_write: Some(0), reasoning: None,
+        }) });
         assert_eq!(eventos[1], Event::Tool { name: "Negado: Write".into(), detail: "C:\\proj\\nota.txt".into() });
         assert_eq!(eventos[2], Event::Error("Falhou no meio".into()));
         assert_eq!(eventos[3], Event::Done { ok: false, summary: "Falhou no meio".into() });
@@ -1398,7 +1467,9 @@ mod tests {
         assert_eq!(
             parse_codex_line(CODEX_FIM),
             vec![
-                Event::Usage { input_tokens: 47984, output_tokens: 104, cost_usd: None },
+                Event::Usage { input_tokens: 47984, output_tokens: 104, cost_usd: None, details: Some(TokenDetails {
+                    uncached: Some(9200), cache_read: Some(38784), cache_write: Some(0), reasoning: Some(0),
+                }) },
                 Event::Done { ok: true, summary: String::new() },
             ]
         );
@@ -1446,7 +1517,7 @@ mod tests {
     fn opencode_fim_de_etapa_soma_cache_na_entrada_e_raciocinio_na_saida() {
         assert_eq!(
             parse_opencode_line(OPENCODE_USO),
-            vec![Event::Usage { input_tokens: 4993 + 17920, output_tokens: 45 + 160, cost_usd: None }]
+            vec![Event::Usage { input_tokens: 4993 + 17920, output_tokens: 45 + 160, cost_usd: None, details: None }]
         );
     }
 
@@ -1462,7 +1533,7 @@ mod tests {
         assert_eq!(parse_hermes_line(HERMES_INICIO), vec![]);
         let fim = parse_hermes_line(HERMES_FIM);
         assert_eq!(fim[0], Event::Started { session_id: "local-0197aa8f345c014f3d61a6203a76d0fd40f9003bbe4a48bc1324516171d1211c".into() });
-        assert_eq!(fim[1], Event::Usage { input_tokens: 27183, output_tokens: 157, cost_usd: None });
+        assert_eq!(fim[1], Event::Usage { input_tokens: 27183, output_tokens: 157, cost_usd: None, details: None });
         assert_eq!(fim[2], Event::Done { ok: true, summary: "feito".into() });
     }
 

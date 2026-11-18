@@ -6,6 +6,30 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.0.8 — 18/11/2026
+
+- A fila do compositor salva mensagens e anexos na conversa. É possível editar a mensagem em espera. Quando o app reabre, o turno é interrompido ou falha, use **Retomar fila** para autorizar o próximo envio.
+- O texto das notas anexadas divide um teto de 7.500 caracteres por envio. A sobra de uma nota curta fica disponível para as longas. Todas as fontes continuam no pedido. Arquivos locais grandes entram por referência sem serem lidos por completo na interface.
+- O Uso mostra separadamente o que Claude Code e Codex informam: entrada sem leitura de cache, leitura e gravação de cache, raciocínio, tempo até o primeiro texto e duração do turno. Campo ausente no protocolo fica ausente na tela.
+- Os deltas do streaming são gravados em lote, com gravação imediata do ID de sessão e do resultado. Um canal que fecha após o resultado já entregue não cria uma segunda conclusão.
+- O diff do turno compara com o ponto salvo imediatamente antes do envio, no índice temporário. A aba **Pasta agora** continua mostrando o diff desde o último commit.
+- A compilação de produção usa Thin LTO para reduzir o tamanho do executável.
+- O efeito contínuo fica na tela inicial vazia, a 20 quadros por segundo. As transições e o streaming continuam em todas as telas.
+- Referências consultadas para esta versão: [fila do compositor](https://github.com/pingdotgg/t3code/blob/0c6d0ee8/docs/user/composer.md#queued-messages) e [contabilidade de uso do Claude](https://github.com/pingdotgg/t3code/blob/0c6d0ee8/apps/server/src/provider/ClaudeTurnTokenUsage.ts). Licença dos trechos derivados em [LICENSE-T3-CODE](LICENSE-T3-CODE).
+
+#### Medição de contexto no Claude Code
+
+Benchmark de 18/11/2026 com Sonnet 5.5, esforço baixo, 12 notas sintéticas e quatro sessões isoladas do mesmo Claude Code. A tarefa extraía 12 números. Os quatro resultados coincidiram com a resposta esperada. Os dois pares foram executados em ordens inversas.
+
+| Caso | Caracteres do pedido | Tokens de entrada | Tokens de saída | Custo equivalente à API | Duração |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Formato v0.0.7, A | 19.626 | 41.907 | 25 | US$ 0,0797834 | 2,953 s |
+| Formato v0.0.8, A | 9.126 | 38.511 | 25 | US$ 0,0425192 | 3,281 s |
+| Formato v0.0.8, B | 9.126 | 38.511 | 25 | US$ 0,0073919 | 2,969 s |
+| Formato v0.0.7, B | 19.626 | 41.907 | 25 | US$ 0,0100625 | 3,125 s |
+
+Entrada inclui cache lido e gravado, que têm preços diferentes. A amostra mede a mudança no pedido entregue ao CLI. A comparação completa de desempenho e qualidade entre Rizoma, T3 Code e os CLIs em tarefas de programação continua pendente.
+
 ### v0.0.7 — 18/11/2026
 
 Lógica portada do código-fonte do [t3code](https://github.com/pingdotgg/t3code) (MIT), clonado do GitHub em 18/11/2026 (commit `0c6d0ee8`), com funções agênticas.

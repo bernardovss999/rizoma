@@ -17,6 +17,10 @@ use std::{
 const REF_PREFIX: &str = "refs/rizoma/checkpoints";
 
 fn git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
+    git_output(cwd, args, index).map(|output| output.trim().to_owned())
+}
+
+fn git_output(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
     let mut command = Command::new("git");
     command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // identidade fixa: o commit do ponto não pode falhar numa máquina sem user.name
@@ -28,7 +32,7 @@ fn git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String
     }
     let out = crate::local::hidden(&mut command).output().map_err(|e| format!("git indisponível: {e}"))?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
@@ -53,14 +57,8 @@ pub fn capture(cwd: &Path, reference: &str) -> Result<Option<String>, String> {
     }
     let top = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"], None)?);
     let head = git(&top, &["rev-parse", "--verify", "-q", "HEAD"], None).ok().filter(|h| !h.is_empty());
-    let index = temp_index();
-    let result = (|| {
-        match &head {
-            Some(h) => git(&top, &["read-tree", h], Some(&index))?,
-            None => git(&top, &["read-tree", "--empty"], Some(&index))?,
-        };
-        git(&top, &["add", "-A", "--", "."], Some(&index))?;
-        let tree = git(&top, &["write-tree"], Some(&index))?;
+    with_working_index(&top, head.as_deref(), |index| {
+        let tree = git(&top, &["write-tree"], Some(index))?;
         let mut args = vec!["commit-tree", tree.as_str(), "-m", "Rizoma: ponto antes do turno"];
         if let Some(h) = &head {
             args.extend(["-p", h.as_str()]);
@@ -68,9 +66,30 @@ pub fn capture(cwd: &Path, reference: &str) -> Result<Option<String>, String> {
         let commit = git(&top, &args, None)?;
         git(&top, &["update-ref", reference, &commit], None)?;
         Ok(Some(commit))
+    })
+}
+
+fn with_working_index<T>(
+    top: &Path,
+    baseline: Option<&str>,
+    action: impl FnOnce(&Path) -> Result<T, String>,
+) -> Result<T, String> {
+    let index = temp_index();
+    let result = (|| {
+        git(top, &["read-tree", baseline.unwrap_or("--empty")], Some(&index))?;
+        git(top, &["add", "-A", "--", "."], Some(&index))?;
+        action(&index)
     })();
     let _ = std::fs::remove_file(&index);
     result
+}
+
+/// Compara a pasta com o ponto anterior ao turno e preserva o índice real.
+pub(crate) fn diff_since(cwd: &Path, checkpoint: &str) -> Option<String> {
+    let top = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"], None).ok()?);
+    with_working_index(&top, Some(checkpoint), |index| {
+        git_output(&top, &["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", checkpoint, "--"], Some(index))
+    }).ok().map(crate::sessions::limit_diff)
 }
 
 /// Volta a pasta ao ponto: os arquivos do ponto voltam como eram e os arquivos novos que não estavam no ponto saem.

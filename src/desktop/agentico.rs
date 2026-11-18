@@ -28,12 +28,12 @@ pub(super) enum Overlay {
     Anexo,
 }
 
-/// Uma mensagem esperando o turno atual terminar.
-#[derive(Clone, Debug)]
-pub(super) struct Queued {
-    pub text: String,
-    pub contexts: Vec<Context>,
-    pub images: Vec<String>,
+enum QueueAction {
+    Edit(usize),
+    SaveEdit,
+    CancelEdit,
+    Remove(usize),
+    Send,
 }
 
 enum UsageMsg {
@@ -66,7 +66,8 @@ pub(super) struct Agentic {
     limits_note: HashMap<String, String>,
     loading: HashSet<String>,
     channel: Option<(mpsc::Sender<UsageMsg>, mpsc::Receiver<UsageMsg>)>,
-    pub queue: HashMap<String, Vec<Queued>>,
+    queue_edits: HashMap<String, (usize, String)>,
+    queue_ready: HashSet<String>,
     files: HashMap<String, Arc<Vec<String>>>,
     files_loading: HashSet<String>,
     pub menu: Vec<MenuItem>,
@@ -690,11 +691,37 @@ impl Desktop {
 
         // --- Contexto e uso da thread
         if let Some(i) = current {
-            let thread = self.threads[i].clone();
+            let thread = &self.threads[i];
             if let Some(last) = thread.messages.iter().rev().find(|m| m.role == Role::Agent && m.context_used > 0) {
                 section_title(ui, "Contexto da thread");
                 let window = if last.context_window > 0 { last.context_window } else { limits::default_context_window(&last.model).unwrap_or(0) };
                 context_bar(ui, last.context_used, window, &crate::t3::models::versioned_label(&last.model, ""));
+                divider(ui);
+            }
+            if let Some(last) = thread.messages.iter().rev().find(|m| m.usage_details.is_some() || m.first_text_ms.is_some()) {
+                section_title(ui, "Medição do último turno");
+                if let Some(details) = &last.usage_details {
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, value) in [
+                            ("Entrada sem leitura de cache", details.uncached),
+                            ("Cache lido", details.cache_read),
+                            ("Cache gravado", details.cache_write),
+                            ("Raciocínio na saída", details.reasoning),
+                        ] {
+                            if let Some(value) = value {
+                                ui.label(RichText::new(format!("{label}  {}", fontes::human_tokens(value))).size(12.0).color(MUTED));
+                            }
+                        }
+                    });
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(ms) = last.first_text_ms {
+                        ui.label(RichText::new(format!("Primeiro texto em {:.2} s", ms as f64 / 1000.0)).size(12.0).color(MUTED));
+                    }
+                    if last.secs > 0.0 {
+                        ui.label(RichText::new(format!("Turno em {:.2} s", last.secs)).size(12.0).color(MUTED));
+                    }
+                });
                 divider(ui);
             }
             let mut by_model: Vec<crate::sessions::ModelUse> = Vec::new();
@@ -705,6 +732,15 @@ impl Desktop {
                             x.input_tokens += m.input_tokens;
                             x.output_tokens += m.output_tokens;
                             x.cost_usd += m.cost_usd;
+                            x.details = x.details.take().zip(m.details.as_ref()).map(|(a, b)| {
+                                let sum = |x: Option<u64>, y: Option<u64>| x.zip(y).map(|(x, y)| x.saturating_add(y));
+                                crate::sessions::TokenDetails {
+                                    uncached: sum(a.uncached, b.uncached),
+                                    cache_read: sum(a.cache_read, b.cache_read),
+                                    cache_write: sum(a.cache_write, b.cache_write),
+                                    reasoning: sum(a.reasoning, b.reasoning),
+                                }
+                            });
                         }
                         None => by_model.push(m.clone()),
                     }
@@ -715,7 +751,11 @@ impl Desktop {
                 egui::Grid::new(("uso-modelos", &thread.id)).num_columns(4).spacing(vec2(14.0, 4.0)).show(ui, |ui| {
                     for m in &by_model {
                         ui.label(bold(crate::t3::models::versioned_label(&m.model, ""), 13.0, INK));
-                        ui.label(RichText::new(format!("{} entrada", limits::tokens_short(m.input_tokens))).size(12.5).color(MUTED));
+                        let input = ui.label(RichText::new(format!("{} entrada", limits::tokens_short(m.input_tokens))).size(12.5).color(MUTED));
+                        if let Some(details) = &m.details {
+                            let count = |n: Option<u64>| n.map(fontes::human_tokens).unwrap_or_else(|| "indisponível".into());
+                            input.on_hover_text(format!("Sem leitura de cache {}\nCache lido {}\nCache gravado {}", count(details.uncached), count(details.cache_read), count(details.cache_write)));
+                        }
                         ui.label(RichText::new(format!("{} saída", limits::tokens_short(m.output_tokens))).size(12.5).color(MUTED));
                         ui.label(RichText::new(fontes::money(m.cost_usd)).size(12.5).color(MUTED)).on_hover_text("Preço de tabela que o CLI informa. Na assinatura, o que conta são os limites.");
                         ui.end_row();
@@ -1039,34 +1079,38 @@ impl Desktop {
             1 | 2 => {
                 let scope = self.ag.attach_tab;
                 let mut shown = 0;
-                if let Some(hits) = self.hits.clone() {
-                    for (source, hit) in hits {
-                        let fits = matches!((&source, scope), (Source::Vault, 1) | (Source::Memory(_), 2));
-                        if !fits || shown >= 20 {
-                            continue;
-                        }
+                let mut selected_hit = None;
+                if let Some(hits) = &self.hits {
+                    for (source, hit) in hits.iter().filter(|(source, _)| matches!((source, scope), (Source::Vault, 1) | (Source::Memory(_), 2))).take(20) {
                         shown += 1;
                         let place = hit.path.rsplit_once('/').map(|(d, _)| d.replace('/', " / ")).unwrap_or_else(|| if scope == 1 { "Obsidian".into() } else { "AI Memory".into() });
                         if result_row(ui, if scope == 1 { Icon::File } else { Icon::Memory }, &hit.title, &place).on_hover_text(&hit.path).clicked() {
-                            self.t3.clip = true;
-                            self.read(&ctx, source, hit);
+                            selected_hit = Some((source.clone(), hit.clone()));
                         }
                     }
                 }
+                if let Some((source, hit)) = selected_hit {
+                    self.t3.clip = true;
+                    self.read(&ctx, source, hit);
+                }
+                let mut selected_path = None;
                 if scope == 1
-                    && let Some(docs) = self.acervo.clone()
+                    && let Some(docs) = &self.acervo
                 {
                     let q = self.ag.attach_query.to_lowercase();
-                    let docs: Vec<_> = docs.into_iter().filter(|d| q.is_empty() || d.title.to_lowercase().contains(&q) || d.path.to_lowercase().contains(&q)).take(if shown > 0 { 5 } else { 12 }).collect();
-                    for doc in docs {
-                        let title = if doc.title.is_empty() { doc.path.clone() } else { doc.title.clone() };
+                    let limit = if shown > 0 { 5 } else { 12 };
+                    for doc in docs.iter().filter(|d| q.is_empty() || d.title.to_lowercase().contains(&q) || d.path.to_lowercase().contains(&q)).take(limit) {
+                        let title = if doc.title.is_empty() { &doc.path } else { &doc.title };
                         let place = doc.path.rsplit_once('/').map(|(d, _)| d.replace('/', " / ")).unwrap_or_default();
-                        if result_row(ui, Icon::File, &title, &place).on_hover_text(&doc.path).clicked() {
-                            self.t3.clip = true;
-                            self.read_vault_path(&ctx, doc.path);
+                        if result_row(ui, Icon::File, title, &place).on_hover_text(&doc.path).clicked() {
+                            selected_path = Some(doc.path.clone());
                         }
                         shown += 1;
                     }
+                }
+                if let Some(path) = selected_path {
+                    self.t3.clip = true;
+                    self.read_vault_path(&ctx, path);
                 }
                 if shown == 0 {
                     ui.label(RichText::new("Digite e tecle Enter para buscar.").size(13.0).color(MUTED));
@@ -1352,48 +1396,98 @@ impl Desktop {
         true
     }
 
-    /// As mensagens na fila desta thread, com "Enviar agora" (interrompe o turno) e tirar.
+    /// Edita a fila sem usar o compositor nem disparar um turno.
     pub(super) fn queue_ui(&mut self, ui: &mut Ui, index: usize) {
-        let id = self.threads[index].id.clone();
-        let Some(list) = self.ag.queue.get(&id).cloned().filter(|l| !l.is_empty()) else { return };
-        let mut action: Option<(usize, bool)> = None;
-        for (i, queued) in list.iter().enumerate() {
+        let thread = &self.threads[index];
+        if thread.queue.is_empty() {
+            return;
+        }
+        let id = thread.id.clone();
+        let running = self.runs.contains_key(&id);
+        let editing = self.ag.queue_edits.contains_key(&id);
+        let mut action = None;
+        for (i, queued) in thread.queue.iter().enumerate() {
+            let edit = self.ag.queue_edits.get_mut(&id).filter(|(row, _)| *row == i);
             Frame::new().fill(MINT_LIGHT.gamma_multiply(0.35)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
+                if let Some((_, draft)) = edit {
+                    ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
+                    let valid = !draft.trim().is_empty() || !queued.contexts.is_empty() || !queued.images.is_empty();
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(valid, egui::Button::new("Salvar edição")).clicked() {
+                            action = Some(QueueAction::SaveEdit);
+                        }
+                        if ui.small_button("Cancelar").clicked() {
+                            action = Some(QueueAction::CancelEdit);
+                        }
+                    });
+                    return;
+                }
                 ui.horizontal(|ui| {
                     ui.label(bold(format!("Na fila {}", i + 1), 12.0, TEAL));
-                    let text = queued.text.lines().next().unwrap_or("").to_string();
-                    ui.add(egui::Label::new(RichText::new(text).size(13.0)).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ghost_x(ui).on_hover_text("Tirar da fila").clicked() {
-                            action = Some((i, false));
+                        if ui.add_enabled(!editing, egui::Button::new("Tirar").small()).clicked() {
+                            action = Some(QueueAction::Remove(i));
                         }
-                        if i == 0 && ui.small_button("Enviar agora").on_hover_text("Para o turno atual e manda esta mensagem já.").clicked() {
-                            action = Some((i, true));
+                        if ui.add_enabled(!editing, egui::Button::new("Editar").small()).clicked() {
+                            action = Some(QueueAction::Edit(i));
                         }
+                        if i == 0 {
+                            let label = if running { "Enviar agora" } else { "Retomar fila" };
+                            let hint = if running { "Interrompe o turno atual e envia esta mensagem." } else { "Envia a primeira mensagem que está na fila." };
+                            if ui.add_enabled(!editing, egui::Button::new(label).small()).on_hover_text(hint).clicked() {
+                                action = Some(QueueAction::Send);
+                            }
+                        }
+                        let text = queued.text.lines().next().unwrap_or_default();
+                        ui.add(egui::Label::new(RichText::new(text).size(13.0)).truncate()).on_hover_text(&queued.text);
                     });
                 });
             });
             ui.add_space(4.0);
         }
+        let Some(action) = action else { return };
         match action {
-            Some((i, false)) => {
-                if let Some(list) = self.ag.queue.get_mut(&id) {
-                    list.remove(i);
+            QueueAction::Edit(i) => {
+                self.ag.queue_edits.insert(id, (i, self.threads[index].queue[i].text.clone()));
+            }
+            QueueAction::SaveEdit | QueueAction::CancelEdit => {
+                if let Some((i, draft)) = self.ag.queue_edits.remove(&id)
+                    && matches!(action, QueueAction::SaveEdit)
+                {
+                    let text = draft.trim();
+                    self.threads[index].queue[i].text = if text.is_empty() { "Leia os anexos.".into() } else { text.into() };
+                    self.save_threads();
+                }
+                if self.ag.queue_ready.remove(&id) {
+                    self.drain_queue(ui.ctx(), &id);
                 }
             }
-            Some((_, true)) => {
-                self.stop_run(index);
+            QueueAction::Remove(i) => {
+                self.threads[index].queue.remove(i);
+                self.save_threads();
+            }
+            QueueAction::Send => {
+                if running {
+                    self.stop_run(index);
+                }
                 self.drain_queue(ui.ctx(), &id);
             }
-            None => {}
         }
     }
 
-    /// Manda a próxima mensagem da fila de uma thread que acabou de terminar.
+    /// Envia a próxima mensagem após sucesso ou após uma retomada explícita.
     pub(super) fn drain_queue(&mut self, ctx: &egui::Context, id: &str) {
-        let Some(next) = self.ag.queue.get_mut(id).and_then(|l| (!l.is_empty()).then(|| l.remove(0))) else { return };
         let Some(index) = self.threads.iter().position(|t| t.id == id) else { return };
+        if self.threads[index].queue.is_empty() || self.runs.contains_key(id) {
+            return;
+        }
+        // Se o turno terminar enquanto há uma edição, espera pelo salvar ou cancelar.
+        if self.ag.queue_edits.contains_key(id) {
+            self.ag.queue_ready.insert(id.to_owned());
+            return;
+        }
+        let next = self.threads[index].queue.remove(0);
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
     }
 
@@ -1829,13 +1923,6 @@ fn close_button(ui: &mut Ui) -> egui::Response {
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     ui.painter().circle_filled(rect.center(), 15.0, INK.gamma_multiply(0.06 + 0.06 * h));
     icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), Icon::Close, INK);
-    response
-}
-
-fn ghost_x(ui: &mut Ui) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-    let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(10.0)), Icon::Close, mix(MUTED, CORAL, h));
     response
 }
 

@@ -414,7 +414,7 @@ pub fn build_turn(sent_ms: u64, events: &[(u64, Event)]) -> Turn {
                     }
                 }
             }
-            Event::Usage { input_tokens, output_tokens, cost_usd } => {
+            Event::Usage { input_tokens, output_tokens, cost_usd, .. } => {
                 turn.usage.input_tokens += input_tokens;
                 turn.usage.output_tokens += output_tokens;
                 if let Some(c) = cost_usd {
@@ -683,7 +683,7 @@ mod tests {
                 ev(1_100, Event::Started { session_id: "s1".into() }),
                 ev(1_200, Event::Text("o".into())),
                 ev(1_300, Event::Text("k".into())),
-                ev(1_400, Event::Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01) }),
+                ev(1_400, Event::Usage { input_tokens: 10, output_tokens: 2, cost_usd: Some(0.01), details: None }),
                 ev(1_500, Event::Done { ok: true, summary: "ok".into() }),
             ],
         );

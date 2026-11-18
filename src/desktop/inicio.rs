@@ -239,6 +239,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
 
 impl Desktop {
     pub(super) fn save_threads(&mut self) {
+        self.threads_dirty_at = None;
         let Some(local) = &self.local else {
             return;
         };
@@ -277,31 +278,19 @@ impl Desktop {
     pub(super) fn poll_runs(&mut self, ctx: &egui::Context, now: f64) {
         let mut finished = Vec::new();
         let mut changed = false;
+        let mut save_now = false;
         let ids: Vec<String> = self.runs.keys().cloned().collect();
         for id in ids {
             let Some(index) = self.thread_index(&id) else {
                 self.runs.remove(&id);
                 continue;
             };
-            let events: Vec<Event> = {
-                let Some(run) = self.runs.get(&id) else { continue };
-                let receiver = match &run.session {
-                    Some(session) => &session.events,
-                    None => &run.events,
-                };
-                let mut list = Vec::new();
-                loop {
-                    match receiver.try_recv() {
-                        Ok(event) => list.push(event),
-                        Err(mpsc::TryRecvError::Empty) => break,
-                        Err(mpsc::TryRecvError::Disconnected) => {
-                            list.push(Event::Done { ok: false, summary: "A sessão terminou sem resposta.".into() });
-                            break;
-                        }
-                    }
-                }
-                list
+            let Some(run) = self.runs.get(&id) else { continue };
+            let receiver = match &run.session {
+                Some(session) => &session.events,
+                None => &run.events,
             };
+            let events = crate::sessions::drain_events(receiver);
             if events.is_empty() {
                 continue;
             }
@@ -319,9 +308,15 @@ impl Desktop {
                     Event::Started { session_id } => {
                         if !is_bot && !session_id.is_empty() {
                             thread.session = Some(session_id);
+                            save_now = true;
                         }
                     }
-                    Event::Text(text) => message.text.push_str(&text),
+                    Event::Text(text) => {
+                        if message.first_text_ms.is_none() && !text.trim().is_empty() {
+                            message.first_text_ms = Some(((now - started).max(0.0) * 1000.0).round() as u64);
+                        }
+                        message.text.push_str(&text);
+                    }
                     Event::Tool { name, detail } => {
                         let line = if detail.is_empty() { name } else { format!("{name} · {detail}") };
                         message.tools.push(line);
@@ -331,7 +326,7 @@ impl Desktop {
                             message.files.push(path);
                         }
                     }
-                    Event::Usage { input_tokens, output_tokens, cost_usd } => {
+                    Event::Usage { input_tokens, output_tokens, cost_usd, details } => {
                         let mut usage = format!(
                             "{} de entrada · {} de saída",
                             fontes::human_tokens(input_tokens),
@@ -341,6 +336,7 @@ impl Desktop {
                             usage.push_str(&format!(" · {}", fontes::money(cost)));
                         }
                         message.usage = usage;
+                        message.usage_details = details;
                     }
                     Event::Done { ok, summary } => {
                         if message.ok != Some(false) {
@@ -353,7 +349,8 @@ impl Desktop {
                             }
                             message.text.push_str(summary.trim());
                         }
-                        finished.push(id.clone());
+                        finished.push((id.clone(), message.ok == Some(true)));
+                        save_now = true;
                     }
                     Event::Error(error) => {
                         message.ok = Some(false);
@@ -388,14 +385,16 @@ impl Desktop {
                 self.apply_rate_limit(&account, &window, pct, resets_at, now);
             }
         }
-        for id in finished {
+        if changed {
+            self.threads_dirty_at.get_or_insert(now);
+            ctx.request_repaint();
+        }
+        for (id, succeeded) in finished {
             self.runs.remove(&id);
             if let Some(index) = self.thread_index(&id) {
                 let thread = &mut self.threads[index];
-                if thread.edit && !matches!(thread.target, Target::Bot { .. })
-                    && let Some(diff) = sessions::git_diff(std::path::Path::new(&thread.cwd))
-                    && let Some(message) = thread.messages.last_mut()
-                {
+                if let Some(message) = thread.messages.last_mut().filter(|m| !m.checkpoint.is_empty()) {
+                    let diff = crate::t3::checkpoint::diff_since(std::path::Path::new(&thread.cwd), &message.checkpoint).unwrap_or_default();
                     let total = crate::t3::diff::total(&crate::t3::diff::parse_unified(&diff));
                     message.diff = diff;
                     thread.adds = total.additions;
@@ -406,12 +405,18 @@ impl Desktop {
                 }
             }
             self.sent_at = Some(now);
-            // A fila do t3code: a próxima mensagem sai quando o turno termina.
-            self.drain_queue(ctx, &id);
+            if succeeded {
+                self.drain_queue(ctx, &id);
+            }
         }
-        if changed {
-            self.save_threads();
-            ctx.request_repaint();
+        // Agrupa os deltas de streaming, garantindo a gravação imediata do ID da sessão e do resultado.
+        if let Some(dirty_at) = self.threads_dirty_at {
+            let left = (1.0 - (now - dirty_at)).max(0.0);
+            if save_now || left == 0.0 {
+                self.save_threads();
+            } else {
+                ctx.request_repaint_after(Duration::from_secs_f64(left));
+            }
         }
         if !self.runs.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -462,6 +467,7 @@ impl Desktop {
                     model: self.t3.model.clone(),
                     account: String::new(),
                     notice_next: String::new(),
+                    queue: Vec::new(),
                 });
                 self.current = Some(id);
                 self.threads.len() - 1
@@ -470,10 +476,12 @@ impl Desktop {
         let contexts = std::mem::take(&mut self.contexts);
         let images = std::mem::take(&mut self.ag.images);
         self.composer.clear();
-        if self.threads[index].running() || self.runs.contains_key(&self.threads[index].id) {
-            let id = self.threads[index].id.clone();
-            self.ag.queue.entry(id).or_default().push(super::agentico::Queued { text: request, contexts, images });
-            self.notice("Na fila: sai quando o turno atual terminar.", false);
+        let running = self.threads[index].running() || self.runs.contains_key(&self.threads[index].id);
+        if running || !self.threads[index].queue.is_empty() {
+            self.threads[index].queue.push(threads::Queued { text: request, contexts, images });
+            self.save_threads();
+            let message = if running { "Na fila: sai quando o turno atual terminar." } else { "Na fila. Use Retomar fila para enviar." };
+            self.notice(message, false);
             return;
         }
         self.dispatch_turn(ctx, index, request, contexts, images);
@@ -528,7 +536,7 @@ impl Desktop {
             }
         }
         let now = ctx.input(|i| i.time);
-        let thread = self.threads[index].clone();
+        let thread = &self.threads[index];
         let launch = match &thread.target {
             Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), true)),
             Target::Cli { label } => Ok((label.clone(), String::new(), prompt, thread.model.clone(), thread.effort.clone(), false)),
@@ -572,7 +580,7 @@ impl Desktop {
                         request.effort = (!effort.is_empty()).then_some(effort);
                         request.images = images.iter().map(PathBuf::from).collect();
                         if provider == Provider::ClaudeCode {
-                            request.extra_env = self.account_env(&thread);
+                            request.extra_env = self.account_env(thread);
                         }
                         if !model.is_empty() {
                             request.model_provider = self

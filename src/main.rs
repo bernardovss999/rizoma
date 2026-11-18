@@ -20,9 +20,14 @@ mod threads;
 mod uso;
 
 fn main() -> local::Result<()> {
-    let local = local::Local::load();
     let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
+    let command = args.next();
+    if command.as_deref() == Some("--version") {
+        println!("Rizoma {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    let local = local::Local::load();
+    match command.as_deref() {
         Some("--mcp") => mcp::serve(&local?),
         Some("--status") => {
             let local = local?;
@@ -61,3 +66,7 @@ mod tests {
         assert!(readme.contains(&entry), "README sem a entrada {entry}");
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/regression/mod.rs"]
+mod regression;

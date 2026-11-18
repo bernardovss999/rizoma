@@ -3,7 +3,7 @@
 //! O PowerShell abre o diálogo nativo. Cancelar devolve `None`. O texto de um arquivo só entra no
 //! contexto se for texto de verdade e couber; um binário leva só o caminho.
 
-use std::{path::Path, process::Command};
+use std::{fs::File, io::{self, Read}, path::Path, process::Command};
 
 const TEXT_LIMIT: usize = 60_000;
 
@@ -44,14 +44,23 @@ pub fn pick_image() -> Option<String> {
 /// Título e texto para o contexto. Binário ou arquivo grande: só o caminho, sem o conteúdo.
 pub fn context_from_file(path: &str) -> (String, String) {
     let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_owned());
-    let bytes = std::fs::read(path).unwrap_or_default();
+    let snippet = File::open(path).and_then(|file| {
+        if file.metadata()?.len() > TEXT_LIMIT as u64 {
+            return Ok(None);
+        }
+        read_context(file)
+    }).ok().flatten();
+    (name, snippet.unwrap_or_else(|| format!("Arquivo do computador (conteúdo não incluído): {path}")))
+}
+
+pub(crate) fn read_context(reader: impl Read) -> io::Result<Option<String>> {
+    let mut bytes = Vec::new();
+    // O arquivo pode crescer entre a leitura dos metadados e do conteúdo.
+    reader.take(TEXT_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.is_empty() || bytes.len() > TEXT_LIMIT || bytes.contains(&0) {
-        return (name, format!("Arquivo do computador (conteúdo não incluído): {path}"));
+        return Ok(None);
     }
-    match String::from_utf8(bytes) {
-        Ok(text) => (name, text),
-        Err(_) => (name, format!("Arquivo do computador (conteúdo não incluído): {path}")),
-    }
+    Ok(String::from_utf8(bytes).ok())
 }
 
 #[cfg(test)]

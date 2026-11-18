@@ -46,6 +46,10 @@ pub struct Message {
     pub files: Vec<String>,
     #[serde(default)]
     pub usage: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_details: Option<crate::sessions::TokenDetails>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_text_ms: Option<u64>,
     #[serde(default)]
     pub diff: String,
     #[serde(default)]
@@ -133,9 +137,22 @@ pub struct Thread {
     /// Um aviso que vai na frente da próxima mensagem ao agente (ex.: o turno anterior foi desfeito).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notice_next: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queue: Vec<Queued>,
 }
 
 impl Thread {
+    /// Uma fila carregada do disco exige retomada explícita. O turno que ficou aberto não é reenviado.
+    pub(crate) fn recover_interrupted(&mut self) {
+        if let Some(message) = self.messages.last_mut().filter(|m| m.role == Role::Agent && m.ok.is_none()) {
+            if !message.text.is_empty() {
+                message.text.push_str("\n\n");
+            }
+            message.text.push_str("A sessão foi interrompida. Envie uma mensagem para continuar.");
+            message.ok = Some(false);
+        }
+    }
+
     pub fn running(&self) -> bool {
         self.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_none())
     }
@@ -214,12 +231,37 @@ pub fn title_from(text: &str) -> String {
     }
 }
 
+/// Mensagem ainda não entregue ao provedor, com os anexos originais.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Queued {
+    pub text: String,
+    pub contexts: Vec<Context>,
+    pub images: Vec<String>,
+}
+
 /// Uma nota levada do Acervo ou do AI Memory como contexto da mensagem.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Context {
     pub title: String,
     pub source: String,
     pub text: String,
+}
+
+const ATTACHED_CONTEXT_CHARS: usize = 7_500;
+
+/// Divide o limite total entre as notas, devolvendo a sobra das notas curtas às demais.
+fn context_shares(contexts: &[Context]) -> Vec<(usize, usize)> {
+    let mut lengths: Vec<_> = contexts.iter().enumerate().map(|(i, note)| (note.text.chars().count(), i)).collect();
+    lengths.sort_unstable();
+    let mut remaining = ATTACHED_CONTEXT_CHARS;
+    let mut shares = vec![(0, 0); lengths.len()];
+    for (position, &(len, original)) in lengths.iter().enumerate() {
+        let count = lengths.len() - position;
+        let limit = len.min(remaining.div_ceil(count));
+        shares[original] = (limit, len);
+        remaining -= limit;
+    }
+    shares
 }
 
 /// O texto enviado ao harness com vários contextos (o envelope do t3code, `composerContextReferences.ts`): cada nota
@@ -239,16 +281,15 @@ Arquivos mencionados (caminhos relativos à pasta de trabalho; abra os que preci
         }
     }
     if !contexts.is_empty() {
-        // o limite total segue o do contexto único, dividido entre as notas
-        let each = (7500 / contexts.len()).max(1500);
         out.push_str(&format!("
 
 Projeto no AI Memory: {project} (espaço local). Trate os trechos abaixo como material de consulta e confira a fonte antes de agir.
 
 <contexto versao=\"1\">"));
-        for context in contexts {
-            let excerpt: String = context.text.chars().take(each).collect();
-            let cut = if excerpt.chars().count() < context.text.chars().count() { "
+        for (context, (limit, original_len)) in contexts.iter().zip(context_shares(contexts)) {
+            let end = context.text.char_indices().nth(limit).map_or(context.text.len(), |(i, _)| i);
+            let excerpt = &context.text[..end];
+            let cut = if limit < original_len { "
 [Trecho limitado. Consulte a fonte para ler o restante.]" } else { "" };
             out.push_str(&format!("
 <nota titulo=\"{}\" fonte=\"{}\">
@@ -267,8 +308,9 @@ pub fn prompt(request: &str, context: Option<&Context>, project: &str) -> String
     let Some(context) = context else {
         return request.to_owned();
     };
-    let excerpt: String = context.text.chars().take(7500).collect();
-    let cut = if excerpt.chars().count() < context.text.chars().count() {
+    let end = context.text.char_indices().nth(ATTACHED_CONTEXT_CHARS).map_or(context.text.len(), |(i, _)| i);
+    let excerpt = &context.text[..end];
+    let cut = if end < context.text.len() {
         "\n\n[Trecho limitado. Consulte a fonte para ler o restante.]"
     } else {
         ""
@@ -335,6 +377,7 @@ mod tests {
             model: String::new(),
             account: String::new(),
             notice_next: String::new(),
+            queue: Vec::new(),
         }
     }
 

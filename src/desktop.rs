@@ -165,6 +165,7 @@ struct Desktop {
     acervo_show: usize,
     // Harness do Início.
     threads: Vec<Thread>,
+    threads_dirty_at: Option<f64>,
     /// Agentes criados no Rizoma (`agentes.json`), separados dos bots do OpenBot.
     agents: Vec<crate::agentes::Agent>,
     current: Option<String>,
@@ -299,10 +300,13 @@ impl Desktop {
         let projects = local.as_ref().map(Local::projects).unwrap_or_default();
         let logos = ecosystem::load_logos(context);
         let harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
-        let threads = local
+        let mut threads = local
             .as_ref()
             .map(|l| crate::threads::load(&l.data_path("harness-threads.json")))
             .unwrap_or_default();
+        for thread in &mut threads {
+            thread.recover_interrupted();
+        }
         let agents = local
             .as_ref()
             .map(|l| crate::agentes::load(&l.data_path("agentes.json")))
@@ -349,6 +353,7 @@ impl Desktop {
             acervo_group: Group::Folder,
             acervo_show: 40,
             threads,
+            threads_dirty_at: None,
             agents,
             current: None,
             composer: String::new(),
@@ -1202,7 +1207,9 @@ impl eframe::App for Desktop {
             self.feedback_at = now;
             self.feedback_fresh = false;
         }
-        let ambient = self.motion_on && focused;
+        // Animações de transição continuam em todos os painéis. O efeito decorativo contínuo
+        // só roda no Início sem conversa, para não renderizar a aplicação inteira em repouso.
+        let ambient = self.motion_on && focused && self.page == Page::Home && self.current.is_none();
         if ambient {
             self.phase += (now - self.last_frame).clamp(0.0, 0.1) as f32;
         }
@@ -1224,7 +1231,7 @@ impl eframe::App for Desktop {
             if now - latest < 1.6 {
                 ctx.request_repaint();
             } else if ambient {
-                ctx.request_repaint_after(Duration::from_millis(33));
+                ctx.request_repaint_after(Duration::from_millis(50));
             }
         }
         // Sem foco e sem animação, ainda acorda a cada 5 s para os relógios e as sessões.
@@ -1345,6 +1352,12 @@ impl eframe::App for Desktop {
                     ctx.request_repaint();
                 }
             }
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.threads_dirty_at.is_some() {
+            self.save_threads();
         }
     }
 }

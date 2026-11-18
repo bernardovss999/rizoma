@@ -995,7 +995,8 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
 
     pub(super) fn stop_run(&mut self, index: usize) {
-        let thread = self.threads[index].clone();
+        let thread = &self.threads[index];
+        let is_bot = matches!(thread.target, Target::Bot { .. });
         if let Some(run) = self.runs.remove(&thread.id)
             && let Some(session) = &run.session
         {
@@ -1003,7 +1004,7 @@ impl Desktop {
         }
         if let Some(message) = self.threads[index].messages.last_mut() {
             message.ok = Some(false);
-            let note = if matches!(thread.target, Target::Bot { .. }) { "Parei de acompanhar. A tarefa continua no OpenBot." } else { "Parado por você." };
+            let note = if is_bot { "Parei de acompanhar. A tarefa continua no OpenBot." } else { "Parado por você." };
             if !message.text.is_empty() {
                 message.text.push_str("\n\n");
             }
@@ -1566,18 +1567,20 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
 
     fn t3_diff(&mut self, ui: &mut Ui, index: usize) {
-        let thread = self.threads[index].clone();
-        let saved = thread.messages.iter().rev().find(|m| !m.diff.is_empty()).map(|m| m.diff.clone()).unwrap_or_default();
-        // Recarrega quando muda a thread, a origem ou o diff guardado.
-        let key = format!("{}|{}|{}", thread.id, self.t3.diff.live, if self.t3.diff.live { 0 } else { saved.len() });
+        let thread = &self.threads[index];
+        let cwd = thread.cwd.clone();
+        let latest = thread.messages.iter().enumerate().rev().find(|(_, message)| message.ok.is_some() && (!message.checkpoint.is_empty() || !message.diff.is_empty()));
+        let (position, saved) = latest.map_or((0, ""), |(i, message)| (i + 1, message.diff.as_str()));
+        let key = if self.t3.diff.live { format!("{}|pasta", thread.id) } else { format!("{}|turno|{position}|{}", thread.id, saved.len()) };
         if self.t3.diff.key != key {
             self.t3.diff.key = key;
             self.t3.diff.note.clear();
+            self.t3.diff.rx = None;
             if self.t3.diff.live {
                 self.t3.diff.files = Arc::new(Vec::new());
-                self.refresh_live_diff(ui.ctx(), &thread.cwd);
+                self.refresh_live_diff(ui.ctx(), &cwd);
             } else {
-                self.t3.diff.files = Arc::new(diff::parse_unified(&saved));
+                self.t3.diff.files = Arc::new(diff::parse_unified(saved));
                 self.t3.diff.loading = false;
             }
         }
@@ -1606,7 +1609,7 @@ impl Desktop {
                     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                     icon(ui.painter(), rect.shrink(6.0), Icon::Refresh, if response.hovered() { INK } else { MUTED });
                     if response.on_hover_text("Atualizar o diff").clicked() {
-                        self.refresh_live_diff(ui.ctx(), &thread.cwd);
+                        self.refresh_live_diff(ui.ctx(), &cwd);
                     }
                 }
                 if !total.is_zero() {

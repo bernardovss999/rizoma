@@ -1,0 +1,5 @@
+mod notas_ultrapassam_orcamento;
+mod turno_concluido_aparece_como_falha;
+mod fila_perdida_ao_reabrir;
+mod diff_do_turno_inclui_mudancas_anteriores;
+mod anexo_grande_lido_inteiro;
