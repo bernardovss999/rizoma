@@ -6,6 +6,24 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.0.11 — 18/11/2026
+
+- **Tamanho da resposta conferido.** Quando o pedido traz uma faixa de palavras, o Rizoma confere a resposta ao fim do turno, sem chamar modelo. Valem formatos como "450 a 750 palavras", "entre 300 e 500", "no máximo 200", "pelo menos 800" e "between 300 and 500 words".
+  - A régua é a mesma dos testes de aceitação.
+  - Resposta fora da faixa vira **Tamanho fora do pedido** e recebe uma autocorreção com a contagem real e um alvo ("tem 798; reescreva com cerca de 600").
+  - O turno de correção herda a faixa do pedido original.
+  - Sem faixa no pedido, nada muda e nada é gasto.
+  - O pedido também ganha um aviso curto, com a faixa e um alvo no centro dela. Assim o modelo acerta de primeira, e a correção vira exceção.
+  - Na resposta longa do benchmark, 4 rodadas por versão:
+
+    | Versão | Aprovadas | Mediana | Custo |
+    |---|---|---|---|
+    | Só com a conferência | 4/4, 3 delas reescritas | ~48 s | ~US$ 0,18 |
+    | Com o aviso | 4/4, 1 reescrita | 15,6 s | US$ 0,051 |
+    | Claude Code nativo | 1/4 | 18,6 s | US$ 0,055 |
+- Os testes de commit não deixam mais pastas no temp. O app ainda rodava `git` na pasta, e a remoção falhava com "arquivo em uso"; agora a limpeza espera e confere.
+- O resultado da resposta longa contra o Claude nativo fica em `../Benchmark-Rizoma-v0.0.11.md`.
+
 ### v0.0.10 — 18/11/2026
 
 - **Títulos por IA.** Depois do primeiro pedido, o Haiku dá um título curto à conversa, com o prompt de título do t3code. A chamada é mais enxuta que a do t3code: sem ferramentas, sem hooks, sem MCP, sem gravar sessão, com prompt de sistema curto e esforço baixo, numa pasta vazia. Medido em 18/11/2026: US$ 0,0001 e 1,4 s com cache, contra US$ 0,0027 e 3,3 s no formato do t3code. Se a pessoa já renomeou a conversa, o título dela fica. `RIZOMA_SEM_TITULO_IA=1` desliga.
@@ -190,7 +208,7 @@ O Início segue a estrutura e o comportamento do [t3code](https://github.com/pin
 
 Como cada destino roda: os CLIs rodam sem console, com o pedido por stdin, pelo motor de `src/sessions.rs`. **Só leitura** e **Pode editar** viram a permissão de cada CLI (Claude Code: `dontAsk` com só `Read`, `Glob` e `Grep` / `acceptEdits`; Codex: sandbox `read-only` / `workspace-write`; OpenCode: agente `plan` / agente padrão; Hermes: sem ou com ferramentas de arquivo). **Planejar** usa o modo de plano do CLI quando existe (Claude Code, OpenCode) e, nos outros, uma instrução antes do pedido, em só leitura. Para um **bot do OpenBot**, o pedido entra na conversa do bot pela API local e o Rizoma acompanha a entrega até a resposta, avisando quando o bot espera uma decisão sua. O bot precisa estar com **Local scripts** ligado.
 
-Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). O que do t3code ainda não foi trazido: aprovação no meio do turno, “steer” dentro do mesmo turno, worktrees por thread, commit/push/PR pelo painel, ditado e o navegador embutido.
+Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). Aprovação no meio do turno, orientação no mesmo turno e worktree por thread entraram na v0.0.9; commit, push e PR pelo painel, títulos por IA e o histórico de uso em matriz, na v0.0.10. O que do t3code ainda não foi trazido: trocar de provedor no meio da conversa levando o histórico (portable handoff), bifurcar conversa, servidor em segundo plano (turnos que continuam com o app fechado), acesso remoto e celular, ditado, navegador embutido e prévia de HTML, acompanhar o PR e a CI, guias de revisão, issues e configuração por projeto.
 
 As threads ficam em `harness-threads.json`, na pasta local do Rizoma. Com `RIZOMA_SESSOES_ISOLADAS=1`, as sessões dos CLIs não carregam hooks, MCP nem instruções globais; sem isso, os hooks do vault registram as sessões como em qualquer uso dos CLIs.
 

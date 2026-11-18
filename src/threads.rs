@@ -114,6 +114,19 @@ pub fn autofix_due(thread: &Thread) -> Option<String> {
     last.verification.as_ref().filter(|v| v.failed()).map(|v| v.detail.clone())
 }
 
+/// A faixa de palavras exigida neste turno: a do pedido, ou, num turno de autocorreção, a do último pedido da pessoa.
+pub fn requested_words(thread: &Thread, request: &str) -> Option<(usize, usize)> {
+    if request.starts_with(crate::sessions::AUTOFIX_MARK) {
+        return thread
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User && !m.text.starts_with(crate::sessions::AUTOFIX_MARK))
+            .and_then(|m| crate::verify::word_range(&m.text));
+    }
+    crate::verify::word_range(request)
+}
+
 impl Default for Role {
     fn default() -> Self {
         Self::Agent
@@ -447,7 +460,7 @@ mod tests {
 
     #[test]
     fn autocorrecao_so_uma_vez_e_so_quando_a_verificacao_reprovou() {
-        let reprovado = crate::verify::Result { diff_ok: Some(true), tests_ok: Some(false), detail: "AssertionError: aceitou '+1,00'".into() };
+        let reprovado = crate::verify::Result { diff_ok: Some(true), tests_ok: Some(false), detail: "AssertionError: aceitou '+1,00'".into(), words_ok: None };
         let mut t = thread("t", "p", "2026-11-18 10:00:00");
         t.messages.push(Message { role: Role::Agent, ok: Some(false), verification: Some(reprovado.clone()), ..Default::default() });
         assert_eq!(autofix_due(&t).as_deref(), Some("AssertionError: aceitou '+1,00'"));

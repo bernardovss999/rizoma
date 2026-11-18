@@ -162,7 +162,8 @@ fn run_case(case: Case) -> crate::local::Result<Value> {
         Access::EditFiles
     };
 
-    if !case.legacy && (!case.read_only || !case.verify.is_empty()) {
+    let words = verify::word_range(&req.prompt);
+    if !case.legacy && (!case.read_only || !case.verify.is_empty() || words.is_some()) {
         let point = if case.read_only {
             None
         } else {
@@ -175,6 +176,7 @@ fn run_case(case: Case) -> crate::local::Result<Value> {
         req.verification = Some(verify::Checks {
             checkpoint: point,
             command: case.verify,
+            words,
         });
     }
 

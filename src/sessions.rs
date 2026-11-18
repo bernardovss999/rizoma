@@ -162,11 +162,13 @@ necessário e responda com um plano numerado do que você faria, com os arquivos
 
 /// Pedido de correção depois de uma verificação que falhou (uma tentativa, na mesma sessão). O agente recebe o motivo
 /// real da falha em vez de a tarefa ficar dada como pronta.
+pub const AUTOFIX_MARK: &str = "A verificação automática do Rizoma reprovou";
+
 pub fn autofix_prompt(detail: &str) -> String {
     let detail = detail.trim();
     let detail: String = if detail.chars().count() > 4000 { detail.chars().take(4000).collect::<String>() + "\n[…]" } else { detail.to_owned() };
     format!(
-        "A verificação automática do Rizoma reprovou a sua última entrega:\n\n{detail}\n\nCorrija a causa com o menor diff possível. \
+        "{AUTOFIX_MARK} a sua última entrega:\n\n{detail}\n\nCorrija a causa com o menor diff possível. \
 Para respostas em texto, reescreva a resposta inteira já corrigida. Confira o ponto que falhou antes de terminar; \
 o Rizoma roda a verificação de novo."
     )
@@ -207,6 +209,11 @@ impl Request {
         {
             format!("A aplicação já executa a suíte de aceitação configurada após esta resposta. Evite repetir essa suíte ou tentar contornar uma permissão negada. Rode verificações próprias se o pedido exigir ou se forem necessárias para diagnosticar. Distinga os testes que você rodou da verificação automática.\n\n{}", self.prompt)
         } else { self.prompt.clone() };
+        // Faixa de palavras conferida no fim: dizer o alvo antes evita a rodada de correção (que custa ~3×).
+        let prompt = match self.verification.as_ref().and_then(|checks| checks.words) {
+            Some(range) if !self.plan => format!("{prompt}\n\n{}", crate::verify::length_hint(range)),
+            _ => prompt,
+        };
         let base = if self.plan && matches!(self.provider, Provider::Codex | Provider::Hermes) {
             format!("{PLAN_INSTRUCTION}{prompt}")
         } else if self.create && !self.plan {

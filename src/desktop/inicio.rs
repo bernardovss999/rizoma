@@ -607,6 +607,8 @@ impl Desktop {
             self.threads[index].account = self.ag.account.clone();
         }
         settings.apply(&mut self.threads[index]);
+        // Faixa de palavras pedida (ou a do pedido original, num turno de autocorreção): conferida sem chamar modelo.
+        let words = threads::requested_words(&self.threads[index], &request);
         self.threads[index].messages.push(Message { role: Role::User, text: shown, at: stamp.clone(), ok: Some(true), ..Default::default() });
         let idle_ms = self.threads[index].messages.iter().rev().find(|message| message.finished_ms > 0)
             .map(|message| threads::now_ms().saturating_sub(message.finished_ms));
@@ -657,10 +659,11 @@ impl Desktop {
                     Some(mut request) => {
                         let wake = ctx.clone();
                         request.telemetry = true;
-                        if editing || !thread.verify_command.is_empty() {
+                        if editing || !thread.verify_command.is_empty() || words.is_some() {
                             request.verification = Some(crate::verify::Checks {
                                 checkpoint: thread.messages.last().map(|m| m.checkpoint.clone()).filter(|s| !s.is_empty()),
                                 command: thread.verify_command.clone(),
+                                words,
                             });
                         }
                         request.images = images.iter().map(PathBuf::from).collect();
