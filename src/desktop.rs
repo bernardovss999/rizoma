@@ -64,13 +64,17 @@ enum Page {
     Apps,
 }
 
-const NAV: [(Page, &str); 5] = [
+const NAV: [(Page, &str); 4] = [
     (Page::Home, "Início"),
     (Page::Memory, "Memória"),
-    (Page::Graph, "Modelos"),
-    (Page::Auto, "Automações"),
+    (Page::Auto, "Bots e automações"),
     (Page::Apps, "Uso"),
 ];
+
+/// Modelos e Automações são duas seções da mesma aba "Bots e automações": a aba acesa é a mesma nas duas.
+fn nav_page(page: Page) -> Page {
+    if page == Page::Graph { Page::Auto } else { page }
+}
 
 #[derive(Clone)]
 enum Source {
@@ -913,8 +917,8 @@ impl Desktop {
             let pill = Rect::from_min_size(pos2(x, rect.center().y - 20.0), vec2(widths[index], 40.0));
             x += widths[index] + gap;
             let response = ui.interact(pill, ui.id().with(("nav", index)), Sense::click());
-            let on = motion::toggle(ui.ctx(), ui.id().with(("nav-on", index)), self.page == page, 0.22);
-            let hover = motion::toggle(ui.ctx(), ui.id().with(("nav-hover", index)), response.hovered() && self.page != page, 0.14);
+            let on = motion::toggle(ui.ctx(), ui.id().with(("nav-on", index)), nav_page(self.page) == page, 0.22);
+            let hover = motion::toggle(ui.ctx(), ui.id().with(("nav-hover", index)), response.hovered() && nav_page(self.page) != page, 0.14);
             ui.painter().rect_filled(pill, 20, mix(mix(PAPER, Color32::WHITE, hover), MINT, on));
             ui.painter().rect_stroke(pill, 20, Stroke::new(1.0_f32, mix(mix(LINE, TEAL, hover), MINT, on)), StrokeKind::Inside);
             ui.painter().text(pill.center(), Align2::CENTER_CENTER, label, text_font.clone(), INK);
@@ -922,7 +926,7 @@ impl Desktop {
                 clicked = Some(page);
             }
         }
-        self.nav_pos = NAV.iter().position(|(page, _)| *page == self.page).unwrap_or(0) as f32;
+        self.nav_pos = NAV.iter().position(|(page, _)| *page == nav_page(self.page)).unwrap_or(0) as f32;
         if let Some(page) = clicked {
             self.page = page;
         }
@@ -991,8 +995,9 @@ impl Desktop {
     }
 
     fn graph_page(&mut self, ui: &mut Ui) {
-        masthead(ui, "Modelos", "e ferramentas", "Clique numa ferramenta ou num modelo: conta, uso e os bots ligados a ele.", 2);
+        masthead(ui, "Bots e", "automações", "Clique numa ferramenta ou num modelo: conta, uso e os bots ligados a ele.", 2);
         content(ui, |ui| {
+            self.bots_sections(ui);
             ui.horizontal_wrapped(|ui| live_badge(ui, self));
             ui.add_space(8.0);
             self.ecosystem_view(ui);
@@ -1762,6 +1767,12 @@ pub(super) fn masthead_has_decor(content_width: f32) -> bool {
     content_width >= 900.0
 }
 
+/// O enfeite começa em 57 % da largura: só é desenhado se o maior dos dois títulos termina antes dele.
+pub(super) fn masthead_decor_fits(ui: &Ui, content_width: f32, texts: [&str; 2]) -> bool {
+    let widest = texts.iter().map(|t| ui.painter().layout_no_wrap((*t).to_owned(), font(56.0, "space"), PAPER).size().x).fold(0.0_f32, f32::max);
+    masthead_has_decor(content_width) && widest + 24.0 < content_width * 0.57
+}
+
 fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, icon: usize) {
     let width = ui.available_width();
     let m = motion::get(ui.ctx());
@@ -1771,7 +1782,7 @@ fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, icon: usize)
         let p = ui.painter();
         let start = rect.left() + rect.width() * 0.57;
         let ambient = if m.ambient { 1.0 } else { 0.0 };
-        let decor = masthead_has_decor(rect.width());
+        let decor = masthead_decor_fits(ui, rect.width(), [title, accent]);
         for index in 0..if decor { 41 } else { 0 } {
             let step = index as f32 / 40.0;
             let glow = ((step * 9.0 - m.phase * 1.8).sin() * 0.5 + 0.5).powi(4) * ambient;
@@ -1918,7 +1929,7 @@ mod tests {
     #[test]
     fn navegacao_tem_automacoes_e_nao_tem_passagens() {
         let labels: Vec<_> = NAV.iter().map(|(_, label)| *label).collect();
-        assert_eq!(labels, ["Início", "Memória", "Modelos", "Automações", "Uso"]);
+        assert_eq!(labels, ["Início", "Memória", "Bots e automações", "Uso"]);
     }
 
     /// Defeito de layout visto nas capturas: `small_button` saía cinza, chapado e com 17 px, e dentro de uma linha que
@@ -1992,5 +2003,23 @@ mod tests {
     fn topo_das_paginas_so_desenha_enfeite_quando_cabe() {
         assert!(!masthead_has_decor(780.0), "janela de 860 px");
         assert!(masthead_has_decor(1200.0), "janela de 1280 px");
+    }
+
+    /// Defeito (auditoria): a onda do cabeçalho da página Uso atravessava o título em 1280 e 1024 px.
+    #[test]
+    fn onda_do_cabecalho_nao_atravessa_o_titulo() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut seen = Vec::new();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for window in [1280.0_f32, 1024.0] {
+                    seen.push((window, masthead_decor_fits(ui, window - 80.0, ["Uso", "contas, bots e ferramentas"])));
+                }
+                seen.push((1920.0, masthead_decor_fits(ui, 1840.0, ["Uso", "contas, bots e ferramentas"])));
+            });
+        });
+        assert!(!seen[0].1 && !seen[1].1, "sem enfeite quando o título passa de 57 %: {seen:?}");
+        assert!(seen[2].1, "janela larga mantém o enfeite: {seen:?}");
     }
 }
