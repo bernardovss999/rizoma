@@ -20,4 +20,5 @@ mod saida_fechada_derruba_o_app;
 mod conta_e_modelo_aparecem_como_padrao;
 mod serializacao_das_threads_na_janela;
 mod markdown_relido_a_cada_quadro;
+mod markdown_math_links;
 mod titulo_manual_da_thread;
