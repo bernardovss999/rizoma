@@ -111,7 +111,10 @@ impl Desktop {
         self.background(
             ctx,
             move || (crate::pick::context_from_file(&full), full),
-            |d, ((title, text), full)| d.push_context(super::Context { title, source: full, text }),
+            |d, ((title, text), full)| {
+                d.push_context(super::Context { title, source: full, text });
+                d.notice("", false);
+            },
         );
     }
 
