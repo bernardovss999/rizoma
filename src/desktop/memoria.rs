@@ -204,10 +204,7 @@ impl Desktop {
                 }
             }
         });
-        let how = match self.semantic_status() {
-            Some(status) => status.label(),
-            None => "A busca funciona por palavras. Os resultados aparecem enquanto você digita.",
-        };
+        let how = self.semantic_line();
         ui.label(RichText::new(format!("{how} Enter busca também dentro do texto completo.")).size(12.5).color(MUTED));
     }
 
