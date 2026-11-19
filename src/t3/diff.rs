@@ -665,6 +665,124 @@ pub fn git_status(cwd: &Path) -> Option<GitInfo> {
     Some(parse_porcelain_v2(&String::from_utf8_lossy(&output.stdout)))
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Diff por commit e links de commit (docs/user/source-control.md: "Review turn changes")
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Quantos commits a lista mostra (o T3 mostra os 100 mais novos).
+pub const COMMIT_LIMIT: usize = 100;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitInfo {
+    pub sha: String,
+    pub short: String,
+    pub subject: String,
+    pub author: String,
+    /// Data ISO curta (`2026-11-19`).
+    pub date: String,
+}
+
+/// Lê `git log --format=%H%x1f%an%x1f%as%x1f%s -z`.
+pub fn parse_log(output: &str) -> Vec<CommitInfo> {
+    output
+        .split('\0')
+        .filter_map(|entry| {
+            let mut parts = entry.trim_start_matches('\n').splitn(4, '\x1f');
+            let sha = parts.next()?.trim().to_string();
+            if sha.len() < 7 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let author = parts.next()?.to_string();
+            let date = parts.next()?.to_string();
+            let subject = parts.next().unwrap_or("").to_string();
+            Some(CommitInfo { short: sha.chars().take(7).collect(), sha, subject, author, date })
+        })
+        .collect()
+}
+
+fn run_git(cwd: &Path, args: &[&str]) -> Option<String> {
+    let mut command = Command::new("git");
+    command.args(["-c", "core.quotepath=false"]).args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let output = hidden(&mut command).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Os commits mais novos da branch atual. `None` fora de um repositório (ou sem commits).
+pub fn list_commits(cwd: &Path, limit: usize) -> Option<Vec<CommitInfo>> {
+    let max = format!("--max-count={}", limit.min(COMMIT_LIMIT));
+    let text = run_git(cwd, &["log", &max, "-z", "--format=%H%x1f%an%x1f%as%x1f%s"])?;
+    Some(parse_log(&text))
+}
+
+/// Só um sha de verdade vira argumento do git (nada de opções nem de texto solto).
+pub fn is_sha(text: &str) -> bool {
+    (7..=64).contains(&text.len()) && text.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// O que um commit mudou. Um commit de merge mostra as mudanças contra o primeiro pai, como o T3.
+pub fn commit_diff(cwd: &Path, sha: &str) -> Option<String> {
+    if !is_sha(sha) {
+        return None;
+    }
+    let text = run_git(cwd, &["show", "--format=", "-m", "--first-parent", "--no-color", "--no-ext-diff", sha])?;
+    Some(text)
+}
+
+/// O commit existe neste repositório, em qualquer branch.
+pub fn commit_exists(cwd: &Path, sha: &str) -> bool {
+    is_sha(sha) && run_git(cwd, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_some()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommitLink {
+    /// Link de commit de um host conhecido: abre no painel de diff se o repositório tem o commit.
+    Commit { host: String, sha: String },
+    /// Link de commit dentro de um pull request: sem o commit local, abre o pull request.
+    PullCommit { host: String, pr_url: String, sha: String },
+}
+
+/// Reconhece links de commit de GitHub, GitLab, Bitbucket, Forgejo/Gitea/Codeberg e Azure DevOps.
+pub fn parse_commit_link(url: &str) -> Option<CommitLink> {
+    let rest = url.trim().strip_prefix("https://").or_else(|| url.trim().strip_prefix("http://"))?;
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest).trim_end_matches('/');
+    let mut segments = rest.split('/');
+    let host = segments.next()?.to_ascii_lowercase();
+    if host.is_empty() || !host.contains('.') {
+        return None;
+    }
+    let segments: Vec<&str> = segments.collect();
+    for (i, seg) in segments.iter().enumerate() {
+        if matches!(*seg, "commit" | "commits") {
+            let sha = segments.get(i + 1)?.to_ascii_lowercase();
+            if !is_sha(&sha) || segments.len() != i + 2 || i < 2 {
+                return None;
+            }
+            // `.../pull/12/commits/<sha>` (GitHub) e `.../merge_requests/12/commits` não são o commit solto.
+            if *seg == "commits" && i >= 2 && matches!(segments[i - 2], "pull") {
+                let pr_url = format!("https://{host}/{}", segments[..i].join("/"));
+                return Some(CommitLink::PullCommit { host, pr_url, sha });
+            }
+            return Some(CommitLink::Commit { host, sha });
+        }
+    }
+    None
+}
+
+/// Todos os commits citados em links `[texto](url)` ou soltos num texto de resposta, sem repetir, na ordem.
+pub fn commit_links_in(text: &str) -> Vec<CommitLink> {
+    let mut out: Vec<CommitLink> = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>' | '[' | ']' | '"' | '\'' | '`')) {
+        let word = word.trim_end_matches(['.', ',', ';', ':']);
+        if (word.starts_with("https://") || word.starts_with("http://"))
+            && let Some(link) = parse_commit_link(word)
+            && !out.contains(&link)
+        {
+            out.push(link);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -955,5 +1073,92 @@ Binary files a/img/logo.png and b/img/logo.png differ
         assert!(info.is_repo);
         assert_eq!(info.branch.as_deref(), Some("principal"));
         assert_eq!((info.dirty_files, info.untracked), (2, 2));
+    }
+
+    #[test]
+    fn links_de_commit_dos_hosts_conhecidos() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        for url in [
+            format!("https://github.com/pingdotgg/t3code/commit/{sha}"),
+            format!("https://gitlab.com/g/s/p/-/commit/{sha}"),
+            format!("https://bitbucket.org/o/r/commits/{sha}"),
+            format!("https://codeberg.org/o/r/commit/{sha}?diff=split#x"),
+            format!("https://dev.azure.com/org/proj/_git/repo/commit/{sha}"),
+        ] {
+            assert!(matches!(parse_commit_link(&url), Some(CommitLink::Commit { .. })), "{url}");
+        }
+        assert_eq!(parse_commit_link("https://github.com/o/r/commit/ABCDEF1"), Some(CommitLink::Commit { host: "github.com".into(), sha: "abcdef1".into() }));
+        let pr = parse_commit_link(&format!("https://github.com/o/r/pull/12/commits/{sha}")).unwrap();
+        assert_eq!(pr, CommitLink::PullCommit { host: "github.com".into(), pr_url: "https://github.com/o/r/pull/12".into(), sha: sha.into() });
+        for nao in ["https://github.com/o/r/commits/main", "https://github.com/o/r/commit/xyz1234", "https://github.com/o/r", "ftp://github.com/o/r/commit/abcdef1", "commit/abcdef1"] {
+            assert_eq!(parse_commit_link(nao), None, "{nao}");
+        }
+    }
+
+    #[test]
+    fn acha_links_de_commit_no_texto_da_resposta_sem_repetir() {
+        let texto = "Veja [o commit](https://github.com/o/r/commit/abcdef1234) e https://github.com/o/r/commit/abcdef1234. Também <https://gitlab.com/a/b/-/commit/1234567>.";
+        let links = commit_links_in(texto);
+        assert_eq!(links.len(), 2);
+        assert!(commit_links_in("nada aqui https://sett.company").is_empty());
+    }
+
+    #[test]
+    fn le_o_log_do_git_e_ignora_lixo() {
+        let log = "aaaaaaa1111111Ana2026-11-19Corrige: algo bbbbbbb2222222Bia2026-11-18semseparador lixo ";
+        let commits = parse_log(log);
+        assert_eq!(commits.len(), 2);
+        assert_eq!((commits[0].short.as_str(), commits[0].author.as_str(), commits[0].subject.as_str()), ("aaaaaaa", "Ana", "Corrige: algo"));
+        assert_eq!(commits[1].subject, "semseparador");
+    }
+
+    #[test]
+    fn sha_so_aceita_hexadecimal_nao_vira_opcao_do_git() {
+        assert!(is_sha("abcdef1"));
+        assert!(!is_sha("--output=x"));
+        assert!(!is_sha("abc"));
+        assert!(commit_diff(Path::new("."), "--help").is_none());
+    }
+
+    #[test]
+    fn commits_de_verdade_lista_mostra_diff_e_merge_contra_o_primeiro_pai() {
+        let pasta = std::env::temp_dir().join(format!("rizoma-t3-commits-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        let ok = |args: &[&str]| -> bool {
+            let mut c = Command::new("git");
+            c.args(["-c", "user.name=T", "-c", "user.email=t@t.t", "-c", "commit.gpgsign=false"]).args(args).current_dir(&pasta).stdout(Stdio::null()).stderr(Stdio::null());
+            hidden(&mut c).status().map(|s| s.success()).unwrap_or(false)
+        };
+        if !ok(&["init", "-q", "-b", "principal"]) {
+            eprintln!("git não encontrado: teste pulado");
+            let _ = std::fs::remove_dir_all(&pasta);
+            return;
+        }
+        std::fs::write(pasta.join("a.txt"), "um
+").unwrap();
+        assert!(ok(&["add", "."]) && ok(&["commit", "-q", "-m", "primeiro"]));
+        assert!(ok(&["checkout", "-q", "-b", "lateral"]));
+        std::fs::write(pasta.join("b.txt"), "lado
+").unwrap();
+        assert!(ok(&["add", "."]) && ok(&["commit", "-q", "-m", "do lado"]));
+        assert!(ok(&["checkout", "-q", "principal"]));
+        std::fs::write(pasta.join("a.txt"), "um
+dois
+").unwrap();
+        assert!(ok(&["commit", "-q", "-am", "segundo"]));
+        assert!(ok(&["merge", "-q", "--no-ff", "-m", "junta", "lateral"]));
+        let lista = list_commits(&pasta, 100).unwrap();
+        let assuntos: Vec<&str> = lista.iter().map(|c| c.subject.as_str()).collect();
+        assert_eq!(assuntos, ["junta", "segundo", "do lado", "primeiro"]);
+        // O commit raiz também tem diff.
+        let raiz = commit_diff(&pasta, &lista[3].sha).unwrap();
+        assert_eq!(parse_unified(&raiz).iter().map(|f| f.path().to_string()).collect::<Vec<_>>(), ["a.txt"]);
+        // O merge mostra o que veio da branch lateral (b.txt), contra o primeiro pai.
+        let merge = parse_unified(&commit_diff(&pasta, &lista[0].sha).unwrap());
+        assert_eq!(merge.iter().map(|f| f.path().to_string()).collect::<Vec<_>>(), ["b.txt"], "merge contra o primeiro pai");
+        assert!(commit_exists(&pasta, &lista[2].sha));
+        assert!(!commit_exists(&pasta, "0123456789abcdef0123456789abcdef01234567"));
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 }
