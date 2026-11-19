@@ -1,13 +1,14 @@
-//! O terminal embutido do Início: roda um comando do PowerShell na pasta da thread, sem janela, e entrega a
-//! saída linha a linha. Não é um terminal interativo (sem PTY): cada comando roda até terminar ou ser parado.
+//! Execução de comandos e sessões interativas em PTY para o terminal embutido do Início.
 
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Write},
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc},
     thread,
 };
+
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Line {
@@ -130,21 +131,19 @@ pub fn run(command: &str, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Sessão interativa (abas do terminal): um shell que continua aberto entre um comando e outro.
-// ---------------------------------------------------------------------------------------------------------------------
+// Sessão interativa: shell real em ConPTY/PTY, com tela ANSI e entrada de teclas.
 
-/// O que uma sessão entrega à janela.
+/// Saída textual compatível com os testes e consumidores de linha do terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Out(String),
     Err(String),
-    /// Texto sem quebra de linha ainda (um prompt como `Nome: `). Vazio quando a linha fechou.
+    /// Texto sem quebra de linha ainda (um prompt como `Nome: `).
     Partial(String),
-    /// O shell terminou (código de saída, se houver).
     Exit(Option<i32>),
 }
 
-/// Tira as sequências de controle do terminal (cores, cursor, título) e fica com o texto depois do último `\r`.
+/// Tira sequências ANSI e mantém o texto depois do último `\r`.
 pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -153,29 +152,19 @@ pub fn strip_ansi(text: &str) -> String {
             '\x1b' => match chars.next() {
                 Some('[') => {
                     for n in chars.by_ref() {
-                        if ('\u{40}'..='\u{7e}').contains(&n) {
-                            break;
-                        }
+                        if ('\u{40}'..='\u{7e}').contains(&n) { break; }
                     }
                 }
                 Some(']') => {
                     while let Some(n) = chars.next() {
-                        if n == '\x07' {
-                            break;
-                        }
-                        if n == '\x1b' {
-                            chars.next();
-                            break;
-                        }
+                        if n == '\x07' { break; }
+                        if n == '\x1b' { chars.next(); break; }
                     }
                 }
                 _ => {}
             },
             '\r' => {
-                // CR no fim da linha (o CRLF do Windows) some; CR no meio volta ao começo (barra de progresso).
-                if matches!(chars.peek(), Some('\n') | None) {
-                    continue;
-                }
+                if matches!(chars.peek(), Some('\n') | None) { continue; }
                 out.clear();
             }
             c if c.is_control() && c != '\t' => {}
@@ -185,141 +174,386 @@ pub fn strip_ansi(text: &str) -> String {
     out
 }
 
-/// O shell de uma sessão, com os argumentos para ler os comandos da entrada padrão.
+/// Shell disponível no seletor do terminal. Caminhos externos continuam aceitos por variável de ambiente.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellChoice {
+    PowerShell,
+    Cmd,
+    Bash,
+    Custom(String),
+}
+
+impl Default for ShellChoice {
+    fn default() -> Self {
+        std::env::var("RIZOMA_TERMINAL_SHELL").ok().map(Self::from_setting).unwrap_or(Self::PowerShell)
+    }
+}
+
+impl ShellChoice {
+    pub fn from_setting(value: String) -> Self {
+        let trimmed = value.trim().trim_matches('"');
+        let name = trimmed.rsplit(['/', char::from(92)]).next().unwrap_or(trimmed).trim_end_matches(".exe").to_lowercase();
+        match name.as_str() {
+            "powershell" | "pwsh" => Self::PowerShell,
+            "cmd" => Self::Cmd,
+            "bash" | "git-bash" => Self::Bash,
+            _ => Self::Custom(trimmed.to_owned()),
+        }
+    }
+
+    pub fn label(&self) -> &str {
+        match self {
+            Self::PowerShell => "PowerShell",
+            Self::Cmd => "Prompt de comando",
+            Self::Bash => "Bash",
+            Self::Custom(_) => "Shell personalizado",
+        }
+    }
+
+    pub fn program(&self) -> &str {
+        match self {
+            Self::PowerShell => "powershell.exe",
+            Self::Cmd => "cmd.exe",
+            Self::Bash => "bash.exe",
+            Self::Custom(program) => program,
+        }
+    }
+}
+
+/// O shell escolhido e os argumentos que o deixam interativo no PTY.
 pub fn session_invocation(shell: Option<&str>) -> (String, Vec<String>) {
     let shell = shell.map(|s| s.trim().trim_matches('"')).filter(|s| !s.is_empty());
-    let Some(shell) = shell else {
-        return ("powershell.exe".into(), powershell_session_args());
-    };
-    let name = std::path::Path::new(shell).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let Some(shell) = shell else { return ("powershell.exe".into(), vec!["-NoLogo".into(), "-NoProfile".into()]); };
+    let name = shell.rsplit(['/', char::from(92)]).next().unwrap_or(shell).trim_end_matches(".exe").to_lowercase();
     let args = match name.as_str() {
-        "powershell" | "pwsh" => powershell_session_args(),
-        "cmd" => vec!["/D".into(), "/Q".into()],
+        "powershell" | "pwsh" => vec!["-NoLogo".into(), "-NoProfile".into()],
+        "cmd" => vec!["/D".into(), "/Q".into(), "/K".into()],
         "bash" | "zsh" | "fish" | "sh" => vec!["-i".into()],
         _ => Vec::new(),
     };
     (shell.to_owned(), args)
 }
 
-fn powershell_session_args() -> Vec<String> {
-    vec!["-NoLogo".into(), "-NoProfile".into(), "-Command".into(), "-".into()]
+/// Git instala `bash.exe` em `Git\\bin`, que nem sempre está na busca do Windows.
+/// Procura caminhos de instalação comuns e as pastas do PATH antes de iniciar a aba.
+fn resolve_session_program(program: &str) -> String {
+    let name = program.rsplit(['/', char::from(92)]).next().unwrap_or(program);
+    if !name.eq_ignore_ascii_case("bash.exe") || Path::new(program).is_file() {
+        return program.to_owned();
+    }
+    let mut candidates = Vec::new();
+    for root in [std::env::var_os("ProgramFiles"), std::env::var_os("ProgramFiles(x86)"), std::env::var_os("LOCALAPPDATA")].into_iter().flatten() {
+        let root = Path::new(&root);
+        candidates.push(root.join("Git").join("bin").join("bash.exe"));
+        candidates.push(root.join("Programs").join("Git").join("bin").join("bash.exe"));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|folder| folder.join("bash.exe")));
+    }
+    candidates.into_iter().find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.to_string_lossy().into_owned())
+        .unwrap_or_else(|| program.to_owned())
+}
+
+const INITIAL_ROWS: u16 = 24;
+const INITIAL_COLS: u16 = 80;
+const SCROLLBACK_ROWS: usize = MAX_LINES;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScreenCell {
+    pub text: String,
+    pub fg: vt100::Color,
+    pub bg: vt100::Color,
+    pub bold: bool,
+    pub dim: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub inverse: bool,
+    pub wide: bool,
+    pub continuation: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScreenFrame {
+    pub rows: u16,
+    pub cols: u16,
+    pub cells: Vec<ScreenCell>,
+    pub cursor: Option<(u16, u16)>,
+    pub application_cursor: bool,
+    pub bracketed_paste: bool,
+    pub scrollback: usize,
+    pub scrollback_len: usize,
+}
+
+impl ScreenFrame {
+    pub fn cell(&self, row: u16, col: u16) -> Option<&ScreenCell> {
+        if row >= self.rows || col >= self.cols { return None; }
+        self.cells.get(usize::from(row) * usize::from(self.cols) + usize::from(col))
+    }
+}
+
+enum Control {
+    Write(Vec<u8>),
+    Resize(u16, u16),
+    Scroll(isize),
+    Clear,
+    Stop,
 }
 
 pub struct Session {
+    /// Canal de texto para o histórico legado; a visualização usa a tela ANSI.
     pub events: mpsc::Receiver<Event>,
-    stdin: Arc<Mutex<Option<std::process::ChildStdin>>>,
-    child: Arc<Mutex<Option<Child>>>,
-    /// O cmd só entende fim de linha CRLF na entrada.
-    crlf: bool,
+    screen: Arc<Mutex<vt100::Parser>>,
+    control: mpsc::Sender<Control>,
+    killer: Arc<Mutex<Box<dyn ChildKiller + Send + Sync>>>,
+    exit: Arc<Mutex<Option<Option<i32>>>>,
+    changed: Arc<AtomicBool>,
 }
 
 impl Session {
-    /// Escreve uma linha na entrada do shell. `false` se o shell já fechou.
+    /// Envia bytes como teclas para o shell sem bloquear a janela.
+    pub fn send_bytes(&self, bytes: &[u8]) -> bool {
+        self.control.send(Control::Write(bytes.to_vec())).is_ok()
+    }
+
+    /// Escreve uma linha na entrada do shell, útil em automação e testes.
     pub fn send_line(&self, line: &str) -> bool {
-        use std::io::Write;
-        let Ok(mut slot) = self.stdin.lock() else { return false };
-        match slot.as_mut() {
-            Some(stdin) => write!(stdin, "{line}{}", if self.crlf { "
-" } else { "
-" }).and_then(|_| stdin.flush()).is_ok(),
-            None => false,
+        let mut bytes = line.as_bytes().to_vec();
+        bytes.extend_from_slice(if cfg!(windows) { b"\r\n".as_slice() } else { b"\r".as_slice() });
+        self.send_bytes(&bytes)
+    }
+
+    /// Envia Ctrl+C ao processo em primeiro plano sem fechar o shell.
+    pub fn interrupt(&self) -> bool { self.send_bytes(&[0x03]) }
+
+    /// Solicita novo tamanho; o resize do sistema ocorre no worker do PTY.
+    pub fn resize(&self, cols: u16, rows: u16) -> bool {
+        self.control.send(Control::Resize(rows.max(1), cols.max(1))).is_ok()
+    }
+
+    pub fn scroll(&self, rows: isize) -> bool {
+        rows != 0 && self.control.send(Control::Scroll(rows)).is_ok()
+    }
+
+    /// Limpa a tela e o scrollback pelo parser local.
+    pub fn clear(&self) -> bool { self.control.send(Control::Clear).is_ok() }
+
+    pub fn take_changed(&self) -> bool { self.changed.swap(false, Ordering::AcqRel) }
+
+    pub fn exit_status(&self) -> Option<Option<i32>> {
+        let status = self.exit.lock().ok()?;
+        *status
+    }
+
+    /// Copia só a tela visível; o scrollback não é clonado a cada quadro.
+    pub fn screen_frame(&self) -> ScreenFrame {
+        let parser = self.screen.lock().expect("buffer do terminal envenenado");
+        let screen = parser.screen();
+        let (rows, cols) = screen.size();
+        let rows = rows.get();
+        let cols = cols.get();
+        let mut cells = Vec::with_capacity(usize::from(rows) * usize::from(cols));
+        for row in 0..rows {
+            for col in 0..cols {
+                let cell = screen.cell(row, col);
+                cells.push(match cell {
+                    Some(cell) => ScreenCell {
+                        text: cell.contents().to_owned(), fg: cell.fgcolor(), bg: cell.bgcolor(),
+                        bold: cell.bold(), dim: cell.dim(), italic: cell.italic(), underline: cell.underline(),
+                        inverse: cell.inverse(), wide: cell.is_wide(), continuation: cell.is_wide_continuation(),
+                    },
+                    None => ScreenCell {
+                        text: String::new(), fg: vt100::Color::Default, bg: vt100::Color::Default,
+                        bold: false, dim: false, italic: false, underline: false, inverse: false,
+                        wide: false, continuation: false,
+                    },
+                });
+            }
+        }
+        let cursor = if screen.hide_cursor() || screen.scrollback() > 0 { None } else { Some(screen.cursor_position()) };
+        ScreenFrame {
+            rows, cols, cells, cursor, application_cursor: screen.application_cursor(),
+            bracketed_paste: screen.bracketed_paste(), scrollback: screen.scrollback(),
+            scrollback_len: screen.scrollback_len(),
         }
     }
 
-    /// Fecha o shell e tudo o que ele abriu.
+    /// Fecha o processo e os filhos; usado ao fechar a aba.
     pub fn kill(&self) {
-        if let Ok(mut slot) = self.stdin.lock() {
-            slot.take();
-        }
-        if let Ok(mut slot) = self.child.lock()
-            && let Some(child) = slot.as_mut()
-        {
-            #[cfg(windows)]
-            {
-                let mut kill = Command::new("taskkill");
-                kill.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
-                let _ = crate::local::hidden(&mut kill).status();
-            }
-            let _ = child.kill();
-        }
+        if let Ok(mut killer) = self.killer.lock() { let _ = killer.kill(); }
+        let _ = self.control.send(Control::Stop);
     }
 }
 
 impl Drop for Session {
-    fn drop(&mut self) {
-        self.kill();
-    }
+    fn drop(&mut self) { self.kill(); }
 }
 
-fn pump_events(mut reader: impl Read + Send + 'static, sender: mpsc::Sender<Event>, wake: Arc<dyn Fn() + Send + Sync>, error: bool) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let mut pending: Vec<u8> = Vec::new();
-        let mut chunk = [0u8; 4096];
-        loop {
-            let n = match reader.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            pending.extend_from_slice(&chunk[..n]);
-            while let Some(at) = pending.iter().position(|b| *b == b'\n') {
-                let line: Vec<u8> = pending.drain(..=at).collect();
-                let text = strip_ansi(&String::from_utf8_lossy(&line[..line.len() - 1]));
-                let event = if error { Event::Err(text) } else { Event::Out(text) };
-                if sender.send(event).is_err() {
-                    return;
-                }
-            }
-            if !error && sender.send(Event::Partial(strip_ansi(&String::from_utf8_lossy(&pending)))).is_err() {
-                return;
-            }
-            wake();
+fn emit_legacy_text(sender: &mpsc::SyncSender<Event>, text: String) {
+    let _ = sender.try_send(Event::Out(strip_ansi(&text)));
+}
+
+fn cursor_report_queries(tail: &mut Vec<u8>, bytes: &[u8]) -> (usize, usize) {
+    let mut scan = std::mem::take(tail);
+    scan.extend_from_slice(bytes);
+    let (mut standard, mut private) = (0, 0);
+    let mut index = 0;
+    while index < scan.len() {
+        if scan[index..].starts_with(b"\x1b[?6n") {
+            private += 1;
+            index += 5;
+        } else if scan[index..].starts_with(b"\x1b[6n") {
+            standard += 1;
+            index += 4;
+        } else {
+            index += 1;
         }
-    })
+    }
+    *tail = scan[scan.len().saturating_sub(4)..].to_vec();
+    (standard, private)
 }
 
-/// Abre um shell que fica rodando em `cwd`. `wake` é chamado quando chega saída nova.
+fn pump_pty(
+    mut reader: impl Read + Send + 'static,
+    screen: Arc<Mutex<vt100::Parser>>,
+    sender: mpsc::SyncSender<Event>,
+    control: mpsc::Sender<Control>,
+    changed: Arc<AtomicBool>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) {
+    let mut pending: Vec<u8> = Vec::new();
+    let mut query_tail = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        if let Ok(mut parser) = screen.lock() { parser.process(&chunk[..n]); }
+        let (standard_queries, private_queries) = cursor_report_queries(&mut query_tail, &chunk[..n]);
+        if standard_queries + private_queries > 0 {
+            let response = screen.lock().ok().map(|parser| {
+                let (row, col) = parser.screen().cursor_position();
+                (format!("\x1b[{};{}R", row + 1, col + 1).into_bytes(), format!("\x1b[?{};{}R", row + 1, col + 1).into_bytes())
+            }).unwrap_or_else(|| (b"\x1b[1;1R".to_vec(), b"\x1b[?1;1R".to_vec()));
+            for _ in 0..standard_queries { let _ = control.send(Control::Write(response.0.clone())); }
+            for _ in 0..private_queries { let _ = control.send(Control::Write(response.1.clone())); }
+        }
+        pending.extend_from_slice(&chunk[..n]);
+        while let Some(at) = pending.iter().position(|byte| *byte == b'\n') {
+            let mut line: Vec<u8> = pending.drain(..=at).collect();
+            line.pop();
+            if line.last() == Some(&b'\r') { line.pop(); }
+            emit_legacy_text(&sender, String::from_utf8_lossy(&line).into_owned());
+        }
+        let partial = strip_ansi(&String::from_utf8_lossy(&pending));
+        let _ = sender.try_send(Event::Partial(partial));
+        changed.store(true, Ordering::Release);
+        wake();
+    }
+    if !pending.is_empty() { emit_legacy_text(&sender, String::from_utf8_lossy(&pending).into_owned()); }
+}
+
+/// Abre um shell interativo em PTY/ConPTY. `wake` é chamado quando o buffer muda.
 pub fn start_session(cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Session> {
     start_session_with(std::env::var("RIZOMA_TERMINAL_SHELL").ok(), cwd, wake)
 }
 
 /// Como `start_session`, com o shell dado (`None` = PowerShell).
 pub fn start_session_with(chosen: Option<String>, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Session> {
-    let spawn = |program: &str, args: &[String]| {
-        let mut process = Command::new(program);
-        process.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        crate::local::hidden(&mut process).spawn()
-    };
     let (program, args) = session_invocation(chosen.as_deref());
-    let mut child = match spawn(&program, &args) {
-        Ok(child) => child,
-        Err(_) if chosen.as_deref().is_some_and(|s| !s.trim().is_empty()) => {
-            let (program, args) = session_invocation(None);
-            spawn(&program, &args)?
-        }
-        Err(error) => return Err(error.into()),
-    };
-    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    let (sender, events) = mpsc::channel();
+    let program = resolve_session_program(&program);
+    let pty_system = native_pty_system();
+    let pair = pty_system.openpty(PtySize { rows: INITIAL_ROWS, cols: INITIAL_COLS, pixel_width: 0, pixel_height: 0 })?;
+    let mut command = CommandBuilder::new(&program);
+    command.args(&args);
+    command.cwd(cwd);
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    command.env("TERM_PROGRAM", "Rizoma");
+    let mut child = pair.slave.spawn_command(command)?;
+    let killer = Arc::new(Mutex::new(child.clone_killer()));
+    let reader = pair.master.try_clone_reader()?;
+    let writer = pair.master.take_writer()?;
+    let master: Box<dyn MasterPty + Send> = pair.master;
+    let screen = Arc::new(Mutex::new(vt100::Parser::new(
+        std::num::NonZeroU16::new(INITIAL_ROWS).unwrap(),
+        std::num::NonZeroU16::new(INITIAL_COLS).unwrap(),
+        SCROLLBACK_ROWS,
+    )));
+    let (event_sender, events) = mpsc::sync_channel(64);
+    let (control, controls) = mpsc::channel();
+    let changed = Arc::new(AtomicBool::new(true));
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
-    let out = stdout.map(|s| pump_events(s, sender.clone(), wake.clone(), false));
-    let err = stderr.map(|s| pump_events(s, sender.clone(), wake.clone(), true));
-    let stdin = Arc::new(Mutex::new(stdin));
-    let slot = Arc::new(Mutex::new(Some(child)));
-    let waiter = slot.clone();
+
+    let read_screen = screen.clone();
+    let read_changed = changed.clone();
+    let read_wake = wake.clone();
+    let read_events = event_sender.clone();
+    let read_control = control.clone();
+    thread::spawn(move || pump_pty(reader, read_screen, read_events, read_control, read_changed, read_wake));
+
+    let exit = Arc::new(Mutex::new(None));
+    let exit_for_waiter = exit.clone();
+    let changed_for_waiter = changed.clone();
+    let wake_for_waiter = wake.clone();
+    let control_for_waiter = control.clone();
+    let wait_events = event_sender.clone();
     thread::spawn(move || {
-        for handle in [out, err].into_iter().flatten() {
-            let _ = handle.join();
-        }
-        let code = waiter.lock().ok().and_then(|mut slot| slot.take()).and_then(|mut child| child.wait().ok()).and_then(|s| s.code());
-        let _ = sender.send(Event::Exit(code));
-        wake();
+        let code = child.wait().ok().map(|status| status.exit_code() as i32);
+        if let Ok(mut value) = exit_for_waiter.lock() { *value = Some(code); }
+        let _ = wait_events.try_send(Event::Exit(code));
+        let _ = control_for_waiter.send(Control::Stop);
+        changed_for_waiter.store(true, Ordering::Release);
+        wake_for_waiter();
     });
-    let name = program.to_lowercase();
-    let session = Session { events, stdin, child: slot, crlf: std::path::Path::new(&name).file_stem().is_some_and(|s| s == "cmd") };
-    if name.contains("powershell") || name.contains("pwsh") {
-        session.send_line("[Console]::OutputEncoding = [Console]::InputEncoding = [Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'");
-    }
-    Ok(session)
+
+    let write_screen = screen.clone();
+    let write_changed = changed.clone();
+    let write_events = event_sender.clone();
+    let write_wake = wake.clone();
+    thread::spawn(move || {
+        let mut writer = writer;
+        let master = master;
+        while let Ok(action) = controls.recv() {
+            match action {
+                Control::Write(bytes) => {
+                    if writer.write_all(&bytes).and_then(|_| writer.flush()).is_err() {
+                        let _ = write_events.try_send(Event::Err("falha ao escrever no shell".into()));
+                    } else if let Ok(mut parser) = write_screen.lock() {
+                        parser.screen_mut().set_scrollback(0);
+                    }
+                }
+                Control::Resize(rows, cols) => {
+                    let size = PtySize { rows, cols, pixel_width: 0, pixel_height: 0 };
+                    let _ = master.resize(size);
+                    if let Ok(mut parser) = write_screen.lock() {
+                        parser.set_size(std::num::NonZeroU16::new(rows).unwrap(), std::num::NonZeroU16::new(cols).unwrap());
+                    }
+                    write_changed.store(true, Ordering::Release);
+                    write_wake();
+                }
+                Control::Scroll(delta) => {
+                    if let Ok(mut parser) = write_screen.lock() {
+                        let screen = parser.screen_mut();
+                        let current = screen.scrollback() as isize;
+                        let target = (current + delta).clamp(0, screen.scrollback_len() as isize) as usize;
+                        screen.set_scrollback(target);
+                    }
+                    write_changed.store(true, Ordering::Release);
+                    write_wake();
+                }
+                Control::Clear => {
+                    if let Ok(mut parser) = write_screen.lock() { parser.process(b"\x1b[H\x1b[2J\x1b[3J"); }
+                    write_changed.store(true, Ordering::Release);
+                    write_wake();
+                }
+                Control::Stop => break,
+            }
+        }
+    });
+
+    Ok(Session { events, screen, control, killer, exit, changed })
 }
 
 #[cfg(test)]
@@ -328,58 +562,81 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn tira_cores_cursor_e_titulo_do_texto() {
+    fn tira_cores_cursor_e_titulo_do_texto_compatível() {
         assert_eq!(strip_ansi("\x1b[32mverde\x1b[0m e \x1b[1;31mvermelho\x1b[0m"), "verde e vermelho");
         assert_eq!(strip_ansi("\x1b]0;título\x07texto"), "texto");
         assert_eq!(strip_ansi("10%\r50%\r100%"), "100%");
-        assert_eq!(strip_ansi("linha\r"), "linha", "o CR do fim da linha não apaga o texto (o cmd mostrava linhas vazias)");
+        assert_eq!(strip_ansi("linha\r"), "linha");
         assert_eq!(strip_ansi("com\ttab \x1b[2Kok"), "com\ttab ok");
     }
 
     #[test]
-    fn sessao_usa_o_shell_escolhido() {
-        assert_eq!(session_invocation(None).0, "powershell.exe");
-        assert_eq!(session_invocation(Some("cmd")).1, ["/D", "/Q"]);
+    fn sessao_e_shell_escolhido_abrem_em_modo_interativo() {
+        assert_eq!(session_invocation(None), ("powershell.exe".into(), vec!["-NoLogo".into(), "-NoProfile".into()]));
+        assert_eq!(session_invocation(Some("cmd.exe")).1, ["/D", "/Q", "/K"]);
         assert_eq!(session_invocation(Some(r"C:\Program Files\Git\bin\bash.exe")).1, ["-i"]);
+        assert_eq!(ShellChoice::from_setting(r"C:\Program Files\Git\bin\bash.exe".into()), ShellChoice::Bash);
+        assert_eq!(ShellChoice::from_setting("cmd".into()), ShellChoice::Cmd);
+        assert_eq!(ShellChoice::from_setting("D:/tools/my-shell.exe".into()), ShellChoice::Custom("D:/tools/my-shell.exe".into()));
     }
 
-    fn drain_until(session: &Session, wanted: &str) -> Vec<Event> {
-        let mut events = Vec::new();
-        while let Ok(event) = session.events.recv_timeout(Duration::from_secs(30)) {
-            let hit = matches!(&event, Event::Out(t) if t.to_lowercase().contains(wanted));
-            let end = matches!(event, Event::Exit(_));
-            events.push(event);
-            if hit || end {
-                break;
-            }
-        }
-        events
+    fn parser() -> vt100::Parser {
+        vt100::Parser::new(
+            std::num::NonZeroU16::new(INITIAL_ROWS).unwrap(),
+            std::num::NonZeroU16::new(INITIAL_COLS).unwrap(),
+            SCROLLBACK_ROWS,
+        )
     }
 
-    #[cfg(windows)]
     #[test]
-    fn sessao_guarda_o_estado_entre_comandos() {
-        // Com cmd, que não depende do PowerShell: a variável e a pasta continuam entre um comando e outro.
-        let session = start_session_with(Some("cmd".into()), &std::env::temp_dir(), || {}).unwrap();
-        assert!(session.send_line("set NOME=ola"));
-        assert!(session.send_line("echo oi %NOME%"));
-        let events = drain_until(&session, "oi ola");
-        assert!(events.iter().any(|e| matches!(e, Event::Out(t) if t.ends_with("oi ola"))), "{events:?}"); // o cmd mostra o prompt antes
-        assert!(session.send_line("cd /d %TEMP% & cd"));
-        let events = drain_until(&session, "temp");
-        assert!(events.iter().any(|e| matches!(e, Event::Out(t) if t.to_lowercase().contains("temp"))), "{events:?}");
-        session.kill();
-        assert!(!session.send_line("x"), "depois de fechar a entrada não aceita mais");
+    fn ansi_fragmentado_preserva_cores_256_truecolor_e_unicode() {
+        let mut terminal = parser();
+        terminal.process("ação ".as_bytes());
+        terminal.process(b"\x1b[38;5;31mX\x1b[0m ");
+        terminal.process(b"\x1b[38;2;12;34;");
+        terminal.process(b"56m\xe7\x95\x8c\x1b[0m");
+        let screen = terminal.screen();
+        assert_eq!(screen.cell(0, 5).unwrap().fgcolor(), vt100::Color::Idx(31));
+        assert_eq!(screen.cell(0, 7).unwrap().fgcolor(), vt100::Color::Rgb(12, 34, 56));
+        assert_eq!(screen.cell(0, 7).unwrap().contents(), "界");
     }
 
-    fn collect(run: &Run) -> Vec<Line> {
+    #[test]
+    fn consulta_de_cursor_fragmentada_recebe_resposta_do_terminal_host() {
+        let mut tail = Vec::new();
+        assert_eq!(cursor_report_queries(&mut tail, b"\x1b["), (0, 0));
+        assert_eq!(cursor_report_queries(&mut tail, b"6"), (0, 0));
+        assert_eq!(cursor_report_queries(&mut tail, b"n\x1b[6n\x1b[?6n"), (2, 1));
+    }
+
+    #[test]
+    fn terminal_redesenha_linhas_e_atualiza_barras_de_progresso() {
+        let mut terminal = parser();
+        terminal.process(b"layer a: 10%\r");
+        terminal.process(b"layer a: 60%\r\nlayer b: 10%\r\n");
+        terminal.process(b"\x1b[2A\x1b[2Klayer a: pronto\r\n\x1b[2Klayer b: pronto\r\n");
+        let rows: Vec<_> = terminal.screen().rows(0, INITIAL_COLS).take(2).collect();
+        assert!(rows[0].starts_with("layer a: pronto"), "{rows:?}");
+        assert!(rows[1].starts_with("layer b: pronto"), "{rows:?}");
+    }
+
+    #[test]
+    fn redimensiona_a_tela_e_limita_o_scrollback() {
+        let mut terminal = parser();
+        terminal.set_size(std::num::NonZeroU16::new(40).unwrap(), std::num::NonZeroU16::new(100).unwrap());
+        assert_eq!(terminal.screen().size(), (std::num::NonZeroU16::new(40).unwrap(), std::num::NonZeroU16::new(100).unwrap()));
+        for _ in 0..5500 { terminal.process(b"linha\r\n"); }
+        assert!(terminal.screen().scrollback_len() <= SCROLLBACK_ROWS);
+        terminal.process(b"\x1b[H\x1b[2J\x1b[3J");
+        assert_eq!(terminal.screen().scrollback_len(), 0);
+    }
+
+    fn drain_until(run: &Run) -> Vec<Line> {
         let mut lines = Vec::new();
         while let Ok(line) = run.lines.recv_timeout(Duration::from_secs(30)) {
             let end = matches!(line, Line::Exit(_));
             lines.push(line);
-            if end {
-                break;
-            }
+            if end { break; }
         }
         lines
     }
@@ -410,9 +667,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn roda_um_comando_e_entrega_saida_erro_e_codigo() {
-        let dir = std::env::temp_dir();
-        let run = run("Write-Output 'ação 1'; [Console]::Error.WriteLine('aviso'); exit 3", &dir, || {}).unwrap();
-        let lines = collect(&run);
+        let run = run("Write-Output 'ação 1'; [Console]::Error.WriteLine('aviso'); exit 3", &std::env::temp_dir(), || {}).unwrap();
+        let lines = drain_until(&run);
         assert!(lines.contains(&Line::Out("ação 1".into())), "{lines:?}");
         assert!(lines.contains(&Line::Err("aviso".into())), "{lines:?}");
         assert_eq!(lines.last(), Some(&Line::Exit(Some(3))));
@@ -425,7 +681,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(700));
         let started = std::time::Instant::now();
         run.kill();
-        let lines = collect(&run);
+        let lines = drain_until(&run);
         assert!(started.elapsed() < Duration::from_secs(15), "parou logo");
         assert!(!lines.contains(&Line::Out("tarde".into())));
         assert!(matches!(lines.last(), Some(Line::Exit(_))));

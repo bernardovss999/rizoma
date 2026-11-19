@@ -323,6 +323,7 @@ fn previa_sem_index_html_explica_o_que_configurar() {
     h.run_steps(4);
     h.get_by_label("Prévia").click();
     until(&mut h, "o aviso da prévia", |h| h.query_by_label_contains("Não achei index.html").is_some());
+    drop(h);
     let _ = std::fs::remove_dir_all(&cwd);
 }
 
@@ -340,6 +341,7 @@ fn previa_interativa_sem_index_html_explica_o_que_configurar() {
     h.run_steps(4);
     h.get_by_label("Abrir interativa").click();
     until(&mut h, "mensagem da prévia interativa", |h| h.query_by_label_contains("Não achei index.html").is_some());
+    drop(h);
     std::fs::remove_dir_all(&cwd).unwrap();
 }
 
