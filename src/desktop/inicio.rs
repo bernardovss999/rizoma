@@ -172,7 +172,7 @@ fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool,
     for inline in inlines {
         match inline {
             Inline::Text(text) => {
-                let mut rich = RichText::new(text).color(INK);
+                let mut rich = RichText::new(text).color(c_ink());
                 rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
                 if italic { rich = rich.italics(); }
                 if strike { rich = rich.strikethrough(); }
@@ -186,7 +186,7 @@ fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool,
                 ui.add(egui::Label::new(rich).selectable(true).wrap());
             }
             Inline::Math { tex, .. } => {
-                let rich = RichText::new(crate::t3::formulas::to_unicode(tex)).size(size).color(INK);
+                let rich = RichText::new(crate::t3::formulas::to_unicode(tex)).size(size).color(c_ink());
                 ui.add(egui::Label::new(rich).selectable(true).wrap());
             }
             Inline::Link { text, url } => {
@@ -306,7 +306,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
                 Frame::new().fill(Color32::from_rgb(244, 246, 243)).corner_radius(8).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                        ui.centered_and_justified(|ui| { ui.add(egui::Label::new(RichText::new(rendered).size(17.0).color(INK)).selectable(true)); });
+                        ui.centered_and_justified(|ui| { ui.add(egui::Label::new(RichText::new(rendered).size(17.0).color(c_ink())).selectable(true)); });
                     });
                 });
             }
