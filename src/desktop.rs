@@ -356,7 +356,7 @@ impl Desktop {
         let harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
         let mut threads = local
             .as_ref()
-            .map(|l| crate::threads::load(&l.data_path("harness-threads.json")))
+            .map(|l| crate::orquestracao::ponte::carregar(&l.data_path("harness-threads.json")))
             .unwrap_or_default();
         let keys = local.as_ref().and_then(|l| std::fs::read_to_string(l.data_path("atalhos.json")).ok()).map(|raw| crate::t3::atalhos::Custom::parse(&raw)).unwrap_or_default();
         for thread in &mut threads {
