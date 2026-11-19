@@ -15,6 +15,7 @@ mod segundo_plano;
 mod oficina;
 mod agenda_view;
 mod atalhos;
+mod pergunta_view;
 mod recursos;
 mod padroes_view;
 mod terminal_abas;

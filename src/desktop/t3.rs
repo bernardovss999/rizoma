@@ -1616,6 +1616,9 @@ impl Desktop {
                     self.context_chips(ui);
                     ui.add_space(4.0);
                 }
+                if let Some(index) = current {
+                    self.pergunta_painel(ui, index);
+                }
                 self.related_ui(ui);
                 let hint = match &target {
                     Some(t) if running => format!("{} está trabalhando… Enter põe na fila", t.label()),

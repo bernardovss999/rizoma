@@ -443,6 +443,7 @@ impl Desktop {
                     }
                     Event::Thinking(text) => message.thinking.push_str(&text),
                     Event::Todo(list) => message.todos = list,
+                    Event::Question(list) => message.questions = list,
                     Event::Context { model, used } => {
                         message.context_used = used;
                         if !model.is_empty() {
