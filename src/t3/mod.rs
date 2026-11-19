@@ -19,4 +19,5 @@ pub mod rascunho;
 pub mod scratch;
 pub mod subagentes;
 pub mod triage;
+pub mod varias_ias;
 pub mod timeline;

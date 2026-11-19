@@ -242,6 +242,9 @@ pub struct Thread {
     /// Id da conversa de onde esta foi bifurcada (vazio nas demais).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub forked_from: String,
+    /// "Perguntar a várias IAs": as conversas do mesmo pedido em paralelo dividem o mesmo grupo (vazio nas demais).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
 }
 
 impl Thread {
@@ -675,6 +678,7 @@ mod tests {
             pinned: false,
             archived: false,
             forked_from: String::new(),
+            group: String::new(),
         }
     }
 

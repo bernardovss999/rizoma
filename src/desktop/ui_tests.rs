@@ -674,3 +674,34 @@ fn uso_nao_recalcula_a_matriz_do_historico_por_quadro() {
     let runs = h.state().ex.matrix_runs.get() - before;
     assert!(runs <= 1, "a matriz foi recalculada {runs} vezes em 15 quadros");
 }
+
+/// P2 (t3code): "Perguntar a várias IAs" manda o mesmo pedido para dois agentes, uma conversa para cada, no mesmo grupo,
+/// e as abas no topo trocam entre elas. Os executáveis não existem: o turno falha sem rodar nada de verdade.
+#[test]
+fn perguntar_a_varias_ias_cria_uma_conversa_por_agente_no_mesmo_grupo() {
+    let fake = |label: &str| crate::harness::Harness {
+        label: label.into(),
+        delivery: crate::harness::Delivery::Cli { exe: std::env::temp_dir().join("rizoma-nao-existe.exe"), style: crate::harness::Style::Claude },
+    };
+    let mut h = app(|app| {
+        app.harnesses = vec![fake("Agente A"), fake("Agente B")];
+        app.target = Some(Target::Cli { label: "Agente A".into() });
+        app.t3.varias = vec!["Agente A".into(), "Agente B".into()];
+        app.composer = "Explique o projeto".into();
+    });
+    h.run_steps(2);
+    let names: Vec<String> = h.state().harnesses.iter().map(|x| x.label.clone()).collect();
+    assert!(h.query_by_label("2 IAs").is_some(), "botão não achado; harnesses={names:?} current={:?}", h.state().current);
+    h.get_by_label("Enviar").click();
+    h.run_steps(6);
+    let threads = &h.state().threads;
+    assert_eq!(threads.len(), 2, "uma conversa por agente");
+    assert!(!threads[0].group.is_empty() && threads[0].group == threads[1].group, "as duas no mesmo grupo");
+    let labels: Vec<String> = threads.iter().map(|t| t.target.label().to_string()).collect();
+    assert_eq!(labels, ["Agente A", "Agente B"]);
+    assert!(threads.iter().all(|t| t.messages.first().is_some_and(|m| m.text.contains("Explique o projeto"))));
+    assert!(h.state().t3.varias.is_empty(), "a escolha vale só para este pedido");
+    h.get_by_label_contains("Agente B ·").click();
+    h.run_steps(3);
+    assert_eq!(h.state().current.as_deref(), Some(h.state().threads[1].id.as_str()), "a aba abre a outra resposta");
+}
