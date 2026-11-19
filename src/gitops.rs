@@ -140,6 +140,11 @@ pub fn staged(cwd: &Path) -> Result<(String, String), String> {
     Ok((summary, limit(patch, PATCH_LIMIT)))
 }
 
+/// O `git diff --cached --numstat` do que está preparado.
+pub fn staged_numstat(cwd: &Path) -> Result<Vec<crate::textgen::Change>, String> {
+    Ok(crate::textgen::parse_numstat(&git(cwd, &["diff", "--cached", "--numstat"])?))
+}
+
 pub fn message(subject: &str, body: &str) -> String {
     let subject = subject.trim();
     let body = body.trim();
@@ -203,6 +208,18 @@ pub fn pr_inputs(cwd: &Path, base: &str) -> Result<(String, String, String), Str
     let stat = git(cwd, &["diff", "--stat", &range])?;
     let patch = git(cwd, &["diff", "--no-color", &range])?;
     Ok((commits, stat, limit(patch, PATCH_LIMIT)))
+}
+
+/// O `git log --oneline` do ramo atual contra a base.
+pub fn pr_commits(cwd: &Path, base: &str) -> Result<String, String> {
+    let base_ref = if git(cwd, &["rev-parse", "--verify", "--quiet", &format!("origin/{base}")]).is_ok() { format!("origin/{base}") } else { base.to_owned() };
+    git(cwd, &["log", "--oneline", &format!("{base_ref}..HEAD")])
+}
+
+/// O `git diff --numstat` do ramo atual contra a base.
+pub fn pr_numstat(cwd: &Path, base: &str) -> Result<Vec<crate::textgen::Change>, String> {
+    let base_ref = if git(cwd, &["rev-parse", "--verify", "--quiet", &format!("origin/{base}")]).is_ok() { format!("origin/{base}") } else { base.to_owned() };
+    Ok(crate::textgen::parse_numstat(&git(cwd, &["diff", "--numstat", &format!("{base_ref}...HEAD")])?))
 }
 
 /// O endereço do PR na saída do `gh pr create`.
