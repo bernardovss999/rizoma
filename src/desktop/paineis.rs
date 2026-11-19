@@ -904,7 +904,7 @@ mod tests {
     #[test]
     fn cartoes_dos_bots_cabem_na_largura_da_janela() {
         use egui_kittest::kittest::Queryable;
-        for (w, h) in [(1280.0_f32, 850.0_f32), (1024.0, 700.0), (860.0, 620.0)] {
+        for (w, h) in [(1920.0_f32, 940.0_f32), (1280.0, 850.0), (1024.0, 700.0), (860.0, 620.0)] {
             let mut harness = egui_kittest::Harness::builder().with_size(vec2(w, h)).build_eframe(|cc| {
                 let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
                 app.motion_on = false;
