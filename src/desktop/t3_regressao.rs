@@ -132,8 +132,9 @@ fn terminal_aberto_nao_cobre_o_compositor() {
         });
         h.run_steps(8);
         let send = h.get_by_label("Enviar").rect();
-        // O título "Terminal" da gaveta (o mais baixo; o outro é a pílula do cabeçalho) fica ~10 px abaixo do topo dela.
-        let drawer = h.get_all_by_label("Terminal").map(|n| n.rect()).max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
+        // A aba da gaveta ("Terminal 1" desde o terminal com abas; o mais baixo, o outro é a pílula do cabeçalho)
+        // fica ~10 px abaixo do topo dela.
+        let drawer = h.get_all_by_label_contains("Terminal").map(|n| n.rect()).max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
         assert!(send.bottom() < drawer.top() - 12.0, "terminal cobre o enviar em {size:?}: {send:?} x {drawer:?}");
     }
 }

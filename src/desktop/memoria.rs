@@ -182,7 +182,8 @@ impl Desktop {
                     .font(egui::TextStyle::Heading)
                     .margin(Margin::symmetric(12, 9))
                     .hint_text("Buscar uma nota, decisão ou ideia…")
-                    .desired_width((ui.available_width() - button - ui.spacing().item_spacing.x).max(120.0)),
+                    // `desired_width` é a área do texto: a margem (12 + 12) entra por fora e passava 7 px da janela.
+                    .desired_width((ui.available_width() - button - ui.spacing().item_spacing.x - 24.0).max(120.0)),
             );
             if edit.changed() {
                 self.acervo_filter.text = self.query.clone();
