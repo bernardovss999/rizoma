@@ -21,6 +21,10 @@ pub(super) enum Msg {
     Index(Arc<Index>, f64),
     /// O que a busca por significado pode usar (Ollama local).
     Semantic(crate::semantica::Status),
+    /// Os vetores das notas ficaram prontos (ou o que deu para embutir).
+    Vectors(Arc<crate::semantica::Vectors>),
+    /// O vetor de uma consulta.
+    QueryVec(String, Vec<f32>),
     Saved(String, std::result::Result<String, String>),
 }
 
@@ -45,6 +49,11 @@ pub(super) struct Cerebro {
     built_at: Option<f64>,
     build_secs: f64,
     semantic: Option<crate::semantica::Status>,
+    /// Vetores das notas (só com o Ollama), a consulta que está sendo embutida e o último vetor de consulta.
+    vectors: Option<Arc<crate::semantica::Vectors>>,
+    embedding: bool,
+    asking: Option<String>,
+    qvec: Option<(String, Vec<f32>)>,
     related: Vec<Found>,
     related_for: String,
     last_text: String,
@@ -72,6 +81,10 @@ impl Default for Cerebro {
             built_at: None,
             build_secs: 0.0,
             semantic: None,
+            vectors: None,
+            embedding: false,
+            asking: None,
+            qvec: None,
             related: Vec::new(),
             related_for: String::new(),
             last_text: String::new(),
@@ -174,8 +187,22 @@ impl Desktop {
                     self.cb.built_at = Some(now);
                     self.cb.build_secs = secs;
                     self.cb.related_for.clear();
+                    self.start_vectors(ctx);
                 }
-                Msg::Semantic(status) => self.cb.semantic = Some(status),
+                Msg::Semantic(status) => {
+                    self.cb.semantic = Some(status);
+                    self.start_vectors(ctx);
+                }
+                Msg::Vectors(vectors) => {
+                    self.cb.embedding = false;
+                    self.cb.vectors = Some(vectors);
+                    self.cb.rel_cache = None;
+                }
+                Msg::QueryVec(query, vector) => {
+                    self.cb.asking = None;
+                    self.cb.qvec = Some((query, vector));
+                    self.cb.rel_cache = None;
+                }
                 Msg::Saved(thread, result) => {
                     self.cb.capture.busy = None;
                     match result {
@@ -320,21 +347,61 @@ impl Desktop {
         });
     }
 
+    /// Com o Ollama pronto e o índice montado, embute as notas em segundo plano (só o que mudou desde a última vez).
+    fn start_vectors(&mut self, ctx: &egui::Context) {
+        if self.cb.semantic != Some(crate::semantica::Status::Ready) || self.cb.vectors.is_some() || self.cb.embedding {
+            return;
+        }
+        let (Some(index), Some(local)) = (self.cb.index.clone(), self.local.clone()) else { return };
+        self.cb.embedding = true;
+        let (tx, wake) = (self.cb.tx.clone(), ctx.clone());
+        thread::spawn(move || {
+            let file = local.data_path("busca-vetores.bin");
+            let vectors = crate::semantica::sync(crate::semantica::ADDR, &file, index.embed_inputs(), std::time::Duration::from_secs(20), &mut |_, _| {});
+            let _ = tx.send(Msg::Vectors(Arc::new(vectors)));
+            wake.request_repaint();
+        });
+    }
+
     /// As notas mais relevantes para a busca da Memória, pelo índice local (só memória, sem disco). `None` enquanto o
-    /// índice ainda está sendo montado. Roda uma vez por consulta e índice, não a cada quadro.
+    /// índice ainda está sendo montado. Roda uma vez por consulta e índice, não a cada quadro. Com vetores, soma o
+    /// ranking por significado assim que o vetor da consulta chega do Ollama (antes disso, vale o BM25).
     pub(super) fn live_found(&mut self, query: &str) -> Option<Vec<Located>> {
         let index = self.cb.index.clone()?;
         let stamp = Arc::as_ptr(&index) as usize;
-        if !self.cb.rel_cache.as_ref().is_some_and(|(q, at, _)| q == query && *at == stamp) {
-            self.cb.rel_cache = Some((query.to_owned(), stamp, index.search_located(query, 300)));
+        let vectors = self.cb.vectors.clone().filter(|v| v.len() > 0);
+        let qvec = self.cb.qvec.as_ref().filter(|(q, _)| q == query).map(|(_, v)| v.clone());
+        if vectors.is_some() && qvec.is_none() && self.cb.asking.as_deref() != Some(query) {
+            self.cb.asking = Some(query.to_owned());
+            let (tx, text) = (self.cb.tx.clone(), query.to_owned());
+            thread::spawn(move || {
+                if let Ok(vector) = crate::semantica::embed_at(crate::semantica::ADDR, &text, std::time::Duration::from_secs(5)) {
+                    let _ = tx.send(Msg::QueryVec(text, vector));
+                }
+            });
+        }
+        let key = format!("{query}\u{1}{}", qvec.is_some());
+        if !self.cb.rel_cache.as_ref().is_some_and(|(q, at, _)| *q == key && *at == stamp) {
+            let sem = match (&qvec, &vectors) {
+                (Some(q), Some(v)) => Some((q.as_slice(), v.as_ref())),
+                _ => None,
+            };
+            self.cb.rel_cache = Some((key, stamp, index.search_located(query, 300, sem)));
         }
         Some(self.cb.rel_cache.as_ref().map(|(_, _, list)| list.clone()).unwrap_or_default())
     }
 
-    /// O que a busca por significado pode usar, quando já se sabe.
-    pub(super) fn semantic_status(&self) -> Option<crate::semantica::Status> {
-        self.cb.semantic.clone()
+    /// A linha que diz como a busca está funcionando agora (por palavras, preparando ou por significado).
+    pub(super) fn semantic_line(&self) -> String {
+        use crate::semantica::Status;
+        match (&self.cb.semantic, &self.cb.vectors) {
+            (Some(Status::Ready), Some(v)) if v.len() > 0 => format!("Busca por significado ligada (Ollama, {} notas) somada à busca por palavras.", v.len()),
+            (Some(Status::Ready), _) => "Ollama encontrado: preparando a busca por significado em segundo plano. Por enquanto, busca por palavras.".to_owned(),
+            (Some(status), _) => status.label().to_owned(),
+            (None, _) => "A busca funciona por palavras. Os resultados aparecem enquanto você digita.".to_owned(),
+        }
     }
+
 
     // ------------------------------------------------------------------------------------------------------------
     // Captura para a memória

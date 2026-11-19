@@ -19,6 +19,8 @@ const K1: f64 = 1.2;
 const B: f64 = 0.75;
 /// Uma nota enorme não domina o índice: só os primeiros 200 KB contam.
 const MAX_BYTES: usize = 200_000;
+/// Quanto do começo de cada nota vai para o Ollama.
+const HEAD_CHARS: usize = 700;
 
 const STOP: &[&str] = &[
     "que", "com", "para", "por", "uma", "uns", "umas", "dos", "das", "nos", "nas", "não", "nao", "sim", "mais", "mas", "como", "isso", "isto",
@@ -96,6 +98,9 @@ struct Doc {
     z: u64,
     n: u32,
     k: Vec<(u32, u16)>,
+    /// O começo do corpo, para embutir a nota no Ollama (notas de caches antigos ficam sem, e usam o título).
+    #[serde(default)]
+    s: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -259,7 +264,8 @@ impl Index {
         }
         let mut k: Vec<(u32, u16)> = counts.into_iter().collect();
         k.sort_unstable();
-        self.docs.push(Doc { p: rel, t: title, o: origin, m: mtime, z: size, n, k });
+        let head: String = body.chars().take(HEAD_CHARS).collect();
+        self.docs.push(Doc { p: rel, t: title, o: origin, m: mtime, z: size, n, k, s: head });
     }
 
     /// Monta ou atualiza o índice lendo os arquivos das pastas: relê só o que mudou desde o cache.
@@ -290,6 +296,7 @@ impl Index {
             if let Some(doc) = old.get(&(entry.origin, entry.rel.clone()))
                 && doc.m == entry.mtime
                 && doc.z == entry.size
+                && (!doc.s.is_empty() || entry.text.is_none() && entry.file.is_none() || doc.n == 0)
             {
                 // Reaproveita: os ids antigos viram texto pelo vocabulário do cache e ganham ids novos.
                 index.reuse(doc, &old_vocab);
@@ -342,20 +349,52 @@ impl Index {
         }
     }
 
-    /// Como `search`, dizendo de qual projeto e caminho cada nota é (para abri-la).
-    pub fn search_located(&self, query: &str, limit: usize) -> Vec<Located> {
-        self.search(query, limit)
-            .into_iter()
-            .map(|found| {
-                let doc = self.docs.iter().find(|d| d.o == found.origin && d.p == found.rel);
-                let (project, note_path) = doc.map(|d| self.project_of(d)).unwrap_or((None, found.rel.clone()));
-                Located { found, project, note_path }
+    /// A chave, a data, o tamanho e o texto de cada nota, para a busca por significado embuti-las.
+    pub fn embed_inputs(&self) -> Vec<crate::semantica::Input> {
+        self.docs
+            .iter()
+            .map(|d| {
+                let body = if d.s.is_empty() { d.p.replace(['/', '-', '_'], " ") } else { d.s.clone() };
+                crate::semantica::Input { key: Self::vector_key(d), mtime: d.m, size: d.z, text: format!("{}\n{body}", d.t) }
             })
             .collect()
     }
 
+    fn vector_key(doc: &Doc) -> String {
+        crate::semantica::Vectors::key(if doc.o == Origin::Obsidian { 0 } else { 1 }, &doc.p)
+    }
+
+    /// Como `search`, dizendo de qual projeto e caminho cada nota é (para abri-la), e somando o ranking por
+    /// significado quando há o vetor da consulta e os das notas.
+    pub fn search_located(&self, query: &str, limit: usize, sem: Option<(&[f32], &crate::semantica::Vectors)>) -> Vec<Located> {
+        self.ranking(query, sem)
+            .into_iter()
+            .take(limit)
+            .map(|(d, score, matched)| {
+                let doc = &self.docs[d as usize];
+                let (project, note_path) = self.project_of(doc);
+                Located { found: self.found(doc, score, matched), project, note_path }
+            })
+            .collect()
+    }
+
+    fn found(&self, doc: &Doc, score: f64, matched: usize) -> Found {
+        let root = self.roots.iter().find(|(o, _)| *o == doc.o).map(|(_, r)| r.clone()).unwrap_or_default();
+        Found { origin: doc.o, rel: doc.p.clone(), path: root.join(&doc.p), title: doc.t.clone(), score, matched }
+    }
+
     /// As notas mais relevantes para o texto (BM25).
     pub fn search(&self, query: &str, limit: usize) -> Vec<Found> {
+        self.search_with(query, limit, None)
+    }
+
+    /// BM25 e, havendo vetores, a fusão por RRF com o ranking por significado (o BM25 puro quando `sem` é `None`).
+    pub fn search_with(&self, query: &str, limit: usize, sem: Option<(&[f32], &crate::semantica::Vectors)>) -> Vec<Found> {
+        self.ranking(query, sem).into_iter().take(limit).map(|(d, score, matched)| self.found(&self.docs[d as usize], score, matched)).collect()
+    }
+
+    /// O ranking completo: (documento, pontuação, termos casados), melhor primeiro.
+    fn ranking(&self, query: &str, sem: Option<(&[f32], &crate::semantica::Vectors)>) -> Vec<(u32, f64, usize)> {
         let mut wanted: Vec<u32> = terms(query).iter().filter_map(|t| self.ids.get(t).copied()).collect();
         wanted.sort_unstable();
         wanted.dedup();
@@ -376,12 +415,19 @@ impl Index {
         }
         let mut list: Vec<(u32, f64, usize)> = scores.into_iter().map(|(d, (s, m))| (d, s, m)).collect();
         list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        list.into_iter()
-            .take(limit)
-            .map(|(d, score, matched)| {
-                let doc = &self.docs[d as usize];
-                let root = self.roots.iter().find(|(o, _)| *o == doc.o).map(|(_, r)| r.clone()).unwrap_or_default();
-                Found { origin: doc.o, rel: doc.p.clone(), path: root.join(&doc.p), title: doc.t.clone(), score, matched }
+        let Some((qvec, vectors)) = sem else { return list };
+        let keys: Vec<String> = self.docs.iter().map(Self::vector_key).collect();
+        let semantic = vectors.rank(qvec, &keys, 100);
+        if semantic.is_empty() {
+            return list;
+        }
+        let bm25: Vec<usize> = list.iter().map(|(d, _, _)| *d as usize).collect();
+        let by_doc: HashMap<u32, (f64, usize)> = list.iter().map(|(d, s, m)| (*d, (*s, *m))).collect();
+        crate::semantica::fuse(&bm25, &semantic)
+            .into_iter()
+            .map(|d| {
+                let (score, matched) = by_doc.get(&(d as u32)).copied().unwrap_or((0.0, 0));
+                (d as u32, score, matched)
             })
             .collect()
     }
@@ -448,7 +494,7 @@ struct Exported {
 
 fn vault_entries(python: &Path, db: &Path, cache: Option<&Index>, work: &Path) -> Result<Vec<Entry>, String> {
     let known: String = cache
-        .map(|c| c.docs.iter().filter(|d| d.o == Origin::Obsidian).map(|d| format!("{}\t{}\t{}\n", d.p, d.m, d.z)).collect())
+        .map(|c| c.docs.iter().filter(|d| d.o == Origin::Obsidian && !d.s.is_empty()).map(|d| format!("{}\t{}\t{}\n", d.p, d.m, d.z)).collect())
         .unwrap_or_default();
     let known_path = work.join("busca-conhecidas.tsv");
     let script = work.join("busca-exportar.py");
@@ -583,7 +629,7 @@ type: Scope Manifest
 Usar brasa de carvão.").unwrap();
         let roots = vec![(Origin::Memory, root.join("mem"))];
         let index = Index::build(None, &roots, &mut |_, _| {});
-        let found = index.search_located("cardápio carvão", 3);
+        let found = index.search_located("cardápio carvão", 3, None);
         assert_eq!(found[0].project.as_deref(), Some("sabor-na-brasa"));
         assert_eq!(found[0].note_path, "notes/decisao.md");
         let _ = fs::remove_dir_all(&root);
