@@ -165,8 +165,10 @@ impl Desktop {
         let running = self.t3.abas.tabs[active].session.is_some();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+            let (r, title) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
             icon(ui.painter(), r, Icon::Terminal, PAPER);
+            // Rótulo de acessibilidade: a gaveta e as abas eram só desenho, invisíveis aos testes de clique.
+            title.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Terminal"));
             // Os controles da direita têm largura fixa; as abas ficam com o que sobra.
             let tabs_width = (ui.available_width() - 250.0).max(120.0);
             ui.allocate_ui_with_layout(vec2(tabs_width, 26.0), Layout::left_to_right(Align::Center), |ui| {
@@ -177,6 +179,7 @@ impl Desktop {
                             let selected = index == active;
                             let galley = ui.painter().layout_no_wrap(tab.title.clone(), font(12.5, "dm-bold"), PAPER);
                             let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 44.0, 24.0), Sense::click());
+                            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &tab.title));
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                             ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(if selected { 0.16 } else { 0.04 + 0.06 * hover }));
                             let dot = if tab.ended { Color32::from_rgb(255, 170, 150) } else if tab.session.is_some() { MINT } else { SIDE_MUTED };
@@ -192,6 +195,7 @@ impl Desktop {
                             }
                         }
                         let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Nova aba de terminal"));
                         ui.painter().text(rect.center(), Align2::CENTER_CENTER, "+", font(16.0, "dm-bold"), if response.hovered() { PAPER } else { SIDE_MUTED });
                         if response.on_hover_text("Nova aba de terminal").clicked() {
                             new_tab = true;

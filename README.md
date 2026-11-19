@@ -6,6 +6,22 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.1 — 19/11/2026
+
+Rodada de 1h30 pedida pelo Bernardo, com nove agentes em ramos próprios: Opus (coordenação e integração), Opus 5.5 médio, cinco Sonnet médios, dois Haiku altos (auditorias só de leitura), Grok 4.7 baixo e GPT-6.2 Sol baixo. Fila em `rizoma-loop2/BACKLOG.md`. Às 10:51 o antivírus do Windows (MsMpEng) caiu e todo PowerShell novo passou a travar ao abrir, até o Windows reiniciar às 11:21; os agentes passaram a compilar pelo Git Bash.
+
+1. **Queda corrigida:** `println!` com a saída fechada entrava em pânico (`falhas.log` de 19/11 10:15). A saída agora é escrita sem pânico (`say_to`).
+2. **Padrões que valem em todo o Rizoma** (`padroes.json`): conversa nova em **Criar**, **Acesso total** e esforço **Médio**, com um modelo de verdade (sem "Padrão do CLI"). A última escolha de modo, acesso, esforço, conta e modelo (por CLI) vira o padrão e continua depois de fechar e abrir.
+3. **Conta do Claude com o plano:** "Claude Max" em vez de "Claude Code · Padrão". Sem resposta do `claude auth status`, o plano vem de `.credentials.json` (só `subscriptionType`, nunca o token).
+4. **Conversa com a cara do T3:** cabeçalho numa linha, com os botões que não cabem no menu "…"; seletores do compositor viram ícones quando falta espaço; a linha "Conversa passada de X para Y" quebra; o terminal sempre deixa espaço para o cabeçalho e o compositor; Markdown das respostas em cache (não é relido a cada quadro).
+5. **Renomear thread e projeto:** "Renomear" no menu da thread e do projeto, edição no lugar, Enter grava, Esc cancela (`projetos-nomes.json`).
+6. **Aba "Bots e automações":** Modelos e Automações viraram uma aba só. Novo assistente de rotina em 3 passos (bot e pedido, quando, conferir com a próxima execução). Tabela de rotinas e botões sem cortes; a onda do cabeçalho não cobre o título.
+7. **Limites no padrão do Claude:** "% usado", barra que enche com o uso, "Redefine em …"; o rótulo não fica sobre a barra. Cartões de custo do Uso em grade, sem estourar a janela.
+8. **Memória (Obsidian + AI Memory) redesenhada:** uma busca para as duas fontes, resultados com selo da fonte, nota aberta ao lado com "Anexar à conversa", cartão por fonte explicando o estado e "Como usar". Busca por significado com o Ollama (`nomic-embed-text`) quando existir, somada ao BM25 por RRF; sem Ollama, BM25.
+9. **Recursos do T3:** diff por commit e links de commit, terminal com abas (shell persistente), F6 entre áreas e setas na lista de threads, thread sem projeto (Ctrl+Alt+N), conversão de fórmulas (ainda não ligada ao Markdown).
+10. **Grok CLI conectado:** login, plano, modelos do cache e uso das sessões; o turno fecha quando o CLI manda `end` (com teto de 24 voltas).
+11. **Estabilidade:** rodapé com aviso de queda elidido, "Abrir log" e "Dispensar"; a página Uso não lê mais as configurações das CLIs nem refaz a matriz a cada quadro; a gravação das threads serializa fora da janela; o painel de agendamentos só relê o arquivo quando ele muda.
+
 ### v0.1.0 — 19/11/2026
 
 Feita num loop de automelhora de 1 hora com cinco agentes, cada um no seu ramo, integrados e testados juntos: Opus (coordenação), três Sonnet médios, Grok 4.7 baixo e GPT-6.2 Sol baixo. A fila e a tabela de paridade com o T3 Code ficam em `rizoma-loop/` (`BACKLOG.md`, `T3-PARIDADE.md`).
