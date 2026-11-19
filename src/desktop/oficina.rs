@@ -15,6 +15,7 @@ const CHECK_EVERY: f64 = 120.0;
 
 pub(super) enum Msg {
     Preview(String, std::result::Result<Vec<(String, PathBuf)>, String>),
+    InteractivePreviewError(String, String),
     Checks(String, std::result::Result<(String, Vec<Check>), String>),
     FixLog(String, Vec<Check>, String),
     Issues(std::result::Result<Vec<Issue>, String>),
@@ -166,6 +167,15 @@ impl Desktop {
                             self.of.preview.shots = shots;
                         }
                         Err(error) => self.of.preview.note = error,
+                    }
+                }
+                Msg::InteractivePreviewError(thread, error) => {
+                    if self.of.preview.thread != thread {
+                        self.of.preview = Preview { thread, ..Default::default() };
+                    }
+                    self.of.preview.note = error;
+                    if self.ag.overlay != Some(Overlay::Previa) {
+                        self.open_overlay(ctx, Overlay::Previa);
                     }
                 }
                 Msg::Checks(id, result) => {
@@ -377,7 +387,7 @@ impl Desktop {
         }
         self.open_overlay(ctx, Overlay::Previa);
         let Some(url) = crate::previa::target(Path::new(&thread.cwd), &cfg.preview_url) else {
-            self.of.preview.note = "Não achei index.html na pasta da conversa. Configure o endereço da prévia no projeto (ex.: http://localhost:3000).".into();
+            self.of.preview.note = crate::previa::MISSING_TARGET.into();
             return;
         };
         let Some(edge) = crate::previa::edge() else {
@@ -393,6 +403,19 @@ impl Desktop {
             let result = crate::previa::capture(&edge, &url, &out);
             let _ = tx.send(Msg::Preview(id, result));
             wake.request_repaint();
+        });
+    }
+
+    pub(super) fn open_interactive_preview(&self, ctx: &egui::Context, index: usize) {
+        let thread = &self.threads[index];
+        let url = self.project_config(&thread.project).preview_url;
+        let (id, cwd) = (thread.id.clone(), thread.cwd.clone());
+        let (tx, wake) = (self.of.tx.clone(), ctx.clone());
+        thread::spawn(move || {
+            if let Err(error) = crate::previa::open_interactive(Path::new(&cwd), &url) {
+                let _ = tx.send(Msg::InteractivePreviewError(id, error));
+                wake.request_repaint();
+            }
         });
     }
 

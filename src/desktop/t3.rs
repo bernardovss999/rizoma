@@ -771,6 +771,13 @@ impl Desktop {
                             self.open_preview(ui.ctx(), index);
                         }
                         if !matches!(thread.target, Target::Bot { .. })
+                            && pill_button(ui, Icon::External, "Abrir interativa", false)
+                                .on_hover_text("Abrir o site em três janelas do Edge: celular, tablet e desktop")
+                                .clicked()
+                        {
+                            self.open_interactive_preview(ui.ctx(), index);
+                        }
+                        if !matches!(thread.target, Target::Bot { .. })
                             && pill_button(ui, Icon::Memory, "Guardar", self.ag.overlay == Some(super::agentico::Overlay::Captura))
                                 .on_hover_text("Resumir o resultado desta conversa e guardar no AI Memory do projeto, com sua revisão")
                                 .clicked()
