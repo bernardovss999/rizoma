@@ -1190,7 +1190,7 @@ impl Desktop {
                 let mut escolhida = None;
                 if let Some(lista) = &self.ag.janelas {
                     if lista.is_empty() {
-                        ui.label(RichText::new("Nenhuma janela com título aberta.").size(13.0).color(MUTED));
+                        ui.label(RichText::new("Nenhuma janela com título aberta.").size(13.0).color(c_muted()));
                     }
                     for janela in lista.iter().take(12) {
                         if result_row(ui, Icon::Eye, &janela.titulo, &janela.processo).clicked() {
