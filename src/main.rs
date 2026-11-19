@@ -20,6 +20,7 @@ mod local;
 mod mcp;
 mod motion;
 mod openbot;
+mod orquestracao;
 mod pick;
 mod previa;
 mod padroes;
