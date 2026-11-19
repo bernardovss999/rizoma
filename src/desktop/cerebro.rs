@@ -7,7 +7,12 @@ use super::icones::Icon;
 use super::*;
 use crate::busca::{Found, Index, Origin};
 use crate::threads::{Message, Role};
-use std::{collections::HashSet, sync::Arc};
+use super::segundo_plano::Bg;
+use std::{collections::{HashMap, HashSet}, sync::Arc};
+
+/// Depois de quanto tempo lendo uma nota o aviso diz que o disco está lento, e quando se desiste.
+const SLOW_AFTER: f64 = 4.0;
+const GIVE_UP_AFTER: f64 = 30.0;
 
 /// O texto anexado de uma nota sugerida: o mesmo teto dos outros anexos.
 const NOTE_CHARS: usize = 7_500;
@@ -46,6 +51,12 @@ pub(super) struct Cerebro {
     pub capture: Capture,
     /// Threads cuja sugestão de guardar foi recusada ("Agora não"), pelo número de mensagens na hora.
     dismissed: HashSet<(String, usize)>,
+    /// O trabalho em segundo plano de toda a janela (leitura de arquivo, git, diálogos): ver `segundo_plano.rs`.
+    pub bg: Bg,
+    /// Notas em leitura (fonte -> instante do clique), para não ler duas vezes e avisar quando o disco demora.
+    reading: HashMap<String, (f64, bool)>,
+    /// A última busca por relevância da Memória: consulta, índice usado e resultado (não refaz a cada quadro).
+    rel_cache: Option<(String, usize, Vec<Found>)>,
 }
 
 impl Default for Cerebro {
@@ -65,6 +76,9 @@ impl Default for Cerebro {
             added: HashSet::new(),
             capture: Capture::default(),
             dismissed: HashSet::new(),
+            bg: Bg::default(),
+            reading: HashMap::new(),
+            rel_cache: None,
         }
     }
 }
@@ -109,6 +123,8 @@ pub(super) fn capture_due(thread: &Thread, dismissed: &HashSet<(String, usize)>)
 
 impl Desktop {
     pub(super) fn poll_cerebro(&mut self, ctx: &egui::Context, now: f64) {
+        self.poll_segundo_plano();
+        self.watch_reading(ctx, now);
         while let Ok(msg) = self.cb.rx.try_recv() {
             match msg {
                 Msg::Index(index, secs) => {
@@ -178,10 +194,70 @@ impl Desktop {
         }
     }
 
-    fn note_context(found: &Found) -> Option<Context> {
+    /// Lê o arquivo da nota. Pode demorar (nota do Google Drive fora do cache): nunca chamar na thread da janela.
+    pub(super) fn read_note(found: &Found) -> Option<Context> {
         let raw = std::fs::read(&found.path).ok()?;
         let text: String = String::from_utf8_lossy(&raw).chars().take(NOTE_CHARS).collect();
         Some(Context { title: found.title.clone(), source: source_of(found), text })
+    }
+
+    /// Anexa a nota ao próximo pedido lendo o arquivo em segundo plano. A janela segue livre; se o disco demora,
+    /// um aviso diz isso e, passado o limite, a leitura é abandonada (`poll_cerebro`).
+    fn attach_note(&mut self, ctx: &egui::Context, found: Found, ok_notice: &'static str) {
+        self.attach_note_with(ctx, found, ok_notice, |found| Self::read_note(found));
+    }
+
+    /// Como `attach_note`, com a leitura trocável (os testes simulam um disco lento).
+    pub(super) fn attach_note_with(&mut self, ctx: &egui::Context, found: Found, ok_notice: &'static str, read: impl FnOnce(&Found) -> Option<Context> + Send + 'static) {
+        let key = source_of(&found);
+        if self.cb.reading.contains_key(&key) {
+            self.notice("Essa nota ainda está sendo lida.", false);
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        self.cb.reading.insert(key.clone(), (now, false));
+        self.notice("Lendo a nota…", false);
+        self.background(ctx, move || read(&found), move |d, context| {
+            // Sem a chave, a leitura já foi dada como perdida por demora: o resultado atrasado é descartado.
+            if d.cb.reading.remove(&key).is_none() {
+                return;
+            }
+            match context {
+                Some(context) => {
+                    d.cb.added.insert(context.source.clone());
+                    d.push_context(context);
+                    d.notice(if ok_notice.is_empty() { "Nota anexada ao pedido." } else { ok_notice }, false);
+                }
+                None => d.notice("Não consegui ler essa nota.", true),
+            }
+        });
+    }
+
+    /// Avisa quando a leitura de uma nota demora e a abandona depois do limite.
+    fn watch_reading(&mut self, ctx: &egui::Context, now: f64) {
+        if self.cb.reading.is_empty() {
+            return;
+        }
+        let mut lost = Vec::new();
+        let mut slow = false;
+        for (key, (since, warned)) in self.cb.reading.iter_mut() {
+            let waited = now - *since;
+            if waited > GIVE_UP_AFTER {
+                lost.push(key.clone());
+            } else if waited > SLOW_AFTER && !*warned {
+                *warned = true;
+                slow = true;
+            }
+        }
+        for key in &lost {
+            self.cb.reading.remove(key);
+        }
+        if !lost.is_empty() {
+            self.notice("O disco não respondeu a tempo (Google Drive fora do cache?). Tente de novo depois.", true);
+        } else if slow {
+            self.notice("A nota está demorando para abrir: o disco ou o Google Drive está lento. A janela segue livre.", false);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
     }
 
     /// Notas relacionadas ao que está no compositor: aparecem 0,7 s depois de parar de digitar; clique anexa.
@@ -214,13 +290,7 @@ impl Desktop {
                 let tag = if found.origin == Origin::Memory { "AI Memory" } else { "Obsidian" };
                 let label = format!("+ {}", found.title.chars().take(48).collect::<String>());
                 if ui.add(egui::Button::new(RichText::new(label).size(12.5)).corner_radius(10)).on_hover_text(format!("{tag} · {}\nClique para anexar ao pedido.", found.rel)).clicked() {
-                    match Self::note_context(&found) {
-                        Some(context) => {
-                            self.cb.added.insert(context.source.clone());
-                            self.push_context(context);
-                        }
-                        None => self.notice("Não consegui ler essa nota.", true),
-                    }
+                    self.attach_note(ui.ctx(), found.clone(), "");
                 }
             }
         });
@@ -236,7 +306,12 @@ impl Desktop {
             ui.label(RichText::new("Montando o índice de relevância…").size(12.5).color(MUTED));
             return;
         };
-        let found = index.search(&query, 12);
+        // A busca por BM25 roda uma vez por consulta e índice, não a cada quadro.
+        let stamp = Arc::as_ptr(&index) as usize;
+        if !self.cb.rel_cache.as_ref().is_some_and(|(q, at, _)| *q == query && *at == stamp) {
+            self.cb.rel_cache = Some((query.clone(), stamp, index.search(&query, 12)));
+        }
+        let found = self.cb.rel_cache.as_ref().map(|(_, _, list)| list.clone()).unwrap_or_default();
         card(ui, |ui| {
             ui.label(bold(format!("Por relevância · {} notas no índice", index.len()), 16.0, INK));
             ui.label(RichText::new("Ranqueadas pelas palavras da busca (BM25), sem exigir todas, acentos ignorados. Não é busca por significado: este computador não tem modelo de embeddings local.").size(12.0).color(MUTED));
@@ -253,19 +328,13 @@ impl Desktop {
                                 self.read(ui.ctx(), Source::Vault, hit);
                             }
                             Origin::Memory => {
-                                if let Some(context) = Self::note_context(&f) {
-                                    self.push_context(context);
-                                    self.notice("Memória levada para o Início como contexto.", false);
-                                }
+                                self.attach_note(ui.ctx(), f.clone(), "Memória levada para o Início como contexto.");
                             }
                         }
                     }
                     ui.label(RichText::new(format!("{} · {} termos", f.rel, f.matched)).size(11.5).color(MUTED));
-                    if ui.small_button("Levar para o Início").clicked()
-                        && let Some(context) = Self::note_context(&f)
-                    {
-                        self.push_context(context);
-                        self.notice("Levado para o Início como contexto do próximo pedido.", false);
+                    if ui.small_button("Levar para o Início").clicked() {
+                        self.attach_note(ui.ctx(), f.clone(), "Levado para o Início como contexto do próximo pedido.");
                     }
                 });
             }

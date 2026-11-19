@@ -716,16 +716,20 @@ impl Desktop {
                                 let request = self.composer.trim().to_owned();
                                 let text = if request.is_empty() { format!("Terminal com {label}") } else { format!("Terminal com {label}, já com o pedido") };
                                 if ui.button(text).clicked() {
-                                    let dir = std::path::Path::new(&thread.cwd);
-                                    let result = if request.is_empty() {
-                                        harness::open_cli(&exe, dir)
-                                    } else {
-                                        harness::launch_cli(&exe, style, &crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project), dir)
-                                    };
-                                    match result {
-                                        Ok(()) => self.notice(format!("{label} abriu num terminal novo."), false),
-                                        Err(error) => self.notice(error.to_string(), true),
-                                    }
+                                    let dir = std::path::PathBuf::from(&thread.cwd);
+                                    let prompt = (!request.is_empty()).then(|| crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project));
+                                    // Abrir processo com a pasta no Drive pode demorar: fora da thread da janela.
+                                    let ok = format!("{label} abriu num terminal novo.");
+                                    self.background(ui.ctx(), move || {
+                                        match &prompt {
+                                            None => harness::open_cli(&exe, &dir),
+                                            Some(prompt) => harness::launch_cli(&exe, style, prompt, &dir),
+                                        }
+                                        .map_err(|e| e.to_string())
+                                    }, move |d, result| match result {
+                                        Ok(()) => d.notice(ok, false),
+                                        Err(error) => d.notice(error, true),
+                                    });
                                     ui.close();
                                 }
                             }
@@ -738,10 +742,11 @@ impl Desktop {
                                     .clicked()
                             {
                                 let env = self.account_env(&thread);
-                                match harness::resume_cli(&exe, std::path::Path::new(&thread.cwd), session, &env) {
-                                    Ok(()) => self.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
-                                    Err(error) => self.notice(error.to_string(), true),
-                                }
+                                let (dir, session) = (std::path::PathBuf::from(&thread.cwd), session.clone());
+                                self.background(ui.ctx(), move || harness::resume_cli(&exe, &dir, &session, &env).map_err(|e| e.to_string()), |d, result| match result {
+                                    Ok(()) => d.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
+                                    Err(error) => d.notice(error, true),
+                                });
                                 ui.close();
                             }
                             if ui.button("Explorador de arquivos").clicked() {
@@ -1639,10 +1644,8 @@ impl Desktop {
                                     }
                                 }
                             }
-                            if ui.button("Escolher pasta do computador").clicked()
-                                && let Some(path) = crate::pick::pick_folder()
-                            {
-                                self.cwd = path;
+                            if ui.button("Escolher pasta do computador").clicked() {
+                                self.pick_in_background(ui.ctx(), super::segundo_plano::Dialog::Folder, |d, path| d.cwd = path);
                                 ui.close();
                             }
                         });
@@ -1666,10 +1669,8 @@ impl Desktop {
                                         ui.close();
                                     }
                                 }
-                                if ui.button("Escolher no computador").clicked()
-                                    && let Some(path) = crate::pick::pick_folder()
-                                {
-                                    self.cwd = path;
+                                if ui.button("Escolher no computador").clicked() {
+                                    self.pick_in_background(ui.ctx(), super::segundo_plano::Dialog::Folder, |d, path| d.cwd = path);
                                     ui.close();
                                 }
                             });

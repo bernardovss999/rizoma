@@ -15,6 +15,9 @@ const CHECK_EVERY: f64 = 120.0;
 
 pub(super) enum Msg {
     Preview(String, std::result::Result<Vec<(String, PathBuf)>, String>),
+    PreviewUrl(String, String),
+    /// Resultado da checagem de pasta: caminho e se existe.
+    Dir(String, bool),
     Checks(String, std::result::Result<(String, Vec<Check>), String>),
     FixLog(String, Vec<Check>, String),
     Issues(std::result::Result<Vec<Issue>, String>),
@@ -53,6 +56,12 @@ pub(super) struct Oficina {
     guide: Vec<Stop>,
     guide_busy: bool,
     note: String,
+    /// Pastas já conferidas (no Drive, `is_dir` pode levar segundos: só em segundo plano). Ver `dir_exists`.
+    dir_ok: HashMap<String, bool>,
+    dir_want: Option<String>,
+    dir_probing: bool,
+    /// Para pedir um quadro quando `dir_exists` deixa uma conferência pendente.
+    wake: Option<egui::Context>,
 }
 
 impl Default for Oficina {
@@ -71,6 +80,10 @@ impl Default for Oficina {
             guide: Vec::new(),
             guide_busy: false,
             note: String::new(),
+            dir_ok: HashMap::new(),
+            dir_want: None,
+            dir_probing: false,
+            wake: None,
         }
     }
 }
@@ -114,6 +127,19 @@ impl Desktop {
         self.local.as_ref().map(|l| l.data_path("projetos-config.json"))
     }
 
+    /// Se a pasta existe, sem tocar o disco na thread da janela: `None` enquanto a conferência (em segundo plano) não
+    /// voltou. O resultado fica guardado; `poll_oficina` dispara a conferência pedida aqui.
+    pub(super) fn dir_exists(&mut self, path: &str) -> Option<bool> {
+        if let Some(known) = self.of.dir_ok.get(path) {
+            return Some(*known);
+        }
+        self.of.dir_want = Some(path.to_owned());
+        if let Some(ctx) = &self.of.wake {
+            ctx.request_repaint();
+        }
+        None
+    }
+
     pub(super) fn project_config(&self, id: &str) -> Config {
         self.of.configs.as_ref().and_then(|c| c.get(id)).cloned().unwrap_or_default()
     }
@@ -124,7 +150,7 @@ impl Desktop {
             return;
         }
         let cfg = self.project_config(&self.project);
-        if !cfg.cwd.is_empty() && Path::new(&cfg.cwd).is_dir() {
+        if !cfg.cwd.is_empty() && self.dir_exists(&cfg.cwd) == Some(true) {
             self.cwd = cfg.cwd.clone();
         }
         if !cfg.target.is_empty() && self.harnesses.iter().any(|h| h.label == cfg.target) {
@@ -148,12 +174,38 @@ impl Desktop {
     }
 
     pub(super) fn poll_oficina(&mut self, ctx: &egui::Context, now: f64) {
+        self.of.wake.get_or_insert_with(|| ctx.clone());
         if self.of.configs.is_none() {
             self.of.configs = Some(self.configs_path().map(|p| crate::projetos::load(&p)).unwrap_or_default());
             self.apply_project_defaults();
         }
+        if !self.of.dir_probing
+            && let Some(path) = self.of.dir_want.take()
+            && !self.of.dir_ok.contains_key(&path)
+        {
+            self.of.dir_probing = true;
+            let (tx, wake) = (self.of.tx.clone(), ctx.clone());
+            thread::spawn(move || {
+                let found = Path::new(&path).is_dir();
+                let _ = tx.send(Msg::Dir(path, found));
+                wake.request_repaint();
+            });
+        }
         while let Ok(msg) = self.of.rx.try_recv() {
             match msg {
+                Msg::Dir(path, found) => {
+                    self.of.dir_probing = false;
+                    self.of.dir_ok.insert(path.clone(), found);
+                    // A pasta do projeto só vira a pasta da conversa nova se ainda for a do projeto escolhido.
+                    if found && self.current.is_none() && self.project_config(&self.project).cwd == path {
+                        self.cwd = path;
+                    }
+                }
+                Msg::PreviewUrl(thread, url) => {
+                    if self.of.preview.thread == thread {
+                        self.of.preview.url = url;
+                    }
+                }
                 Msg::Preview(thread, result) => {
                     if self.of.preview.thread != thread {
                         continue;
@@ -342,6 +394,8 @@ impl Desktop {
                 let path = self.configs_path();
                 let configs = self.of.configs.get_or_insert_with(Configs::new);
                 configs.insert(id.clone(), cfg.clone());
+                // A pasta pode ter sido criada ou trocada: confere de novo.
+                self.of.dir_ok.remove(&cfg.cwd);
                 match path.map(|p| crate::projetos::save(&p, configs)) {
                     Some(Ok(())) | None => {
                         self.notice(format!("Configuração de “{title}” salva."), false);
@@ -351,7 +405,7 @@ impl Desktop {
                     Some(Err(error)) => self.of.note = error,
                 }
             }
-            if !cfg.cwd.is_empty() && !Path::new(&cfg.cwd).is_dir() {
+            if !cfg.cwd.is_empty() && self.dir_exists(&cfg.cwd) == Some(false) {
                 ui.label(RichText::new("Essa pasta não existe.").size(12.0).color(CORAL));
             }
         });
@@ -376,21 +430,25 @@ impl Desktop {
             self.of.preview = Preview { thread: thread.id.clone(), ..Default::default() };
         }
         self.open_overlay(ctx, Overlay::Previa);
-        let Some(url) = crate::previa::target(Path::new(&thread.cwd), &cfg.preview_url) else {
-            self.of.preview.note = "Não achei index.html na pasta da conversa. Configure o endereço da prévia no projeto (ex.: http://localhost:3000).".into();
-            return;
-        };
-        let Some(edge) = crate::previa::edge() else {
-            self.of.preview.note = "O Microsoft Edge não está instalado; a prévia usa o Edge sem janela.".into();
-            return;
-        };
-        let Some(out) = self.local.as_ref().map(|l| l.data_path("previas").join(&thread.id)) else { return };
-        self.of.preview.url = url.clone();
+        let out = self.local.as_ref().map(|l| l.data_path("previas").join(&thread.id));
         self.of.preview.busy = true;
         self.of.preview.note.clear();
-        let (tx, wake, id) = (self.of.tx.clone(), ctx.clone(), thread.id.clone());
+        // Achar o index.html na pasta da conversa (Drive) e abrir o Edge ficam fora da thread da janela.
+        let (tx, wake, id, cwd, preview_url) = (self.of.tx.clone(), ctx.clone(), thread.id.clone(), thread.cwd.clone(), cfg.preview_url.clone());
         thread::spawn(move || {
-            let result = crate::previa::capture(&edge, &url, &out);
+            let result = match crate::previa::target(Path::new(&cwd), &preview_url) {
+                None => Err("Não achei index.html na pasta da conversa. Configure o endereço da prévia no projeto (ex.: http://localhost:3000).".to_owned()),
+                Some(url) => match crate::previa::edge() {
+                    None => Err("O Microsoft Edge não está instalado; a prévia usa o Edge sem janela.".to_owned()),
+                    Some(edge) => {
+                        let _ = tx.send(Msg::PreviewUrl(id.clone(), url.clone()));
+                        match &out {
+                            Some(out) => crate::previa::capture(&edge, &url, out),
+                            None => Err("Rizoma indisponível.".to_owned()),
+                        }
+                    }
+                },
+            };
             let _ = tx.send(Msg::Preview(id, result));
             wake.request_repaint();
         });
