@@ -1622,32 +1622,39 @@ impl Desktop {
         if super::t3::ghost_button(ui, Icon::Refresh, label).on_hover_text("Volta os arquivos da pasta ao ponto de antes deste turno. Arquivos novos do agente saem; o índice do git não muda.").clicked() {
             if confirming {
                 self.ag.revert_confirm = None;
-                self.revert_turn(index, at);
+                self.revert_turn(&ui.ctx().clone(), index, at);
             } else {
                 self.ag.revert_confirm = Some(key);
             }
         }
     }
 
-    fn revert_turn(&mut self, index: usize, at: usize) {
-        let (cwd, point) = {
+    fn revert_turn(&mut self, ctx: &egui::Context, index: usize, at: usize) {
+        let (id, cwd, point) = {
             let t = &self.threads[index];
-            (t.cwd.clone(), t.messages[at].checkpoint.clone())
+            (t.id.clone(), t.cwd.clone(), t.messages[at].checkpoint.clone())
         };
-        match crate::t3::checkpoint::restore(std::path::Path::new(&cwd), &point) {
-            Ok(removed) => {
-                let thread = &mut self.threads[index];
-                thread.messages[at].reverted = true;
-                let extra = if removed > 0 { format!(" {removed} arquivo(s) novo(s) do agente saíram.") } else { String::new() };
-                thread.messages.push(Message { role: Role::Note, text: format!("Turno desfeito: a pasta voltou ao ponto de antes dele.{extra}"), ok: Some(true), at: crate::local::now_stamp(), ..Default::default() });
-                thread.notice_next = "Observação: desfiz as alterações de arquivo do seu turno anterior; a pasta voltou ao estado de antes dele. Confira os arquivos antes de continuar.".into();
-                thread.adds = 0;
-                thread.dels = 0;
-                self.save_threads();
-                self.notice("Turno desfeito.", false);
+        self.notice("Desfazendo o turno…", false);
+        // O git e os arquivos da pasta (Drive) ficam fora da thread da janela.
+        self.background(ctx, move || crate::t3::checkpoint::restore(std::path::Path::new(&cwd), &point), move |d, result| {
+            let Some(index) = d.thread_index(&id) else { return };
+            match result {
+                Ok(removed) => {
+                    let thread = &mut d.threads[index];
+                    if let Some(message) = thread.messages.get_mut(at) {
+                        message.reverted = true;
+                    }
+                    let extra = if removed > 0 { format!(" {removed} arquivo(s) novo(s) do agente saíram.") } else { String::new() };
+                    thread.messages.push(Message { role: Role::Note, text: format!("Turno desfeito: a pasta voltou ao ponto de antes dele.{extra}"), ok: Some(true), at: crate::local::now_stamp(), ..Default::default() });
+                    thread.notice_next = "Observação: desfiz as alterações de arquivo do seu turno anterior; a pasta voltou ao estado de antes dele. Confira os arquivos antes de continuar.".into();
+                    thread.adds = 0;
+                    thread.dels = 0;
+                    d.save_threads();
+                    d.notice("Turno desfeito.", false);
+                }
+                Err(error) => d.notice(format!("Não desfiz: {error}"), true),
             }
-            Err(error) => self.notice(format!("Não desfiz: {error}"), true),
-        }
+        });
     }
 
     /// Anel do contexto em uso, no compositor (o medidor do t3code). Clique abre o Uso.
