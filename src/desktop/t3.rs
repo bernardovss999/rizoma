@@ -584,7 +584,7 @@ impl Desktop {
                     "sidebar.toggle" => action = Some(Action::ToggleSidebar),
                     "thread.previous" => thread_step = Some(false),
                     "thread.next" => thread_step = Some(true),
-                    "thread.rename" | "thread.menu" => thread_key = Some(*command),
+                    "thread.rename" | "thread.menu" | "composer.dictate" => thread_key = Some(*command),
                     _ => {}
                 }
                 break;
@@ -1616,6 +1616,7 @@ impl Desktop {
                     self.context_chips(ui);
                     ui.add_space(4.0);
                 }
+                self.ditado_indicador(ui);
                 if let Some(index) = current {
                     self.pergunta_painel(ui, index);
                 }
