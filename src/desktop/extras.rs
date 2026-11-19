@@ -11,10 +11,14 @@ use super::icones::Icon;
 use super::*;
 use crate::ledger::{self, Prices, Row};
 use crate::threads::{self, Message, Role};
+use crate::t3::limits::{self, Window};
 use crate::{gitops, textgen};
 use eframe::egui::{Id, Popup, RectAlign};
 
 /// Os períodos da matriz, como no t3code (24 h, 7, 30 e 90 dias).
+/// Largura útil dos cartões de totais do Uso.
+const STAT_CARD_WIDTH: f32 = 168.0;
+
 pub(super) const PERIODS: [(i64, &str); 4] = [(1, "24 h"), (7, "7 dias"), (30, "30 dias"), (90, "90 dias")];
 
 pub(super) enum Job {
@@ -662,20 +666,26 @@ impl Desktop {
         let (cost, unpriced) = ledger::matrix_cost(&m, prices);
         let saved: f64 = m.by_model.iter().filter_map(|(k, t)| prices.cache_savings(k, t)).sum();
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            for (label, value) in [
-                ("Custo equivalente", money(cost)),
-                ("Tokens", fontes::human_tokens(m.total.total())),
-                ("Pedidos", m.total.requests.to_string()),
-                ("Entrada no cache", format!("{:.1}%", m.total.cache_hit() * 100.0)),
-                ("Economia do cache", money(saved)),
-            ] {
-                card(ui, |ui| {
-                    ui.label(RichText::new(label).size(12.0).color(MUTED));
-                    ui.label(bold(value, 18.0, INK));
-                });
-            }
-        });
+        // Cartões de largura fixa em linhas de N: o `horizontal_wrapped` não quebra contêineres, então a conta é feita aqui.
+        let stats = [
+            ("Custo equivalente", money(cost)),
+            ("Tokens", fontes::human_tokens(m.total.total())),
+            ("Pedidos", m.total.requests.to_string()),
+            ("Entrada no cache", format!("{:.1}%", m.total.cache_hit() * 100.0)),
+            ("Economia do cache", money(saved)),
+        ];
+        let gap = ui.spacing().item_spacing.x;
+        let per_row = (((ui.available_width() + gap) / (STAT_CARD_WIDTH + 28.0 + gap)).floor() as usize).clamp(1, stats.len());
+        for line in stats.chunks(per_row) {
+            ui.horizontal(|ui| {
+                for (label, value) in line {
+                    fixed_card(ui, STAT_CARD_WIDTH + 28.0, |ui| {
+                        ui.label(RichText::new(*label).size(12.0).color(MUTED));
+                        ui.label(bold(value.clone(), 18.0, INK));
+                    });
+                }
+            });
+        }
         if !unpriced.is_empty() {
             ui.label(RichText::new(format!("Sem preço conhecido: {}", unpriced.join(", "))).size(12.0).color(MUTED));
         }
@@ -795,6 +805,56 @@ impl Desktop {
     }
 }
 
+/// Texto de uma linha só, com reticências quando não cabe em `room`.
+fn one_line(painter: &egui::Painter, text: &str, font: FontId, color: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
+    job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    painter.layout_job(job)
+}
+
+/// Linha de limite no padrão do Claude: rótulo e "81% usado" no alto, barra que enche com o uso e, embaixo,
+/// "Redefine em …" (com o ritmo). Empilhada para o rótulo nunca ficar por cima da barra, em qualquer largura.
+pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
+    let width = ui.available_width();
+    let (row, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::hover());
+    let used = limits::used_percent(w);
+    let painter = ui.painter();
+    let pct_galley = painter.layout_no_wrap(limits::used_label(w), font(13.5, "dm-bold"), INK);
+    let label_room = (width - pct_galley.size().x - 12.0).max(20.0);
+    let label_galley = one_line(painter, &w.label, font(14.0, "dm-bold"), INK, label_room);
+    painter.galley(pos2(row.left(), row.top() + 2.0), label_galley, INK);
+    painter.galley(pos2(row.right() - pct_galley.size().x, row.top() + 2.0), pct_galley, INK);
+    let bar = Rect::from_min_size(pos2(row.left(), row.top() + 25.0), vec2(width, 8.0));
+    let shown = ui.ctx().animate_value_with_time(ui.id().with(("limite", w.id.as_str())), used as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
+    let fill = match limits::used_tone(w) {
+        2 => CORAL,
+        1 => AMBER,
+        _ => tone,
+    };
+    let painter = ui.painter();
+    painter.rect_filled(bar, 4, LINE.gamma_multiply(0.55));
+    painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, bar.height())), 4, fill);
+    if let Some(mark) = limits::pace_mark(w, now) {
+        let x = bar.left() + bar.width() * mark as f32 / 100.0;
+        painter.line_segment([pos2(x, bar.top() - 3.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.5_f32, INK.gamma_multiply(0.55)));
+    }
+    let pace = limits::pace(w, now).map(|p| limits::pace_label(p).to_owned());
+    let foot = match (limits::resets_in(w, now), pace) {
+        (Some(r), Some(p)) => format!("{r} · {p}"),
+        (Some(r), None) => r,
+        (None, Some(p)) => p,
+        (None, None) => String::new(),
+    };
+    if !foot.is_empty() {
+        let galley = one_line(painter, &foot, FontId::proportional(12.0), MUTED, width);
+        painter.galley(pos2(row.left(), row.top() + 36.0), galley, MUTED);
+    }
+    response.on_hover_text(format!(
+        "{}: {used}% usado ({:.1}%). A barra enche conforme o uso; o traço marca quanto da janela já passou.",
+        w.label, w.used
+    ));
+}
+
 #[cfg(test)]
 impl Desktop {
     /// Os testes de clique põem um histórico conhecido, sem ler as transcrições da máquina.
@@ -834,6 +894,60 @@ mod tests {
         ja.titled = true;
         assert!(!accept_title(&ja, "Outro"), "já tinha título por IA");
         assert!(!accept_title(&auto, "  "));
+    }
+
+    // Layout: os cartões de totais da página Uso ocupavam a linha inteira (o primeiro gigante, o vizinho cortado).
+    #[test]
+    fn cartoes_de_totais_do_uso_ficam_lado_a_lado_e_dentro_da_janela() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        for (w, h) in [(1280.0_f32, 850.0_f32), (860.0, 620.0)] {
+            let mut harness = Harness::builder().with_size(vec2(w, h)).build_eframe(|cc| {
+                let mut app = Desktop::new(cc, Err("teste".into()), None);
+                app.motion_on = false;
+                app
+            });
+            let today = ledger::local_day(threads::now_ms() as i64, ledger::local_offset_secs());
+            let tokens = ledger::Tokens { uncached: 1_000, cache_read: 90_000, output: 2_000, requests: 3, ..Default::default() };
+            let rows = vec![Row { day: today, host: "PC".into(), account: "Padrão".into(), provider: "claude".into(), model: "claude-sonnet-5-5".into(), surface: "cli".into(), tokens }];
+            let prices = Prices::from_litellm(r#"{"claude-sonnet-5-5":{"input_cost_per_token":0.000003,"output_cost_per_token":0.000015}}"#);
+            harness.state_mut().test_history(rows, prices);
+            harness.state_mut().page = Page::Apps;
+            harness.run_steps(8);
+            let labels = ["Custo equivalente", "Tokens", "Pedidos", "Entrada no cache", "Economia do cache"];
+            let rects: Vec<egui::Rect> = labels
+                .iter()
+                .map(|l| harness.query_all_by_label(l).map(|n| n.rect()).min_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("sem {l}")))
+                .collect();
+            for (l, r) in labels.iter().zip(&rects) {
+                assert!(r.max.x <= w, "{l} passa da janela de {w}: {r:?} todos: {rects:?}");
+                assert!(r.width() < 200.0, "{l} ficou largo demais: {r:?}");
+            }
+            assert!(rects[1].min.x > rects[0].max.x, "o cartão vizinho tem de ficar ao lado do primeiro: {rects:?}");
+        }
+    }
+
+    // Layout: o rótulo "Semana · Fable" ficava por cima da barra; agora o rótulo encolhe com reticências e a barra tem linha própria.
+    #[test]
+    fn linha_de_limite_nao_deixa_o_rotulo_passar_do_espaco() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut heights = Vec::new();
+        let mut label_w = 0.0;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                label_w = one_line(ui.painter(), "Semana · Fable com um nome bem comprido", FontId::proportional(14.0), INK, 90.0).size().x;
+                for width in [160.0, 220.0, 400.0] {
+                    ui.allocate_ui(vec2(width, 200.0), |ui| {
+                        let top = ui.cursor().top();
+                        let w = Window { id: "seven_day_fable".into(), label: "Semana · Fable".into(), used: 81.0, resets_at: Some(10_000), minutes: Some(10_080) };
+                        limit_row(ui, &w, 0, TEAL);
+                        heights.push(ui.cursor().top() - top);
+                    });
+                }
+            });
+        });
+        assert!(label_w <= 90.5, "rótulo passou do espaço: {label_w}");
+        assert!(heights.iter().all(|h| (*h - heights[0]).abs() < 0.5 && *h >= 50.0), "a linha tem altura fixa com barra própria: {heights:?}");
     }
 
     #[test]
