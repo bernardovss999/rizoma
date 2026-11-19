@@ -8,3 +8,4 @@ mod teste_de_git_deixa_pasta_no_temp;
 mod resposta_longa_passa_do_limite_de_palavras;
 mod grok_streaming_json;
 mod interface_em_panico_com_texto_estranho;
+mod grok_saida_real;
