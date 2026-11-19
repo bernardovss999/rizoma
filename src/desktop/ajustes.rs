@@ -45,6 +45,74 @@ impl Desktop {
                 });
             });
 
+            section_title(ui, "Notificações", "Aviso do Windows. Com “só em segundo plano”, a janela em primeiro plano não avisa.");
+            card(ui, |ui| {
+                ui.checkbox(&mut p.notify.terminou, "Quando um turno terminar");
+                ui.checkbox(&mut p.notify.aprovacao, "Quando uma conversa pedir aprovação");
+                ui.checkbox(&mut p.notify.falhou, "Quando um turno falhar");
+                ui.checkbox(&mut p.notify.so_em_segundo_plano, "Só com o app em segundo plano");
+            });
+
+            section_title(ui, "Provedores", "Cada CLI: se está instalado, a versão, a conta lida e o executável. Troque o caminho se o Rizoma achou o errado.");
+            self.read_provider_versions(ui.ctx());
+            let versions = self.provedores_versao.clone().unwrap_or_default();
+            for cli in harness::CLIS {
+                let found = self.harnesses.iter().find(|h| h.label == cli).and_then(|h| match &h.delivery {
+                    harness::Delivery::Cli { exe, .. } => Some(exe.display().to_string()),
+                    _ => None,
+                });
+                let account = self.provider_account(cli);
+                card(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(bold(cli, 15.0, c_ink()));
+                        tag(ui, if found.is_some() { "instalado" } else { "não encontrado" }, if found.is_some() { MINT.gamma_multiply(0.55) } else { CORAL.gamma_multiply(0.28) }, DEEP);
+                        if found.is_some() {
+                            let version = match versions.get(cli) {
+                                Some(v) if !v.is_empty() => v.to_string(),
+                                Some(_) => "versão não informada".to_owned(),
+                                None => "lendo a versão…".to_owned(),
+                            };
+                            ui.label(RichText::new(version).size(12.5).color(c_muted()));
+                        }
+                    });
+                    ui.label(RichText::new(format!("Conta: {account}")).size(12.5).color(c_muted()));
+                    ui.label(RichText::new(found.clone().unwrap_or_else(|| "Sem executável. Informe o caminho abaixo.".into())).size(12.0).color(c_muted()));
+                    let id = egui::Id::new(("provedor-caminho", cli));
+                    let mut draft: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| p.exe_paths.get(cli).cloned().unwrap_or_default());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut draft).hint_text("caminho do executável").desired_width(380.0));
+                        if secondary(ui, "Usar este caminho").clicked() && !draft.trim().is_empty() {
+                            p.exe_paths.insert(cli.to_owned(), draft.trim().to_owned());
+                        }
+                        if p.exe_paths.contains_key(cli) && secondary(ui, "Voltar ao encontrado").clicked() {
+                            p.exe_paths.remove(cli);
+                            draft.clear();
+                        }
+                    });
+                    if let Some(path) = p.exe_paths.get(cli) {
+                        let note = if std::path::Path::new(path).is_file() { "Caminho escolhido por você." } else { "Esse arquivo não existe; o Rizoma ignora o caminho." };
+                        ui.label(RichText::new(note).size(12.0).color(if std::path::Path::new(path).is_file() { TEAL } else { CORAL }));
+                    }
+                    ui.data_mut(|d| d.insert_temp(id, draft));
+                });
+            }
+
+            section_title(ui, "Destino padrão", "Para onde vai a conversa nova. O Início continua deixando trocar a cada conversa.");
+            card(ui, |ui| {
+                let mut labels: Vec<String> = self.harnesses.iter().filter(|h| inicio::provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
+                labels.sort();
+                ui.horizontal_wrapped(|ui| {
+                    if chip(ui, "Primeiro instalado", p.default_target.is_empty()).clicked() {
+                        p.default_target.clear();
+                    }
+                    for label in &labels {
+                        if chip(ui, label, &p.default_target == label).clicked() {
+                            p.default_target = label.clone();
+                        }
+                    }
+                });
+            });
+
             section_title(ui, "Padrões das conversas novas", "Valem para toda conversa nova e mudam quando você escolhe outra coisa no Início.");
             card(ui, |ui| {
                 ui.label(bold("Modo", 14.0, c_ink()));
@@ -172,11 +240,16 @@ impl Desktop {
             });
 
             if p != before {
+                let paths_changed = p.exe_paths != before.exe_paths;
+                let p_paths = p.exe_paths.clone();
                 self.save_padroes(p);
                 if self.current.is_none() {
                     self.apply_padroes();
                 }
                 self.apply_custom_prices();
+                if paths_changed {
+                    self.reload_harnesses(ui.ctx(), p_paths);
+                }
                 ui.ctx().request_repaint();
             }
         });
@@ -203,9 +276,9 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
         crate::tema::definir_escuro(false);
-        let mut h = app_in_settings(1280.0, 900.0);
+        let mut h = app_in_settings(1280.0, 4000.0);
         for label in ["Claro", "Escuro", "Sistema", "Conversar", "Planejar", "Criar", "Só leitura", "Acesso total", "Médio"] {
-            assert!(h.query_by_label(label).is_some(), "falta “{label}”");
+            assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
         }
         h.get_by_label("Escuro").click();
         h.run_steps(4);
@@ -258,5 +331,59 @@ mod tests_uso {
         assert!(is_hidden(&p.hidden_models, "x", "z"));
         assert!(!is_hidden(&p.hidden_models, "x", "x"), "o modelo da conversa nunca some");
         assert!(!is_hidden(&p.hidden_models, "w", "z"));
+    }
+}
+
+#[cfg(test)]
+mod tests_provedores {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn caminho_escolhido_a_mao_troca_o_achado_e_cria_o_que_faltava() {
+        let dir = std::env::temp_dir().join(format!("rizoma-provedores-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("meu-gemini.exe");
+        std::fs::write(&exe, "x").unwrap();
+        let achado = harness::Harness { label: "Claude Code".into(), delivery: harness::Delivery::Cli { exe: "C:/antigo/claude.exe".into(), style: harness::Style::Claude } };
+        let mut list = vec![achado];
+        let mut overrides = BTreeMap::new();
+        overrides.insert("Gemini CLI".to_owned(), exe.display().to_string());
+        overrides.insert("Claude Code".to_owned(), exe.display().to_string());
+        overrides.insert("Grok CLI".to_owned(), dir.join("nao-existe.exe").display().to_string());
+        overrides.insert("Programa Qualquer".to_owned(), exe.display().to_string());
+        harness::apply_overrides(&mut list, &overrides);
+        let exe_of = |label: &str| list.iter().find(|h| h.label == label).and_then(|h| match &h.delivery {
+            harness::Delivery::Cli { exe, .. } => Some(exe.clone()),
+            _ => None,
+        });
+        assert_eq!(exe_of("Claude Code"), Some(exe.clone()), "o caminho escolhido vale sobre o achado");
+        assert_eq!(exe_of("Gemini CLI"), Some(exe.clone()), "CLI não achado passa a existir");
+        assert_eq!(exe_of("Grok CLI"), None, "arquivo que não existe é ignorado");
+        assert!(list.iter().all(|h| h.label != "Programa Qualquer"), "rótulo desconhecido é ignorado");
+        assert_eq!(harness::version_of(&dir.join("nao-existe.exe")), "");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn configuracoes_tem_notificacoes_provedores_e_destino_e_as_chaves_gravam() {
+        use egui_kittest::kittest::Queryable;
+        let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::tema::definir_escuro(false);
+        let mut h = egui_kittest::Harness::builder().with_size(vec2(1280.0, 4000.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app.page = Page::Settings;
+            app
+        });
+        h.run_steps(8);
+        for label in ["Notificações", "Provedores", "Destino padrão", "Claude Code", "Codex CLI", "Grok CLI", "OpenCode CLI", "Hermes Agent", "Cursor CLI", "Gemini CLI"] {
+            assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
+        }
+        assert!(h.state_mut().padroes().notify.terminou);
+        h.get_by_label("Quando um turno terminar").click();
+        h.run_steps(4);
+        assert!(!h.state_mut().padroes().notify.terminou, "a chave desliga o aviso de turno terminado");
+        assert!(h.state_mut().padroes().notify.falhou, "as outras chaves ficam como estavam");
     }
 }

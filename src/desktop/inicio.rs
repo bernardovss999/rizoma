@@ -479,6 +479,12 @@ impl Desktop {
                 let titulo = self.threads[index].title.clone();
                 let destino = self.threads[index].target.label().to_string();
                 self.registrar_atividade(succeeded, &titulo, &destino);
+                let falha_real = self.threads[index].messages.last().is_some_and(|m| m.run_errors > 0);
+                if succeeded {
+                    self.avisar(ctx, crate::avisos::Tipo::Terminou, &titulo);
+                } else if falha_real {
+                    self.avisar(ctx, crate::avisos::Tipo::Falhou, &titulo);
+                }
                 if self.current.as_deref() != Some(id.as_str()) {
                     self.notice(format!("“{}” terminou.", self.threads[index].title), false);
                 }
