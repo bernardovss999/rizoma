@@ -1097,17 +1097,14 @@ impl Desktop {
                                 None => (path.clone(), short_path(&cwd)),
                             };
                             if result_row(ui, Icon::File, &name, &folder).clicked() {
-                                self.attach_file(&cwd, &path);
+                                self.attach_file(&ctx, &cwd, &path);
                             }
                         }
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("{} arquivos em {}", files.len(), short_path(&cwd))).size(11.5).color(MUTED));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(LINK).underline()).sense(Sense::click())).clicked()
-                                    && let Some(path) = crate::pick::pick_file()
-                                {
-                                    let (title, text) = crate::pick::context_from_file(&path);
-                                    self.push_context(Context { title, source: path, text });
+                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(LINK).underline()).sense(Sense::click())).clicked() {
+                                    self.pick_file_as_context(&ctx);
                                 }
                             });
                         });
@@ -1157,11 +1154,12 @@ impl Desktop {
             _ => {
                 ui.label(RichText::new("A imagem vai junto com a próxima mensagem. No Codex ela entra como imagem do pedido; nos outros CLIs, o caminho vai no pedido para o agente abrir.").size(12.5).color(MUTED));
                 ui.add_space(4.0);
-                if mint_button(ui, Icon::Plus, "Escolher imagem").clicked()
-                    && let Some(path) = crate::pick::pick_image()
-                    && !self.ag.images.contains(&path)
-                {
-                    self.ag.images.push(path);
+                if mint_button(ui, Icon::Plus, "Escolher imagem").clicked() {
+                    self.pick_in_background(&ctx, super::segundo_plano::Dialog::Image, |d, path| {
+                        if !d.ag.images.contains(&path) {
+                            d.ag.images.push(path);
+                        }
+                    });
                 }
             }
         }
@@ -1172,10 +1170,9 @@ impl Desktop {
         }
     }
 
-    fn attach_file(&mut self, cwd: &str, rel: &str) {
+    fn attach_file(&mut self, ctx: &egui::Context, cwd: &str, rel: &str) {
         let full = std::path::Path::new(cwd).join(rel);
-        let (title, text) = crate::pick::context_from_file(&full.display().to_string());
-        self.push_context(Context { title, source: full.display().to_string(), text });
+        self.attach_file_in_background(ctx, full.display().to_string());
     }
 
     pub(super) fn push_context(&mut self, context: Context) {
@@ -1626,32 +1623,39 @@ impl Desktop {
         if super::t3::ghost_button(ui, Icon::Refresh, label).on_hover_text("Volta os arquivos da pasta ao ponto de antes deste turno. Arquivos novos do agente saem; o índice do git não muda.").clicked() {
             if confirming {
                 self.ag.revert_confirm = None;
-                self.revert_turn(index, at);
+                self.revert_turn(&ui.ctx().clone(), index, at);
             } else {
                 self.ag.revert_confirm = Some(key);
             }
         }
     }
 
-    fn revert_turn(&mut self, index: usize, at: usize) {
-        let (cwd, point) = {
+    fn revert_turn(&mut self, ctx: &egui::Context, index: usize, at: usize) {
+        let (id, cwd, point) = {
             let t = &self.threads[index];
-            (t.cwd.clone(), t.messages[at].checkpoint.clone())
+            (t.id.clone(), t.cwd.clone(), t.messages[at].checkpoint.clone())
         };
-        match crate::t3::checkpoint::restore(std::path::Path::new(&cwd), &point) {
-            Ok(removed) => {
-                let thread = &mut self.threads[index];
-                thread.messages[at].reverted = true;
-                let extra = if removed > 0 { format!(" {removed} arquivo(s) novo(s) do agente saíram.") } else { String::new() };
-                thread.messages.push(Message { role: Role::Note, text: format!("Turno desfeito: a pasta voltou ao ponto de antes dele.{extra}"), ok: Some(true), at: crate::local::now_stamp(), ..Default::default() });
-                thread.notice_next = "Observação: desfiz as alterações de arquivo do seu turno anterior; a pasta voltou ao estado de antes dele. Confira os arquivos antes de continuar.".into();
-                thread.adds = 0;
-                thread.dels = 0;
-                self.save_threads();
-                self.notice("Turno desfeito.", false);
+        self.notice("Desfazendo o turno…", false);
+        // O git e os arquivos da pasta (Drive) ficam fora da thread da janela.
+        self.background(ctx, move || crate::t3::checkpoint::restore(std::path::Path::new(&cwd), &point), move |d, result| {
+            let Some(index) = d.thread_index(&id) else { return };
+            match result {
+                Ok(removed) => {
+                    let thread = &mut d.threads[index];
+                    if let Some(message) = thread.messages.get_mut(at) {
+                        message.reverted = true;
+                    }
+                    let extra = if removed > 0 { format!(" {removed} arquivo(s) novo(s) do agente saíram.") } else { String::new() };
+                    thread.messages.push(Message { role: Role::Note, text: format!("Turno desfeito: a pasta voltou ao ponto de antes dele.{extra}"), ok: Some(true), at: crate::local::now_stamp(), ..Default::default() });
+                    thread.notice_next = "Observação: desfiz as alterações de arquivo do seu turno anterior; a pasta voltou ao estado de antes dele. Confira os arquivos antes de continuar.".into();
+                    thread.adds = 0;
+                    thread.dels = 0;
+                    d.save_threads();
+                    d.notice("Turno desfeito.", false);
+                }
+                Err(error) => d.notice(format!("Não desfiz: {error}"), true),
             }
-            Err(error) => self.notice(format!("Não desfiz: {error}"), true),
-        }
+        });
     }
 
     /// Anel do contexto em uso, no compositor (o medidor do t3code). Clique abre o Uso.

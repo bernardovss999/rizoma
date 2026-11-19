@@ -1,0 +1,154 @@
+//! Trabalho pesado fora da thread da janela. Qualquer leitura de pasta do Google Drive, git, diálogo do Windows ou
+//! início de processo roda numa thread; o resultado volta como um fecho que o `update()` aplica no `Desktop` no
+//! quadro seguinte (`Desktop::poll_segundo_plano`). Assim a janela nunca espera o disco: o AppHang de 19/11/2026
+//! veio de uma leitura de nota do Drive feita na thread da janela.
+
+use super::Desktop;
+use eframe::egui;
+use std::sync::mpsc;
+
+type Done = Box<dyn FnOnce(&mut Desktop) + Send>;
+
+/// Qual diálogo nativo do Windows abrir (o PowerShell espera a pessoa escolher: nunca na thread da janela).
+#[derive(Clone, Copy)]
+pub(super) enum Dialog {
+    Folder,
+    Image,
+}
+
+pub(super) struct Bg {
+    /// Há um diálogo aberto: evita abrir outro por cima.
+    pub dialog: bool,
+    /// Criando a worktree de uma conversa nova (git, em segundo plano).
+    pub wt_busy: bool,
+    /// Worktree pronta (id da conversa, pasta): o envio recomeça e a usa.
+    pub wt_ready: Option<(String, String)>,
+    tx: mpsc::Sender<Done>,
+    rx: mpsc::Receiver<Done>,
+}
+
+impl Default for Bg {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self { dialog: false, wt_busy: false, wt_ready: None, tx, rx }
+    }
+}
+
+impl Bg {
+    /// Roda `work` numa thread e, quando terminar, `done` com o resultado na thread da janela. Volta na hora.
+    pub(super) fn spawn<T: Send + 'static>(
+        &self,
+        ctx: &egui::Context,
+        work: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&mut Desktop, T) + Send + 'static,
+    ) {
+        let (tx, wake) = (self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let value = work();
+            let _ = tx.send(Box::new(move |desktop: &mut Desktop| done(desktop, value)));
+            wake.request_repaint();
+        });
+    }
+
+    /// Os fechos prontos, sem esperar.
+    pub(super) fn ready(&self) -> Vec<Done> {
+        self.rx.try_iter().collect()
+    }
+}
+
+impl Desktop {
+    /// Aplica o que o trabalho em segundo plano já terminou (chamado a cada quadro, sem bloquear).
+    pub(super) fn poll_segundo_plano(&mut self) {
+        for done in self.cb.bg.ready() {
+            done(self);
+        }
+    }
+
+    /// Abre o diálogo de arquivo, pasta ou imagem sem travar a janela; `done` recebe o caminho escolhido (cancelar não chama).
+    pub(super) fn pick_in_background(&mut self, ctx: &egui::Context, kind: Dialog, done: impl FnOnce(&mut Desktop, String) + Send + 'static) {
+        if self.cb.bg.dialog {
+            self.notice("Já há uma janela de escolha aberta.", false);
+            return;
+        }
+        self.cb.bg.dialog = true;
+        self.background(
+            ctx,
+            move || match kind {
+                Dialog::Folder => crate::pick::pick_folder(),
+                Dialog::Image => crate::pick::pick_image(),
+            },
+            move |d, path| {
+                d.cb.bg.dialog = false;
+                if let Some(path) = path {
+                    done(d, path);
+                }
+            },
+        );
+    }
+
+    /// Escolhe um arquivo e o lê (limite do contexto) tudo em segundo plano; anexa ao próximo pedido.
+    pub(super) fn pick_file_as_context(&mut self, ctx: &egui::Context) {
+        if self.cb.bg.dialog {
+            self.notice("Já há uma janela de escolha aberta.", false);
+            return;
+        }
+        self.cb.bg.dialog = true;
+        self.background(
+            ctx,
+            || crate::pick::pick_file().map(|path| (crate::pick::context_from_file(&path), path)),
+            |d, picked| {
+                d.cb.bg.dialog = false;
+                if let Some(((title, text), path)) = picked {
+                    d.push_context(super::Context { title, source: path, text });
+                }
+            },
+        );
+    }
+
+    /// Lê um arquivo da pasta de trabalho (pode estar no Drive) fora da thread da janela e o anexa ao pedido.
+    pub(super) fn attach_file_in_background(&mut self, ctx: &egui::Context, full: String) {
+        self.notice("Lendo o arquivo…", false);
+        self.background(
+            ctx,
+            move || (crate::pick::context_from_file(&full), full),
+            |d, ((title, text), full)| {
+                d.push_context(super::Context { title, source: full, text });
+                d.notice("", false);
+            },
+        );
+    }
+
+    /// Atalho: trabalho em segundo plano com resposta na janela.
+    pub(super) fn background<T: Send + 'static>(
+        &self,
+        ctx: &egui::Context,
+        work: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&mut Desktop, T) + Send + 'static,
+    ) {
+        self.cb.bg.spawn(ctx, work, done);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn spawn_volta_na_hora_e_o_resultado_chega_depois() {
+        let bg = Bg::default();
+        let ctx = egui::Context::default();
+        let started = Instant::now();
+        bg.spawn(&ctx, || { std::thread::sleep(Duration::from_millis(400)); 7 }, |_, _| {});
+        assert!(started.elapsed() < Duration::from_millis(150), "spawn esperou o trabalho lento");
+        assert!(bg.ready().is_empty(), "o resultado ainda não existe");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if !bg.ready().is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("o resultado nunca chegou");
+    }
+}
