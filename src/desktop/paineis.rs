@@ -438,7 +438,7 @@ impl Desktop {
             }
             ui.horizontal_wrapped(|ui| live_badge(ui, self));
             let fontes = self.fontes.clone().unwrap_or_default();
-            let cli = ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA"));
+            let cli = self.cli_models.clone();
             ui.add_space(6.0);
             // Conta do Claude, modelo da thread e limites ao vivo: o mesmo painel que abre dentro do Início.
             ui.label(display("Conta, modelo e limites ao vivo", 25.0, INK));
