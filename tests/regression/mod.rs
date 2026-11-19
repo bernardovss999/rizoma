@@ -27,3 +27,4 @@ mod cartoes_de_bots_cortados_com_nomes_longos;
 mod opencode_shell_ok_com_saida_de_erro;
 mod url_de_mr_nao_era_pedido;
 mod terminal_conpty_cursor;
+mod markdown_ilegivel_no_escuro;
