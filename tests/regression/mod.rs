@@ -21,3 +21,4 @@ mod conta_e_modelo_aparecem_como_padrao;
 mod serializacao_das_threads_na_janela;
 mod markdown_relido_a_cada_quadro;
 mod titulo_manual_da_thread;
+mod cartoes_de_bots_cortados_com_nomes_longos;

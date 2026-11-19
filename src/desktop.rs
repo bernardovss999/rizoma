@@ -18,6 +18,8 @@ mod atalhos;
 mod recursos;
 mod padroes_view;
 mod ajustes;
+#[cfg(test)]
+pub(crate) mod testes_cartoes;
 mod terminal_abas;
 mod commits;
 mod foco;
@@ -164,6 +166,8 @@ struct Desktop {
     harnesses: Vec<Harness>,
     /// Modelo padrão de cada CLI, lido em segundo plano (a janela nunca lê os arquivos de configuração por quadro).
     cli_models: std::collections::HashMap<String, String>,
+    /// Uso do Grok dos últimos 30 dias lido de `~/.grok` (em segundo plano); `None` até a primeira leitura.
+    grok_uso: Option<crate::grok::Uso>,
     // Dados vivos.
     fontes: Option<Fontes>,
     fontes_rx: Option<mpsc::Receiver<Result<Fontes>>>,
@@ -377,6 +381,7 @@ impl Desktop {
             selected: None,
             harnesses,
             cli_models: Default::default(),
+            grok_uso: None,
             fontes: None,
             fontes_rx: None,
             fontes_wanted: true,
@@ -1447,6 +1452,7 @@ impl Desktop {
     /// do retorno da última ação, sempre elidido com reticências, nunca por cima da direita.
     /// Relê em segundo plano o modelo padrão de cada CLI; a Uso e o grafo usam a cópia em memória.
     fn refresh_cli_models(&self, ctx: &egui::Context) {
+        self.background(ctx, || crate::grok::uso(&env_path("USERPROFILE"), std::time::SystemTime::now()), |d, uso| d.grok_uso = Some(uso));
         self.background(ctx, || ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA")), |d, found| {
             d.cli_models = found;
             if d.fontes.is_some() {
