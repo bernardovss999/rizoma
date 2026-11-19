@@ -24,6 +24,7 @@ mod orquestracao;
 mod pick;
 mod previa;
 mod padroes;
+mod tema;
 mod projetos;
 mod runner;
 mod semantica;

@@ -11,7 +11,7 @@ use std::path::Path;
 pub const MODES: [&str; 3] = ["talk", "plan", "create"];
 pub const ACCESS: [&str; 4] = ["read", "edit", "approve", "full"];
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Padroes {
     /// `talk`, `plan` ou `create`.
@@ -24,11 +24,17 @@ pub struct Padroes {
     pub account: String,
     /// Modelo escolhido por CLI ("Claude Code" → "opus").
     pub models: BTreeMap<String, String>,
+    /// Aparência: `light` (padrão), `dark` ou `system`.
+    pub theme: String,
+    /// Preços personalizados por modelo, em US$ por milhão de tokens: `[entrada, saída]`.
+    pub prices: BTreeMap<String, [f64; 2]>,
+    /// Modelos que o seletor não lista (o escolhido na conversa continua aparecendo).
+    pub hidden_models: Vec<String>,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new() }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: "light".into(), prices: BTreeMap::new(), hidden_models: Vec::new() }
     }
 }
 
@@ -46,6 +52,11 @@ impl Padroes {
             self.effort = base.effort;
         }
         self.models.retain(|cli, model| !cli.trim().is_empty() && !model.trim().is_empty());
+        self.theme = crate::tema::normalizar(&self.theme).to_owned();
+        self.prices.retain(|model, p| !model.trim().is_empty() && p.iter().all(|v| v.is_finite() && *v >= 0.0));
+        self.hidden_models.retain(|m| !m.trim().is_empty());
+        self.hidden_models.sort();
+        self.hidden_models.dedup();
         self
     }
 }
@@ -66,6 +77,11 @@ pub fn save(path: &Path, padroes: &Padroes) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(padroes).map_err(std::io::Error::other)?)?;
     std::fs::rename(&tmp, path)
+}
+
+/// O seletor esconde o modelo? Nunca esconde o que a conversa já usa.
+pub fn is_hidden(hidden: &[String], id: &str, selected: &str) -> bool {
+    id != selected && hidden.iter().any(|h| h == id)
 }
 
 /// O modelo concreto de uma conversa nova: o último escolhido neste CLI, senão o padrão que o CLI declara,

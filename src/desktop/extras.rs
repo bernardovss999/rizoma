@@ -211,6 +211,7 @@ impl Desktop {
                     if !prices.is_empty() {
                         self.ex.prices = prices;
                     }
+                    self.apply_custom_prices();
                     match result {
                         Ok((rows, read)) => {
                             self.ex.rows = rows;
@@ -393,7 +394,7 @@ impl Desktop {
             if self.ex.git.busy.is_some() || self.ex.git.note.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Lendo o Git da pasta…").size(14.0).color(MUTED));
+                    ui.label(RichText::new("Lendo o Git da pasta…").size(14.0).color(c_muted()));
                 });
             } else {
                 ui.label(RichText::new(&self.ex.git.note).size(14.0).color(CORAL));
@@ -403,11 +404,11 @@ impl Desktop {
         let branch = status.branch.clone().unwrap_or_else(|| "(HEAD destacado)".into());
         section_title(ui, "Ramo");
         ui.horizontal_wrapped(|ui| {
-            ui.label(bold(&branch, 16.0, INK));
+            ui.label(bold(&branch, 16.0, c_ink()));
             if let Some(up) = &status.upstream {
-                ui.label(RichText::new(format!("→ {up} · {} à frente · {} atrás", status.ahead, status.behind)).size(13.0).color(MUTED));
+                ui.label(RichText::new(format!("→ {up} · {} à frente · {} atrás", status.ahead, status.behind)).size(13.0).color(c_muted()));
             } else {
-                ui.label(RichText::new("sem ramo remoto ainda").size(13.0).color(MUTED));
+                ui.label(RichText::new("sem ramo remoto ainda").size(13.0).color(c_muted()));
             }
             if status.on_default() {
                 ui.label(RichText::new("· ramo principal").size(13.0).color(AMBER));
@@ -416,13 +417,13 @@ impl Desktop {
         divider(ui);
         section_title(ui, &format!("Alterações ({})", status.changed.len()));
         if status.changed.is_empty() {
-            ui.label(RichText::new("Nada para commit.").size(13.5).color(MUTED));
+            ui.label(RichText::new("Nada para commit.").size(13.5).color(c_muted()));
         } else {
             egui::ScrollArea::vertical().id_salt("git-alteracoes").max_height(110.0).show(ui, |ui| {
                 for (code, path) in status.changed.iter().take(200) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(format!("{code:>2}")).monospace().size(12.5).color(TEAL));
-                        ui.label(RichText::new(path).size(13.0).color(INK));
+                        ui.label(RichText::new(path).size(13.0).color(c_ink()));
                     });
                 }
             });
@@ -467,12 +468,12 @@ impl Desktop {
         divider(ui);
         section_title(ui, "Pull request");
         if !status.has_remote || !status.gh {
-            ui.label(RichText::new(if !status.has_remote { "Sem o remoto origin: o PR fica indisponível." } else { "Instale e entre no GitHub CLI (gh) para abrir PR por aqui." }).size(13.0).color(MUTED));
+            ui.label(RichText::new(if !status.has_remote { "Sem o remoto origin: o PR fica indisponível." } else { "Instale e entre no GitHub CLI (gh) para abrir PR por aqui." }).size(13.0).color(c_muted()));
         } else {
             let base = status.default_branch.clone().unwrap_or_else(|| "main".into());
             if status.on_default() {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("O PR precisa de um ramo próprio:").size(13.0).color(MUTED));
+                    ui.label(RichText::new("O PR precisa de um ramo próprio:").size(13.0).color(c_muted()));
                     ui.add(egui::TextEdit::singleline(&mut self.ex.git.branch).margin(Margin::symmetric(10, 7)).hint_text("feat/nome-curto").desired_width(220.0));
                     if outline_button(ui, Some(Icon::Branch), "Criar ramo", false).clicked() && busy.is_none() && !self.ex.git.branch.trim().is_empty() {
                         let name = format!("rizoma/{}", gitops::sanitize_branch(&self.ex.git.branch));
@@ -494,7 +495,7 @@ impl Desktop {
                             Job::GitPr(result)
                         });
                     }
-                    ui.label(RichText::new(format!("base: {base}")).size(12.5).color(MUTED));
+                    ui.label(RichText::new(format!("base: {base}")).size(12.5).color(c_muted()));
                 });
                 ui.add(egui::TextEdit::singleline(&mut self.ex.git.pr_title).margin(Margin::symmetric(10, 7)).hint_text("Título do PR").desired_width(f32::INFINITY));
                 ui.add(egui::TextEdit::multiline(&mut self.ex.git.pr_body).hint_text("## Summary\n- …\n\n## Testing\n- …").desired_rows(5).desired_width(f32::INFINITY));
@@ -508,7 +509,7 @@ impl Desktop {
                         });
                     }
                     if !status.changed.is_empty() {
-                        ui.label(RichText::new("Faça o commit das alterações antes do PR.").size(12.5).color(MUTED));
+                        ui.label(RichText::new("Faça o commit das alterações antes do PR.").size(12.5).color(c_muted()));
                     }
                 });
             }
@@ -525,7 +526,7 @@ impl Desktop {
         ui.horizontal(|ui| {
             if let Some(what) = self.ex.git.busy {
                 ui.spinner();
-                ui.label(RichText::new(what).size(13.0).color(MUTED));
+                ui.label(RichText::new(what).size(13.0).color(c_muted()));
             } else if !self.ex.git.note.is_empty() {
                 ui.label(RichText::new(&self.ex.git.note).size(13.0).color(if self.ex.git.error { CORAL } else { TEAL }));
             }
@@ -535,6 +536,13 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
     // Histórico de uso em matriz
     // ------------------------------------------------------------------------------------------------------------
+
+    /// Põe os preços personalizados das Configurações por cima da tabela.
+    pub(super) fn apply_custom_prices(&mut self) {
+        for (model, [input, output]) in self.padroes().prices {
+            self.ex.prices.set_custom(&model, input, output);
+        }
+    }
 
     pub(super) fn refresh_history(&mut self, ctx: &egui::Context, force: bool) {
         if self.ex.loading {
@@ -585,7 +593,7 @@ impl Desktop {
                 if self.ex.loading {
                     ui.spinner();
                 }
-                ui.label(RichText::new(if self.ex.loading { "Lendo as transcrições…" } else { "Sem histórico lido ainda." }).size(13.0).color(MUTED));
+                ui.label(RichText::new(if self.ex.loading { "Lendo as transcrições…" } else { "Sem histórico lido ainda." }).size(13.0).color(c_muted()));
             });
             return;
         }
@@ -594,10 +602,10 @@ impl Desktop {
         let m = self.history_matrix();
         self.ex.period = saved;
         let (cost, _) = ledger::matrix_cost(&m, &self.ex.prices);
-        ui.label(RichText::new(format!("{} equivalentes de API · {} tokens · {:.0}% da entrada no cache", money(cost), fontes::human_tokens(m.total.total()), m.total.cache_hit() * 100.0)).size(13.5).color(INK));
+        ui.label(RichText::new(format!("{} equivalentes de API · {} tokens · {:.0}% da entrada no cache", money(cost), fontes::human_tokens(m.total.total()), m.total.cache_hit() * 100.0)).size(13.5).color(c_ink()));
         for (surface, tokens) in &m.by_surface {
             let c = m.surface_cost.get(surface).copied().unwrap_or(0.0);
-            ui.label(RichText::new(format!("{surface}: {} · {} pedidos", money(c), tokens.requests)).size(12.5).color(MUTED));
+            ui.label(RichText::new(format!("{surface}: {} · {} pedidos", money(c), tokens.requests)).size(12.5).color(c_muted()));
         }
         if ui.add(egui::Label::new(RichText::new("Ver a matriz completa").size(13.0).color(TEAL).underline()).sense(Sense::click())).clicked() {
             self.page = Page::Apps;
@@ -610,7 +618,7 @@ impl Desktop {
         let ctx = ui.ctx().clone();
         self.refresh_history(&ctx, false);
         ui.horizontal_wrapped(|ui| {
-            ui.label(display("Histórico de uso", 25.0, INK));
+            ui.label(display("Histórico de uso", 25.0, c_ink()));
             for (i, (_, label)) in PERIODS.iter().enumerate() {
                 if ui.selectable_label(self.ex.period == i, *label).clicked() {
                     self.ex.period = i;
@@ -646,7 +654,7 @@ impl Desktop {
         ui.label(RichText::new(format!(
             "Transcrições do Claude Code (todas as contas) e do Codex deste computador, mais títulos e commits gerados pelo Rizoma. Custo = equivalente de API pelos preços do LiteLLM, não a fatura da assinatura. {when} · {} MB novos em {:.1} s.",
             self.ex.read / 1_000_000, self.ex.scan_secs
-        )).size(12.5).color(MUTED));
+        )).size(12.5).color(c_muted()));
         if !self.ex.note.is_empty() {
             ui.label(RichText::new(&self.ex.note).size(13.0).color(CORAL));
         }
@@ -672,7 +680,7 @@ impl Desktop {
                     }
                 }
                 None => {
-                    ui.label(RichText::new(format!("Pasta dos resumos por máquina: {current}")).size(12.5).color(MUTED));
+                    ui.label(RichText::new(format!("Pasta dos resumos por máquina: {current}")).size(12.5).color(c_muted()));
                     if small_btn(ui, "Trocar").on_hover_text("Aponte várias máquinas para a mesma pasta sincronizada (ex.: Google Drive) para somar o uso de todas.").clicked() {
                         self.ex.share_edit = Some(current);
                     }
@@ -701,25 +709,25 @@ impl Desktop {
             ui.horizontal(|ui| {
                 for (label, value) in line {
                     fixed_card(ui, STAT_CARD_WIDTH + 28.0, |ui| {
-                        ui.label(RichText::new(*label).size(12.0).color(MUTED));
-                        ui.label(bold(value.clone(), 18.0, INK));
+                        ui.label(RichText::new(*label).size(12.0).color(c_muted()));
+                        ui.label(bold(value.clone(), 18.0, c_ink()));
                     });
                 }
             });
         }
         if !unpriced.is_empty() {
-            ui.label(RichText::new(format!("Sem preço conhecido: {}", unpriced.join(", "))).size(12.0).color(MUTED));
+            ui.label(RichText::new(format!("Sem preço conhecido: {}", unpriced.join(", "))).size(12.0).color(c_muted()));
         }
         // A matriz: modelos × contas.
         ui.add_space(6.0);
-        ui.label(bold("Modelo × conta", 15.0, INK));
+        ui.label(bold("Modelo × conta", 15.0, c_ink()));
         egui::ScrollArea::horizontal().id_salt("uso-matriz").show(ui, |ui| {
             egui::Grid::new("uso-matriz-grade").striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
-                ui.label(RichText::new("Modelo").size(12.5).color(MUTED));
+                ui.label(RichText::new("Modelo").size(12.5).color(c_muted()));
                 for account in &m.accounts {
-                    ui.label(RichText::new(account).size(12.5).color(MUTED));
+                    ui.label(RichText::new(account).size(12.5).color(c_muted()));
                 }
-                ui.label(RichText::new("Total").size(12.5).color(MUTED));
+                ui.label(RichText::new("Total").size(12.5).color(c_muted()));
                 ui.end_row();
                 for model in &m.models {
                     let picked = self.ex.picked.as_deref() == Some(model.as_str());
@@ -733,29 +741,29 @@ impl Desktop {
                                 ui.label(RichText::new(format!("{c}\n{} tok", fontes::human_tokens(t.total()))).size(12.5));
                             }
                             None => {
-                                ui.label(RichText::new("—").color(MUTED));
+                                ui.label(RichText::new("—").color(c_muted()));
                             }
                         }
                     }
                     let t = &m.by_model[model];
-                    ui.label(bold(prices.cost(model, t).map(money).unwrap_or_else(|| fontes::human_tokens(t.total())), 13.0, INK));
+                    ui.label(bold(prices.cost(model, t).map(money).unwrap_or_else(|| fontes::human_tokens(t.total())), 13.0, c_ink()));
                     ui.end_row();
                 }
-                ui.label(bold("Total", 13.0, INK));
+                ui.label(bold("Total", 13.0, c_ink()));
                 for account in &m.accounts {
-                    ui.label(bold(money(m.account_cost.get(account).copied().unwrap_or(0.0)), 13.0, INK));
+                    ui.label(bold(money(m.account_cost.get(account).copied().unwrap_or(0.0)), 13.0, c_ink()));
                 }
-                ui.label(bold(money(cost), 13.0, INK));
+                ui.label(bold(money(cost), 13.0, c_ink()));
                 ui.end_row();
             });
         });
         // Por entrada: headless × interativo (futin/claude-agents-dashboard#143).
         ui.add_space(8.0);
-        ui.label(bold("Por entrada", 15.0, INK));
-        ui.label(RichText::new("O mesmo modelo pode gastar mais da janela da assinatura pelo caminho headless (claude -p, o do Rizoma) do que pelo interativo. A janela não aparece nas transcrições; aqui ficam os tokens e o custo de cada caminho.").size(12.0).color(MUTED));
+        ui.label(bold("Por entrada", 15.0, c_ink()));
+        ui.label(RichText::new("O mesmo modelo pode gastar mais da janela da assinatura pelo caminho headless (claude -p, o do Rizoma) do que pelo interativo. A janela não aparece nas transcrições; aqui ficam os tokens e o custo de cada caminho.").size(12.0).color(c_muted()));
         egui::Grid::new("uso-entradas").striped(true).spacing(vec2(18.0, 5.0)).show(ui, |ui| {
             for h in ["Entrada", "Custo", "Pedidos", "Tokens", "Cache"] {
-                ui.label(RichText::new(h).size(12.5).color(MUTED));
+                ui.label(RichText::new(h).size(12.5).color(c_muted()));
             }
             ui.end_row();
             for (surface, t) in &m.by_surface {
@@ -773,7 +781,7 @@ impl Desktop {
             Some(model) if m.by_model.contains_key(model) => (model.clone(), m.by_model[model].clone(), m.by_model_day.get(model).cloned().unwrap_or_default()),
             _ => ("Todos os modelos".to_owned(), m.total.clone(), m.by_day.clone()),
         };
-        ui.label(bold(format!("Quebra · {title}"), 15.0, INK));
+        ui.label(bold(format!("Quebra · {title}"), 15.0, c_ink()));
         let model_for_price = self.ex.picked.clone();
         let rate = model_for_price.as_deref().and_then(|k| prices.rate(k));
         egui::Grid::new("uso-quebra").spacing(vec2(18.0, 4.0)).show(ui, |ui| {
@@ -786,7 +794,7 @@ impl Desktop {
             ] {
                 ui.label(RichText::new(label).size(13.0));
                 ui.label(fontes::human_tokens(value));
-                ui.label(RichText::new(per.map(|p| format!("{} por milhão", money(p * 1e6))).unwrap_or_default()).size(12.0).color(MUTED));
+                ui.label(RichText::new(per.map(|p| format!("{} por milhão", money(p * 1e6))).unwrap_or_default()).size(12.0).color(c_muted()));
                 ui.end_row();
             }
         });
@@ -794,7 +802,7 @@ impl Desktop {
             && let Some(c) = prices.cost(model, &tokens)
             && tokens.total() > 0
         {
-            ui.label(RichText::new(format!("{} por milhão de tokens no total, {:.1}% de entrada no cache.", money(c / tokens.total() as f64 * 1e6), tokens.cache_hit() * 100.0)).size(12.5).color(MUTED));
+            ui.label(RichText::new(format!("{} por milhão de tokens no total, {:.1}% de entrada no cache.", money(c / tokens.total() as f64 * 1e6), tokens.cache_hit() * 100.0)).size(12.5).color(c_muted()));
         }
         // Barras por dia.
         let values: Vec<(String, f64)> = days
@@ -820,8 +828,8 @@ impl Desktop {
                 let hit = ui.interact(r.expand2(vec2(0.0, 20.0)), Id::new(("uso-dia", i)), Sense::hover());
                 hit.on_hover_text(format!("{day}: {}", money(*v)));
             }
-            ui.painter().text(rect.left_bottom(), Align2::LEFT_BOTTOM, values.first().map(|(d, _)| d.as_str()).unwrap_or(""), FontId::proportional(11.0), MUTED);
-            ui.painter().text(rect.right_bottom(), Align2::RIGHT_BOTTOM, values.last().map(|(d, _)| d.as_str()).unwrap_or(""), FontId::proportional(11.0), MUTED);
+            ui.painter().text(rect.left_bottom(), Align2::LEFT_BOTTOM, values.first().map(|(d, _)| d.as_str()).unwrap_or(""), FontId::proportional(11.0), c_muted());
+            ui.painter().text(rect.right_bottom(), Align2::RIGHT_BOTTOM, values.last().map(|(d, _)| d.as_str()).unwrap_or(""), FontId::proportional(11.0), c_muted());
         }
     }
 }
@@ -840,11 +848,11 @@ pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
     let (row, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::hover());
     let used = limits::used_percent(w);
     let painter = ui.painter();
-    let pct_galley = painter.layout_no_wrap(limits::used_label(w), font(13.5, "dm-bold"), INK);
+    let pct_galley = painter.layout_no_wrap(limits::used_label(w), font(13.5, "dm-bold"), c_ink());
     let label_room = (width - pct_galley.size().x - 12.0).max(20.0);
-    let label_galley = one_line(painter, &w.label, font(14.0, "dm-bold"), INK, label_room);
-    painter.galley(pos2(row.left(), row.top() + 2.0), label_galley, INK);
-    painter.galley(pos2(row.right() - pct_galley.size().x, row.top() + 2.0), pct_galley, INK);
+    let label_galley = one_line(painter, &w.label, font(14.0, "dm-bold"), c_ink(), label_room);
+    painter.galley(pos2(row.left(), row.top() + 2.0), label_galley, c_ink());
+    painter.galley(pos2(row.right() - pct_galley.size().x, row.top() + 2.0), pct_galley, c_ink());
     let bar = Rect::from_min_size(pos2(row.left(), row.top() + 25.0), vec2(width, 8.0));
     let shown = ui.ctx().animate_value_with_time(ui.id().with(("limite", w.id.as_str())), used as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
     let fill = match limits::used_tone(w) {
@@ -853,11 +861,11 @@ pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
         _ => tone,
     };
     let painter = ui.painter();
-    painter.rect_filled(bar, 4, LINE.gamma_multiply(0.55));
+    painter.rect_filled(bar, 4, c_line().gamma_multiply(0.55));
     painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, bar.height())), 4, fill);
     if let Some(mark) = limits::pace_mark(w, now) {
         let x = bar.left() + bar.width() * mark as f32 / 100.0;
-        painter.line_segment([pos2(x, bar.top() - 3.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.5_f32, INK.gamma_multiply(0.55)));
+        painter.line_segment([pos2(x, bar.top() - 3.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.5_f32, c_ink().gamma_multiply(0.55)));
     }
     let pace = limits::pace(w, now).map(|p| limits::pace_label(p).to_owned());
     let foot = match (limits::resets_in(w, now), pace) {
@@ -867,8 +875,8 @@ pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
         (None, None) => String::new(),
     };
     if !foot.is_empty() {
-        let galley = one_line(painter, &foot, FontId::proportional(12.0), MUTED, width);
-        painter.galley(pos2(row.left(), row.top() + 36.0), galley, MUTED);
+        let galley = one_line(painter, &foot, FontId::proportional(12.0), c_muted(), width);
+        painter.galley(pos2(row.left(), row.top() + 36.0), galley, c_muted());
     }
     response.on_hover_text(format!(
         "{}: {used}% usado ({:.1}%). A barra enche conforme o uso; o traço marca quanto da janela já passou.",
@@ -957,7 +965,7 @@ mod tests {
         let mut label_w = 0.0;
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                label_w = one_line(ui.painter(), "Semana · Fable com um nome bem comprido", FontId::proportional(14.0), INK, 90.0).size().x;
+                label_w = one_line(ui.painter(), "Semana · Fable com um nome bem comprido", FontId::proportional(14.0), c_ink(), 90.0).size().x;
                 for width in [160.0, 220.0, 400.0] {
                     ui.allocate_ui(vec2(width, 200.0), |ui| {
                         let top = ui.cursor().top();

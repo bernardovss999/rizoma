@@ -96,3 +96,43 @@ impl Desktop {
         }
     }
 }
+
+impl Desktop {
+    /// O modo de aparência salvo (`light`, `dark` ou `system`).
+    pub(super) fn theme_mode(&mut self) -> String {
+        self.padroes();
+        self.t3.padroes.as_ref().map(|p| p.theme.clone()).unwrap_or_else(|| "light".into())
+    }
+
+    /// Põe no egui a paleta que vale agora; só mexe quando o tema muda (o sistema pode mudar com o app aberto).
+    pub(super) fn apply_theme(&mut self, ctx: &egui::Context) {
+        let mode = self.theme_mode();
+        let system_dark = ctx.system_theme() == Some(egui::Theme::Dark);
+        let dark = crate::tema::escuro_para(&mode, system_dark);
+        if dark != crate::tema::escuro() {
+            crate::tema::definir_escuro(dark);
+            ctx.set_visuals(visuals_for(dark));
+        }
+    }
+
+    /// Escolhe a aparência, grava em `padroes.json` fora da thread da janela e aplica já.
+    pub(super) fn set_theme(&mut self, mode: &str) {
+        let mut p = self.padroes();
+        p.theme = crate::tema::normalizar(mode).to_owned();
+        self.save_padroes(p);
+    }
+
+    /// Grava os padrões inteiros (normalizados) e guarda na memória; usado pela tela Configurações.
+    pub(super) fn save_padroes(&mut self, p: Padroes) {
+        let p = p.normalized();
+        if self.t3.padroes.as_ref() == Some(&p) {
+            return;
+        }
+        self.t3.padroes = Some(p.clone());
+        if let Some(path) = self.padroes_path() {
+            thread::spawn(move || {
+                let _ = padroes::save(&path, &p);
+            });
+        }
+    }
+}
