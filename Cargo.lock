@@ -2123,6 +2123,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "image",
+ "libloading",
  "serde",
  "serde_json",
 ]

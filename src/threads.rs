@@ -109,6 +109,9 @@ pub struct Message {
     /// Pasta do executor deste turno (`runner`): o turno continua com o app fechado e é reencontrado ao abrir.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub run_dir: String,
+    /// Metadados originais de uma conversa importada (anexos e contexto do T3, por exemplo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_metadata: Option<serde_json::Value>,
 }
 
 impl Message {
@@ -239,6 +242,9 @@ pub struct Thread {
     /// Id da conversa de onde esta foi bifurcada (vazio nas demais).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub forked_from: String,
+    /// Payload de origem preservado para dados do T3 que ainda não têm campo equivalente no Rizoma.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_metadata: Option<serde_json::Value>,
 }
 
 impl Thread {
@@ -672,6 +678,7 @@ mod tests {
             pinned: false,
             archived: false,
             forked_from: String::new(),
+            import_metadata: None,
         }
     }
 
