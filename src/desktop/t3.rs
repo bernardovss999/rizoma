@@ -2070,14 +2070,16 @@ impl Desktop {
                 self.t3.term.lines.push((2, format!("PS > {command}")));
                 self.t3.term.history.push(command.clone());
                 self.t3.term.cursor = self.t3.term.history.len();
-                let wake = ui.ctx().clone();
-                match crate::term::run(&command, std::path::Path::new(cwd), move || wake.request_repaint()) {
-                    Ok(run) => self.t3.term.run = Some(run),
+                // Abrir o PowerShell na pasta (Drive) é feito fora da thread da janela.
+                let ctx = ui.ctx().clone();
+                let (wake, dir) = (ctx.clone(), std::path::PathBuf::from(cwd));
+                self.background(&ctx, move || crate::term::run(&command, &dir, move || wake.request_repaint()).map_err(|e| e.to_string()), |d, result| match result {
+                    Ok(run) => d.t3.term.run = Some(run),
                     Err(error) => {
-                        self.t3.term.lines.push((1, error.to_string()));
-                        self.t3.term.focus = true;
+                        d.t3.term.lines.push((1, error));
+                        d.t3.term.focus = true;
                     }
-                }
+                });
             }
         });
     }

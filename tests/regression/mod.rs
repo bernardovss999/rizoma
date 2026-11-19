@@ -6,3 +6,4 @@ mod anexo_grande_lido_inteiro;
 mod worktree_altera_pasta_original;
 mod teste_de_git_deixa_pasta_no_temp;
 mod resposta_longa_passa_do_limite_de_palavras;
+mod interface_em_panico_com_texto_estranho;
