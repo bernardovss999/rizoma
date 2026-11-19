@@ -11,6 +11,7 @@ mod t3;
 mod agentico;
 mod extras;
 mod cerebro;
+mod segundo_plano;
 mod oficina;
 #[cfg(test)]
 mod ui_tests;
@@ -920,13 +921,17 @@ impl Desktop {
             match selected.source {
                 Source::Vault => {
                     if secondary(ui, "Abrir no Obsidian").clicked() {
-                        let result = self
-                            .local
-                            .as_ref()
-                            .ok_or_else(|| "Rizoma indisponível.".into())
-                            .and_then(|local| local.open_note(&selected.note.path));
-                        if let Err(error) = result {
-                            self.notice(error.to_string(), true);
+                        // `open_note` confere o caminho no cofre (Drive): fora da thread da janela.
+                        match self.local.clone() {
+                            Some(local) => {
+                                let path = selected.note.path.clone();
+                                self.background(ui.ctx(), move || local.open_note(&path).map_err(|e| e.to_string()), |d, result| {
+                                    if let Err(error) = result {
+                                        d.notice(error, true);
+                                    }
+                                });
+                            }
+                            None => self.notice("Rizoma indisponível.", true),
                         }
                     }
                 }

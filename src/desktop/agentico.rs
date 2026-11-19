@@ -1096,17 +1096,14 @@ impl Desktop {
                                 None => (path.clone(), short_path(&cwd)),
                             };
                             if result_row(ui, Icon::File, &name, &folder).clicked() {
-                                self.attach_file(&cwd, &path);
+                                self.attach_file(&ctx, &cwd, &path);
                             }
                         }
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("{} arquivos em {}", files.len(), short_path(&cwd))).size(11.5).color(MUTED));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(LINK).underline()).sense(Sense::click())).clicked()
-                                    && let Some(path) = crate::pick::pick_file()
-                                {
-                                    let (title, text) = crate::pick::context_from_file(&path);
-                                    self.push_context(Context { title, source: path, text });
+                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(LINK).underline()).sense(Sense::click())).clicked() {
+                                    self.pick_file_as_context(&ctx);
                                 }
                             });
                         });
@@ -1156,11 +1153,12 @@ impl Desktop {
             _ => {
                 ui.label(RichText::new("A imagem vai junto com a próxima mensagem. No Codex ela entra como imagem do pedido; nos outros CLIs, o caminho vai no pedido para o agente abrir.").size(12.5).color(MUTED));
                 ui.add_space(4.0);
-                if mint_button(ui, Icon::Plus, "Escolher imagem").clicked()
-                    && let Some(path) = crate::pick::pick_image()
-                    && !self.ag.images.contains(&path)
-                {
-                    self.ag.images.push(path);
+                if mint_button(ui, Icon::Plus, "Escolher imagem").clicked() {
+                    self.pick_in_background(&ctx, super::segundo_plano::Dialog::Image, |d, path| {
+                        if !d.ag.images.contains(&path) {
+                            d.ag.images.push(path);
+                        }
+                    });
                 }
             }
         }
@@ -1171,10 +1169,9 @@ impl Desktop {
         }
     }
 
-    fn attach_file(&mut self, cwd: &str, rel: &str) {
+    fn attach_file(&mut self, ctx: &egui::Context, cwd: &str, rel: &str) {
         let full = std::path::Path::new(cwd).join(rel);
-        let (title, text) = crate::pick::context_from_file(&full.display().to_string());
-        self.push_context(Context { title, source: full.display().to_string(), text });
+        self.attach_file_in_background(ctx, full.display().to_string());
     }
 
     pub(super) fn push_context(&mut self, context: Context) {

@@ -227,7 +227,8 @@ fn notas_relacionadas_aparecem_ao_digitar_e_o_clique_anexa() {
     h.run_steps(60);
     let chip = h.get_by_label("+ Padaria Sabor");
     chip.click();
-    h.run_steps(4);
+    // A nota é lida em segundo plano: o contexto chega alguns quadros depois do clique.
+    until(&mut h, "a nota virar contexto", |h| !h.state().contexts.is_empty());
     assert!(h.state().contexts.iter().any(|c| c.title == "Padaria Sabor" && c.text.contains("WhatsApp Business")), "a nota virou contexto do pedido");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -260,7 +261,60 @@ fn previa_sem_index_html_explica_o_que_configurar() {
         app.open_thread("t-ui");
     });
     h.get_by_label("Prévia").click();
-    h.run_steps(8);
-    assert!(h.query_by_label_contains("Não achei index.html").is_some());
+    until(&mut h, "o aviso da prévia", |h| h.query_by_label_contains("Não achei index.html").is_some());
     let _ = std::fs::remove_dir_all(&cwd);
+}
+/// A nota do Google Drive era lida na thread da janela ao clicar (AppHang de 19/11/2026 08:40): agora a leitura lenta
+/// não segura o clique nem os quadros, e o contexto chega depois.
+#[test]
+fn nota_lenta_do_drive_nao_trava_a_janela() {
+    let mut h = app(|_| {});
+    let ctx = h.ctx.clone();
+    let found = crate::busca::Found { origin: crate::busca::Origin::Memory, rel: "lenta.md".into(), path: "G:/lenta.md".into(), title: "Lenta".into(), score: 1.0, matched: 1 };
+    let started = std::time::Instant::now();
+    h.state_mut().attach_note_with(&ctx, found, "", |found| {
+        std::thread::sleep(Duration::from_millis(1500));
+        Some(Context { title: found.title.clone(), source: "AI Memory / lenta.md".into(), text: "texto".into() })
+    });
+    h.run_steps(3);
+    assert!(started.elapsed() < Duration::from_millis(1000), "o clique e os quadros esperaram o disco: {:?}", started.elapsed());
+    assert!(h.state().contexts.is_empty(), "a nota ainda não foi lida");
+    until(&mut h, "a nota lenta virar contexto", |h| !h.state().contexts.is_empty());
+}
+
+/// Pasta num caminho de rede que não responde: conferir `is_dir` na thread da janela segurava cada quadro por segundos.
+#[test]
+fn pasta_de_rede_que_nao_responde_nao_trava_os_quadros() {
+    let slow = String::from("\\\\10.255.255.1\\pasta-que-nao-responde");
+    let mut h = app(|app| {
+        let mut configs = crate::projetos::Configs::new();
+        configs.insert("rizoma".into(), crate::projetos::Config { cwd: slow.clone(), ..Default::default() });
+        app.of.configs = Some(configs);
+        app.project = "rizoma".into();
+    });
+    h.state_mut().new_thread();
+    let mut worst = Duration::ZERO;
+    for _ in 0..10 {
+        let started = std::time::Instant::now();
+        h.run_steps(1);
+        worst = worst.max(started.elapsed());
+    }
+    assert!(worst < Duration::from_millis(700), "um quadro esperou o disco: {worst:?}");
+}
+
+/// A pasta do projeto, conferida em segundo plano, vira a pasta da conversa nova assim que a checagem volta.
+#[test]
+fn pasta_do_projeto_vale_para_a_conversa_nova_depois_da_checagem() {
+    let dir = std::env::temp_dir().join(format!("rizoma-ui-pasta-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        let mut configs = crate::projetos::Configs::new();
+        configs.insert("rizoma".into(), crate::projetos::Config { cwd: path.clone(), ..Default::default() });
+        app.of.configs = Some(configs);
+        app.project = "rizoma".into();
+    });
+    h.state_mut().new_thread();
+    until(&mut h, "a pasta do projeto virar a da conversa", |h| h.state().cwd == path);
+    let _ = std::fs::remove_dir_all(&dir);
 }
