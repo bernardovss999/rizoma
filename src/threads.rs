@@ -298,6 +298,16 @@ impl Thread {
         }
     }
 
+    pub fn rename(&mut self, title: &str) -> bool {
+        let title = title.trim();
+        if title.is_empty() || title == self.title {
+            return false;
+        }
+        self.title = title.to_owned();
+        self.titled = true;
+        true
+    }
+
     pub fn running(&self) -> bool {
         self.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_none())
     }
