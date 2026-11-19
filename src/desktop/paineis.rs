@@ -366,6 +366,9 @@ impl Desktop {
                         let names: Vec<String> = grok.models.iter().map(|m| crate::ecosystem::pretty(m)).collect();
                         ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(c_muted()));
                     }
+                    if let Some(uso) = &self.grok_uso.as_ref().filter(|u| u.sessoes > 0) {
+                        ui.label(RichText::new(format!("{} de entrada · {} de saída · {} mensagens em {} sessões (30 dias, lido de ~/.grok)", human_tokens(uso.entrada), human_tokens(uso.saida), uso.mensagens, uso.sessoes)).size(13.0));
+                    }
                     if !grok.last_at.is_empty() {
                         ui.label(RichText::new(format!("Último uso: {}", grok.last_at)).size(12.5).color(c_muted()));
                     }
