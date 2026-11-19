@@ -368,6 +368,9 @@ impl Desktop {
                 action = Some(Action::ToggleTerminal);
             } else if i.consume_key(ctrl, Key::B) {
                 action = Some(Action::ToggleSidebar);
+            } else if i.consume_key(ctrl, Key::U) {
+                // `usage.open` do t3code (`mod+u`): abre o Uso.
+                action = Some(Action::Go(4));
             } else if i.consume_key(ctrl_shift, Key::OpenBracket) || i.consume_key(ctrl_shift, Key::CloseBracket) {
                 // tratado abaixo, com a lista de threads
             }
