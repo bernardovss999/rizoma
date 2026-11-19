@@ -1755,32 +1755,9 @@ fn short_path(path: &str) -> String {
     if parts.len() <= 3 { path.to_owned() } else { format!("…/{}", parts[parts.len() - 2..].join("/")) }
 }
 
-/// Linha de limite no desenho do mockup: rótulo · barra do que resta (com a marca de ritmo do t3code) · % · renovação.
+/// Linha de limite: o desenho vive em `extras::limit_row` (padrão do Claude: mostra o usado).
 fn limit_line(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
-    let width = ui.available_width();
-    let (row, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
-    let remaining = limits::remaining(w);
-    ui.painter().text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, &w.label, font(14.0, "dm-bold"), INK);
-    let bar_left = row.left() + (width * 0.24).clamp(84.0, 130.0);
-    let bar_right = row.right() - (width * 0.40).clamp(150.0, 190.0);
-    let bar = Rect::from_min_max(pos2(bar_left, row.center().y - 4.0), pos2(bar_right.max(bar_left + 40.0), row.center().y + 4.0));
-    let shown = ui.ctx().animate_value_with_time(ui.id().with(("limite", w.id.as_str())), remaining as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
-    ui.painter().rect_filled(bar, 4, LINE.gamma_multiply(0.55));
-    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, bar.height())), 4, if remaining <= 10 { CORAL } else if remaining <= 25 { AMBER } else { tone });
-    if let Some(mark) = limits::pace_mark(w, now) {
-        let x = bar.left() + bar.width() * mark as f32 / 100.0;
-        ui.painter().line_segment([pos2(x, bar.top() - 3.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.5_f32, INK.gamma_multiply(0.55)));
-    }
-    let pct = ui.painter().text(pos2(bar.right() + 12.0, row.center().y), Align2::LEFT_CENTER, format!("{remaining}%"), font(13.5, "dm-bold"), INK);
-    if let Some(r) = limits::resets_in(w, now) {
-        ui.painter().text(pos2(row.right(), row.center().y), Align2::RIGHT_CENTER, r, FontId::proportional(12.5), MUTED);
-    }
-    let _ = pct;
-    let pace = limits::pace(w, now).map(|p| format!(" · {}", limits::pace_label(p))).unwrap_or_default();
-    response.on_hover_text(format!(
-        "{}: resta {remaining}% ({:.0}% usado){pace}. A barra mostra o que resta; o traço marca o tempo que falta para renovar.",
-        w.label, w.used
-    ));
+    super::extras::limit_row(ui, w, now, tone);
 }
 
 /// Cartão com uma linha por janela de limite.
