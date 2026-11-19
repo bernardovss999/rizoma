@@ -1,6 +1,7 @@
 //! Integração com o stream JSON do Claude Code e o app-server do Codex.
 use super::{Access, Event, Provider, Request, TokenDetails, num_of, str_of};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 #[cfg(test)]
 #[path = "../tests/regression/codex_quebra_palavras_no_streaming.rs"]
 mod codex_quebra_palavras_no_streaming;
@@ -191,6 +192,8 @@ pub(super) struct Driver {
     baseline: Option<Value>,
     usage: Option<Usage>,
     model: String,
+    /// Subagentes do Codex: thread do filho → id do cartão (`collabAgentToolCall`), para os passos dele irem ao cartão.
+    children: HashMap<String, String>,
 }
 
 impl Driver {
@@ -203,6 +206,7 @@ impl Driver {
             baseline: None,
             usage: None,
             model: String::new(),
+            children: HashMap::new(),
         }
     }
 
@@ -472,6 +476,15 @@ impl Driver {
             self.baseline = usage.get("total").cloned();
             return Ok(events);
         }
+        // Passos de um subagente do Codex (a thread do filho): vão para o cartão dele, como no t3code.
+        if let Some(parent) = params["threadId"].as_str().and_then(|t| self.children.get(t)).cloned() {
+            if method == "item/started"
+                && let Some(detail) = child_step_detail(kind, item)
+            {
+                events.push(Event::SubagentStep { parent, name: kind.into(), detail: super::shorten(&detail, 200) });
+            }
+            return Ok(events);
+        }
         if !belongs && method != "turn/completed" && method != "serverRequest/resolved" {
             return Ok(events);
         }
@@ -496,6 +509,9 @@ impl Driver {
             "item/started" | "item/completed" if kind == "collabAgentToolCall" => {
                 // Subagente do Codex, como o t3code (`collabAgentToolCall` com `spawnAgent`): um cartão por chamada.
                 if str_of(item, "tool") == Some("spawnAgent") {
+                    for child in item["receiverThreadIds"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        self.children.insert(child.to_owned(), item_id.to_owned());
+                    }
                     if method == "item/started" {
                         events.push(Event::Subagent {
                             id: item_id.into(),
@@ -513,6 +529,20 @@ impl Driver {
                             .unwrap_or_default();
                         events.push(Event::SubagentDone { id: item_id.into(), ok: status == "completed", summary: summary.into() });
                     }
+                }
+            }
+            "item/started" if kind == "subAgentActivity" => {
+                // O ciclo do filho (começou, interagiu, parou, terminou) aparece como passo no cartão dele.
+                let card = str_of(item, "agentThreadId").and_then(|t| self.children.get(t)).cloned();
+                if let Some(parent) = card {
+                    let what = match str_of(item, "kind").unwrap_or_default() {
+                        "started" => "começou",
+                        "interacted" => "recebeu uma mensagem",
+                        "interrupted" => "foi interrompido",
+                        "completed" => "terminou",
+                        other => other,
+                    };
+                    events.push(Event::SubagentStep { parent, name: "Subagente".into(), detail: what.into() });
                 }
             }
             "item/started" => {
@@ -624,5 +654,57 @@ impl Usage {
                 reasoning,
             }),
         }
+    }
+}
+
+/// O que mostrar de um passo do filho (mesmos tipos de item que o agente principal mostra).
+fn child_step_detail(kind: &str, item: &Value) -> Option<String> {
+    let detail = match kind {
+        "commandExecution" => str_of(item, "command"),
+        "mcpToolCall" | "dynamicToolCall" => str_of(item, "tool"),
+        "fileChange" => str_of(&item["changes"][0], "path"),
+        "webSearch" => str_of(item, "query"),
+        _ => return None,
+    };
+    Some(detail.unwrap_or_default().to_owned())
+}
+
+#[cfg(test)]
+mod subagentes_do_codex {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// Subagentes do Codex (t3code: `collabAgentToolCall` + `subAgentActivity`): o cartão nasce no `spawnAgent`, os
+    /// passos que chegam na thread do filho vão para ele, e o fim do item fecha o cartão.
+    #[test]
+    fn passos_da_thread_do_filho_vao_para_o_cartao() {
+        let mut req = Request::new(Provider::Codex, std::env::current_exe().unwrap(), "teste", std::env::current_dir().unwrap());
+        req.interactive = true;
+        let (tx, rx) = mpsc::channel();
+        let live = Live::new(Provider::Codex, tx);
+        let mut driver = Driver::new(req);
+        driver.line(&live, r#"{"id":"rizoma-thread","result":{"thread":{"id":"s"}}}"#);
+        let _ = rx.try_recv();
+        driver.line(&live, r#"{"id":"rizoma-turn","result":{"turn":{"id":"t"}}}"#);
+        let collab = |method: &str, status: &str| {
+            json!({"method": method, "params": {"threadId":"s","turnId":"t","item": {
+                "type":"collabAgentToolCall","id":"c1","tool":"spawnAgent","status":status,"model":"gpt-6-luna",
+                "prompt":"Leia os testes","receiverThreadIds":["filho"],"senderThreadId":"s",
+                "agentsStates": {"filho": {"message":"Li 4 arquivos."}}
+            }}}).to_string()
+        };
+        let mut events = driver.line(&live, &collab("item/started", "inProgress"));
+        events.extend(driver.line(&live, &json!({"method":"item/started","params":{"threadId":"filho","turnId":"x","item":{"type":"commandExecution","id":"k","command":"cargo test"}}}).to_string()));
+        events.extend(driver.line(&live, &json!({"method":"item/started","params":{"threadId":"s","turnId":"t","item":{"type":"subAgentActivity","id":"a","agentPath":"/filho","agentThreadId":"filho","kind":"completed"}}}).to_string()));
+        events.extend(driver.line(&live, &collab("item/completed", "completed")));
+        let mut list = Vec::new();
+        for e in &events {
+            crate::t3::subagentes::apply(&mut list, e, 0);
+        }
+        assert!(!events.iter().any(|e| matches!(e, Event::Tool { .. })), "o passo do filho não vira passo do principal: {events:?}");
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].model.as_str(), list[0].task.as_str()), ("gpt-6-luna", "Leia os testes"));
+        assert_eq!(list[0].steps, vec!["commandExecution · cargo test", "Subagente · terminou"]);
+        assert_eq!((list[0].status, list[0].summary.as_str()), (crate::t3::subagentes::Status::Done, "Li 4 arquivos."));
     }
 }
