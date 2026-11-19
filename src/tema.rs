@@ -1,0 +1,143 @@
+//! Tema claro, escuro ou do sistema (as `Appearance` do T3 Code: `theme` = `light` | `dark` | `system`).
+//!
+//! O Rizoma desenha com poucas cores nomeadas. As que mudam de um tema para o outro (texto, cartão, linha, fundo da
+//! página) são lidas daqui por `c_ink()`, `c_muted()`, `c_card()`, `c_line()`, `c_paper()` e `c_bright()`; as que não
+//! mudam (menta, verde-água, coral, o azul da barra lateral e o `DEEP` do texto sobre menta) continuam constantes.
+//! O padrão é o claro, o desenho atual.
+
+use eframe::egui::Color32;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const MODOS: [&str; 3] = ["light", "dark", "system"];
+
+static ESCURO: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paleta {
+    pub paper: Color32,
+    pub card: Color32,
+    pub bright: Color32,
+    pub line: Color32,
+    pub ink: Color32,
+    pub muted: Color32,
+}
+
+pub const CLARA: Paleta = Paleta {
+    paper: Color32::from_rgb(248, 244, 237),
+    card: Color32::from_rgb(255, 252, 246),
+    bright: Color32::WHITE,
+    line: Color32::from_rgb(204, 208, 199),
+    ink: Color32::from_rgb(7, 28, 45),
+    muted: Color32::from_rgb(68, 94, 100),
+};
+
+pub const ESCURA: Paleta = Paleta {
+    paper: Color32::from_rgb(10, 21, 30),
+    card: Color32::from_rgb(19, 35, 46),
+    bright: Color32::from_rgb(30, 50, 63),
+    line: Color32::from_rgb(46, 68, 80),
+    ink: Color32::from_rgb(232, 238, 236),
+    muted: Color32::from_rgb(150, 177, 183),
+};
+
+/// `light`, `dark` ou `system`; qualquer outra coisa (arquivo antigo, editado à mão) vira `light`.
+pub fn normalizar(modo: &str) -> &'static str {
+    MODOS.iter().copied().find(|m| *m == modo.trim()).unwrap_or("light")
+}
+
+/// Nome em português para a tela de Configurações.
+pub fn rotulo(modo: &str) -> &'static str {
+    match normalizar(modo) {
+        "dark" => "Escuro",
+        "system" => "Sistema",
+        _ => "Claro",
+    }
+}
+
+/// O tema que vale agora: o escolhido, ou o do sistema operacional quando o modo é `system`.
+pub fn escuro_para(modo: &str, sistema_escuro: bool) -> bool {
+    match normalizar(modo) {
+        "dark" => true,
+        "system" => sistema_escuro,
+        _ => false,
+    }
+}
+
+pub fn definir_escuro(escuro: bool) {
+    ESCURO.store(escuro, Ordering::Relaxed);
+}
+
+pub fn escuro() -> bool {
+    ESCURO.load(Ordering::Relaxed)
+}
+
+pub fn ativa() -> Paleta {
+    if escuro() { ESCURA } else { CLARA }
+}
+
+pub fn c_paper() -> Color32 {
+    ativa().paper
+}
+pub fn c_card() -> Color32 {
+    ativa().card
+}
+pub fn c_bright() -> Color32 {
+    ativa().bright
+}
+pub fn c_line() -> Color32 {
+    ativa().line
+}
+pub fn c_ink() -> Color32 {
+    ativa().ink
+}
+pub fn c_muted() -> Color32 {
+    ativa().muted
+}
+
+/// Luminância relativa (WCAG), para provar contraste nos testes.
+pub fn luminancia(c: Color32) -> f32 {
+    let f = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+}
+
+pub fn contraste(a: Color32, b: Color32) -> f32 {
+    let (x, y) = (luminancia(a), luminancia(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padrao_continua_o_tema_claro_atual() {
+        assert_eq!(normalizar(""), "light");
+        assert_eq!(normalizar("azul"), "light");
+        assert!(!escuro_para("light", true));
+        assert_eq!(CLARA.ink, Color32::from_rgb(7, 28, 45));
+        assert_eq!(CLARA.paper, Color32::from_rgb(248, 244, 237));
+        assert_eq!(CLARA.card, Color32::from_rgb(255, 252, 246));
+    }
+
+    #[test]
+    fn sistema_segue_o_sistema_operacional() {
+        assert!(escuro_para("system", true));
+        assert!(!escuro_para("system", false));
+        assert!(escuro_para("dark", false));
+        assert_eq!((rotulo("light"), rotulo("dark"), rotulo("system"), rotulo("x")), ("Claro", "Escuro", "Sistema", "Claro"));
+    }
+
+    #[test]
+    fn as_duas_paletas_tem_contraste_de_leitura() {
+        for p in [CLARA, ESCURA] {
+            for fundo in [p.paper, p.card, p.bright] {
+                assert!(contraste(p.ink, fundo) >= 7.0, "texto principal sobre {fundo:?}");
+                assert!(contraste(p.muted, fundo) >= 4.5, "texto secundário sobre {fundo:?}");
+            }
+            assert!(contraste(p.line, p.paper) >= 1.1, "a linha se distingue do fundo");
+        }
+    }
+}
