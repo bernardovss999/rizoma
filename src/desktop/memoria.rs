@@ -49,7 +49,15 @@ pub(super) fn build_rows(found: &[Located], hits: &[(Source, Hit)], scope: u8, l
         _ => true,
     };
     let mut rows: Vec<Row> = Vec::new();
+    // Cada fonte entra com no máximo `PER_SOURCE` notas: sem isso os registros do vault, que são milhares, empurram
+    // todas as memórias do AI Memory para fora da lista.
+    let (mut vault, mut memory) = (0usize, 0usize);
     for l in found.iter().filter(|l| wanted(l.found.origin)) {
+        let count = if l.found.origin == Origin::Obsidian { &mut vault } else { &mut memory };
+        *count += 1;
+        if *count > PER_SOURCE {
+            continue;
+        }
         let f = &l.found;
         let snippet = if f.matched > 1 { format!("Tem {} palavras da busca.", f.matched) } else { String::new() };
         rows.push(Row { origin: f.origin, project: l.project.clone(), path: l.note_path.clone(), title: f.title.clone(), snippet });
@@ -106,6 +114,9 @@ fn ficha() -> Hit {
     Hit { title: "Ficha do projeto".into(), path: "notes/projeto.md".into(), kind: String::new(), start: None, end: None, text: String::new() }
 }
 
+/// Quantas notas de cada fonte a lista mostra no máximo.
+const PER_SOURCE: usize = 15;
+
 const OBSIDIAN_BG: Color32 = Color32::from_rgb(226, 214, 245);
 
 /// Com largura de sobra a nota lida fica ao lado da lista; na janela estreita ocupa o lugar dela (com "Voltar").
@@ -125,7 +136,7 @@ impl Desktop {
             if self.selected.is_none() && self.pending.is_none() && std::env::var_os("RIZOMA_PREVIEW_OPEN").is_some() && !self.query.is_empty() {
                 let query = self.query.trim().to_owned();
                 if let Some(found) = self.live_found(&query) {
-                    let rows = build_rows(&found, &[], self.mem_scope, 30);
+                    let rows = build_rows(&found, &[], self.mem_scope, 2 * PER_SOURCE);
                     let pick = std::env::var("RIZOMA_PREVIEW_OPEN").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
                     if let Some(row) = rows.get(pick) {
                         self.open_row(ui.ctx(), row);
@@ -313,7 +324,7 @@ impl Desktop {
 
     fn memoria_results(&mut self, ui: &mut Ui, query: &str) {
         let found = self.live_found(query);
-        let rows = build_rows(found.as_deref().unwrap_or(&[]), self.hits.as_deref().unwrap_or(&[]), self.mem_scope, 30);
+        let rows = build_rows(found.as_deref().unwrap_or(&[]), self.hits.as_deref().unwrap_or(&[]), self.mem_scope, 2 * PER_SOURCE);
         let loading = self.pending.is_some();
         ui.horizontal_wrapped(|ui| {
             if rows.is_empty() {
@@ -578,7 +589,7 @@ impl Desktop {
     fn memoria_preview(&mut self, ui: &mut Ui, selected: Selected, back: bool) {
         ui.horizontal_wrapped(|ui| {
             if back {
-                if small_btn(ui, "← Voltar").clicked() {
+                if small_btn(ui, "Voltar").clicked() {
                     self.selected = None;
                 }
             } else if small_btn(ui, "Fechar nota").clicked() {
@@ -720,6 +731,16 @@ mod tests {
         assert_eq!(build_rows(&list, &hits, 1, 30).iter().filter(|r| r.origin == Origin::Memory).count(), 0, "só Obsidian");
         assert!(build_rows(&list, &hits, 2, 30).iter().all(|r| r.origin == Origin::Memory), "só AI Memory");
         assert_eq!(build_rows(&list, &hits, 0, 2).len(), 2, "respeita o limite");
+    }
+
+    /// Os registros do vault (milhares) enchiam a lista e o AI Memory nunca aparecia.
+    #[test]
+    fn lista_nao_deixa_uma_fonte_esconder_a_outra() {
+        let mut list: Vec<Located> = (0..40).map(|i| found(Origin::Obsidian, None, &format!("r/{i}.md"), "Registro", 2)).collect();
+        list.push(found(Origin::Memory, Some("rizoma"), "notes/decisao.md", "Decisão", 2));
+        let rows = build_rows(&list, &[], 0, 2 * PER_SOURCE);
+        assert!(rows.iter().any(|r| r.origin == Origin::Memory), "a memória do AI Memory aparece mesmo atrás de 40 notas do vault");
+        assert_eq!(rows.iter().filter(|r| r.origin == Origin::Obsidian).count(), PER_SOURCE);
     }
 
     #[test]

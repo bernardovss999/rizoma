@@ -61,7 +61,7 @@ fn resultados_e_nota_aberta_cabem_em_860() {
         // O cabeçalho de propriedades não aparece na leitura.
         assert!(h.query_by_label_contains("title: x").is_none());
         if width < 940.0 {
-            inside(&h, "← Voltar", width);
+            inside(&h, "Voltar", width);
         }
     }
     let _ = std::fs::remove_dir_all(&root);
