@@ -23,6 +23,7 @@ mod openbot;
 mod orquestracao;
 mod pick;
 mod previa;
+mod provedores;
 mod padroes;
 mod tema;
 mod avisos;

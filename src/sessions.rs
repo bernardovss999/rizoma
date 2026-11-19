@@ -1503,6 +1503,9 @@ pub fn parse_opencode_line(line: &str) -> Vec<Event> {
             let state = part.get("state").unwrap_or(&Value::Null);
             let input = state.get("input").unwrap_or(&Value::Null);
             events.push(Event::Tool { name: name.to_string(), detail: tool_detail(input) });
+            if crate::provedores::opencode::comando_falhou(name, state) {
+                events.push(Event::ToolFailure);
+            }
             if matches!(name, "write" | "edit" | "multiedit" | "patch" | "apply_patch") && str_of(state, "status") == Some("completed") {
                 if let Some(path) = path_of(input) {
                     events.push(Event::FileChange { path });
@@ -1517,7 +1520,7 @@ pub fn parse_opencode_line(line: &str) -> Vec<Event> {
                 input_tokens: num_of(tokens, "input") + num_of(cache, "read") + num_of(cache, "write"),
                 output_tokens: num_of(tokens, "output") + num_of(tokens, "reasoning"),
                 cost_usd: cost,
-                details: None,
+                details: crate::provedores::opencode::detalhes_de_tokens(tokens),
             });
         }
         Some("error") => {
@@ -1525,7 +1528,8 @@ pub fn parse_opencode_line(line: &str) -> Vec<Event> {
             let message = error
                 .and_then(|e| str_of(e, "message").or_else(|| e.get("data").and_then(|d| str_of(d, "message"))))
                 .unwrap_or("O OpenCode devolveu um erro.");
-            events.push(Event::Error(message.to_string()));
+            let segura = crate::provedores::nucleo::falha_do_provedor(Some(message), None, "provider_error", None).mensagem;
+            events.push(Event::Error(segura));
         }
         _ => {}
     }
@@ -2035,7 +2039,12 @@ mod tests {
     fn opencode_fim_de_etapa_soma_cache_na_entrada_e_raciocinio_na_saida() {
         assert_eq!(
             parse_opencode_line(OPENCODE_USO),
-            vec![Event::Usage { input_tokens: 4993 + 17920, output_tokens: 45 + 160, cost_usd: None, details: None }]
+            vec![Event::Usage {
+                input_tokens: 4993 + 17920,
+                output_tokens: 45 + 160,
+                cost_usd: None,
+                details: Some(TokenDetails { uncached: Some(4993), cache_read: Some(17920), cache_write: None, reasoning: Some(160) }),
+            }]
         );
     }
 
