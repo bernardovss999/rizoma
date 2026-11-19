@@ -231,6 +231,8 @@ pub(super) struct T3State {
     pub mcp: bool,
     /// v0.1.0: link de prompt, chamadas de ferramenta, rascunhos e afins (`recursos.rs`).
     pub(super) rec: super::recursos::Estado,
+    /// Ordenação, filtro e "vista" da barra lateral (`barra_lateral.rs`).
+    pub(super) side: super::barra_lateral::SideState,
 }
 
 impl T3State {
@@ -292,6 +294,7 @@ impl Default for T3State {
             verify_edit: None,
             mcp: false,
             rec: Default::default(),
+            side: Default::default(),
         }
     }
 }
@@ -503,6 +506,7 @@ impl Desktop {
         let mut action = None;
         let mut palette = false;
         let mut thread_step: Option<bool> = None;
+        let mut thread_key: Option<&str> = None;
         let keys = self.t3.keys.clone();
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::COMMAND, Key::U) {
@@ -522,17 +526,17 @@ impl Desktop {
                     "sidebar.toggle" => action = Some(Action::ToggleSidebar),
                     "thread.previous" => thread_step = Some(false),
                     "thread.next" => thread_step = Some(true),
+                    "thread.rename" | "thread.menu" => thread_key = Some(*command),
                     _ => {}
                 }
                 break;
             }
         });
+        if let Some(command) = thread_key {
+            self.thread_key_command(ctx, command);
+        }
         if let Some(next) = thread_step {
-            let order: Vec<String> = crate::threads::by_project(&self.threads)
-                .into_iter()
-                .flat_map(|(_, list)| list)
-                .map(|i| self.threads[i].id.clone())
-                .collect();
+            let order = super::barra_logica::visible_order(&self.threads, self.t3.side.sort);
             if let Some(id) = crate::t3::timeline::adjacent(&order, self.current.as_ref(), next) {
                 action = Some(Action::OpenThread(id));
             }

@@ -102,7 +102,9 @@ fn renomeia_thread_pelo_menu_e_projeto_com_duplo_clique() {
 
 /// Roda quadros até `done` valer, dando tempo às leituras em segundo plano.
 fn until(h: &mut Harness<'static, Desktop>, what: &str, mut done: impl FnMut(&mut Harness<'static, Desktop>) -> bool) {
-    for _ in 0..300 {
+    // Espera pelo estado, não por um número fixo de quadros: com a máquina carregada o git real passa de 10 s.
+    let limite = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < limite {
         h.run_steps(2);
         if done(h) {
             return;
@@ -688,4 +690,40 @@ fn uso_nao_recalcula_a_matriz_do_historico_por_quadro() {
     h.run_steps(15);
     let runs = h.state().ex.matrix_runs.get() - before;
     assert!(runs <= 1, "a matriz foi recalculada {runs} vezes em 15 quadros");
+}
+
+/// X4 (T3 `Sidebar.tsx`): F2 renomeia a thread aberta e Shift+F10 abre o menu dela, sem mouse.
+#[test]
+fn f2_renomeia_e_shift_f10_abre_o_menu_da_thread_aberta() {
+    fn tecla(h: &mut Harness<'static, Desktop>, key: egui::Key, modifiers: egui::Modifiers) {
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            h.run_steps(2);
+        }
+        h.run_steps(2);
+    }
+    let mut h = app(|app| {
+        app.threads.push(thread_in("", "Conversa do teclado"));
+        app.open_thread("t-ui");
+    });
+    assert!(h.state().t3.rename.is_none());
+    tecla(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+    assert!(h.state().t3.rename.is_some(), "F2 não abriu a edição do nome da thread aberta");
+    tecla(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().t3.rename.is_none());
+    assert!(h.query_by_label("Fixar no topo do projeto").is_none(), "o menu não estava aberto");
+    tecla(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
+    h.run_steps(3);
+    h.get_by_label("Fixar no topo do projeto");
+    h.get_by_label("Renomear");
+}
+
+#[test]
+fn f2_sem_thread_aberta_nao_faz_nada() {
+    let mut h = app(|app| app.threads.push(thread_in("", "Fechada")));
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::F2, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+        h.run_steps(2);
+    }
+    assert!(h.state().t3.rename.is_none());
 }

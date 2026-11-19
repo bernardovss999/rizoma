@@ -3,8 +3,47 @@
 use super::icones::{Icon, icon};
 use super::t3::*;
 use super::*;
-use crate::t3::timeline::relative_time;
+use super::barra_logica::{self as logica, Sort, Status};
 use eframe::egui::Key;
+use std::collections::HashMap;
+
+const VIOLET: Color32 = Color32::from_rgb(176, 150, 250);
+
+/// Estado da barra lateral que não é das threads: ordenação, filtro e a última visita a cada thread
+/// (em memória: ao abrir o app, nada aparece como "não lida").
+#[derive(Default)]
+pub(super) struct SideState {
+    pub(super) sort: Sort,
+    /// `Some` com a barra de filtro aberta.
+    pub(super) filter: Option<String>,
+    focus_filter: bool,
+    /// Data (ms) da última vez em que a pessoa viu cada thread.
+    seen: HashMap<String, u64>,
+}
+
+impl SideState {
+    /// A thread aberta conta como vista; as demais, na primeira vez, partem do estado de agora.
+    fn observe(&mut self, threads: &[crate::threads::Thread], current: Option<&str>) {
+        for thread in threads {
+            let updated = logica::stamp_to_ms(&thread.updated);
+            if current == Some(thread.id.as_str()) {
+                self.seen.insert(thread.id.clone(), updated);
+            } else {
+                self.seen.entry(thread.id.clone()).or_insert(updated);
+            }
+        }
+    }
+}
+
+fn status_color(status: Status) -> Option<Color32> {
+    match status {
+        Status::Approval | Status::Working => Some(AMBER),
+        Status::Failed => Some(Color32::from_rgb(255, 120, 100)),
+        Status::PlanReady => Some(VIOLET),
+        Status::Unread => Some(MINT),
+        Status::Ready => None,
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum RenameTarget {
@@ -19,7 +58,7 @@ pub(super) struct Rename {
 }
 
 impl Rename {
-    fn start(target: RenameTarget, title: &str) -> Self {
+    pub(super) fn start(target: RenameTarget, title: &str) -> Self {
         Self { target, draft: title.to_owned(), focus: true }
     }
 }
@@ -114,6 +153,53 @@ impl Desktop {
         }
     }
 
+    /// Linha "Threads" com a ordenação e o filtro, como o cabeçalho de threads da barra lateral do t3code.
+    fn threads_header(&mut self, ui: &mut Ui, width: f32) {
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
+        ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, "Threads", font(12.5, "dm-bold"), SIDE_MUTED);
+        let size = Vec2::splat(24.0);
+        let filter_rect = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), size);
+        let sort_rect = Rect::from_center_size(pos2(rect.right() - 42.0, rect.center().y), size);
+        let filter_hit = ui.interact(filter_rect, ui.id().with("filtrar"), Sense::click());
+        let sort_hit = ui.interact(sort_rect, ui.id().with("ordenar"), Sense::click());
+        let open = self.t3.side.filter.is_some();
+        for (hit, rect, which, on) in [(&filter_hit, filter_rect, Icon::Search, open), (&sort_hit, sort_rect, Icon::Sort, false)] {
+            let hover = motion::toggle(ui.ctx(), hit.id.with("h"), hit.hovered(), 0.12);
+            ui.painter().rect_filled(rect, 7, PAPER.gamma_multiply(0.08 * hover + if on { 0.1 } else { 0.0 }));
+            icon(ui.painter(), rect.shrink(5.0), which, if hit.hovered() || on { PAPER } else { PALE });
+        }
+        if labeled(filter_hit.clone(), "Filtrar threads").on_hover_text("Filtrar threads").clicked() {
+            if open {
+                self.t3.side.filter = None;
+            } else {
+                self.t3.side.filter = Some(String::new());
+                self.t3.side.focus_filter = true;
+            }
+        }
+        let sort_hit = labeled(sort_hit, "Ordenar threads").on_hover_text("Ordenar threads");
+        egui::Popup::menu(&sort_hit).show(|ui| {
+            for option in Sort::ALL {
+                if ui.selectable_label(self.t3.side.sort == option, option.label()).clicked() {
+                    self.t3.side.sort = option;
+                    ui.close();
+                }
+            }
+        });
+        let focus = std::mem::take(&mut self.t3.side.focus_filter);
+        let mut close = false;
+        if let Some(query) = &mut self.t3.side.filter {
+            let field = ui.add(egui::TextEdit::singleline(query).hint_text("Filtrar por título, projeto ou conteúdo")
+                .desired_width(width).margin(vec2(10.0, 6.0)));
+            if focus {
+                field.request_focus();
+            }
+            close = field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape));
+        }
+        if close {
+            self.t3.side.filter = None;
+        }
+    }
+
     pub(super) fn t3_sidebar(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let width = ui.available_width();
@@ -139,7 +225,9 @@ impl Desktop {
         if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
             self.new_thread();
         }
-        ui.add_space(14.0);
+        ui.add_space(12.0);
+        self.threads_header(ui, width);
+        ui.add_space(4.0);
         let footer = 104.0;
         let mut action = None;
         let mut delete = None;
@@ -147,6 +235,11 @@ impl Desktop {
         // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
         let mut mark: Option<(String, &'static str)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
+        let current_id = self.current.clone();
+        self.t3.side.observe(&self.threads, current_id.as_deref());
+        let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
+        let found = logica::search(&self.threads, &query);
+        let groups = logica::groups(&self.threads, sort, &query);
         let m = motion::get(ui.ctx());
         egui::ScrollArea::vertical()
             .id_salt("t3-threads")
@@ -157,7 +250,10 @@ impl Desktop {
                 if self.threads.is_empty() {
                     ui.add(egui::Label::new(RichText::new("Nenhuma thread ainda. Escreva um pedido ao lado para começar.").size(13.5).color(SIDE_MUTED)).wrap());
                 }
-                for (project, list) in crate::threads::by_project(&self.threads) {
+                if self.threads.iter().any(|t| !t.archived) && groups.is_empty() && found.is_some() {
+                    ui.add(egui::Label::new(RichText::new("Nenhuma thread combina com a busca.").size(13.5).color(SIDE_MUTED)).wrap());
+                }
+                for (project, list) in groups {
                     let title = self.t3.project_titles.get(&project).cloned()
                         .or_else(|| self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()))
                         .unwrap_or_else(|| project.clone());
@@ -221,6 +317,8 @@ impl Desktop {
                         let thread = &self.threads[index];
                         let selected = self.current.as_deref() == Some(thread.id.as_str());
                         let running = self.runs.contains_key(&thread.id);
+                        let approval = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()).is_some_and(|s| s.approval().is_some());
+                        let status = logica::status_of(thread, running, approval, self.t3.side.seen.get(&thread.id).copied());
                         let (rect, response) = ui.allocate_exact_size(vec2(width, 48.0), Sense::click());
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                         if selected || hover > 0.0 {
@@ -241,38 +339,77 @@ impl Desktop {
                             while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(14.0), PAPER).size().x > max {
                                 name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
                             }
-                            ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), PAPER);
+                            let font = if status == Status::Unread { font(14.0, "dm-bold") } else { FontId::proportional(14.0) };
+                            ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, font, PAPER);
                         }
-                        let rel = relative_time(now_ms, stamp_ms(&thread.updated));
-                        let rel = if thread.pinned { format!("Fixada · {rel}") } else { rel };
-                        let mut x = text_x;
+                        // Segunda linha: estado (colorido), "Fixada", idade (só com data) e o +/- ou o destino.
                         let small = FontId::proportional(12.0);
-                        let rel_rect = ui.painter().text(pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, &rel, small.clone(), SIDE_MUTED);
-                        x = rel_rect.right();
+                        let y = rect.top() + 34.0;
+                        let mut x = text_x;
+                        let part = |ui: &Ui, x: &mut f32, text: &str, color: Color32| {
+                            if *x > text_x {
+                                *x = ui.painter().text(pos2(*x + 5.0, y), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED).right();
+                                *x += 5.0;
+                            }
+                            *x = ui.painter().text(pos2(*x, y), Align2::LEFT_CENTER, text, small.clone(), color).right();
+                        };
+                        if let Some(label) = status.label() {
+                            part(ui, &mut x, label, status_color(status).unwrap_or(SIDE_MUTED));
+                        }
+                        if thread.pinned {
+                            part(ui, &mut x, "Fixada", SIDE_MUTED);
+                        }
+                        if let Some(age) = logica::age_label(now_ms, &thread.updated) {
+                            part(ui, &mut x, &age, SIDE_MUTED);
+                        }
                         if thread.adds + thread.dels > 0 {
-                            let dot = ui.painter().text(pos2(x + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED);
-                            let add = ui.painter().text(pos2(dot.right() + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(11.5), ADD_SIDE);
-                            ui.painter().text(pos2(add.right() + 6.0, rect.top() + 34.0), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(11.5), DEL_SIDE);
+                            if x > text_x {
+                                x = ui.painter().text(pos2(x + 5.0, y), Align2::LEFT_CENTER, "·", FontId::proportional(12.0), SIDE_MUTED).right() + 5.0;
+                            }
+                            let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(11.5), ADD_SIDE);
+                            ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(11.5), DEL_SIDE);
                         } else {
-                            let dot = ui.painter().text(pos2(x + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED);
-                            ui.painter().text(pos2(dot.right() + 5.0, rect.top() + 34.0), Align2::LEFT_CENTER, thread.target.label(), small, SIDE_MUTED);
+                            part(ui, &mut x, thread.target.label(), SIDE_MUTED);
                         }
                         let dot = pos2(rect.right() - 12.0, rect.center().y);
-                        if running {
-                            let pulse = 0.5 + 0.5 * ((m.now * 5.0) as f32).sin();
-                            ui.painter().circle_filled(dot, 4.0 + pulse * 1.5, AMBER);
-                            ui.ctx().request_repaint_after(Duration::from_millis(60));
-                        } else if thread.failed() {
-                            ui.painter().circle_filled(dot, 4.0, Color32::from_rgb(255, 120, 100));
-                        } else if !thread.messages.is_empty() {
-                            ui.painter().circle_filled(dot, 4.0, MINT);
+                        let row_hover = response.hovered() && !editing;
+                        if row_hover {
+                            // Ações no hover (como o t3code): fixar e arquivar, no lugar da bolinha de estado.
+                            let size = Vec2::splat(20.0);
+                            let archive = Rect::from_center_size(pos2(rect.right() - 16.0, rect.top() + 17.0), size);
+                            let pin = Rect::from_center_size(pos2(rect.right() - 40.0, rect.top() + 17.0), size);
+                            let (pin_hit, archive_hit) = (
+                                ui.interact(pin, response.id.with("fixar"), Sense::click()),
+                                ui.interact(archive, response.id.with("arquivar"), Sense::click()),
+                            );
+                            let glow = |hit: &egui::Response, on: bool| if hit.hovered() || on { PAPER } else { PALE };
+                            icon(ui.painter(), pin.shrink(3.0), Icon::Pin, glow(&pin_hit, thread.pinned));
+                            icon(ui.painter(), archive.shrink(3.0), Icon::Archive, glow(&archive_hit, false));
+                            if labeled(pin_hit, if thread.pinned { "Desafixar" } else { "Fixar" }).clicked() {
+                                mark = Some((thread.id.clone(), if thread.pinned { "desafixar" } else { "fixar" }));
+                            }
+                            if !running && labeled(archive_hit, "Arquivar").clicked() {
+                                mark = Some((thread.id.clone(), "arquivar"));
+                            }
+                        }
+                        if let Some(color) = status_color(status) {
+                            if status == Status::Working {
+                                let pulse = 0.5 + 0.5 * ((m.now * 5.0) as f32).sin();
+                                ui.painter().circle_filled(dot, 4.0 + pulse * 1.5, color);
+                                ui.ctx().request_repaint_after(Duration::from_millis(60));
+                            } else if status == Status::Approval {
+                                ui.painter().circle_stroke(dot, 5.0, Stroke::new(2.0_f32, color));
+                            } else if !row_hover {
+                                ui.painter().circle_filled(dot, 4.0, color);
+                            }
                         }
                         let response = labeled(response, &thread.title);
-                        if !editing && response.clicked() {
+                        if !editing && response.clicked() && mark.is_none() {
                             action = Some(Action::OpenThread(thread.id.clone()));
                         }
                         let id = thread.id.clone();
                         let (pinned, busy) = (thread.pinned, running);
+                        super::atalhos::abrir_menu_pedido(ui.ctx(), &response, &id);
                         response.context_menu(|ui| {
                             if ui.button("Renomear").clicked() {
                                 self.t3.rename = Some(Rename::start(target, &thread.title));
@@ -294,7 +431,10 @@ impl Desktop {
                     }
                     ui.add_space(8.0);
                 }
-                let archived = crate::threads::archived_list(&self.threads);
+                let mut archived = crate::threads::archived_list(&self.threads);
+                if let Some(found) = &found {
+                    archived.retain(|i| found.contains(i));
+                }
                 if !archived.is_empty() {
                     const KEY: &str = "__arquivadas_aberto__";
                     let open = self.t3.collapsed.contains(KEY);
