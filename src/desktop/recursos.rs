@@ -66,21 +66,28 @@ impl Desktop {
         let lines = crate::t3::boas_vindas::agents(&found);
         let ready = lines.iter().filter(|l| l.found).count();
         ui.add_space(14.0);
-        egui::Frame::new().fill(c_card()).stroke(egui::Stroke::new(1.0_f32, c_line())).corner_radius(14).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+        egui::Frame::new().fill(c_card()).stroke(egui::Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Boas-vindas ao Rizoma").size(13.0).color(c_muted()));
-            ui.label(RichText::new(crate::t3::boas_vindas::headline(ready)).size(16.0).strong().color(c_ink()));
-            ui.add_space(4.0);
+            ui.label(RichText::new("Boas-vindas ao Rizoma").size(12.0).color(c_muted()));
+            ui.label(bold(crate::t3::boas_vindas::headline(ready), 14.0, c_ink()));
+            ui.add_space(2.0);
+            // Lista de agentes da página de boas-vindas do t3code: ponto de estado + nome, sem texto colorido.
             for line in &lines {
-                if line.found {
-                    ui.label(RichText::new(format!("{} · pronto", line.label)).size(13.5).color(TEAL));
-                } else {
-                    ui.label(RichText::new(format!("{} · não achei. Para instalar: {}", line.label, line.how)).size(13.0).color(c_muted()));
-                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.0, if line.found { TEAL } else { c_line() });
+                    if line.found {
+                        ui.label(RichText::new(line.label).size(13.0).color(c_ink()));
+                        ui.label(RichText::new("pronto").size(12.0).color(c_muted()));
+                    } else {
+                        ui.label(RichText::new(format!("{} · não achei. Para instalar: {}", line.label, line.how)).size(12.5).color(c_muted()));
+                    }
+                });
             }
             ui.add_space(4.0);
-            ui.label(RichText::new("Só precisa de um agente para conversar. Escolha o destino no compositor e escreva o pedido.").size(12.5).color(c_muted()));
-            if ui.button("Entendi").clicked() {
+            ui.label(RichText::new("Só precisa de um agente para conversar. Escolha o destino no compositor e escreva o pedido.").size(12.0).color(c_muted()));
+            if small_btn(ui, "Entendi").clicked() {
                 self.t3.rec.welcome_dismissed = true;
                 self.t3.rec.welcome_forced = false;
                 if let Some(path) = self.rec_file("boas-vindas.json") {
