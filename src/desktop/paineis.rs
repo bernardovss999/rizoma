@@ -590,9 +590,23 @@ impl Desktop {
         });
     }
 
+    /// As duas seções da aba "Bots e automações": o que era "Automações" e o que era "Modelos".
+    pub(super) fn bots_sections(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if chip(ui, "Rotinas e esteiras", self.page == Page::Auto).clicked() {
+                self.page = Page::Auto;
+            }
+            if chip(ui, "Modelos e ferramentas", self.page == Page::Graph).clicked() {
+                self.page = Page::Graph;
+            }
+        });
+        ui.add_space(6.0);
+    }
+
     pub(super) fn automations(&mut self, ui: &mut Ui) {
-        masthead(ui, "Automações", "bots e esteiras", "Rotinas, execuções e entregas entre os bots da Sett, lidas ao vivo do OpenBot.", 3);
+        masthead(ui, "Bots e", "automações", "Rotinas, execuções e entregas entre os bots da Sett, lidas ao vivo do OpenBot.", 3);
         content(ui, |ui| {
+            self.bots_sections(ui);
             ui.horizontal_wrapped(|ui| {
                 live_badge(ui, self);
                 if secondary(ui, "Abrir o OpenBot").clicked() {
@@ -865,5 +879,129 @@ mod tests {
     fn linha_de_uso_mostra_tokens_e_custo() {
         let sum = UsageSum { turns: 3, input: 12_400, cached: 3_828_855, output: 950, cost: 0.61 };
         assert_eq!(usage_line(&sum), "3 turnos · 12,4 mil de entrada · 3,8 mi em cache · 950 de saída · US$ 0,61 estimados");
+    }
+
+    fn fontes_de_bots() -> Fontes {
+        let mut fontes = Fontes::default();
+        for n in 0..6 {
+            fontes.bots.push(BotInfo { id: format!("b{n}"), name: format!("Sett Bot {n}"), title: "Resumo bem comprido do que o bot faz, para provar que a linha quebra dentro do cartão".into(), provider: "claude".into(), model: "claude-sonnet-5-5".into(), effort: "high".into(), access: String::new() });
+            for r in 0..3 {
+                fontes.routines.push(crate::fontes::Routine {
+                    id: format!("r{n}-{r}"),
+                    agent_id: format!("b{n}"),
+                    name: "Agendar post Google 17h a partir do Instagram, segunda, quarta e sexta 12h30".into(),
+                    active: r == 0,
+                    schedule: serde_json::json!({"kind": "weekdays", "time": "09:00"}),
+                    ..Default::default()
+                });
+            }
+            fontes.usage.push(crate::fontes::Usage { agent_id: format!("b{n}"), provider: "claude".into(), model: "claude-sonnet-5-5".into(), ..Default::default() });
+        }
+        fontes
+    }
+
+    /// Defeito (captura 10 do Bernardo): os cartões "Seus bots" estouravam à direita da janela e o texto não quebrava.
+    #[test]
+    fn cartoes_dos_bots_cabem_na_largura_da_janela() {
+        use egui_kittest::kittest::Queryable;
+        for (w, h) in [(1280.0_f32, 850.0_f32), (1024.0, 700.0), (860.0, 620.0)] {
+            let mut harness = egui_kittest::Harness::builder().with_size(vec2(w, h)).build_eframe(|cc| {
+                let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+                app.motion_on = false;
+                app.page = Page::Apps;
+                app.fontes = Some(fontes_de_bots());
+                app
+            });
+            harness.run_steps(8);
+            let texts: Vec<_> = harness.get_all_by_label_contains("30 dias").map(|n| n.rect()).chain(harness.get_all_by_label_contains("Agendar post").map(|n| n.rect())).collect();
+            assert!(!texts.is_empty());
+            assert!(texts.iter().all(|r| r.max.x <= w + 0.5), "texto fora da janela de {w}x{h}: {texts:?}");
+            let buttons: Vec<_> = harness.get_all_by_label("Conversar no Início").map(|n| n.rect()).collect();
+            assert!(!buttons.is_empty(), "os bots aparecem em {w}x{h}");
+            assert!(buttons.iter().all(|r| r.max.x <= w + 0.5), "botão fora da janela de {w}x{h}: {buttons:?}");
+        }
+    }
+
+    /// Defeito (captura 06 e auditoria): colunas da tabela de rotinas do modal Automações passavam por baixo dos botões.
+    #[test]
+    fn colunas_da_tabela_de_rotinas_nao_passam_por_baixo_dos_botoes() {
+        for width in [640.0_f32, 700.0, 820.0, 1000.0] {
+            let actions = 290.0;
+            let (next_x, state_x, name_room, next_room) = super::agentico::routine_columns(width, actions);
+            assert!(16.0 + 26.0 + name_room <= next_x, "nome invade a próxima execução em {width}");
+            assert!(next_x + next_room <= state_x, "próxima execução invade o estado em {width}");
+            assert!(state_x + 100.0 <= width - actions, "estado invade os botões em {width}");
+        }
+    }
+
+    /// Defeito (auditoria): em 860x620 a tabela do modal Automações aparecia só com o cabeçalho; os botões da linha
+    /// têm de estar na janela.
+    #[test]
+    fn modal_de_automacoes_mostra_as_linhas_em_860_por_620() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::builder().with_size(vec2(860.0, 620.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app.fontes = Some(fontes_de_bots());
+            app.ag.overlay = Some(super::agentico::Overlay::Automacao);
+            app
+        });
+        harness.run_steps(10);
+        let rect = harness.get_all_by_label("Rodar agora").next().expect("a primeira rotina aparece").rect();
+        assert!(rect.max.x <= 860.0 && rect.max.y <= 620.0 && rect.min.x >= 0.0, "botão fora da janela: {rect:?}");
+    }
+
+    /// Assistente "Nova rotina" no Início: do primeiro passo até o pedido, sem enviar nada (não há OpenBot nos testes).
+    #[test]
+    fn assistente_de_nova_rotina_leva_do_nome_ao_pedido() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app.fontes = Some(fontes_de_bots());
+            app.ag.overlay = Some(super::agentico::Overlay::Automacao);
+            app.creator = Some(esteiras_view::Creator::new(fontes_de_bots().bots[0].clone(), true));
+            app
+        });
+        harness.run_steps(6);
+        {
+            let creator = harness.state_mut().creator.as_mut().unwrap();
+            creator.name = "Resumo diário".into();
+            creator.instruction = "Resuma o dia.".into();
+        }
+        harness.run_steps(3);
+        harness.get_by_label("Próximo").click();
+        harness.run_steps(4);
+        harness.get_by_label("Sex").click();
+        harness.run_steps(3);
+        harness.get_by_label("08:00").click();
+        harness.run_steps(3);
+        {
+            let c = harness.state().creator.as_ref().unwrap();
+            assert_eq!((c.form.kind, c.form.weekday, c.form.time.as_str(), c.step), (crate::esteiras::Kind::Weekly, 5, "08:00", 1));
+            let text = esteiras_view::wizard_request(c, "2026-11-19T10:00:00-03:00").unwrap();
+            assert!(text.contains("Resumo diário") && text.contains("weekly"), "{text}");
+        }
+        harness.get_by_label("Próximo").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state().creator.as_ref().unwrap().step, 2);
+        harness.get_by_label("Criar rotina").click();
+        harness.run_steps(4);
+        assert!(harness.state().changes.is_empty(), "sem OpenBot, nada é enviado");
+    }
+
+    /// A prévia da próxima execução: dias úteis às 09:00 numa quinta-feira às 10:00 cai na sexta; mensal e uma vez também.
+    #[test]
+    fn previa_da_proxima_execucao_conta_certo() {
+        use crate::esteiras::{Kind, ScheduleForm};
+        let now = "2026-11-19 10:00:00"; // quinta-feira
+        let form = |kind, time: &str| ScheduleForm { kind, time: time.into(), weekday: 1, day: 1, hours: 4, date: "2026-12-05".into() };
+        let text = |f: &ScheduleForm| esteiras_view::next_run_minutes(f, now).map(|at| esteiras_view::describe_next_run(at, now));
+        assert_eq!(text(&form(Kind::Weekdays, "09:00")).as_deref(), Some("amanhã, 09:00"));
+        assert_eq!(text(&form(Kind::Daily, "18:00")).as_deref(), Some("hoje, 18:00"));
+        assert_eq!(text(&form(Kind::Weekly, "09:30")).as_deref(), Some("segunda, 09:30"));
+        assert_eq!(text(&form(Kind::Monthly, "07:00")).as_deref(), Some("01/12, 07:00"));
+        assert_eq!(text(&form(Kind::Once, "12:00")).as_deref(), Some("05/12, 12:00"));
+        assert_eq!(text(&form(Kind::Daily, "9h")), None, "hora mal escrita não tem prévia");
     }
 }
