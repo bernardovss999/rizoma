@@ -26,13 +26,7 @@ pub(super) enum Msg {
     ReviewAction(std::result::Result<String, String>),
 }
 
-#[derive(Clone, Debug, Default)]
-pub(super) struct Stop {
-    title: String,
-    summary: String,
-    attention: String,
-    files: Vec<String>,
-}
+pub(super) use crate::textgen::Stop;
 
 #[derive(Default)]
 struct Preview {
@@ -674,23 +668,14 @@ impl Desktop {
         divider(ui);
         section_title(ui, "Guia de revisão");
         ui.horizontal(|ui| {
-            if !self.of.guide_busy && self.claude_exe().is_some() && outline_button(ui, Some(Icon::Bolt), "Montar o guia", false).on_hover_text(format!("O Haiku lê o diff contra {base} e monta paradas em ordem de leitura, com os pontos que pedem seu julgamento.")).clicked() {
+            if !self.of.guide_busy && outline_button(ui, Some(Icon::Bolt), "Montar o guia", false).on_hover_text(format!("Lê o diff contra {base} e monta uma parada por arquivo, em ordem de leitura (configuração, código, testes), marcando TODO, unwrap e unsafe como pontos que pedem sua decisão. Sem IA.")).clicked() {
                 self.of.guide_busy = true;
                 self.of.guide.clear();
-                let Some(exe) = self.claude_exe() else { return };
-                let env: Vec<(String, String)> = self.current_account().env().into_iter().collect();
-                let title = self.threads[index].title.clone();
                 let (tx, wake, dir, base) = (self.of.tx.clone(), ctx.clone(), cwd.clone(), base.to_owned());
                 thread::spawn(move || {
-                    let result = crate::gitops::pr_inputs(Path::new(&dir), &base).and_then(|(commits, stat, patch)| {
-                        let prompt = crate::textgen::review_prompt(&title, &base, &commits, &stat, &patch);
-                        let (value, _) = crate::textgen::run(&exe, &env, crate::textgen::MODEL, crate::textgen::REVIEW_SCHEMA, &prompt, None)?;
-                        Ok(value["stops"].as_array().cloned().unwrap_or_default().iter().map(|s| Stop {
-                            title: s["title"].as_str().unwrap_or_default().to_owned(),
-                            summary: s["summary"].as_str().unwrap_or_default().to_owned(),
-                            attention: s["attention"].as_str().unwrap_or_default().to_owned(),
-                            files: s["files"].as_array().map(|f| f.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
-                        }).collect())
+                    let result = crate::gitops::pr_inputs(Path::new(&dir), &base).and_then(|(_, _, patch)| {
+                        let changes = crate::gitops::pr_numstat(Path::new(&dir), &base)?;
+                        Ok(crate::textgen::review_guide(&changes, &patch))
                     });
                     let _ = tx.send(Msg::Guide(result));
                     wake.request_repaint();

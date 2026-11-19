@@ -278,3 +278,85 @@ fn previa_interativa_sem_index_html_explica_o_que_configurar() {
     until(&mut h, "mensagem da prévia interativa", |h| h.query_by_label_contains("Não achei index.html").is_some());
     std::fs::remove_dir_all(&cwd).unwrap();
 }
+
+// ----- loop de 19/11: bifurcar, fixar e arquivar -----
+
+#[test]
+fn clique_em_bifurcar_abre_conversa_nova_com_o_historico_ate_a_mensagem() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        let mut t = thread_in(&cwd, "Conversa para bifurcar");
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::Agent, text: "Primeira entrega.".into(), ok: Some(true), ..Default::default() });
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::User, text: "segundo pedido".into(), ok: Some(true), ..Default::default() });
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::Agent, text: "Segunda entrega.".into(), ok: Some(true), ..Default::default() });
+        app.threads.push(t);
+        app.open_thread("t-ui");
+    });
+    // Os botões "Bifurcar" aparecem um por resposta; o primeiro é o da "Primeira entrega".
+    h.get_all_by_label("Bifurcar").next().unwrap().click();
+    h.run_steps(4);
+    assert_eq!(h.state().threads.len(), 2, "a original fica e nasce uma nova");
+    let fork = &h.state().threads[1];
+    assert_eq!(h.state().current.as_deref(), Some(fork.id.as_str()), "a nova conversa fica aberta");
+    assert_eq!(fork.forked_from, "t-ui");
+    assert!(fork.notice_next.contains("Primeira entrega.") && !fork.notice_next.contains("Segunda entrega."));
+    assert_eq!(h.state().threads[0].messages.len(), 4, "a original não muda");
+}
+
+#[test]
+fn arquivar_tira_da_lista_e_a_secao_arquivadas_devolve_por_clique() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_in(&cwd, "Conversa para arquivar"));
+    });
+    assert!(h.query_by_label("Conversa para arquivar").is_some());
+    h.state_mut().mark_thread("t-ui", "fixar");
+    h.run_steps(3);
+    assert!(h.state().threads[0].pinned);
+    h.state_mut().mark_thread("t-ui", "arquivar");
+    h.run_steps(3);
+    assert!(h.state().threads[0].archived && !h.state().threads[0].pinned, "arquivar desfixa");
+    assert!(h.query_by_label("Conversa para arquivar").is_none(), "fora da lista lateral");
+    h.get_by_label("Arquivadas").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Conversa para arquivar").is_some(), "dentro da seção Arquivadas");
+    h.state_mut().mark_thread("t-ui", "desarquivar");
+    h.run_steps(3);
+    assert!(!h.state().threads[0].archived);
+}
+
+#[test]
+fn trocar_atalho_pela_janela_vale_na_hora_e_recusa_conflito() {
+    let mut h = app(|_| {});
+    h.state_mut().t3.keys_open = true;
+    h.run_steps(3);
+    assert!(h.state().t3.keys_open, "a janela abre");
+    h.get_all_by_label("Mudar").next().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(h.state().t3.keys_capture.as_deref(), Some("commandPalette.toggle"));
+    let key = |key: egui::Key, shift: bool| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers { ctrl: true, command: true, shift, ..Default::default() },
+    };
+    // Ctrl+N é da "Nova thread": recusa e continua esperando.
+    h.input_mut().events.push(key(egui::Key::N, false));
+    h.run_steps(3);
+    assert!(h.state().t3.keys_note.contains("Nova thread"), "{}", h.state().t3.keys_note);
+    assert!(h.state().t3.keys_capture.is_some());
+    h.input_mut().events.push(key(egui::Key::Y, true));
+    h.run_steps(3);
+    assert!(h.state().t3.keys_capture.is_none());
+    assert_eq!(h.state().t3.keys.key_for("commandPalette.toggle"), "mod+shift+y");
+    // A tecla nova abre a paleta; a antiga (Ctrl+K) já não.
+    h.state_mut().t3.keys_open = false;
+    h.run_steps(2);
+    h.input_mut().events.push(key(egui::Key::K, false));
+    h.run_steps(3);
+    assert!(!h.state().test_palette_open(), "o atalho antigo deixou de valer");
+    h.input_mut().events.push(key(egui::Key::Y, true));
+    h.run_steps(3);
+    assert!(h.state().test_palette_open(), "o novo atalho abre a paleta");
+}
