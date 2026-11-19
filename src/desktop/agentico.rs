@@ -86,6 +86,8 @@ pub(super) struct Agentic {
     /// Janelas do Windows que dá para capturar (`t3::captura_janela`), lidas em segundo plano ao pedir.
     janelas: Option<Vec<crate::t3::captura_janela::Janela>>,
     janela_ocupada: bool,
+    /// Respostas em andamento às perguntas do agente, por conversa (`pergunta_view`).
+    pub(super) perguntas_ui: HashMap<String, super::pergunta_view::Estado>,
     new_account: String,
     /// O formulário de conta nova está aberto.
     adding: bool,
