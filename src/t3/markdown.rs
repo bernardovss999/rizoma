@@ -13,6 +13,8 @@
 //! O t3code usa `react-markdown`/`remark-gfm`; este leitor foi escrito do zero e cobre o subconjunto acima (não há
 //! bloco de código por recuo de 4 espaços, HTML nem notas de rodapé).
 
+use std::path::{Path, PathBuf};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Inline {
     Text(String),
@@ -20,6 +22,7 @@ pub enum Inline {
     Italic(Vec<Inline>),
     Strike(Vec<Inline>),
     Code(String),
+    Math { tex: String, display: bool },
     /// Também imagens (`![alt](url)`, com o alt como texto) e endereços soltos (`https://…`).
     Link { text: String, url: String },
     LineBreak,
@@ -48,6 +51,7 @@ pub enum Block {
     List { ordered: bool, start: u64, items: Vec<ListItem> },
     /// `closed: false` enquanto a cerca ainda não fechou (streaming).
     CodeBlock { lang: String, code: String, closed: bool },
+    Math(String),
     Quote(Vec<Block>),
     Table { header: Vec<Vec<Inline>>, align: Vec<Align>, rows: Vec<Vec<Vec<Inline>>> },
     Rule,
@@ -65,6 +69,158 @@ pub fn parse(text: &str) -> Vec<Block> {
         })
         .collect();
     parse_lines(&lines)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkTarget {
+    Browser(String),
+    Editor { path: PathBuf, line: Option<u32>, column: Option<u32> },
+}
+
+fn percent_decode(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            decoded.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn parse_fragment(fragment: &str) -> Option<(u32, Option<u32>)> {
+    let value = fragment.strip_prefix('L')?;
+    let (line, column) = value.split_once('C').map_or((value, None), |(l, c)| (l, Some(c)));
+    let line = line.split('-').next()?.parse().ok()?;
+    let column = column.map(str::parse).transpose().ok()?;
+    Some((line, column))
+}
+
+fn split_location(value: &str) -> (String, Option<u32>, Option<u32>) {
+    let (path, fragment) = value.split_once('#').unwrap_or((value, ""));
+    if let Some((line, column)) = parse_fragment(fragment) {
+        return (path.to_string(), Some(line), column);
+    }
+    let Some((base, tail)) = path.rsplit_once(':') else { return (path.to_string(), None, None) };
+    let Some(line_or_column) = tail.split('-').next().and_then(|n| n.parse::<u32>().ok()) else {
+        return (path.to_string(), None, None);
+    };
+    if let Some((base, line)) = base.rsplit_once(':') {
+        if let Ok(line) = line.parse::<u32>() {
+            return (base.to_string(), Some(line), Some(line_or_column));
+        }
+    }
+    (base.to_string(), Some(line_or_column), None)
+}
+
+fn unc_share(value: &str) -> Option<String> {
+    let normalized = value.replace('/', "\\");
+    let rest = normalized.strip_prefix("\\\\")?;
+    let mut parts = rest.split('\\').filter(|part| !part.is_empty());
+    Some(format!("\\\\{}\\{}", parts.next()?, parts.next()?))
+}
+
+fn same_unc_share(path: &str, cwd: &str) -> bool {
+    match (unc_share(path), unc_share(cwd)) {
+        (Some(path), Some(cwd)) => path.eq_ignore_ascii_case(&cwd),
+        _ => false,
+    }
+}
+
+fn editor_target(raw_path: &str, fragment: &str, cwd: &str) -> Option<LinkTarget> {
+    let decoded = percent_decode(raw_path)?;
+    let (mut path, mut line, mut column) = split_location(&decoded);
+    if let Some((fragment_line, fragment_column)) = parse_fragment(fragment) {
+        line = Some(fragment_line);
+        column = fragment_column;
+    }
+    if path.is_empty() || path.contains('@') {
+        return None;
+    }
+    if path.starts_with('/') && path.as_bytes().get(2) == Some(&b':') {
+        path.remove(0); // URI `file:///C:/...` na semântica de caminhos do Windows
+    }
+    if (path.starts_with("\\\\") || path.starts_with("//")) && !same_unc_share(&path, cwd) {
+        return None;
+    }
+    let candidate = PathBuf::from(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let joined = if candidate.is_absolute() || unc_share(&path).is_some() {
+        candidate
+    } else {
+        Path::new(cwd).join(candidate)
+    };
+    Some(LinkTarget::Editor { path: joined, line, column })
+}
+
+/// Converte links Markdown em destinos seguros. Links externos só abrem no navegador; arquivos locais podem incluir
+/// posição (`:linha[:coluna]` ou `#LlinhaCcoluna`) e esquemas conhecidos de editor.
+pub fn resolve_link_target(href: &str, cwd: &str) -> Option<LinkTarget> {
+    let href = href.trim().trim_start_matches('<').trim_end_matches('>');
+    if href.starts_with("//") && !href.starts_with("///") {
+        let host = href[2..].split('/').next().unwrap_or("");
+        if host.contains('.') || host.eq_ignore_ascii_case("localhost") {
+            return Some(LinkTarget::Browser(format!("https:{href}")));
+        }
+        return editor_target(href, "", cwd);
+    }
+    let lower = href.to_ascii_lowercase();
+    for scheme in ["http://", "https://", "mailto:"] {
+        if lower.starts_with(scheme) {
+            return Some(LinkTarget::Browser(href.to_string()));
+        }
+    }
+    for scheme in ["cursor://file/", "vscode://file/", "vscode-insiders://file/"] {
+        if lower.starts_with(scheme) {
+            let path = &href[scheme.len()..];
+            if path.starts_with('/') && !path.starts_with("/C:") && !path.starts_with("/c:") {
+                return None;
+            }
+            return editor_target(path, "", cwd);
+        }
+    }
+    if lower.starts_with("file://") {
+        let rest = &href[7..];
+        let (host, path) = if rest.starts_with('/') {
+            ("", rest)
+        } else {
+            let slash = rest.find('/')?;
+            (&rest[..slash], &rest[slash..])
+        };
+        let raw_path = if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
+            path
+        } else {
+            if host.contains('@') { return None; }
+            // Arquivos remotos só são locais quando pertencem ao mesmo compartilhamento UNC do projeto.
+            return editor_target(&format!("//{host}{path}"), "", cwd);
+        };
+        return editor_target(raw_path, "", cwd);
+    }
+    if href.starts_with('#') {
+        return None;
+    }
+    if let Some((head, tail)) = href.split_once(':') {
+        let is_drive = head.len() == 1 && tail.starts_with(['/', '\\']);
+        let is_scheme = !head.contains(['/', '\\']) && !head.contains('.') && head.chars().all(|c| c.is_ascii_alphabetic());
+        if is_scheme && !is_drive {
+            return None;
+        }
+    }
+    let drive_path = href.as_bytes().get(1) == Some(&b':')
+        && href.as_bytes().get(2).is_some_and(|c| *c == b'/' || *c == b'\\');
+    if href.starts_with('/') && !href.starts_with("//") && !drive_path && !Path::new(href).is_absolute() {
+        return None; // rota de uma aplicação web, sem caminho de disco completo
+    }
+    let first = href.split(['/', '\\']).next().unwrap_or("");
+    if !href.starts_with(['.', '/', '\\', '~']) && (first.contains('.') || href.contains('@')) {
+        return None;
+    }
+    editor_target(href, "", cwd)
 }
 
 thread_local! {
@@ -107,6 +263,7 @@ pub fn to_plain(inlines: &[Inline]) -> String {
     for inline in inlines {
         match inline {
             Inline::Text(t) | Inline::Code(t) => out.push_str(t),
+            Inline::Math { tex, .. } => out.push_str(&crate::t3::formulas::to_unicode(tex)),
             Inline::Bold(c) | Inline::Italic(c) | Inline::Strike(c) => out.push_str(&to_plain(c)),
             Inline::Link { text, .. } => out.push_str(text),
             Inline::LineBreak => out.push('\n'),
@@ -225,19 +382,66 @@ fn split_row(line: &str) -> Vec<String> {
     let mut cells = Vec::new();
     let mut cell = String::new();
     let mut in_code = false;
-    let mut chars = t.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut math: Option<(char, bool)> = None;
+    let chars: Vec<char> = t.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && chars.get(i + 1).is_some_and(|x| *x == '(' || *x == ')') {
+            let next = chars[i + 1];
+            if math == Some(('(', false)) && next == ')' {
+                math = None;
+            } else if math.is_none() && next == '(' {
+                math = Some(('(', false));
+            }
+            cell.push(c);
+            cell.push(next);
+            i += 2;
+            continue;
+        }
+        if c == '\\' && chars.get(i + 1).is_some_and(|x| *x == '[' || *x == ']') {
+            let next = chars[i + 1];
+            if math == Some(('[', false)) && next == ']' {
+                math = None;
+            } else if math.is_none() && next == '[' {
+                math = Some(('[', false));
+            }
+            cell.push(c);
+            cell.push(next);
+            i += 2;
+            continue;
+        }
+        if c == '$' {
+            let double = chars.get(i + 1) == Some(&'$');
+            let close = (math == Some(('$', double))) || (math == Some(('$', false)) && !double);
+            if close {
+                math = None;
+            } else if math.is_none() {
+                math = Some(('$', double));
+            }
+            cell.push(c);
+            i += 1;
+            if double {
+                cell.push('$');
+                i += 1;
+            }
+            continue;
+        }
         match c {
-            '\\' if chars.peek() == Some(&'|') => {
+            '\\' if chars.get(i + 1) == Some(&'|') => {
                 cell.push('|');
-                chars.next();
+                i += 2;
             }
             '`' => {
                 in_code = !in_code;
                 cell.push(c);
+                i += 1;
             }
-            '|' if !in_code => cells.push(std::mem::take(&mut cell).trim().to_string()),
-            _ => cell.push(c),
+            '|' if !in_code && math.is_none() => {
+                cells.push(std::mem::take(&mut cell).trim().to_string());
+                i += 1;
+            }
+            _ => { cell.push(c); i += 1; }
         }
     }
     cells.push(cell.trim().to_string());
@@ -274,7 +478,15 @@ fn table_start(lines: &[String], i: usize) -> Option<Vec<Align>> {
 
 /// Começa um bloco que interrompe um parágrafo.
 fn starts_block(line: &str) -> bool {
-    fence_open(line).is_some() || heading(line).is_some() || is_rule(line) || is_quote(line) || list_marker(line).is_some()
+    fence_open(line).is_some() || math_block_open(line).is_some() || heading(line).is_some() || is_rule(line) || is_quote(line) || list_marker(line).is_some()
+}
+
+fn math_block_open(line: &str) -> Option<&'static str> {
+    match line.trim() {
+        "$$" => Some("$$"),
+        "\\[" => Some("\\["),
+        _ => None,
+    }
 }
 
 fn parse_lines(lines: &[String]) -> Vec<Block> {
@@ -302,8 +514,22 @@ fn parse_lines(lines: &[String]) -> Vec<Block> {
                 code.push(l[indent_of(l).min(indent)..].to_string());
                 i += 1;
             }
-            blocks.push(Block::CodeBlock { lang, code: code.join("\n"), closed });
+            if closed && lang.eq_ignore_ascii_case("math") {
+                blocks.push(Block::Math(code.join("\n")));
+            } else {
+                blocks.push(Block::CodeBlock { lang, code: code.join("\n"), closed });
+            }
             continue;
+        }
+        if let Some(open) = math_block_open(line) {
+            if let Some(close) = lines[i + 1..].iter().position(|candidate| {
+                let t = candidate.trim();
+                if open == "$$" { t == "$$" } else { t == "\\]" }
+            }).map(|offset| i + 1 + offset) {
+                blocks.push(Block::Math(lines[i + 1..close].join("\n")));
+                i = close + 1;
+                continue;
+            }
         }
         if let Some((level, text)) = heading(line) {
             blocks.push(Block::Heading { level, text: parse_inline(text) });
@@ -501,6 +727,55 @@ fn code_close(c: &[char], i: usize, n: usize) -> Option<usize> {
     None
 }
 
+fn shell_variable(text: &str) -> bool {
+    let name = text.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    name.len() > 1
+        && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && text[name.len()..].chars().all(|c| !c.is_ascii_alphanumeric() && c != '_')
+}
+
+/// Posição do fechamento de um delimitador matemático, sem atravessar código inline ou escapes.
+fn math_close(c: &[char], from: usize, delimiter: &str) -> Option<usize> {
+    let mut j = from;
+    while j < c.len() {
+        if c[j] == '`' {
+            let n = run_len(c, j, '`');
+            j = code_close(c, j, n).map(|k| k + n).unwrap_or(j + n);
+            continue;
+        }
+        if c[j] == '\\' {
+            let next = c.get(j + 1).copied().unwrap_or('\0');
+            if delimiter == "\\)" && next == ')' { return Some(j); }
+            if delimiter == "\\]" && next == ']' { return Some(j); }
+            j += 2;
+            continue;
+        }
+        if delimiter.starts_with('$') && c[j] == '$' {
+            let n = run_len(c, j, '$');
+            if n == delimiter.len() {
+                if delimiter == "$" {
+                    if j == from || c[j - 1].is_whitespace() || c.get(j + 1).is_some_and(|x| x.is_ascii_digit()) {
+                        return None;
+                    }
+                    let content: String = c[from..j].iter().collect();
+                    if shell_variable(&content) { return None; }
+                }
+                return Some(j);
+            }
+            j += n;
+            continue;
+        }
+        j += 1;
+    }
+    None
+}
+
+fn valid_math(tex: &str) -> bool {
+    !tex.trim().is_empty()
+        && !tex.chars().next().is_some_and(char::is_whitespace)
+        && !tex.chars().last().is_some_and(char::is_whitespace)
+}
+
 /// Procura o delimitador de fechamento (`count` vezes `ch`) a partir de `from`, pulando trechos de código e, para o
 /// delimitador simples, os duplos (que são negrito aninhado). Devolve o início do fechamento.
 fn find_closer(c: &[char], from: usize, ch: char, count: usize) -> Option<usize> {
@@ -583,6 +858,34 @@ fn inline_into(c: &[char], out: &mut Vec<Inline>) {
     let mut i = 0;
     while i < c.len() {
         let ch = c[i];
+        if ch == '$' {
+            let n = run_len(c, i, '$');
+            if n <= 2 && c.get(i + n).is_some_and(|next| !next.is_whitespace()) {
+                let delimiter = if n == 2 { "$$" } else { "$" };
+                if let Some(close) = math_close(c, i + n, delimiter) {
+                    let tex: String = c[i + n..close].iter().collect();
+                    if valid_math(&tex) {
+                        flush(&mut buf, out);
+                        out.push(Inline::Math { tex, display: n == 2 });
+                        i = close + n;
+                        continue;
+                    }
+                }
+            }
+        }
+        if ch == '\\' && matches!(c.get(i + 1), Some('(') | Some('[')) {
+            let opening = c[i + 1];
+            let delimiter = if opening == '(' { "\\)" } else { "\\]" };
+            if let Some(close) = math_close(c, i + 2, delimiter) {
+                let tex: String = c[i + 2..close].iter().collect();
+                if valid_math(&tex) {
+                    flush(&mut buf, out);
+                    out.push(Inline::Math { tex, display: opening == '[' });
+                    i = close + 2;
+                    continue;
+                }
+            }
+        }
         match ch {
             '\\' if c.get(i + 1).is_some_and(|n| n.is_ascii_punctuation()) => {
                 buf.push(c[i + 1]);
@@ -924,5 +1227,82 @@ mod tests {
         assert_eq!(to_plain(p), "Oi mundo");
         assert!(parse("").is_empty());
         assert!(parse("\n\n  \n").is_empty());
+    }
+
+    #[test]
+    fn math_inline_em_todos_os_delimitadores_e_rotulo_de_link() {
+        assert_eq!(
+            parse_inline("x = $y^2$ e $$\\frac{1}{2}$$ mais \\(\\alpha\\) ou \\[x_1\\]"),
+            vec![
+                t("x = "),
+                Inline::Math { tex: "y^2".into(), display: false },
+                t(" e "),
+                Inline::Math { tex: r"\frac{1}{2}".into(), display: true },
+                t(" mais "),
+                Inline::Math { tex: r"\alpha".into(), display: false },
+                t(" ou "),
+                Inline::Math { tex: "x_1".into(), display: true },
+            ]
+        );
+        assert_eq!(
+            parse_inline("[área $x^2$](https://example.test/?select=$select)"),
+            vec![Inline::Link { text: "área x²".into(), url: "https://example.test/?select=$select".into() }]
+        );
+    }
+
+    #[test]
+    fn math_em_bloco_fence_e_delimitadores_de_linha() {
+        assert_eq!(parse("$$\nx^2 + 1\n$$"), vec![Block::Math("x^2 + 1".into())]);
+        assert_eq!(parse("\\[\n\\alpha + \\beta\n\\]"), vec![Block::Math(r"\alpha + \beta".into())]);
+        assert_eq!(parse("```math\nx^2\n```"), vec![Block::Math("x^2".into())]);
+        assert_eq!(
+            parse("```math\nx^2"),
+            vec![Block::CodeBlock { lang: "math".into(), code: "x^2".into(), closed: false }]
+        );
+        assert_eq!(parse("$$\nx^2"), vec![par("$$ x^2")]);
+    }
+
+    #[test]
+    fn math_nao_consume_codigo_dolares_escapados_precos_ou_variaveis() {
+        assert_eq!(
+            parse_inline("`$x$` e \\$x$; preço $5 e $10; $HOME,$PATH"),
+            vec![Inline::Code("$x$".into()), t(" e $x$; preço $5 e $10; $HOME,$PATH")]
+        );
+        assert_eq!(parse_inline("$E$ = mc^2"), vec![Inline::Math { tex: "E".into(), display: false }, t(" = mc^2")]);
+    }
+
+    #[test]
+    fn tabela_nao_separa_barra_vertical_dentro_de_formula() {
+        let blocks = parse("| Fórmula | valor |\n| --- | --- |\n| $a|b$ | 2 |");
+        let Block::Table { rows, .. } = &blocks[0] else { panic!("tabela") };
+        assert_eq!(rows[0][0], vec![Inline::Math { tex: "a|b".into(), display: false }]);
+        assert_eq!(rows[0][1], vec![t("2")]);
+    }
+
+    #[test]
+    fn destinos_de_link_seguros_para_web_editor_e_arquivos_locais() {
+        assert_eq!(resolve_link_target("https://example.test/a", "C:/repo"), Some(LinkTarget::Browser("https://example.test/a".into())));
+        assert_eq!(resolve_link_target("//example.test/a", "C:/repo"), Some(LinkTarget::Browser("https://example.test/a".into())));
+        assert_eq!(resolve_link_target("mailto:dev@example.test", "C:/repo"), Some(LinkTarget::Browser("mailto:dev@example.test".into())));
+        let Some(LinkTarget::Editor { path, line, column }) = resolve_link_target("src/main.ts:42:7", "C:/repo") else { panic!("arquivo local") };
+        assert!(path.to_string_lossy().replace('\\', "/").ends_with("C:/repo/src/main.ts"));
+        assert_eq!((line, column), (Some(42), Some(7)));
+        let Some(LinkTarget::Editor { path, line, column }) = resolve_link_target("vscode://file/C:/repo/a.ts:24:9", "C:/repo") else { panic!("link do editor") };
+        assert!(path.to_string_lossy().replace('\\', "/").ends_with("C:/repo/a.ts"));
+        assert_eq!((line, column), (Some(24), Some(9)));
+        let Some(LinkTarget::Editor { path, line, .. }) = resolve_link_target("file:///D:/repo/a%20b.ts#L69", "C:/repo") else { panic!("URI local") };
+        assert!(path.to_string_lossy().replace('\\', "/").ends_with("D:/repo/a b.ts"));
+        assert_eq!(line, Some(69));
+        let Some(LinkTarget::Editor { line, .. }) = resolve_link_target("file://localhost/C:/repo/a.ts#L3C8", "C:/repo") else { panic!("URI localhost") };
+        assert_eq!((line, resolve_link_target("file://localhost/C:/repo/a.ts#L3C8", "C:/repo").and_then(|target| match target { LinkTarget::Editor { column, .. } => column, _ => None })), (Some(3), Some(8)));
+    }
+
+    #[test]
+    fn destinos_de_link_rejeitam_esquemas_rotas_e_remotos_nao_confiaveis() {
+        for unsafe_href in ["javascript:alert(1)", "data:text/html,x", "ftp://example.test/a", "cursor://prompt/open", "vscode://file/user@host/path", "/chat/settings#L3", "example.com/index.html"] {
+            assert_eq!(resolve_link_target(unsafe_href, "C:/repo"), None, "{unsafe_href}");
+        }
+        assert_eq!(resolve_link_target("file://attacker/share/a.ts", "\\\\server\\share\\repo"), None);
+        assert!(matches!(resolve_link_target("file://server/share/a.ts", "\\\\server\\share\\repo"), Some(LinkTarget::Editor { .. })));
     }
 }

@@ -115,6 +115,7 @@ pub(super) fn target_logo(target: &Target) -> crate::ecosystem::Logo {
     }
 }
 
+#[cfg(test)]
 fn text_format(size: f32, strong: bool, italic: bool, strike: bool) -> egui::text::TextFormat {
     egui::text::TextFormat {
         font_id: if strong { font(size, "dm-bold") } else { FontId::proportional(size) },
@@ -125,6 +126,7 @@ fn text_format(size: f32, strong: bool, italic: bool, strike: bool) -> egui::tex
     }
 }
 
+#[cfg(test)]
 fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool) {
     for inline in inlines {
         match inline {
@@ -142,6 +144,7 @@ fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, s
                     ..Default::default()
                 },
             ),
+            Inline::Math { tex, .. } => job.append(&crate::t3::formulas::to_unicode(tex), 0.0, text_format(size, strong, italic, strike)),
             Inline::Link { text, .. } => job.append(
                 text,
                 0.0,
@@ -158,26 +161,62 @@ fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, s
 }
 
 /// Uma linha de texto com negrito, itálico, riscado, código e links já formatados.
+#[cfg(test)]
 fn inline_job(inlines: &[Inline], size: f32, strong: bool) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     push_inline(&mut job, inlines, size, strong, false, false);
     job
 }
 
-fn inline_label(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool) {
-    let mut job = inline_job(inlines, size, strong);
-    job.wrap.max_width = ui.available_width();
-    ui.add(egui::Label::new(job).selectable(true).wrap());
+fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool, on_link: &mut dyn FnMut(&str)) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => {
+                let mut rich = RichText::new(text).color(INK);
+                rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
+                if italic { rich = rich.italics(); }
+                if strike { rich = rich.strikethrough(); }
+                ui.add(egui::Label::new(rich).selectable(true).wrap());
+            }
+            Inline::Bold(inner) => push_inline_widgets(ui, inner, size, true, italic, strike, on_link),
+            Inline::Italic(inner) => push_inline_widgets(ui, inner, size, strong, true, strike, on_link),
+            Inline::Strike(inner) => push_inline_widgets(ui, inner, size, strong, italic, true, on_link),
+            Inline::Code(code) => {
+                let rich = RichText::new(code).monospace().size(size - 1.5).color(Color32::from_rgb(20, 110, 98)).background_color(Color32::from_rgb(232, 242, 238));
+                ui.add(egui::Label::new(rich).selectable(true).wrap());
+            }
+            Inline::Math { tex, .. } => {
+                let rich = RichText::new(crate::t3::formulas::to_unicode(tex)).size(size).color(INK);
+                ui.add(egui::Label::new(rich).selectable(true).wrap());
+            }
+            Inline::Link { text, url } => {
+                let mut rich = RichText::new(text).color(Color32::from_rgb(30, 110, 130)).underline();
+                rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
+                if italic { rich = rich.italics(); }
+                if strike { rich = rich.strikethrough(); }
+                let response = ui.add(egui::Label::new(rich).sense(Sense::click()).wrap()).on_hover_text(url);
+                if response.clicked() { on_link(url); }
+            }
+            Inline::LineBreak => { ui.end_row(); }
+        }
+    }
+}
+
+fn inline_label_with_links(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, on_link: &mut dyn FnMut(&str)) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        push_inline_widgets(ui, inlines, size, strong, false, false, on_link);
+    });
 }
 
 /// O Markdown das respostas, no desenho do t3code: títulos, parágrafos, listas aninhadas e de tarefas, blocos de
 /// código com a linguagem e o botão de copiar, citações, tabelas e régua. A leitura do texto é de
 /// `crate::t3::markdown`, que aceita Markdown pela metade enquanto a resposta chega.
-pub(super) fn markdown(ui: &mut Ui, text: &str) {
-    blocks_ui(ui, &md::parse_cached(text));
+pub(super) fn markdown(ui: &mut Ui, text: &str, on_link: &mut dyn FnMut(&str)) {
+    blocks_ui(ui, &md::parse_cached(text), on_link);
 }
 
-fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
+fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
     for block in blocks {
         match block {
             Block::Heading { level, text } => {
@@ -188,9 +227,9 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                     3 => 16.5,
                     _ => 15.0,
                 };
-                inline_label(ui, text, size, true);
+                inline_label_with_links(ui, text, size, true, on_link);
             }
-            Block::Paragraph(text) => inline_label(ui, text, 15.0, false),
+            Block::Paragraph(text) => inline_label_with_links(ui, text, 15.0, false, on_link),
             Block::List { ordered, start, items } => {
                 for (index, item) in items.iter().enumerate() {
                     ui.horizontal_top(|ui| {
@@ -213,7 +252,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                         }
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
-                            blocks_ui(ui, &item.blocks);
+                            blocks_ui(ui, &item.blocks, on_link);
                         });
                     });
                 }
@@ -240,7 +279,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                     .inner_margin(Margin { left: 14, right: 0, top: 0, bottom: 0 })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        blocks_ui(ui, inner);
+                        blocks_ui(ui, inner, on_link);
                     })
                     .response;
                 let bar = Rect::from_min_max(response.rect.left_top(), pos2(response.rect.left() + 3.0, response.rect.bottom()));
@@ -250,15 +289,24 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                 egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
                     egui::Grid::new(ui.next_auto_id()).striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
                         for cell in header {
-                            ui.label(inline_job(cell, 14.0, true));
+                            inline_label_with_links(ui, cell, 14.0, true, on_link);
                         }
                         ui.end_row();
                         for row in rows {
                             for cell in row {
-                                ui.label(inline_job(cell, 14.0, false));
+                                inline_label_with_links(ui, cell, 14.0, false, on_link);
                             }
                             ui.end_row();
                         }
+                    });
+                });
+            }
+            Block::Math(tex) => {
+                let rendered = crate::t3::formulas::to_unicode(tex);
+                Frame::new().fill(Color32::from_rgb(244, 246, 243)).corner_radius(8).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
+                        ui.centered_and_justified(|ui| { ui.add(egui::Label::new(RichText::new(rendered).size(17.0).color(INK)).selectable(true)); });
                     });
                 });
             }
@@ -267,6 +315,64 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
             }
         }
         ui.add_space(4.0);
+    }
+}
+
+#[cfg(windows)]
+fn hide_console(command: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(0x0800_0000);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_command: &mut std::process::Command) {}
+
+fn spawn_open(program: &str, args: &[String]) -> std::result::Result<(), String> {
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    hide_console(&mut command);
+    command.spawn().map(|_| ()).map_err(|error| format!("{program}: {error}"))
+}
+
+/// Abre um destino Markdown. É chamado pelo worker de segundo plano, pois inicia programas do sistema.
+pub(super) fn open_markdown_target(target: md::LinkTarget) -> std::result::Result<(), String> {
+    match target {
+        md::LinkTarget::Browser(url) => {
+            #[cfg(windows)]
+            { spawn_open("rundll32", &["url.dll,FileProtocolHandler".into(), url]) }
+            #[cfg(target_os = "macos")]
+            { spawn_open("open", &[url]) }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            { spawn_open("xdg-open", &[url]) }
+        }
+        md::LinkTarget::Editor { path, line, column } => {
+            let location = match (line, column) {
+                (Some(line), Some(column)) => format!("{}:{line}:{column}", path.display()),
+                (Some(line), None) => format!("{}:{line}", path.display()),
+                _ => path.to_string_lossy().into_owned(),
+            };
+            for variable in ["RIZOMA_EDITOR", "EDITOR", "VISUAL"] {
+                if let Ok(program) = std::env::var(variable) {
+                    if !program.trim().is_empty() {
+                        let args = if line.is_some() { vec!["--goto".into(), location.clone()] } else { vec![location.clone()] };
+                        if spawn_open(&program, &args).is_ok() { return Ok(()); }
+                    }
+                }
+            }
+            for (program, args) in [
+                ("code", vec!["--goto".to_string(), location.clone()]),
+                ("cursor", vec!["--goto".to_string(), location.clone()]),
+                ("zed", vec![location.clone()]),
+            ] {
+                if spawn_open(program, &args).is_ok() { return Ok(()); }
+            }
+            #[cfg(windows)]
+            { spawn_open("explorer.exe", &[path.to_string_lossy().into_owned()]) }
+            #[cfg(target_os = "macos")]
+            { spawn_open("open", &[path.to_string_lossy().into_owned()]) }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            { spawn_open("xdg-open", &[path.to_string_lossy().into_owned()]) }
+        }
     }
 }
 
@@ -921,7 +1027,8 @@ mod tests {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.allocate_ui(vec2(320.0, 2000.0), |ui| {
                     ui.set_width(320.0);
-                    markdown(ui, text);
+                    let mut no_link = |_: &str| {};
+                    markdown(ui, text, &mut no_link);
                     used = ui.min_rect().width();
                 });
             });
