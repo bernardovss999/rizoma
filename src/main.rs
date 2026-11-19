@@ -11,6 +11,7 @@ mod desktop;
 mod ecosystem;
 mod esteiras;
 mod fontes;
+mod grok;
 mod gitops;
 mod handoff;
 mod harness;
