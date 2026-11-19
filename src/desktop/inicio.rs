@@ -118,9 +118,9 @@ pub(super) fn target_logo(target: &Target) -> crate::ecosystem::Logo {
 fn text_format(size: f32, strong: bool, italic: bool, strike: bool) -> egui::text::TextFormat {
     egui::text::TextFormat {
         font_id: if strong { font(size, "dm-bold") } else { FontId::proportional(size) },
-        color: INK,
+        color: c_ink(),
         italics: italic,
-        strikethrough: if strike { Stroke::new(1.0_f32, INK) } else { Stroke::NONE },
+        strikethrough: if strike { Stroke::new(1.0_f32, c_ink()) } else { Stroke::NONE },
         ..Default::default()
     }
 }
@@ -199,16 +199,16 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                         match item.checked {
                             Some(done) => {
                                 let mark = Rect::from_center_size(rect.center(), Vec2::splat(13.0));
-                                ui.painter().rect_stroke(mark, 3, Stroke::new(1.2_f32, MUTED), StrokeKind::Inside);
+                                ui.painter().rect_stroke(mark, 3, Stroke::new(1.2_f32, c_muted()), StrokeKind::Inside);
                                 if done {
                                     super::icones::icon(ui.painter(), mark.shrink(1.5), super::icones::Icon::Check, TEAL);
                                 }
                             }
                             None if *ordered => {
-                                ui.painter().text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}.", *start + index as u64), FontId::proportional(14.5), MUTED);
+                                ui.painter().text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}.", *start + index as u64), FontId::proportional(14.5), c_muted());
                             }
                             None => {
-                                ui.painter().circle_filled(rect.center() - vec2(2.0, 0.0), 2.4, INK);
+                                ui.painter().circle_filled(rect.center() - vec2(2.0, 0.0), 2.4, DEEP);
                             }
                         }
                         ui.vertical(|ui| {
@@ -222,7 +222,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                 Frame::new().fill(Color32::from_rgb(236, 240, 236)).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(11.5).color(MUTED));
+                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(11.5).color(c_muted()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if small_btn(ui, "Copiar").clicked() {
                                 ui.ctx().copy_text(code.clone());
@@ -231,7 +231,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                         });
                     });
                     egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(13.0).color(INK)).selectable(true).extend());
+                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(13.0).color(c_ink())).selectable(true).extend());
                     });
                 });
             }
@@ -244,7 +244,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                     })
                     .response;
                 let bar = Rect::from_min_max(response.rect.left_top(), pos2(response.rect.left() + 3.0, response.rect.bottom()));
-                ui.painter().rect_filled(bar, 2, MUTED.gamma_multiply(0.45));
+                ui.painter().rect_filled(bar, 2, c_muted().gamma_multiply(0.45));
             }
             Block::Table { header, rows, .. } => {
                 egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
@@ -443,6 +443,7 @@ impl Desktop {
                     }
                     Event::Thinking(text) => message.thinking.push_str(&text),
                     Event::Todo(list) => message.todos = list,
+                    Event::Question(list) => message.questions = list,
                     Event::Context { model, used } => {
                         message.context_used = used;
                         if !model.is_empty() {
@@ -479,6 +480,12 @@ impl Desktop {
                 let titulo = self.threads[index].title.clone();
                 let destino = self.threads[index].target.label().to_string();
                 self.registrar_atividade(succeeded, &titulo, &destino);
+                let falha_real = self.threads[index].messages.last().is_some_and(|m| m.run_errors > 0);
+                if succeeded {
+                    self.avisar(ctx, crate::avisos::Tipo::Terminou, &titulo);
+                } else if falha_real {
+                    self.avisar(ctx, crate::avisos::Tipo::Falhou, &titulo);
+                }
                 if self.current.as_deref() != Some(id.as_str()) {
                     self.notice(format!("“{}” terminou.", self.threads[index].title), false);
                 }
