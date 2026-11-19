@@ -211,6 +211,7 @@ impl Desktop {
                     if !prices.is_empty() {
                         self.ex.prices = prices;
                     }
+                    self.apply_custom_prices();
                     match result {
                         Ok((rows, read)) => {
                             self.ex.rows = rows;
@@ -535,6 +536,13 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
     // Histórico de uso em matriz
     // ------------------------------------------------------------------------------------------------------------
+
+    /// Põe os preços personalizados das Configurações por cima da tabela.
+    pub(super) fn apply_custom_prices(&mut self) {
+        for (model, [input, output]) in self.padroes().prices {
+            self.ex.prices.set_custom(&model, input, output);
+        }
+    }
 
     pub(super) fn refresh_history(&mut self, ctx: &egui::Context, force: bool) {
         if self.ex.loading {

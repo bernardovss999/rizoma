@@ -1783,8 +1783,10 @@ impl Desktop {
                                     return;
                                 };
                                 // Sempre um modelo de verdade (pedido do Bernardo): sem a opção "Padrão do CLI".
+                                let hidden = self.padroes().hidden_models;
+                                let selected = self.t3.model.clone();
                                 egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
-                                    for model in &catalog.models {
+                                    for model in catalog.models.iter().filter(|m| !crate::padroes::is_hidden(&hidden, &m.id, &selected)) {
                                         if ui.selectable_label(self.t3.model == model.id, &model.label).on_hover_text(&model.id).clicked() {
                                             self.t3.model = model.id.clone();
                                             self.remember_padroes();
