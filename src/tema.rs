@@ -122,6 +122,29 @@ pub fn apoio(escuro: bool) -> Apoio {
     }
 }
 
+/// Cores do Markdown das respostas (código, blocos, fórmulas) que acompanham o tema, no lugar de cores fixas
+/// que sumiam no escuro.
+#[derive(Clone, Copy)]
+pub struct CoresMarkdown {
+    pub codigo_fg: Color32,
+    pub codigo_bg: Color32,
+    pub bloco_bg: Color32,
+    pub formula_bg: Color32,
+}
+
+pub fn cores_markdown(escuro: bool) -> CoresMarkdown {
+    let rgb = Color32::from_rgb;
+    if escuro {
+        CoresMarkdown { codigo_fg: rgb(128, 222, 200), codigo_bg: rgb(30, 50, 48), bloco_bg: rgb(24, 28, 32), formula_bg: rgb(21, 25, 28) }
+    } else {
+        CoresMarkdown { codigo_fg: rgb(20, 110, 98), codigo_bg: rgb(232, 242, 238), bloco_bg: rgb(236, 240, 236), formula_bg: rgb(244, 246, 243) }
+    }
+}
+
+pub fn c_md() -> CoresMarkdown {
+    cores_markdown(escuro())
+}
+
 pub fn c_bubble() -> Color32 {
     apoio(escuro()).bubble
 }

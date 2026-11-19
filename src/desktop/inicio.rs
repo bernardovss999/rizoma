@@ -139,8 +139,8 @@ fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, s
                 0.0,
                 egui::text::TextFormat {
                     font_id: FontId::monospace(size - 1.5),
-                    color: Color32::from_rgb(20, 110, 98),
-                    background: Color32::from_rgb(232, 242, 238),
+                    color: crate::tema::c_md().codigo_fg,
+                    background: crate::tema::c_md().codigo_bg,
                     ..Default::default()
                 },
             ),
@@ -150,8 +150,8 @@ fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, s
                 0.0,
                 egui::text::TextFormat {
                     font_id: FontId::proportional(size),
-                    color: Color32::from_rgb(30, 110, 130),
-                    underline: Stroke::new(1.0_f32, Color32::from_rgb(30, 110, 130)),
+                    color: crate::tema::c_link(),
+                    underline: Stroke::new(1.0_f32, crate::tema::c_link()),
                     ..Default::default()
                 },
             ),
@@ -182,7 +182,7 @@ fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool,
             Inline::Italic(inner) => push_inline_widgets(ui, inner, size, strong, true, strike, on_link),
             Inline::Strike(inner) => push_inline_widgets(ui, inner, size, strong, italic, true, on_link),
             Inline::Code(code) => {
-                let rich = RichText::new(code).monospace().size(size - 1.5).color(Color32::from_rgb(20, 110, 98)).background_color(Color32::from_rgb(232, 242, 238));
+                let rich = RichText::new(code).monospace().size(size - 1.5).color(crate::tema::c_md().codigo_fg).background_color(crate::tema::c_md().codigo_bg);
                 ui.add(egui::Label::new(rich).selectable(true).wrap());
             }
             Inline::Math { tex, .. } => {
@@ -190,7 +190,7 @@ fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool,
                 ui.add(egui::Label::new(rich).selectable(true).wrap());
             }
             Inline::Link { text, url } => {
-                let mut rich = RichText::new(text).color(Color32::from_rgb(30, 110, 130)).underline();
+                let mut rich = RichText::new(text).color(crate::tema::c_link()).underline();
                 rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
                 if italic { rich = rich.italics(); }
                 if strike { rich = rich.strikethrough(); }
@@ -216,7 +216,15 @@ pub(super) fn markdown(ui: &mut Ui, text: &str, on_link: &mut dyn FnMut(&str)) {
     blocks_ui(ui, &md::parse_cached(text), on_link);
 }
 
+/// Espaço entre blocos; dentro de item de lista é zero, como no T3 (`li` quase colado ao próximo).
+const ESPACO_ENTRE_BLOCOS: f32 = 4.0;
+const ESPACO_NA_LISTA: f32 = 0.0;
+
 fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
+    blocks_ui_com_espaco(ui, blocks, on_link, ESPACO_ENTRE_BLOCOS);
+}
+
+fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str), espaco: f32) {
     for block in blocks {
         match block {
             Block::Heading { level, text } => {
@@ -231,6 +239,8 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
             }
             Block::Paragraph(text) => inline_label_with_links(ui, text, 15.0, false, on_link),
             Block::List { ordered, start, items } => {
+                let espaco_anterior = ui.spacing().item_spacing.y;
+                ui.spacing_mut().item_spacing.y = 2.0;
                 for (index, item) in items.iter().enumerate() {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
@@ -247,18 +257,20 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
                                 ui.painter().text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}.", *start + index as u64), FontId::proportional(14.5), c_muted());
                             }
                             None => {
-                                ui.painter().circle_filled(rect.center() - vec2(2.0, 0.0), 2.4, DEEP);
+                                ui.painter().circle_filled(rect.center() - vec2(2.0, 0.0), 2.4, c_ink());
                             }
                         }
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
-                            blocks_ui(ui, &item.blocks, on_link);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            blocks_ui_com_espaco(ui, &item.blocks, on_link, ESPACO_NA_LISTA);
                         });
                     });
                 }
+                ui.spacing_mut().item_spacing.y = espaco_anterior;
             }
             Block::CodeBlock { lang, code, .. } => {
-                Frame::new().fill(Color32::from_rgb(236, 240, 236)).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(11.5).color(c_muted()));
@@ -303,7 +315,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
             }
             Block::Math(tex) => {
                 let rendered = crate::t3::formulas::to_unicode(tex);
-                Frame::new().fill(Color32::from_rgb(244, 246, 243)).corner_radius(8).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                Frame::new().fill(crate::tema::c_md().formula_bg).corner_radius(8).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
                         ui.centered_and_justified(|ui| { ui.add(egui::Label::new(RichText::new(rendered).size(17.0).color(c_ink())).selectable(true)); });
@@ -314,7 +326,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str)) {
                 ui.separator();
             }
         }
-        ui.add_space(4.0);
+        if espaco > 0.0 { ui.add_space(espaco); }
     }
 }
 
@@ -1036,6 +1048,26 @@ mod tests {
         assert!(used > 100.0 && used <= 321.0, "largura usada {used}");
     }
 
+
+    /// Bug: o espaço entre itens de lista era grande demais; no T3 a lista é compacta.
+    #[test]
+    fn lista_do_markdown_e_compacta() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut altura = 0.0;
+        let text = "- um\n- dois\n- tres\n- quatro\n- cinco\n- seis\n- sete\n- oito\n- nove\n- dez";
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.allocate_ui(vec2(400.0, 2000.0), |ui| {
+                    ui.set_width(400.0);
+                    let mut no_link = |_: &str| {};
+                    markdown(ui, text, &mut no_link);
+                    altura = ui.min_rect().height();
+                });
+            });
+        });
+        assert!(altura / 10.0 < 25.0, "altura por item {}", altura / 10.0);
+    }
     #[test]
     fn so_os_clis_com_motor_de_sessao_viram_destino() {
         assert!(provider_of("Claude Code").is_some());
