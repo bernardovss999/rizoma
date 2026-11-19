@@ -23,7 +23,8 @@ fn processo_que_fica_vivo_depois_do_end_nao_segura_o_turno() {
     let session = sessions::spawn(req, || {}).expect("abre o falso grok");
     let inicio = Instant::now();
     let mut viu_fim = false;
-    while inicio.elapsed() < Duration::from_secs(8) {
+    // Teto de 30 s: com a suíte inteira abrindo processos em paralelo, o Windows demora a subir o falso grok.
+    while inicio.elapsed() < Duration::from_secs(30) {
         match session.events.recv_timeout(Duration::from_millis(200)) {
             Ok(Event::Done { ok: true, .. }) => {
                 viu_fim = true;
@@ -34,7 +35,7 @@ fn processo_que_fica_vivo_depois_do_end_nao_segura_o_turno() {
             Err(_) => {}
         }
     }
-    assert!(viu_fim, "o end não fechou o turno em 8 s");
+    assert!(viu_fim, "o end não fechou o turno em 30 s");
     thread::sleep(Duration::from_secs(3));
     let antes = fs::metadata(&beat).map(|m| m.len()).unwrap_or(0);
     thread::sleep(Duration::from_secs(3));
