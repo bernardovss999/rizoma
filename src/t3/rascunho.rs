@@ -107,6 +107,27 @@ impl Recall {
     }
 }
 
+/// Citar uma resposta do agente no compositor (`Cite in composer` do t3code): o texto vira citação em Markdown
+/// (`> `), no máximo `max_lines` linhas, e uma linha em branco depois para a pessoa escrever. Acrescenta ao que já
+/// está no campo, separado por uma linha em branco.
+pub fn quote_into(field: &str, reply: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = reply.trim().lines().collect();
+    let mut quoted: Vec<String> = lines.iter().take(max_lines).map(|l| if l.trim().is_empty() { ">".to_owned() } else { format!("> {}", l.trim_end()) }).collect();
+    if lines.len() > max_lines {
+        quoted.push("> …".to_owned());
+    }
+    let block = quoted.join("
+");
+    let head = field.trim_end();
+    if head.is_empty() { format!("{block}
+
+") } else { format!("{head}
+
+{block}
+
+") }
+}
+
 /// Um rascunho guardado.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stash {
@@ -205,6 +226,29 @@ mod tests {
         assert_eq!(recall.up("pedido editado", &history), None);
         assert_eq!(recall.down("pedido editado", &history), None);
         assert_eq!(recall.at, None);
+    }
+
+    #[test]
+    fn citar_a_resposta_poe_o_sinal_de_citacao_e_corta_o_excesso() {
+        assert_eq!(quote_into("", "um
+
+dois", 10), "> um
+>
+> dois
+
+");
+        assert_eq!(quote_into("meu texto ", "a
+b
+c", 2), "meu texto
+
+> a
+> b
+> …
+
+");
+        assert_eq!(quote_into("", "   ", 5), "
+
+");
     }
 
     #[test]

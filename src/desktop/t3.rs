@@ -1033,6 +1033,10 @@ impl Desktop {
                             ui.ctx().copy_text(message.text.clone());
                             self.notice("Resposta copiada.", false);
                         }
+                        if ghost_button(ui, Icon::Copy, "Citar").on_hover_text("Cita esta resposta no compositor").clicked() {
+                            self.composer = crate::t3::rascunho::quote_into(&self.composer, &message.text, 40);
+                            self.t3.focus_composer = true;
+                        }
                         if last && ghost_button(ui, Icon::Memory, "Guardar na memória").clicked() {
                             self.draft = Some(Draft {
                                 memory: true,
@@ -1617,6 +1621,7 @@ impl Desktop {
                     ui.add_space(16.0);
                     self.t3_composer(ui, None);
                     ui.add_space(8.0);
+                    self.welcome_card(ui);
                     // Faixa de contexto: projeto e pasta da thread nova.
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -1972,8 +1977,8 @@ impl Desktop {
             term.run = None;
             term.focus = true;
         }
-        if term.lines.len() > 4000 {
-            let cut = term.lines.len() - 4000;
+        if term.lines.len() > crate::term::MAX_LINES {
+            let cut = term.lines.len() - crate::term::MAX_LINES;
             term.lines.drain(..cut);
         }
     }

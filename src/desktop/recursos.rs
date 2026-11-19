@@ -16,6 +16,7 @@ pub(super) enum Recurso {
     StashSave,
     StashRestore(usize),
     Tools(ToolCalls),
+    Welcome,
 }
 
 #[derive(Default)]
@@ -28,6 +29,9 @@ pub(super) struct Estado {
     /// O texto do compositor no quadro anterior, para achar o trecho colado.
     last_text: String,
     pastes: usize,
+    welcome_dismissed: bool,
+    /// Pedida pela paleta: aparece mesmo com conversas.
+    welcome_forced: bool,
 }
 
 impl Desktop {
@@ -47,6 +51,43 @@ impl Desktop {
         if let Some(path) = self.rec_file("rascunhos.json") {
             self.t3.rec.stash = rascunho::load_stash(&path);
         }
+        self.t3.rec.welcome_dismissed = self.rec_file("boas-vindas.json").is_some_and(|p| p.exists());
+    }
+
+    /// A página de boas-vindas: só sem conversas e até a pessoa dispensar. Mostra os agentes achados e como instalar
+    /// os que faltam. Volta pela paleta ("Abrir a página de boas-vindas").
+    pub(super) fn welcome_card(&mut self, ui: &mut Ui) {
+        self.rec_load();
+        let count = if self.t3.rec.welcome_forced { 0 } else { self.threads.len() };
+        if !crate::t3::boas_vindas::should_show(count, self.t3.rec.welcome_dismissed) {
+            return;
+        }
+        let found: Vec<String> = self.harnesses.iter().map(|h| h.label.clone()).collect();
+        let lines = crate::t3::boas_vindas::agents(&found);
+        let ready = lines.iter().filter(|l| l.found).count();
+        ui.add_space(14.0);
+        egui::Frame::new().fill(CARD).stroke(egui::Stroke::new(1.0_f32, LINE)).corner_radius(14).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(RichText::new("Boas-vindas ao Rizoma").size(13.0).color(MUTED));
+            ui.label(RichText::new(crate::t3::boas_vindas::headline(ready)).size(16.0).strong().color(INK));
+            ui.add_space(4.0);
+            for line in &lines {
+                if line.found {
+                    ui.label(RichText::new(format!("{} · pronto", line.label)).size(13.5).color(TEAL));
+                } else {
+                    ui.label(RichText::new(format!("{} · não achei. Para instalar: {}", line.label, line.how)).size(13.0).color(MUTED));
+                }
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Só precisa de um agente para conversar. Escolha o destino no compositor e escreva o pedido.").size(12.5).color(MUTED));
+            if ui.button("Entendi").clicked() {
+                self.t3.rec.welcome_dismissed = true;
+                self.t3.rec.welcome_forced = false;
+                if let Some(path) = self.rec_file("boas-vindas.json") {
+                    let _ = std::fs::write(path, "{\"visto\":true}");
+                }
+            }
+        });
     }
 
     fn rec_save_stash(&self) {
@@ -61,6 +102,7 @@ impl Desktop {
             ("Ações", "Copiar link do prompt".to_owned(), "rizoma://novo".to_owned(), Recurso::CopyPromptLink),
             ("Ações", "Diagnosticar um problema do Rizoma".to_owned(), "triage".to_owned(), Recurso::Triage),
             ("Ações", "Guardar o rascunho do compositor".to_owned(), "Ctrl+S".to_owned(), Recurso::StashSave),
+            ("Ações", "Abrir a página de boas-vindas".to_owned(), String::new(), Recurso::Welcome),
         ];
         for tools in ToolCalls::ALL {
             let mark = if self.t3.rec.tools == tools { "● " } else { "" };
@@ -79,6 +121,15 @@ impl Desktop {
             Recurso::Triage => self.start_triage(),
             Recurso::StashSave => self.stash_save(),
             Recurso::StashRestore(index) => self.stash_restore(index),
+            Recurso::Welcome => {
+                self.t3.rec.welcome_dismissed = false;
+                if let Some(path) = self.rec_file("boas-vindas.json") {
+                    let _ = std::fs::remove_file(path);
+                }
+                self.t3.rec.welcome_forced = true;
+                self.new_thread();
+                self.page = Page::Home;
+            }
             Recurso::Tools(mode) => {
                 self.t3.rec.tools = mode;
                 if let Some(path) = self.rec_file("preferencias-t3.json") {

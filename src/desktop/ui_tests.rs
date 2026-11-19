@@ -309,3 +309,33 @@ fn passar_de_120_mil_caracteres_avisa_no_compositor() {
     h.run_steps(4);
     assert!(h.query_by_label_contains("a mais que o limite").is_some());
 }
+
+#[test]
+fn clique_em_citar_poe_a_resposta_como_citacao_no_compositor() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_with_steps(&cwd));
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Citar").click();
+    h.run_steps(4);
+    assert_eq!(h.state().composer, "> Resposta final pronta.\n\n");
+}
+
+#[test]
+fn boas_vindas_aparece_sem_conversas_e_some_com_entendi() {
+    let mut h = app(|_| {});
+    assert!(h.query_by_label("Entendi").is_some(), "sem conversas a página de boas-vindas aparece");
+    h.get_by_label("Entendi").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Entendi").is_none(), "depois de dispensar ela some");
+}
+
+#[test]
+fn boas_vindas_nao_aparece_com_conversas() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let h = app(|app| {
+        app.threads.push(thread_in(&cwd, "Já tenho conversa"));
+    });
+    assert!(h.query_by_label("Entendi").is_none());
+}
