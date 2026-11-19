@@ -580,6 +580,20 @@ pub fn tree(files: &[FileDiff]) -> Vec<TreeRow> {
 }
 
 /// As linhas que aparecem com algumas pastas recolhidas (pelo `path` da pasta).
+/// O diff lido de uma vez, com o total e a árvore já calculados: a janela só desenha (o `parse_unified`, o total e a
+/// árvore rodavam a cada quadro no painel e na timeline).
+#[derive(Clone, Debug, Default)]
+pub struct Parsed {
+    pub files: std::sync::Arc<Vec<FileDiff>>,
+    pub total: Stat,
+    pub rows: std::sync::Arc<Vec<TreeRow>>,
+}
+
+pub fn parse_all(text: &str) -> Parsed {
+    let files = parse_unified(text);
+    Parsed { total: total(&files), rows: std::sync::Arc::new(tree(&files)), files: std::sync::Arc::new(files) }
+}
+
 pub fn visible_rows<'a>(rows: &'a [TreeRow], collapsed: &HashSet<String>) -> Vec<&'a TreeRow> {
     let mut out = Vec::new();
     let mut hidden_below: Option<usize> = None;
@@ -1160,5 +1174,19 @@ dois
         assert!(commit_exists(&pasta, &lista[2].sha));
         assert!(!commit_exists(&pasta, "0123456789abcdef0123456789abcdef01234567"));
         let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn parse_all_traz_total_e_arvore_junto() {
+        let p = parse_all("diff --git a/x/a.rs b/x/a.rs
+--- a/x/a.rs
++++ b/x/a.rs
+@@ -1 +1,2 @@
+ a
++b
+");
+        assert_eq!(p.files.len(), 1);
+        assert_eq!((p.total.additions, p.total.deletions), (1, 0));
+        assert_eq!(*p.rows, tree(&p.files));
     }
 }

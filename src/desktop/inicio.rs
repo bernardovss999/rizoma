@@ -393,6 +393,9 @@ impl Desktop {
                         let line = if detail.is_empty() { name } else { format!("{name} · {detail}") };
                         message.tools.push(line);
                     }
+                    event @ (Event::Subagent { .. } | Event::SubagentStep { .. } | Event::SubagentDone { .. }) => {
+                        crate::t3::subagentes::apply(&mut message.subagents, &event, threads::now_ms());
+                    }
                     Event::FileChange { path } => {
                         if !message.files.contains(&path) {
                             message.files.push(path);
@@ -421,6 +424,7 @@ impl Desktop {
                         }
                         message.secs = (now - started).max(0.0) as f32;
                         message.finished_ms = threads::now_ms();
+                        crate::t3::subagentes::apply(&mut message.subagents, &Event::Done { ok, summary: String::new() }, message.finished_ms);
                         if let Some(text) = message.pending_orientation.take() {
                             thread.queue.insert(0, threads::Queued { text, ..Default::default() });
                         }
@@ -443,6 +447,7 @@ impl Desktop {
                     }
                     Event::Thinking(text) => message.thinking.push_str(&text),
                     Event::Todo(list) => message.todos = list,
+                    Event::Question(list) => message.questions = list,
                     Event::Context { model, used } => {
                         message.context_used = used;
                         if !model.is_empty() {
@@ -479,6 +484,12 @@ impl Desktop {
                 let titulo = self.threads[index].title.clone();
                 let destino = self.threads[index].target.label().to_string();
                 self.registrar_atividade(succeeded, &titulo, &destino);
+                let falha_real = self.threads[index].messages.last().is_some_and(|m| m.run_errors > 0);
+                if succeeded {
+                    self.avisar(ctx, crate::avisos::Tipo::Terminou, &titulo);
+                } else if falha_real {
+                    self.avisar(ctx, crate::avisos::Tipo::Falhou, &titulo);
+                }
                 if self.current.as_deref() != Some(id.as_str()) {
                     self.notice(format!("“{}” terminou.", self.threads[index].title), false);
                 }
@@ -616,6 +627,7 @@ impl Desktop {
                     pinned: false,
                     archived: false,
                     forked_from: String::new(),
+                    group: String::new(),
                 });
                 self.current = Some(id);
                 let index = self.threads.len() - 1;

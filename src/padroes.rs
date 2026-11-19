@@ -30,11 +30,17 @@ pub struct Padroes {
     pub prices: BTreeMap<String, [f64; 2]>,
     /// Modelos que o seletor não lista (o escolhido na conversa continua aparecendo).
     pub hidden_models: Vec<String>,
+    /// Avisos do Windows (terminou, pede aprovação, falhou).
+    pub notify: crate::avisos::Avisos,
+    /// Executável escolhido à mão por CLI ("Claude Code" -> caminho); vazio = o que o Rizoma achou.
+    pub exe_paths: BTreeMap<String, String>,
+    /// Destino das conversas novas (rótulo do CLI ou do bot); vazio = o primeiro CLI instalado.
+    pub default_target: String,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: "light".into(), prices: BTreeMap::new(), hidden_models: Vec::new() }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: "light".into(), prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new() }
     }
 }
 
@@ -57,6 +63,8 @@ impl Padroes {
         self.hidden_models.retain(|m| !m.trim().is_empty());
         self.hidden_models.sort();
         self.hidden_models.dedup();
+        self.exe_paths.retain(|cli, path| !cli.trim().is_empty() && !path.trim().is_empty());
+        self.default_target = self.default_target.trim().to_owned();
         self
     }
 }

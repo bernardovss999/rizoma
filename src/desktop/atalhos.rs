@@ -68,6 +68,10 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
 impl Desktop {
     /// F2 renomeia a thread aberta e Shift+F10 abre o menu dela (como a barra lateral do T3: `Sidebar.tsx`).
     pub(super) fn thread_key_command(&mut self, ctx: &egui::Context, command: &str) {
+        if command == "composer.dictate" {
+            self.alternar_ditado(ctx);
+            return;
+        }
         let Some(thread) = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)) else { return };
         let id = thread.id.clone();
         if command == "thread.rename" {
