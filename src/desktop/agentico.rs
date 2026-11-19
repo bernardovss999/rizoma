@@ -883,6 +883,7 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
 
     fn automation_body(&mut self, ui: &mut Ui) {
+        self.agenda_section(ui);
         let Some(fontes) = self.fontes.clone() else {
             ui.label(RichText::new("Lendo o OpenBot…").color(MUTED));
             return;

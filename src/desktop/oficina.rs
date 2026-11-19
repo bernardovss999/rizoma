@@ -294,7 +294,7 @@ impl Desktop {
         ctx.request_repaint_after(std::time::Duration::from_secs(30));
     }
 
-    fn note_thread(&mut self, index: usize, text: String) {
+    pub(super) fn note_thread(&mut self, index: usize, text: String) {
         self.threads[index].messages.push(Message { role: Role::Note, text, ok: Some(true), at: crate::local::now_stamp(), ..Default::default() });
         self.save_threads();
     }
