@@ -23,6 +23,7 @@ mod pick;
 mod previa;
 mod projetos;
 mod runner;
+mod semantica;
 mod sessions;
 mod t3;
 mod term;
