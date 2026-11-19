@@ -287,6 +287,8 @@ pub enum Event {
     Models(Vec<ModelUse>),
     /// A lista de tarefas do agente (Claude `TodoWrite`, Codex `todo_list`), inteira a cada atualização.
     Todo(Vec<TodoItem>),
+    /// O agente fez perguntas (`AskUserQuestion` do Claude): a próxima mensagem da pessoa as responde, com anexos.
+    Question(Vec<crate::t3::pergunta::Pergunta>),
     ToolFailure,
     FirstText(u64),
     Verifying,
@@ -1184,6 +1186,12 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
                     Some("tool_use") => {
                         let name = str_of(block, "name").unwrap_or("ferramenta");
                         events.push(Event::Tool { name: name.to_string(), detail: block.get("input").map(tool_detail).unwrap_or_default() });
+                        if name == "AskUserQuestion" && !from_subagent {
+                            let perguntas = block.get("input").map(crate::t3::pergunta::perguntas_do_claude).unwrap_or_default();
+                            if !perguntas.is_empty() {
+                                events.push(Event::Question(perguntas));
+                            }
+                        }
                         if name == "TodoWrite" && !from_subagent {
                             if let Some(list) = block.get("input").and_then(|i| i.get("todos")) {
                                 events.push(Event::Todo(todo_items(list)));
@@ -1843,6 +1851,16 @@ mod tests {
     #[test]
     fn claude_pensamento_com_texto_vira_raciocinio() {
         assert_eq!(parse_claude_line(CLAUDE_PENSANDO), vec![Event::Thinking("Vou ler o README.".into())]);
+    }
+
+    #[test]
+    fn claude_ask_user_question_vira_pergunta_para_a_pessoa() {
+        let linha = r##"{"type":"assistant","message":{"model":"claude-sonnet-5-5","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Qual banco?","header":"Banco","multiSelect":false,"options":[{"label":"SQLite","description":"local"},{"label":"Postgres","description":"servidor"}]}]}}]},"parent_tool_use_id":null,"session_id":"s"}"##;
+        let eventos = parse_claude_line(linha);
+        let Some(Event::Question(perguntas)) = eventos.iter().find(|e| matches!(e, Event::Question(_))) else { panic!("sem pergunta: {eventos:?}") };
+        assert_eq!(perguntas.len(), 1);
+        assert_eq!(perguntas[0].question, "Qual banco?");
+        assert_eq!(perguntas[0].options.len(), 2);
     }
 
     #[test]

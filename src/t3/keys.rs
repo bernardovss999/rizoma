@@ -42,6 +42,7 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+d", "terminal.split", "terminalFocus", "Dividir o terminal"),
     b("mod+n", "terminal.new", "terminalFocus", "Novo terminal"),
     b("mod+w", "terminal.close", "terminalFocus", "Fechar o terminal"),
+    b("mod+shift+d", "composer.dictate", "!terminalFocus", "Ditar por voz"),
     b("mod+d", "diff.toggle", "!terminalFocus", "Mostrar ou esconder o diff"),
     b("mod+k", "commandPalette.toggle", "!terminalFocus", "Paleta de comandos"),
     b("mod+p", "filePicker.toggle", "!terminalFocus", "Abrir arquivo"),
