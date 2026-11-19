@@ -224,9 +224,56 @@ pub struct Thread {
     /// Checagens que já viraram aviso (não avisa duas vezes da mesma falha).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_seen: Vec<String>,
+    /// Fixada: fica no topo do projeto na lista lateral.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// Arquivada: sai da lista lateral (e da navegação por atalho) e fica na seção "Arquivadas".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+    /// Id da conversa de onde esta foi bifurcada (vazio nas demais).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub forked_from: String,
 }
 
 impl Thread {
+    /// Bifurca a conversa a partir da mensagem `upto` (inclusive), como o "fork" do T3: uma conversa nova com o histórico
+    /// até ali, sem a sessão do provedor (que continua pertencendo à original). Como não há sessão para retomar, a
+    /// próxima mensagem leva o histórico por `handoff::build`. `None` se `upto` não existe ou o turno ainda corre.
+    pub fn fork_at(&self, upto: usize, id: String, now: &str) -> Option<Thread> {
+        let last = self.messages.get(upto)?;
+        if last.role == Role::Agent && last.ok.is_none() {
+            return None;
+        }
+        let mut fork = self.clone();
+        fork.messages.truncate(upto + 1);
+        // O que fica só no original: sessão, fila, acompanhamento de PR, avisos pendentes, fixar/arquivar.
+        fork.id = id;
+        fork.session = None;
+        fork.queue.clear();
+        fork.watch_pr.clear();
+        fork.watch_fix = false;
+        fork.watch_seen.clear();
+        fork.notice_next.clear();
+        fork.pinned = false;
+        fork.archived = false;
+        fork.worktree_from.clear();
+        fork.forked_from = self.id.clone();
+        fork.created = now.to_owned();
+        fork.updated = now.to_owned();
+        fork.titled = true;
+        fork.title = format!("{} (bifurcada)", self.title.trim_end_matches(" (bifurcada)"));
+        let label = self.target.label().to_owned();
+        fork.notice_next = crate::handoff::build(&fork, &label, &label, crate::handoff::BUDGET);
+        fork.messages.push(Message {
+            role: Role::Note,
+            text: format!("Bifurcada de «{}» a partir da mensagem {}. A próxima mensagem leva o histórico até aqui.", self.title, upto + 1),
+            ok: Some(true),
+            at: now.to_owned(),
+            ..Default::default()
+        });
+        Some(fork)
+    }
+
     /// Uma fila carregada do disco exige retomada explícita. O turno que ficou aberto não é reenviado.
     pub(crate) fn recover_interrupted(&mut self) {
         if let Some(message) = self.messages.last_mut().filter(|m| m.role == Role::Agent && m.ok.is_none()) {
@@ -419,9 +466,10 @@ pub fn prompt(request: &str, context: Option<&Context>, project: &str) -> String
 
 /// As threads em grupos por projeto, na ordem do projeto mais recente; dentro do grupo, a mais recente
 /// primeiro. As datas são `aaaa-mm-dd hh:mm:ss`, então a ordem de texto é a ordem do tempo.
+/// As arquivadas ficam de fora (ver `archived_list`); as fixadas sobem ao topo do próprio projeto.
 pub fn by_project(threads: &[Thread]) -> Vec<(String, Vec<usize>)> {
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-    let mut order: Vec<usize> = (0..threads.len()).collect();
+    let mut order: Vec<usize> = (0..threads.len()).filter(|i| !threads[*i].archived).collect();
     order.sort_by(|a, b| threads[*b].updated.cmp(&threads[*a].updated));
     for index in order {
         let project = threads[index].project.clone();
@@ -430,7 +478,17 @@ pub fn by_project(threads: &[Thread]) -> Vec<(String, Vec<usize>)> {
             None => groups.push((project, vec![index])),
         }
     }
+    for (_, list) in &mut groups {
+        list.sort_by_key(|i| !threads[*i].pinned); // estável: a ordem por data se mantém dentro de cada faixa
+    }
     groups
+}
+
+/// As threads arquivadas, a mais recente primeiro.
+pub fn archived_list(threads: &[Thread]) -> Vec<usize> {
+    let mut list: Vec<usize> = (0..threads.len()).filter(|i| threads[*i].archived).collect();
+    list.sort_by(|a, b| threads[*b].updated.cmp(&threads[*a].updated));
+    list
 }
 
 pub fn load(path: &Path) -> Vec<Thread> {
@@ -481,6 +539,9 @@ mod tests {
             watch_pr: String::new(),
             watch_fix: false,
             watch_seen: Vec::new(),
+            pinned: false,
+            archived: false,
+            forked_from: String::new(),
         }
     }
 
@@ -593,6 +654,47 @@ Usar Rust.
         ];
         let groups = by_project(&threads);
         assert_eq!(groups, vec![("sett".into(), vec![1]), ("rizoma".into(), vec![2, 0])]);
+    }
+
+    #[test]
+    fn fixadas_sobem_no_projeto_e_arquivadas_saem_da_lista() {
+        let mut threads = vec![thread("a", "p", "2026-11-18 09:00:00"), thread("b", "p", "2026-11-18 10:00:00"), thread("c", "p", "2026-11-18 11:00:00"), thread("d", "q", "2026-11-18 12:00:00")];
+        threads[0].pinned = true;
+        threads[2].archived = true;
+        let groups = by_project(&threads);
+        assert_eq!(groups, vec![("q".into(), vec![3]), ("p".into(), vec![0, 1])], "fixada primeiro; arquivada fora; o projeto mais recente continua primeiro");
+        assert_eq!(archived_list(&threads), vec![2]);
+        let raw = serde_json::to_string(&threads[1]).unwrap();
+        assert!(!raw.contains("pinned") && !raw.contains("archived") && !raw.contains("forked_from"), "campos novos não pesam no arquivo");
+        let velha: Thread = serde_json::from_str(r#"{"id":"t","title":"t","target":{"kind":"cli","label":"Claude Code"}}"#).unwrap();
+        assert!(!velha.pinned && !velha.archived && velha.forked_from.is_empty());
+    }
+
+    #[test]
+    fn bifurcar_leva_o_historico_ate_a_mensagem_sem_a_sessao_do_original() {
+        let mut t = thread("orig", "p", "2026-11-18 09:00:00");
+        t.session = Some("sessao-1".into());
+        t.pinned = true;
+        t.watch_pr = "https://github.com/x/y/pull/1".into();
+        t.queue.push(Queued { text: "depois".into(), ..Default::default() });
+        for (role, text) in [(Role::User, "Faça o menu"), (Role::Agent, "Menu feito"), (Role::User, "Agora o rodapé"), (Role::Agent, "Rodapé feito")] {
+            t.messages.push(Message { role, text: text.into(), ok: Some(true), ..Default::default() });
+        }
+        let fork = t.fork_at(1, "novo".into(), "2026-11-19 09:30:00").unwrap();
+        assert_eq!(fork.id, "novo");
+        assert_eq!(fork.forked_from, "orig");
+        assert_eq!(fork.title, "orig (bifurcada)");
+        assert_eq!(fork.messages.len(), 3, "duas mensagens e a nota");
+        assert_eq!(fork.messages[1].text, "Menu feito");
+        assert_eq!(fork.messages[2].role, Role::Note);
+        assert!(fork.session.is_none() && fork.queue.is_empty() && fork.watch_pr.is_empty() && !fork.pinned);
+        assert!(fork.notice_next.contains("Faça o menu") && fork.notice_next.contains("Menu feito") && !fork.notice_next.contains("rodapé"));
+        assert_eq!(t.messages.len(), 4, "o original não muda");
+        assert_eq!(t.session.as_deref(), Some("sessao-1"));
+        assert_eq!(fork.fork_at(0, "n2".into(), "x").unwrap().title, "orig (bifurcada)", "não empilha o sufixo");
+        assert!(t.fork_at(9, "x".into(), "x").is_none());
+        t.messages.push(Message { role: Role::Agent, ok: None, ..Default::default() });
+        assert!(t.fork_at(4, "x".into(), "x").is_none(), "turno em andamento não bifurca");
     }
 
     #[test]
