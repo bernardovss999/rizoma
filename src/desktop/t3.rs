@@ -591,8 +591,9 @@ impl Desktop {
             .width_range(236.0..=380.0)
             .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 0 }).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
             .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
-        let limit = (ui.available_height() * 0.7).max(180.0);
-        self.t3.term_height = self.t3.term_height.clamp(170.0, limit);
+        // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
+        let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
+        self.t3.term_height = self.t3.term_height.min(limit).max(120.0);
         egui::TopBottomPanel::bottom("t3-terminal")
             .resizable(false)
             .show_separator_line(false)

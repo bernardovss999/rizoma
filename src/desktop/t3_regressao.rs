@@ -119,3 +119,21 @@ fn controles_do_compositor_nao_se_sobrepoem() {
         }
     }
 }
+
+/// Auditoria de 19/11 (terminal-860x620): com o terminal aberto em 860×620 a gaveta cobria os seletores e o botão de enviar.
+#[test]
+fn terminal_aberto_nao_cobre_o_compositor() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    for size in [vec2(860.0, 620.0), vec2(1024.0, 700.0)] {
+        let mut h = app_sized(size, |app| {
+            app.threads.push(conversa(&cwd));
+            app.open_thread("t-ui");
+            app.t3.term_open = true;
+        });
+        h.run_steps(8);
+        let send = h.get_by_label("Enviar").rect();
+        // O título "Terminal" da gaveta (o mais baixo; o outro é a pílula do cabeçalho) fica ~10 px abaixo do topo dela.
+        let drawer = h.get_all_by_label("Terminal").map(|n| n.rect()).max_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap();
+        assert!(send.bottom() < drawer.top() - 12.0, "terminal cobre o enviar em {size:?}: {send:?} x {drawer:?}");
+    }
+}
