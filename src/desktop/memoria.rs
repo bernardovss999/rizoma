@@ -86,7 +86,7 @@ impl Desktop {
                             ui.horizontal(|ui| {
                                 ui.label(display("Prévia", 22.0, INK));
                                 origin_tag(ui, &selected.source);
-                                if ui.small_button("Fechar").clicked() {
+                                if small_btn(ui, "Fechar").clicked() {
                                     self.selected = None;
                                 }
                             });
@@ -102,7 +102,7 @@ impl Desktop {
     fn memoria_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let edit = ui.add(
-                egui::TextEdit::singleline(&mut self.query)
+                egui::TextEdit::singleline(&mut self.query).margin(Margin::symmetric(10, 7))
                     .hint_text("Buscar nas notas e nas memórias…")
                     .desired_width((ui.available_width() - 560.0).max(220.0)),
             );
@@ -149,16 +149,16 @@ impl Desktop {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                if ui.small_button("Ficha do projeto").clicked() {
+                if small_btn(ui, "Ficha do projeto").clicked() {
                     open = Some(self.project.clone());
                 }
-                if ui.small_button("+ Memória").on_hover_text("Guardar uma memória no projeto escolhido.").clicked() {
+                if small_btn(ui, "+ Memória").on_hover_text("Guardar uma memória no projeto escolhido.").clicked() {
                     self.draft = Some(Draft { memory: true, ..Default::default() });
                 }
-                if ui.small_button("+ Projeto").clicked() {
+                if small_btn(ui, "+ Projeto").clicked() {
                     self.new_project = Some(ProjectDraft::default());
                 }
-                if ui.small_button("+ Nota no Obsidian").on_hover_text("Cria uma nota nova no inbox do vault.").clicked() {
+                if small_btn(ui, "+ Nota no Obsidian").on_hover_text("Cria uma nota nova no inbox do vault.").clicked() {
                     self.draft = Some(Draft::default());
                 }
             });
@@ -218,7 +218,7 @@ impl Desktop {
                 }
             });
             let clean = Filter { only_notes: self.acervo_filter.only_notes, text: self.acervo_filter.text.clone(), ..Default::default() };
-            if self.acervo_filter != clean && ui.small_button("Limpar filtros").clicked() {
+            if self.acervo_filter != clean && small_btn(ui, "Limpar filtros").clicked() {
                 self.acervo_filter = clean;
             }
         });
@@ -233,7 +233,7 @@ impl Desktop {
             let vault = hits.iter().filter(|(s, _)| matches!(s, Source::Vault)).count();
             ui.horizontal(|ui| {
                 ui.label(bold(format!("Resultados · {} no Obsidian · {} no AI Memory", vault, hits.len() - vault), 16.0, INK));
-                if ui.small_button("Fechar").clicked() {
+                if small_btn(ui, "Fechar").clicked() {
                     self.hits = None;
                 }
             });
@@ -314,7 +314,7 @@ impl Desktop {
                             }
                         });
                     }
-                    if items.len() > limit && ui.small_button(format!("Mostrar mais ({} restantes)", items.len() - limit)).clicked() {
+                    if items.len() > limit && small_btn(ui, format!("Mostrar mais ({} restantes)", items.len() - limit)).clicked() {
                         more = true;
                     }
                 });

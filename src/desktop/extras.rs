@@ -446,7 +446,7 @@ impl Desktop {
         }
         divider(ui);
         section_title(ui, "Mensagem do commit");
-        ui.add(egui::TextEdit::singleline(&mut self.ex.git.subject).hint_text("Assunto (imperativo, até 72 caracteres)").desired_width(f32::INFINITY));
+        ui.add(egui::TextEdit::singleline(&mut self.ex.git.subject).margin(Margin::symmetric(10, 7)).hint_text("Assunto (imperativo, até 72 caracteres)").desired_width(f32::INFINITY));
         ui.add(egui::TextEdit::multiline(&mut self.ex.git.body).hint_text("Detalhes (opcional)").desired_rows(3).desired_width(f32::INFINITY));
         let busy = self.ex.git.busy;
         let can_ai = self.claude_exe().is_some();
@@ -495,7 +495,7 @@ impl Desktop {
             if status.on_default() {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("O PR precisa de um ramo próprio:").size(13.0).color(MUTED));
-                    ui.add(egui::TextEdit::singleline(&mut self.ex.git.branch).hint_text("feat/nome-curto").desired_width(220.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.ex.git.branch).margin(Margin::symmetric(10, 7)).hint_text("feat/nome-curto").desired_width(220.0));
                     if outline_button(ui, Some(Icon::Branch), "Criar ramo", false).clicked() && busy.is_none() && !self.ex.git.branch.trim().is_empty() {
                         let name = format!("rizoma/{}", gitops::sanitize_branch(&self.ex.git.branch));
                         let name = if self.ex.git.branch.contains('/') { gitops::sanitize_branch(&self.ex.git.branch) } else { name };
@@ -522,7 +522,7 @@ impl Desktop {
                     }
                     ui.label(RichText::new(format!("base: {base}")).size(12.5).color(MUTED));
                 });
-                ui.add(egui::TextEdit::singleline(&mut self.ex.git.pr_title).hint_text("Título do PR").desired_width(f32::INFINITY));
+                ui.add(egui::TextEdit::singleline(&mut self.ex.git.pr_title).margin(Margin::symmetric(10, 7)).hint_text("Título do PR").desired_width(f32::INFINITY));
                 ui.add(egui::TextEdit::multiline(&mut self.ex.git.pr_body).hint_text("## Summary\n- …\n\n## Testing\n- …").desired_rows(5).desired_width(f32::INFINITY));
                 let ready = !self.ex.git.pr_title.trim().is_empty() && status.changed.is_empty();
                 ui.horizontal(|ui| {
@@ -670,7 +670,7 @@ impl Desktop {
             let current = self.local.as_ref().map(|l| ledger::share_dir(&l.data_path("")).display().to_string()).unwrap_or_default();
             match &mut self.ex.share_edit {
                 Some(text) => {
-                    ui.add(egui::TextEdit::singleline(text).desired_width(420.0).hint_text("ex.: G:\\Meu Drive\\Rizoma\\uso"));
+                    ui.add(egui::TextEdit::singleline(text).margin(Margin::symmetric(10, 7)).desired_width(420.0).hint_text("ex.: G:\\Meu Drive\\Rizoma\\uso"));
                     let mut done = false;
                     if ui.button("Salvar").clicked() {
                         if let Some(local) = &self.local {
@@ -688,7 +688,7 @@ impl Desktop {
                 }
                 None => {
                     ui.label(RichText::new(format!("Pasta dos resumos por máquina: {current}")).size(12.5).color(MUTED));
-                    if ui.small_button("Trocar").on_hover_text("Aponte várias máquinas para a mesma pasta sincronizada (ex.: Google Drive) para somar o uso de todas.").clicked() {
+                    if small_btn(ui, "Trocar").on_hover_text("Aponte várias máquinas para a mesma pasta sincronizada (ex.: Google Drive) para somar o uso de todas.").clicked() {
                         self.ex.share_edit = Some(current);
                     }
                 }
