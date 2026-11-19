@@ -72,6 +72,11 @@ pub(super) struct T3State {
     collapsed: HashSet<String>,
     open_groups: HashSet<String>,
     closed_groups: HashSet<String>,
+    /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
+    pub keys: crate::t3::atalhos::Custom,
+    pub keys_open: bool,
+    pub keys_capture: Option<String>,
+    pub keys_note: String,
     palette: Option<Palette>,
     pub effort: String,
     pub plan: bool,
@@ -125,6 +130,10 @@ impl Default for T3State {
             collapsed: HashSet::new(),
             open_groups: HashSet::new(),
             closed_groups: HashSet::new(),
+            keys: Default::default(),
+            keys_open: false,
+            keys_capture: None,
+            keys_note: String::new(),
             palette: None,
             effort: String::new(),
             plan: false,
@@ -161,6 +170,7 @@ enum Action {
     ToggleDiff,
     ToggleTerminal,
     ToggleSidebar,
+    Shortcuts,
     Go(u8),
     Target(Target),
     Project(String),
@@ -325,6 +335,7 @@ impl Desktop {
                 self.t3.term.focus = self.t3.term_open;
             }
             Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
+            Action::Shortcuts => self.t3.keys_open = true,
             Action::Go(page) => {
                 self.page = match page {
                     1 => Page::Memory,
@@ -346,32 +357,35 @@ impl Desktop {
         }
     }
 
-    /// Os atalhos padrão do t3code que fazem sentido aqui.
+    /// Os atalhos do Início: os padrões do t3code, com as trocas da pessoa (`atalhos.json`, janela "Atalhos de teclado").
     fn t3_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.t3.keys_capture.is_some() {
+            return; // a janela de atalhos está esperando uma tecla nova
+        }
         let mut action = None;
         let mut palette = false;
+        let mut thread_step: Option<bool> = None;
+        let keys = self.t3.keys.clone();
         ctx.input_mut(|i| {
-            let ctrl = Modifiers::COMMAND;
-            let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-            if i.consume_key(ctrl, Key::K) {
-                palette = true;
-            } else if i.consume_key(ctrl, Key::N) {
-                action = Some(Action::NewThread);
-            } else if i.consume_key(ctrl, Key::D) {
-                action = Some(Action::ToggleDiff);
-            } else if i.consume_key(ctrl, Key::J) {
-                action = Some(Action::ToggleTerminal);
-            } else if i.consume_key(ctrl, Key::B) {
-                action = Some(Action::ToggleSidebar);
-            } else if i.consume_key(ctrl_shift, Key::OpenBracket) || i.consume_key(ctrl_shift, Key::CloseBracket) {
-                // tratado abaixo, com a lista de threads
+            for (command, _) in crate::t3::atalhos::CONFIGURABLE {
+                let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
+                if !i.consume_key(modifiers, key) {
+                    continue;
+                }
+                match *command {
+                    "commandPalette.toggle" => palette = true,
+                    "chat.new" => action = Some(Action::NewThread),
+                    "diff.toggle" => action = Some(Action::ToggleDiff),
+                    "terminal.toggle" => action = Some(Action::ToggleTerminal),
+                    "sidebar.toggle" => action = Some(Action::ToggleSidebar),
+                    "thread.previous" => thread_step = Some(false),
+                    "thread.next" => thread_step = Some(true),
+                    _ => {}
+                }
+                break;
             }
         });
-        let (prev, next) = ctx.input(|i| {
-            let both = i.modifiers.command && i.modifiers.shift;
-            (both && i.key_pressed(Key::OpenBracket), both && i.key_pressed(Key::CloseBracket))
-        });
-        if prev || next {
+        if let Some(next) = thread_step {
             let order: Vec<String> = crate::threads::by_project(&self.threads)
                 .into_iter()
                 .flat_map(|(_, list)| list)
@@ -445,6 +459,7 @@ impl Desktop {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         let area = ui.max_rect();
         self.t3_shortcuts(ui.ctx());
+        self.keys_window(ui.ctx());
         let current = self.current_index();
         let cwd = current.map(|i| self.threads[i].cwd.clone()).unwrap_or_else(|| self.cwd.clone());
         self.poll_git(ui.ctx(), &cwd);
@@ -2153,10 +2168,11 @@ impl Desktop {
 
     fn palette_items(&self) -> Vec<(&'static str, String, String, Action)> {
         let mut items = vec![
-            ("Ações", "Nova thread".to_owned(), "Ctrl+N".to_owned(), Action::NewThread),
-            ("Ações", "Alternar o diff".to_owned(), "Ctrl+D".to_owned(), Action::ToggleDiff),
-            ("Ações", "Alternar o terminal".to_owned(), "Ctrl+J".to_owned(), Action::ToggleTerminal),
-            ("Ações", "Alternar a barra lateral".to_owned(), "Ctrl+B".to_owned(), Action::ToggleSidebar),
+            ("Ações", "Nova thread".to_owned(), self.t3.keys.label_for("chat.new"), Action::NewThread),
+            ("Ações", "Alternar o diff".to_owned(), self.t3.keys.label_for("diff.toggle"), Action::ToggleDiff),
+            ("Ações", "Alternar o terminal".to_owned(), self.t3.keys.label_for("terminal.toggle"), Action::ToggleTerminal),
+            ("Ações", "Alternar a barra lateral".to_owned(), self.t3.keys.label_for("sidebar.toggle"), Action::ToggleSidebar),
+            ("Ações", "Atalhos de teclado".to_owned(), "trocar as teclas".to_owned(), Action::Shortcuts),
             ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
             ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
             ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
@@ -2334,5 +2350,19 @@ mod tests {
         assert_eq!(passos(1), "1 passo");
         assert_eq!(passos(6), "6 passos");
         assert_eq!(step_icon(StepKind::Command), Icon::Terminal);
+    }
+}
+
+#[cfg(test)]
+impl Desktop {
+    pub(super) fn test_palette_open(&self) -> bool {
+        self.t3.palette.is_some()
+    }
+}
+
+impl T3State {
+    /// O estado inicial com as teclas que a pessoa trocou (lidas de `atalhos.json`).
+    pub(super) fn with_keys(keys: crate::t3::atalhos::Custom) -> Self {
+        Self { keys, ..Default::default() }
     }
 }
