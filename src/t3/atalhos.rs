@@ -15,6 +15,8 @@ pub const CONFIGURABLE: &[(&str, &str)] = &[
     ("terminal.toggle", "Abrir ou fechar o terminal"),
     ("thread.previous", "Thread anterior"),
     ("thread.next", "Próxima thread"),
+    ("thread.rename", "Renomear a thread"),
+    ("thread.menu", "Abrir o menu da thread"),
 ];
 
 /// A tecla padrão de um comando (`mod+k`), do `keys::DEFAULTS`.

@@ -57,6 +57,8 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+shift+]", "thread.next", "", "Próxima thread"),
     b("mod+shift+c", "thread.copyReference", "!terminalFocus", "Copiar referência da thread"),
     b("mod+shift+p", "thread.pin", "!terminalFocus", "Fixar a thread"),
+    b("f2", "thread.rename", "!terminalFocus", "Renomear a thread"),
+    b("shift+f10", "thread.menu", "!terminalFocus", "Abrir o menu da thread"),
     b("mod+1", "thread.jump.1", "!modelPickerOpen", "Ir para a thread 1"),
     b("mod+2", "thread.jump.2", "!modelPickerOpen", "Ir para a thread 2"),
     b("mod+3", "thread.jump.3", "!modelPickerOpen", "Ir para a thread 3"),

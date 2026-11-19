@@ -17,6 +17,9 @@ mod agenda_view;
 mod atalhos;
 mod recursos;
 mod padroes_view;
+mod ajustes;
+#[cfg(test)]
+pub(crate) mod testes_cartoes;
 mod terminal_abas;
 mod commits;
 mod foco;
@@ -30,6 +33,8 @@ use crate::harness::{self, Harness};
 use crate::local::{Hit, Inventory, Local, Note, Project, Result, slugify};
 use crate::motion::{self, Motion, ease_out_back, ease_out_cubic, mix, progress};
 use crate::threads::{Context, Target, Thread};
+use self::icones::{Icon, icon};
+use crate::tema::{c_bright, c_card, c_ink, c_line, c_muted, c_paper};
 use eframe::egui::{
     self, Align, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame,
     Layout, Margin, Rect, RichText, Sense, Shadow, Stroke, StrokeKind, Ui, Vec2,
@@ -44,12 +49,10 @@ use std::{
 };
 
 const NAVY: Color32 = Color32::from_rgb(4, 44, 62);
-const INK: Color32 = Color32::from_rgb(7, 28, 45);
+/// Azul-escuro fixo: texto sobre menta, olhos e fundos que não mudam com o tema (o texto do tema é `c_ink()`).
+const DEEP: Color32 = Color32::from_rgb(7, 28, 45);
 const MINT: Color32 = Color32::from_rgb(98, 242, 221);
 const PAPER: Color32 = Color32::from_rgb(248, 244, 237);
-const CARD: Color32 = Color32::from_rgb(255, 252, 246);
-const LINE: Color32 = Color32::from_rgb(204, 208, 199);
-const MUTED: Color32 = Color32::from_rgb(68, 94, 100);
 const PALE: Color32 = Color32::from_rgb(195, 225, 224);
 const TEAL: Color32 = Color32::from_rgb(38, 170, 152);
 const MINT_LIGHT: Color32 = Color32::from_rgb(158, 250, 236);
@@ -65,6 +68,7 @@ enum Page {
     Memory,
     Auto,
     Apps,
+    Settings,
 }
 
 const NAV: [(Page, &str); 4] = [
@@ -162,6 +166,8 @@ struct Desktop {
     harnesses: Vec<Harness>,
     /// Modelo padrão de cada CLI, lido em segundo plano (a janela nunca lê os arquivos de configuração por quadro).
     cli_models: std::collections::HashMap<String, String>,
+    /// Uso do Grok dos últimos 30 dias lido de `~/.grok` (em segundo plano); `None` até a primeira leitura.
+    grok_uso: Option<crate::grok::Uso>,
     // Dados vivos.
     fontes: Option<Fontes>,
     fontes_rx: Option<mpsc::Receiver<Result<Fontes>>>,
@@ -322,31 +328,8 @@ impl Desktop {
     fn new(cc: &eframe::CreationContext<'_>, local: Result<Local>, pass_note: Option<String>) -> Self {
         let context = &cc.egui_ctx;
         install_fonts(context);
-        let mut visuals = egui::Visuals::light();
-        visuals.panel_fill = PAPER;
-        visuals.override_text_color = Some(INK);
-        visuals.extreme_bg_color = CARD;
-        // Seleção (texto, item escolhido de menu) em menta suave: o destaque cheio fica para o botão principal.
-        visuals.selection.bg_fill = mix(CARD, MINT, 0.45);
-        visuals.selection.stroke = Stroke::new(1.0_f32, INK);
-        visuals.window_fill = PAPER;
-        // Botões comuns do egui no desenho do t3code: fundo de cartão, borda fina neutra, raio de 8 px
-        // (`--control-radius`). O hover escurece a borda; a cor de destaque fica para o botão principal.
-        visuals.widgets.inactive.weak_bg_fill = CARD;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE);
-        visuals.widgets.hovered.weak_bg_fill = Color32::WHITE;
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(LINE, INK, 0.35));
-        for w in [&mut visuals.widgets.noninteractive, &mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active, &mut visuals.widgets.open] {
-            w.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
-        }
-        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
-        // Menus e janelas: raio de 8/12 px e sombra curta, como `menu.tsx` e `dialog.tsx` do t3code.
-        visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
-        visuals.window_corner_radius = egui::CornerRadius::same(12);
-        visuals.popup_shadow = Shadow { offset: [0, 6], blur: 18, spread: 0, color: INK.gamma_multiply(0.14) };
-        visuals.window_shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: INK.gamma_multiply(0.18) };
-        visuals.window_stroke = Stroke::new(1.0_f32, LINE);
-        context.set_visuals(visuals);
+        context.set_theme(egui::ThemePreference::Light);
+        context.set_visuals(visuals_for(false));
         let mut style = (*context.style()).clone();
         // Densidade do t3code: controles de 28 px, texto de 14 px, 8×6 px entre itens.
         style.spacing.interact_size.y = 28.0;
@@ -371,7 +354,7 @@ impl Desktop {
         let harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
         let mut threads = local
             .as_ref()
-            .map(|l| crate::threads::load(&l.data_path("harness-threads.json")))
+            .map(|l| crate::orquestracao::ponte::carregar(&l.data_path("harness-threads.json")))
             .unwrap_or_default();
         let keys = local.as_ref().and_then(|l| std::fs::read_to_string(l.data_path("atalhos.json")).ok()).map(|raw| crate::t3::atalhos::Custom::parse(&raw)).unwrap_or_default();
         for thread in &mut threads {
@@ -403,6 +386,7 @@ impl Desktop {
             selected: None,
             harnesses,
             cli_models: Default::default(),
+            grok_uso: None,
             fontes: None,
             fontes_rx: None,
             fontes_wanted: true,
@@ -916,18 +900,18 @@ impl Desktop {
     fn header(&mut self, ui: &mut Ui) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
         let painter = ui.painter();
-        painter.text(pos2(rect.left() + 24.0, rect.center().y - 1.0), Align2::LEFT_CENTER, "rizoma", font(20.0, "space"), INK);
-        let word_width = painter.layout_no_wrap("rizoma".into(), font(20.0, "space"), INK).size().x;
+        painter.text(pos2(rect.left() + 24.0, rect.center().y - 1.0), Align2::LEFT_CENTER, "rizoma", font(20.0, "space"), c_ink());
+        let word_width = painter.layout_no_wrap("rizoma".into(), font(20.0, "space"), c_ink()).size().x;
         // O ponto menta é a assinatura da marca: fica, parado e pequeno.
         painter.circle_filled(pos2(rect.left() + 28.0 + word_width, rect.center().y + 5.0), 3.0, MINT);
         let wide = rect.width() >= 1040.0;
         let text_font = font(13.0, "dm-bold");
-        let widths: Vec<f32> = NAV.iter().map(|(_, label)| painter.layout_no_wrap((*label).to_owned(), text_font.clone(), INK).size().x + if wide { 28.0 } else { 20.0 }).collect();
+        let widths: Vec<f32> = NAV.iter().map(|(_, label)| painter.layout_no_wrap((*label).to_owned(), text_font.clone(), c_ink()).size().x + if wide { 28.0 } else { 20.0 }).collect();
         let gap = 2.0;
         let total: f32 = widths.iter().sum::<f32>() + gap * (NAV.len() as f32 - 1.0);
         let mut x = (rect.center().x - total / 2.0).max(rect.left() + 48.0 + word_width);
         let group = Rect::from_min_size(pos2(x - 3.0, rect.center().y - 16.0), vec2(total + 6.0, 32.0));
-        ui.painter().rect_filled(group, CONTROL_RADIUS + 1, mix(PAPER, INK, 0.05));
+        ui.painter().rect_filled(group, CONTROL_RADIUS + 1, mix(c_paper(), c_ink(), 0.05));
         let mut clicked = None;
         for (index, (page, label)) in NAV.into_iter().enumerate() {
             let pill = Rect::from_min_size(pos2(x, rect.center().y - 13.0), vec2(widths[index], 26.0));
@@ -935,14 +919,23 @@ impl Desktop {
             let response = ui.interact(pill, ui.id().with(("nav", index)), Sense::click());
             let on = motion::toggle(ui.ctx(), ui.id().with(("nav-on", index)), nav_page(self.page) == page, 0.22);
             let hover = motion::toggle(ui.ctx(), ui.id().with(("nav-hover", index)), response.hovered() && nav_page(self.page) != page, 0.14);
-            ui.painter().rect_filled(pill, CONTROL_RADIUS - 2, CARD.gamma_multiply(on.max(hover * 0.5)));
+            ui.painter().rect_filled(pill, CONTROL_RADIUS - 2, c_card().gamma_multiply(on.max(hover * 0.5)));
             if on > 0.01 {
-                ui.painter().rect_stroke(pill, CONTROL_RADIUS - 2, Stroke::new(1.0_f32, LINE.gamma_multiply(on)), StrokeKind::Inside);
+                ui.painter().rect_stroke(pill, CONTROL_RADIUS - 2, Stroke::new(1.0_f32, c_line().gamma_multiply(on)), StrokeKind::Inside);
             }
-            ui.painter().text(pill.center(), Align2::CENTER_CENTER, label, text_font.clone(), mix(MUTED, INK, on.max(hover)));
+            ui.painter().text(pill.center(), Align2::CENTER_CENTER, label, text_font.clone(), mix(c_muted(), c_ink(), on.max(hover)));
             if response.clicked() {
                 clicked = Some(page);
             }
+        }
+        let gear = Rect::from_center_size(pos2(rect.right() - 40.0, rect.center().y), Vec2::splat(36.0));
+        let gear_response = ui.interact(gear, ui.id().with("ajustes"), Sense::click()).on_hover_text("Configurações (Ctrl+,)");
+        let on = self.page == Page::Settings;
+        ui.painter().rect_filled(gear, 18, if on { MINT } else if gear_response.hovered() { c_bright() } else { c_paper() });
+        ui.painter().rect_stroke(gear, 18, Stroke::new(1.0_f32, if on { MINT } else { c_line() }), StrokeKind::Inside);
+        icon(ui.painter(), gear.shrink(8.0), Icon::Gear, if on { DEEP } else { c_ink() });
+        if gear_response.clicked() {
+            clicked = Some(Page::Settings);
         }
         self.nav_pos = NAV.iter().position(|(page, _)| *page == nav_page(self.page)).unwrap_or(0) as f32;
         if let Some(page) = clicked {
@@ -968,8 +961,8 @@ impl Desktop {
 
     fn preview(&mut self, ui: &mut Ui, selected: Selected) {
         card(ui, |ui| {
-            ui.label(bold(&selected.note.title, 20.0, INK));
-            ui.label(RichText::new(selected.source.link(&selected.note)).size(13.0).color(MUTED));
+            ui.label(bold(&selected.note.title, 20.0, c_ink()));
+            ui.label(RichText::new(selected.source.link(&selected.note)).size(13.0).color(c_muted()));
             ui.separator();
             egui::ScrollArea::vertical().id_salt(("preview", &selected.note.path)).max_height(385.0).show(ui, |ui| {
                 ui.label(RichText::new(&selected.note.text).size(15.0));
@@ -1031,7 +1024,7 @@ impl Desktop {
             return;
         };
         if let Some(warning) = &eco.warning {
-            ui.label(RichText::new(warning).size(13.0).color(MUTED));
+            ui.label(RichText::new(warning).size(13.0).color(c_muted()));
         }
         let width = ui.available_width();
         let side = if self.eco_pick.is_some() { (width * 0.36).clamp(340.0, 470.0) } else { 0.0 };
@@ -1059,7 +1052,7 @@ impl Desktop {
                 "Fontes, lidas ao vivo e só para leitura: bots, rotinas e uso do openbot.db · modelo dos CLIs do arquivo de configuração de cada um · plano e uso do Claude e do Codex dos arquivos que eles mesmos guardam · “padrão da conta” = sem modelo fixado no arquivo.",
             )
             .size(12.5)
-            .color(MUTED),
+            .color(c_muted()),
         );
     }
 
@@ -1094,7 +1087,7 @@ impl Desktop {
                         if draft.id.is_empty() { "…" } else { &draft.id }
                     ))
                     .size(12.5)
-                    .color(MUTED),
+                    .color(c_muted()),
                 );
                 ui.add_space(4.0);
                 ui.label("Onde o trabalho acontece");
@@ -1229,7 +1222,7 @@ impl Desktop {
         let points = [vec2(-5.5, 0.5), vec2(-1.5, 4.5), vec2(6.0, -4.0)].map(|p| center + p);
         let first = (draw * 2.0).min(1.0);
         let second = (draw * 2.0 - 1.0).max(0.0);
-        let stroke = Stroke::new(2.6_f32, INK);
+        let stroke = Stroke::new(2.6_f32, c_ink());
         if first > 0.0 {
             painter.line_segment([points[0], points[0] + (points[1] - points[0]) * first], stroke);
         }
@@ -1238,7 +1231,7 @@ impl Desktop {
         }
         ui.scope(|ui| {
             ui.multiply_opacity(text);
-            ui.label(bold("Enviado", 14.0, INK));
+            ui.label(bold("Enviado", 14.0, c_ink()));
         });
     }
 }
@@ -1302,6 +1295,10 @@ impl Desktop {
         use crate::vigia::stage;
         let now = ctx.input(|input| input.time);
         let focused = ctx.input(|input| input.focused);
+        self.apply_theme(ctx);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+            self.page = Page::Settings;
+        }
         self.report_thread_save_error();
         if self.page != self.shown_page {
             self.nav_from = self.nav_pos;
@@ -1391,14 +1388,14 @@ impl Desktop {
             self.open_editor(&fontes, routine);
         }
         stage("cabecalho");
-        egui::TopBottomPanel::top("header").show_separator_line(false).frame(Frame::new().fill(PAPER)).show(ctx, |ui| self.header(ui));
+        egui::TopBottomPanel::top("header").show_separator_line(false).frame(Frame::new().fill(c_paper())).show(ctx, |ui| self.header(ui));
         stage("rodape");
         // Barra de estado discreta (o t3code não tem faixa escura embaixo): 11,5 px, cinza, borda fina em cima.
         egui::TopBottomPanel::bottom("footer")
-            .frame(Frame::new().fill(PAPER).inner_margin(Margin::symmetric(16, 4)))
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin::symmetric(16, 4)))
             .show(ctx, |ui| self.footer(ui));
         stage("pagina");
-        egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show(ctx, |ui| {
             let scroll = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink([false, false]);
             #[cfg(feature = "preview")]
             let scroll = match std::env::var("RIZOMA_PREVIEW_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
@@ -1417,6 +1414,7 @@ impl Desktop {
                 Page::Memory => { stage("memoria"); self.memoria_page(ui) }
                 Page::Auto => { stage("automacoes"); self.automations(ui) }
                 Page::Apps => { stage("apps"); self.apps(ui) }
+                Page::Settings => { stage("configuracoes"); self.settings_page(ui) }
             });
         });
         stage("dialogos");
@@ -1459,6 +1457,7 @@ impl Desktop {
     /// do retorno da última ação, sempre elidido com reticências, nunca por cima da direita.
     /// Relê em segundo plano o modelo padrão de cada CLI; a Uso e o grafo usam a cópia em memória.
     fn refresh_cli_models(&self, ctx: &egui::Context) {
+        self.background(ctx, || crate::grok::uso(&env_path("USERPROFILE"), std::time::SystemTime::now()), |d, uso| d.grok_uso = Some(uso));
         self.background(ctx, || ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA")), |d, found| {
             d.cli_models = found;
             if d.fontes.is_some() {
@@ -1476,26 +1475,26 @@ impl Desktop {
                     .map(|version| format!("AI Memory {version}  ·  local"))
                     .unwrap_or_else(|| "AI Memory · local".into());
                 let text = format!("Rizoma v{}  ·  {text}", env!("CARGO_PKG_VERSION"));
-                ui.label(RichText::new(text).size(11.5).color(MUTED));
+                ui.label(RichText::new(text).size(11.5).color(c_muted()));
                 if let Some(fontes) = &self.fontes {
-                    ui.label(RichText::new(format!("ao vivo · {}", fontes.read_at)).size(11.5).color(MUTED));
+                    ui.label(RichText::new(format!("ao vivo · {}", fontes.read_at)).size(11.5).color(c_muted()));
                 }
                 ui.add_space(8.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 3.0, if self.vault_ready { TEAL } else { LINE });
-                    ui.add(egui::Label::new(RichText::new(if self.vault_ready { "Vault conectado" } else { "Vault a verificar" }).size(11.5).color(MUTED)).truncate());
+                    ui.painter().circle_filled(dot.center(), 3.0, if self.vault_ready { TEAL } else { c_line() });
+                    ui.add(egui::Label::new(RichText::new(if self.vault_ready { "Vault conectado" } else { "Vault a verificar" }).size(11.5).color(c_muted())).truncate());
                     let mut dismiss = false;
                     if let Some((text, log)) = &self.incident {
                         // Botões primeiro (largura certa), depois a frase ocupa só o que sobrou.
-                        let open = ui.add(egui::Button::new(RichText::new("Abrir log").size(12.0).color(INK)).small().fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0_f32, LINE)));
+                        let open = ui.add(egui::Button::new(RichText::new("Abrir log").size(12.0).color(c_ink())).small().fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0_f32, c_line())));
                         if open.on_hover_text(log.display().to_string()).clicked() {
                             let log = log.clone();
                             std::thread::spawn(move || {
                                 let _ = std::process::Command::new("explorer.exe").arg(&log).spawn();
                             });
                         }
-                        dismiss = ui.add(egui::Button::new(RichText::new("Dispensar").size(12.0).color(INK)).small().fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0_f32, LINE))).clicked();
+                        dismiss = ui.add(egui::Button::new(RichText::new("Dispensar").size(12.0).color(c_ink())).small().fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0_f32, c_line()))).clicked();
                         ui.add(egui::Label::new(RichText::new(text).size(12.0).color(CORAL)).truncate());
                     } else if self.pending.is_some() {
                         ui.spinner();
@@ -1503,7 +1502,7 @@ impl Desktop {
                         let m = motion::get(ui.ctx());
                         let shown = if m.on { ease_out_cubic(progress(m.now, self.feedback_at, 0.4)) } else { 1.0 };
                         ui.add_space(12.0 * (1.0 - shown));
-                        let color = if self.failed { CORAL } else { MUTED };
+                        let color = if self.failed { CORAL } else { c_muted() };
                         ui.add(egui::Label::new(RichText::new(&self.feedback).size(12.0).color(color.gamma_multiply(shown))).truncate());
                     }
                     if dismiss {
@@ -1547,13 +1546,13 @@ fn live_badge(ui: &mut Ui, app: &Desktop) {
     let fresh = (m.now - app.live_at) < 4.0 && !app.live_note.is_empty();
     let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
     let glow = if fresh { 0.5 + 0.5 * ((m.now * 6.0) as f32).sin() } else { 0.0 };
-    ui.painter().circle_filled(dot.center(), 4.5 + glow * 1.5, if app.fontes.is_some() { TEAL } else { LINE });
+    ui.painter().circle_filled(dot.center(), 4.5 + glow * 1.5, if app.fontes.is_some() { TEAL } else { c_line() });
     let text = match (&app.fontes, fresh) {
         (Some(_), true) => format!("ao vivo · {}", app.live_note),
         (Some(fontes), false) => format!("ao vivo · lido às {}", fontes.read_at.rsplit(' ').next().unwrap_or("")),
         (None, _) => "lendo as fontes…".into(),
     };
-    ui.label(RichText::new(text).size(13.0).color(if fresh { TEAL } else { MUTED }));
+    ui.label(RichText::new(text).size(13.0).color(if fresh { TEAL } else { c_muted() }));
     if fresh {
         ui.ctx().request_repaint();
     }
@@ -1574,17 +1573,17 @@ fn animated_button(ui: &mut Ui, text: RichText, fill: (Color32, Color32), stroke
 pub(super) const CONTROL_RADIUS: u8 = 8;
 /// Borda de um controle sob o mouse: a linha neutra escurece um pouco, sem trocar de cor.
 fn hover_line(hover: f32) -> Color32 {
-    mix(LINE, mix(LINE, INK, 0.35), hover)
+    mix(c_line(), mix(c_line(), c_ink(), 0.35), hover)
 }
 
 /// Botão principal: a única superfície com a cor de destaque cheia (como `variant="default"` do t3code).
 fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    animated_button(ui, bold(label, 13.5, INK), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
+    animated_button(ui, bold(label, 13.5, c_ink()), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
 }
 
 /// Botão contornado neutro (`variant="outline"`).
 fn secondary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    animated_button(ui, bold(label, 13.0, INK), (CARD, Color32::WHITE), Some((LINE, mix(LINE, INK, 0.35))), CONTROL_RADIUS)
+    animated_button(ui, bold(label, 13.0, c_ink()), (c_card(), c_bright()), Some((c_line(), mix(c_line(), c_ink(), 0.35))), CONTROL_RADIUS)
 }
 
 /// Botão pequeno no mesmo desenho do `secondary` (fundo de cartão, borda fina, cantos redondos), com 28 px de altura.
@@ -1595,8 +1594,8 @@ pub(super) fn small_btn(ui: &mut Ui, label: impl Into<String>) -> egui::Response
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.15);
     let response = ui.add(
-        egui::Button::new(bold(label, 12.5, INK))
-            .fill(mix(CARD, Color32::WHITE, hover))
+        egui::Button::new(bold(label, 12.5, c_ink()))
+            .fill(mix(c_card(), c_bright(), hover))
             .stroke(Stroke::new(1.0_f32, hover_line(hover)))
             .corner_radius(CONTROL_RADIUS - 2)
             .min_size(vec2(0.0, SMALL_BUTTON_HEIGHT)),
@@ -1619,14 +1618,14 @@ pub(super) fn effort_track(ui: &mut Ui, current: &str, efforts: &[String]) -> Op
     let font_id = font(12.5, "dm-bold");
     let widths: Vec<f32> = options
         .iter()
-        .map(|(_, label)| ui.painter().layout_no_wrap(label.clone(), font_id.clone(), INK).size().x + 20.0)
+        .map(|(_, label)| ui.painter().layout_no_wrap(label.clone(), font_id.clone(), c_ink()).size().x + 20.0)
         .collect();
     let height = 28.0;
     let total = widths.iter().copied().sum::<f32>().max(40.0);
     let (rect, response) = ui.allocate_exact_size(vec2(total, height), Sense::click());
     let r = CONTROL_RADIUS;
-    ui.painter().rect_filled(rect, r, Color32::WHITE);
-    ui.painter().rect_stroke(rect, r, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, r, c_bright());
+    ui.painter().rect_stroke(rect, r, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let mut x = rect.left();
     let mut chosen = None;
@@ -1645,7 +1644,7 @@ pub(super) fn effort_track(ui: &mut Ui, current: &str, efforts: &[String]) -> Op
             };
             ui.painter().rect_filled(piece, radius, NAVY);
         }
-        ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { PAPER } else { INK });
+        ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { PAPER } else { c_ink() });
         if response.clicked() && pointer.is_some_and(|p| piece.contains(p)) {
             chosen = Some(id.clone());
         }
@@ -1673,11 +1672,11 @@ fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     let on = motion::toggle(&ctx, id.with("selected"), selected, 0.24);
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.14);
     // Como o `toggle` do t3code: o selecionado ganha fundo neutro e borda tinta, sem cor de destaque.
-    let rest = mix(CARD, Color32::WHITE, hover);
+    let rest = mix(c_card(), c_bright(), hover);
     let response = ui.add(
-        egui::Button::new(bold(label, 12.5, mix(MUTED, INK, on.max(hover))))
-            .fill(mix(rest, mix(CARD, INK, 0.07), on))
-            .stroke(Stroke::new(1.0_f32, mix(hover_line(hover), mix(LINE, INK, 0.55), on)))
+        egui::Button::new(bold(label, 12.5, mix(c_muted(), c_ink(), on.max(hover))))
+            .fill(mix(rest, mix(c_card(), c_ink(), 0.07), on))
+            .stroke(Stroke::new(1.0_f32, mix(hover_line(hover), mix(c_line(), c_ink(), 0.55), on)))
             .corner_radius(CONTROL_RADIUS - 2)
             .min_size(vec2(0.0, 26.0)),
     );
@@ -1697,7 +1696,7 @@ fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Color32) {
 /// Barra de uso de 0 a 100 %, com a cor subindo de menta para âmbar e coral.
 fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
-    ui.painter().rect_filled(rect, 3, LINE.gamma_multiply(0.6));
+    ui.painter().rect_filled(rect, 3, c_line().gamma_multiply(0.6));
     let fraction = (pct / 100.0).clamp(0.0, 1.0) as f32;
     let color = if pct >= 85.0 { CORAL } else if pct >= 60.0 { AMBER } else { TEAL };
     let m = motion::get(ui.ctx());
@@ -1708,7 +1707,7 @@ fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
 
 fn content(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let enter = motion::get(ui.ctx()).enter;
-    Frame::new().fill(PAPER).inner_margin(Margin::symmetric(24, 16)).show(ui, |ui| {
+    Frame::new().fill(c_paper()).inner_margin(Margin::symmetric(24, 16)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.multiply_opacity(enter);
         ui.add_space(8.0 * (1.0 - enter));
@@ -1750,7 +1749,7 @@ fn card_with(ui: &mut Ui, group: Option<&str>, add: impl FnOnce(&mut Ui)) {
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.18);
     // Cartão do t3code: borda de 1 px, raio de 8 px, sem sombra; o hover só escurece a borda.
     let response = Frame::new()
-        .fill(CARD)
+        .fill(c_card())
         .stroke(Stroke::new(1.0_f32, hover_line(hover * 0.6)))
         .corner_radius(CONTROL_RADIUS)
         .inner_margin(Margin::symmetric(12, 10))
@@ -1811,22 +1810,22 @@ pub(super) fn masthead_title(title: &str, accent: &str) -> (String, String) {
 fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, _icon: usize) {
     let width = ui.available_width();
     let (title, accent) = masthead_title(title, accent);
-    let response = Frame::new().fill(PAPER).inner_margin(Margin { left: 24, right: 24, top: 14, bottom: 10 }).show(ui, |ui| {
+    let response = Frame::new().fill(c_paper()).inner_margin(Margin { left: 24, right: 24, top: 14, bottom: 10 }).show(ui, |ui| {
         ui.set_min_width((width - 48.0).max(0.0));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.label(bold(title, 17.0, INK));
+            ui.label(bold(title, 17.0, c_ink()));
             if !accent.is_empty() {
-                ui.label(RichText::new(accent).size(14.0).color(MUTED));
+                ui.label(RichText::new(accent).size(14.0).color(c_muted()));
             }
         });
         if !subtitle.is_empty() {
             ui.add_space(-2.0);
-            ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+            ui.label(RichText::new(subtitle).size(12.5).color(c_muted()));
         }
     });
     let r = response.response.rect;
-    ui.painter().hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, LINE));
+    ui.painter().hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, c_line()));
 }
 
 #[cfg(test)]
@@ -2007,4 +2006,36 @@ mod tests {
         assert_eq!(masthead_title("Bots e", "automações").0, "Bots e automações");
         assert_eq!(masthead_title("Uso", "contas, bots e ferramentas"), ("Uso".into(), "contas, bots e ferramentas".into()));
     }
+}
+
+/// Visual do egui para o tema: o claro de sempre ou o escuro, ambos com cartões, bordas e cantos do Rizoma.
+fn visuals_for(escuro: bool) -> egui::Visuals {
+    let mut visuals = if escuro { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let paleta = if escuro { crate::tema::ESCURA } else { crate::tema::CLARA };
+    visuals.panel_fill = paleta.paper;
+    visuals.override_text_color = Some(paleta.ink);
+    visuals.extreme_bg_color = paleta.card;
+    // Seleção (texto, item escolhido de menu) em menta suave: o destaque cheio fica para o botão principal.
+    visuals.selection.bg_fill = mix(paleta.card, MINT, if escuro { 0.30 } else { 0.45 });
+    visuals.selection.stroke = Stroke::new(1.0_f32, paleta.ink);
+    visuals.window_fill = paleta.paper;
+    visuals.window_stroke = Stroke::new(1.0_f32, paleta.line);
+    visuals.faint_bg_color = paleta.card;
+    // Botões comuns do egui no desenho do t3code: fundo de cartão, borda fina neutra, raio de 8 px
+    // (`--control-radius`). O hover escurece a borda; a cor de destaque fica para o botão principal.
+    visuals.widgets.inactive.weak_bg_fill = paleta.card;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, paleta.line);
+    visuals.widgets.hovered.weak_bg_fill = paleta.bright;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(paleta.line, paleta.ink, 0.35));
+    for w in [&mut visuals.widgets.noninteractive, &mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active, &mut visuals.widgets.open] {
+        w.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
+    }
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, paleta.line);
+    // Menus e janelas: raio de 8/12 px e sombra curta, como `menu.tsx` e `dialog.tsx` do t3code.
+    let sombra = if escuro { Color32::BLACK } else { paleta.ink };
+    visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
+    visuals.window_corner_radius = egui::CornerRadius::same(12);
+    visuals.popup_shadow = Shadow { offset: [0, 6], blur: 18, spread: 0, color: sombra.gamma_multiply(if escuro { 0.45 } else { 0.14 }) };
+    visuals.window_shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: sombra.gamma_multiply(if escuro { 0.55 } else { 0.18 }) };
+    visuals
 }
