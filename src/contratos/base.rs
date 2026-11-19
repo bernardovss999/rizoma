@@ -38,6 +38,12 @@ string_id!(CommandId);
 string_id!(EventId);
 string_id!(MessageId);
 string_id!(ProviderInstanceId);
+string_id!(RunId);
+string_id!(NodeId);
+string_id!(RuntimeRequestId);
+string_id!(ProviderSessionId);
+string_id!(CheckpointId);
+string_id!(CheckpointScopeId);
 
 /// Texto que o T3 decodifica com `TrimmedNonEmptyString`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

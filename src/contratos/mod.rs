@@ -4,6 +4,9 @@ pub mod anexos;
 pub mod base;
 pub mod comandos;
 pub mod eventos;
+pub mod execucao;
+#[cfg(test)]
+mod testes;
 
 pub use anexos::ChatAttachment;
 pub use base::{CommandId, EventId, MessageId, ProjectId, ProviderInstanceId, ThreadId};
