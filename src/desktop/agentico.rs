@@ -27,6 +27,9 @@ pub(super) enum Overlay {
     Automacao,
     Anexo,
     Git,
+    Captura,
+    Projeto,
+    Previa,
 }
 
 enum QueueAction {
@@ -401,7 +404,7 @@ impl Desktop {
         let veil = match which {
             Overlay::Anexo => 0.0,
             Overlay::Uso => 0.16,
-            Overlay::Automacao | Overlay::Git => 0.26,
+            Overlay::Automacao | Overlay::Git | Overlay::Captura | Overlay::Projeto | Overlay::Previa => 0.26,
         };
         painter.rect_filled(area, 0, NAVY.gamma_multiply(veil * t));
         let mut close = false;
@@ -428,7 +431,13 @@ impl Desktop {
                 let rect = Rect::from_center_size(area.center(), vec2(width, height));
                 (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
             }
-            Overlay::Git => {
+            Overlay::Previa => {
+                let width = 1240.0_f32.min(area.width() - 40.0);
+                let height = (area.height() - 50.0).min(820.0);
+                let rect = Rect::from_center_size(area.center(), vec2(width, height));
+                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
+            }
+            Overlay::Git | Overlay::Captura | Overlay::Projeto => {
                 let width = 680.0_f32.min(area.width() - 50.0);
                 let height = (area.height() - 70.0).min(640.0);
                 let rect = Rect::from_center_size(area.center(), vec2(width, height));
@@ -464,6 +473,9 @@ impl Desktop {
                             Overlay::Automacao => ("Automações", 28.0),
                             Overlay::Anexo => ("Anexar contexto", 20.0),
                             Overlay::Git => ("Commit e PR", 28.0),
+                            Overlay::Captura => ("Guardar na memória", 28.0),
+                            Overlay::Projeto => ("Configurar o projeto", 28.0),
+                            Overlay::Previa => ("Prévia do site", 28.0),
                         };
                         ui.label(display(title, size, INK));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -485,7 +497,7 @@ impl Desktop {
                     if which != Overlay::Anexo {
                         divider(ui);
                     }
-                    let footer = if matches!(which, Overlay::Anexo | Overlay::Git) { 0.0 } else { 74.0 };
+                    let footer = if matches!(which, Overlay::Anexo | Overlay::Git | Overlay::Captura | Overlay::Projeto | Overlay::Previa) { 0.0 } else { 74.0 };
                     let body = (ui.available_height() - footer).max(80.0);
                     egui::ScrollArea::vertical().id_salt(("t3-janela-rolagem", which as u8)).max_height(body).auto_shrink([false, false]).show(ui, |ui| match which {
                         Overlay::Uso => {
@@ -496,6 +508,9 @@ impl Desktop {
                         Overlay::Automacao => self.automation_body(ui),
                         Overlay::Anexo => self.attach_body(ui),
                         Overlay::Git => self.git_body(ui),
+                        Overlay::Captura => self.capture_body(ui),
+                        Overlay::Projeto => self.project_body(ui),
+                        Overlay::Previa => self.preview_body(ui),
                     });
                     match which {
                         Overlay::Uso => {
@@ -526,7 +541,7 @@ impl Desktop {
                                 }
                             });
                         }
-                        Overlay::Anexo | Overlay::Git => {}
+                        Overlay::Anexo | Overlay::Git | Overlay::Captura | Overlay::Projeto | Overlay::Previa => {}
                     }
                 })
                 .response;

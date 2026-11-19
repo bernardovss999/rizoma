@@ -40,7 +40,7 @@ pub(super) struct GitPanel {
     busy: Option<&'static str>,
     note: String,
     error: bool,
-    pr_url: String,
+    pub(super) pr_url: String,
 }
 
 pub(super) struct Extras {
@@ -59,10 +59,6 @@ pub(super) struct Extras {
     pub host: String,
     picked: Option<String>,
     share_edit: Option<String>,
-    /// O Claude aberto antes do envio, com o id da thread.
-    pub warm: Option<(String, crate::sessions::Warm)>,
-    warm_try: (String, f64),
-    warm_check: f64,
 }
 
 impl Default for Extras {
@@ -84,9 +80,6 @@ impl Default for Extras {
             host: String::new(),
             picked: None,
             share_edit: None,
-            warm: None,
-            warm_try: (String::new(), -100.0),
-            warm_check: 0.0,
         }
     }
 }
@@ -95,7 +88,7 @@ fn money(v: f64) -> String {
     if v >= 100.0 { format!("US$ {v:.0}") } else if v >= 1.0 { format!("US$ {v:.2}") } else { format!("US$ {v:.3}") }
 }
 
-fn spent_row(spent: &textgen::Spent, account: &str) -> Row {
+pub(super) fn spent_row(spent: &textgen::Spent, account: &str) -> Row {
     let now = threads::now_ms() as i64;
     Row {
         day: ledger::local_day(now, ledger::local_offset_secs()),
@@ -271,7 +264,7 @@ impl Desktop {
             }
             ctx.request_repaint();
         }
-        self.manage_warm(now);
+        let _ = now;
     }
 
     fn note_in_thread(&mut self, id: &str, text: &str) {
@@ -281,46 +274,62 @@ impl Desktop {
         }
     }
 
-    /// Abre o Claude da thread aberta enquanto a pessoa digita; encerra quando não serve mais.
-    fn manage_warm(&mut self, now: f64) {
-        if std::env::var_os("RIZOMA_SEM_PREAQUECER").is_some() {
-            self.ex.warm = None;
-            return;
+    /// Ao abrir: reencontra os turnos que seguiram no executor com o app fechado e os reproduz desde o começo.
+    pub(super) fn reattach_runs(&mut self, ctx: &egui::Context) {
+        if let Some(local) = &self.local {
+            crate::runner::cleanup(&local.data_path("turnos"));
         }
-        let current = self.current.clone();
-        if let Some((id, warm)) = &mut self.ex.warm {
-            let stale = warm.age_secs() > 300.0 || self.runs.contains_key(id) || current.as_deref() != Some(id.as_str());
-            if stale {
-                self.ex.warm = None;
+        let now = ctx.input(|i| i.time);
+        for index in 0..self.threads.len() {
+            let id = self.threads[index].id.clone();
+            let Some(message) = self.threads[index].messages.last_mut() else { continue };
+            if message.role != Role::Agent || message.ok.is_some() || message.run_dir.is_empty() || self.runs.contains_key(&id) {
+                continue;
             }
-        }
-        let typing = self.page == Page::Home && !self.composer.trim().is_empty() && !self.composer.trim_start().starts_with('/');
-        let Some(id) = current.filter(|_| typing) else { return };
-        let Some(index) = self.threads.iter().position(|t| t.id == id) else { return };
-        if self.runs.contains_key(&id) || !self.threads[index].queue.is_empty() {
-            return;
-        }
-        // As configurações mudaram (modelo, conta, permissão…): o processo aberto não serve.
-        if now - self.ex.warm_check > 1.0 {
-            self.ex.warm_check = now;
-            if let Some(request) = self.next_request(index)
-                && let Some((_, warm)) = &mut self.ex.warm
-                && !warm.fits(&request)
-            {
-                self.ex.warm = None;
-            }
-        }
-        if self.ex.warm.is_some() || (self.ex.warm_try.0 == id && now - self.ex.warm_try.1 < 20.0) {
-            return;
-        }
-        self.ex.warm_try = (id.clone(), now);
-        if let Some(request) = self.next_request(index)
-            && let Ok(warm) = crate::sessions::prewarm(&request)
-        {
-            self.ex.warm = Some((id, warm));
+            let dir = PathBuf::from(&message.run_dir);
+            message.reset_progress();
+            let wake = ctx.clone();
+            let session = crate::runner::attach(&dir, move || wake.request_repaint());
+            let (_, idle) = mpsc::channel();
+            self.runs.insert(id, super::Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false });
         }
     }
 
+    /// Passa a conversa para outro agente: a próxima mensagem leva a seleção do histórico (`handoff`). A sessão do
+    /// provedor anterior não é retomada; modelo e esforço voltam ao padrão do novo destino.
+    pub(super) fn handoff_to(&mut self, index: usize, target: crate::threads::Target) {
+        let id = self.threads[index].id.clone();
+        if self.runs.contains_key(&id) {
+            self.notice("Espere o turno atual terminar para passar a conversa.", true);
+            return;
+        }
+        if self.threads[index].target == target {
+            return;
+        }
+        let from = self.threads[index].target.label().to_owned();
+        let to = target.label().to_owned();
+        let text = crate::handoff::build(&self.threads[index], &from, &to, crate::handoff::BUDGET);
+        let thread = &mut self.threads[index];
+        thread.target = target;
+        thread.session = None;
+        thread.model.clear();
+        thread.effort.clear();
+        thread.account.clear();
+        if !text.is_empty() {
+            thread.notice_next = if thread.notice_next.is_empty() { text } else { format!("{}\n\n{text}", thread.notice_next) };
+        }
+        thread.messages.push(Message {
+            role: Role::Note,
+            text: format!("Conversa passada de {from} para {to}. A próxima mensagem leva o pedido original e as mensagens recentes."),
+            ok: Some(true),
+            at: crate::local::now_stamp(),
+            ..Default::default()
+        });
+        self.t3.model.clear();
+        self.t3.effort.clear();
+        self.save_threads();
+        self.t3.focus_composer = true;
+    }
     // ------------------------------------------------------------------------------------------------------------
     // Título por IA
     // ------------------------------------------------------------------------------------------------------------
@@ -530,6 +539,8 @@ impl Desktop {
                 });
             }
         }
+        let base = status.default_branch.clone().unwrap_or_else(|| "main".into());
+        self.github_section(ui, status.gh && status.has_remote, &base);
         if !self.ex.git.pr_url.is_empty() {
             let url = self.ex.git.pr_url.clone();
             if ui.link(RichText::new(&url).size(13.5)).clicked() {

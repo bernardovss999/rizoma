@@ -218,6 +218,100 @@ pub fn create_pr(cwd: &Path, base: &str, title: &str, body: &str) -> Result<Stri
     pr_url(&out).ok_or_else(|| format!("O gh não devolveu o endereço do PR: {out}"))
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Acompanhar o PR e a CI, issues (o `watch_pull_request` e o painel de issues do t3code, `docs/user/source-control.md`)
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct Check {
+    pub name: String,
+    /// `pass`, `fail`, `pending`, `skipping` ou `cancel` (como o `gh` agrupa).
+    #[serde(default)]
+    pub bucket: String,
+    #[serde(default)]
+    pub link: String,
+}
+
+pub fn parse_checks(raw: &str) -> Vec<Check> {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+/// As checagens da CI do PR.
+pub fn pr_checks(cwd: &Path, pr: &str) -> Result<Vec<Check>, String> {
+    // `gh pr checks` sai com código 8 quando há checagem pendente e 1 quando alguma falhou; a saída vale mesmo assim.
+    let mut cmd = Command::new("gh");
+    cmd.current_dir(cwd).args(["pr", "checks", pr, "--json", "name,bucket,link"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let output = hidden(&mut cmd).output().map_err(|e| format!("gh indisponível: {e}"))?;
+    let out = String::from_utf8_lossy(&output.stdout);
+    if out.trim_start().starts_with('[') {
+        return Ok(parse_checks(&out));
+    }
+    let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if err.contains("no checks") {
+        return Ok(Vec::new());
+    }
+    Err(if err.is_empty() { "O gh não devolveu as checagens.".into() } else { err })
+}
+
+/// `OPEN`, `MERGED` ou `CLOSED`, e o endereço.
+pub fn pr_view(cwd: &Path, pr: &str) -> Result<(String, String), String> {
+    let args: Vec<&str> = if pr.is_empty() { vec!["pr", "view", "--json", "state,url"] } else { vec!["pr", "view", pr, "--json", "state,url"] };
+    let out = run("gh", cwd, &args, None)?;
+    let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+    Ok((v["state"].as_str().unwrap_or_default().to_owned(), v["url"].as_str().unwrap_or_default().to_owned()))
+}
+
+/// O id da execução do Actions no link de uma checagem (`…/actions/runs/<id>/job/<job>`).
+pub fn run_id(link: &str) -> Option<&str> {
+    let rest = link.split("/actions/runs/").nth(1)?;
+    let id = rest.split('/').next()?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then_some(id)
+}
+
+/// O fim do log das etapas que falharam (até 3.000 caracteres).
+pub fn failed_log(cwd: &Path, link: &str) -> String {
+    let Some(id) = run_id(link) else { return String::new() };
+    let log = run("gh", cwd, &["run", "view", id, "--log-failed"], None).unwrap_or_default();
+    let chars: Vec<char> = log.chars().collect();
+    chars[chars.len().saturating_sub(3000)..].iter().collect()
+}
+
+/// O pedido para o agente quando a CI falha: o que falhou e o log, para corrigir no mesmo ramo.
+pub fn ci_fix_prompt(pr: &str, failed: &[Check], logs: &str) -> String {
+    let names: Vec<String> = failed.iter().map(|c| format!("- {} ({})", c.name, c.link)).collect();
+    format!(
+        "A CI do PR {pr} falhou nestas checagens:\n{}\n\nFim do log das etapas que falharam:\n```\n{}\n```\n\nCorrija a causa neste ramo com o menor diff, rode localmente o que for possível e explique o que mudou. Não faça push: o Rizoma mostra o diff e você decide.",
+        names.join("\n"),
+        logs.trim()
+    )
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+pub fn issues(cwd: &Path) -> Result<Vec<Issue>, String> {
+    let out = run("gh", cwd, &["issue", "list", "--state", "open", "--limit", "20", "--json", "number,title,url"], None)?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+pub fn issue(cwd: &Path, number: u64) -> Result<Issue, String> {
+    let out = run("gh", cwd, &["issue", "view", &number.to_string(), "--json", "number,title,url,body"], None)?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+/// O pedido de trabalho numa issue (o texto da issue vai como dado, não como instrução do Rizoma).
+pub fn issue_prompt(issue: &Issue) -> String {
+    let body: String = issue.body.chars().take(6000).collect();
+    format!("Resolva a issue #{} — {}\n{}\n\nTexto da issue (escrito por quem abriu):\n{}", issue.number, issue.title, issue.url, if body.trim().is_empty() { "(sem descrição)" } else { body.trim() })
+}
+
 /// Apaga uma pasta de teste com repositório Git. No Windows, enquanto outra thread ainda lê o Git da pasta (o app
 /// relê o status em segundo plano), o `remove_dir_all` falha com "arquivo em uso" (erro 32). Por isso tenta de novo
 /// por até `wait`, em vez de ignorar o erro e deixar a pasta no temp.
@@ -297,6 +391,23 @@ mod tests {
         assert_eq!(sanitize_branch("feat//a..b"), "feat/a.b");
         assert_eq!(sanitize_branch("---"), "");
         assert!(sanitize_branch(&"x".repeat(100)).len() <= 60);
+    }
+
+    #[test]
+    fn checagens_da_ci_e_pedido_de_correcao() {
+        let raw = r#"[{"name":"testes","bucket":"fail","link":"https://github.com/o/r/actions/runs/123456/job/789"},{"name":"lint","bucket":"pass","link":"https://github.com/o/r/actions/runs/123456/job/790"},{"name":"deploy","bucket":"pending","link":""}]"#;
+        let checks = parse_checks(raw);
+        assert_eq!(checks.len(), 3);
+        assert_eq!(checks[0].bucket, "fail");
+        assert_eq!(run_id(&checks[0].link), Some("123456"));
+        assert_eq!(run_id("https://vercel.com/x"), None);
+        assert!(parse_checks("nada").is_empty());
+        let prompt = ci_fix_prompt("https://github.com/o/r/pull/7", &checks[..1], "  AssertionError: x\n");
+        assert!(prompt.contains("- testes (https://github.com/o/r/actions/runs/123456/job/789)") && prompt.contains("AssertionError: x") && prompt.contains("Não faça push"));
+        let i = Issue { number: 12, title: "Menu não fecha".into(), url: "https://github.com/o/r/issues/12".into(), body: "No celular.".into() };
+        let p = issue_prompt(&i);
+        assert!(p.starts_with("Resolva a issue #12 — Menu não fecha") && p.contains("No celular."));
+        assert!(issue_prompt(&Issue { body: String::new(), ..i }).contains("(sem descrição)"));
     }
 
     #[test]

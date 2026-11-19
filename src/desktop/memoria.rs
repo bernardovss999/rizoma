@@ -75,6 +75,7 @@ impl Desktop {
                 ui.vertical(|ui| {
                     ui.set_width(middle);
                     self.memoria_hits(ui);
+                    self.relevance_card(ui);
                     self.memoria_groups(ui, &docs);
                 });
                 if preview {

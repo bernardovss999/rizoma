@@ -12,7 +12,7 @@ use std::{
     sync::{Mutex, mpsc::Sender},
 };
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Approval {
     pub id: String,
     pub tool: String,

@@ -70,7 +70,7 @@ use crate::local::{Result as Res, hidden};
 // API pública
 // ---------------------------------------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Provider {
     ClaudeCode,
     Codex,
@@ -101,7 +101,7 @@ impl Provider {
 ///   de código: o computador inteiro, fora da pasta.
 /// - `Full` no Claude é `--permission-mode bypassPermissions`. No Codex, `danger-full-access`. No OpenCode não há flag
 ///   mais larga que `--auto`: acesso total e pode editar são o mesmo comando.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Access {
     ReadOnly,
     EditFiles,
@@ -109,7 +109,7 @@ pub enum Access {
     Full,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Request {
     pub provider: Provider,
     pub exe: PathBuf,
@@ -257,7 +257,7 @@ impl Request {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     /// Id da sessão (usar em `Request::resume`). Só o primeiro é entregue.
     Started { session_id: String },
@@ -368,25 +368,59 @@ pub struct Session {
     pub events: Receiver<Event>,
     control: Arc<Control>,
     live: Option<Arc<live::Live>>,
+    /// O turno roda num executor separado (`runner`), que continua com o app fechado.
+    remote: Option<Arc<crate::runner::Remote>>,
 }
 
 impl Session {
+    /// Uma sessão que só acompanha o executor de um turno (`runner::attach`).
+    pub(crate) fn remote(events: Receiver<Event>, remote: Arc<crate::runner::Remote>) -> Self {
+        Self { events, control: Arc::new(Control::default()), live: None, remote: Some(remote) }
+    }
+
     /// Para a sessão (mata o processo e os filhos dele). O canal ainda entrega `Done { ok: false }`.
     pub fn cancel(&self) {
+        if let Some(remote) = &self.remote {
+            remote.cancel();
+            return;
+        }
         self.control.cancel();
         if let Some(live) = &self.live { live.close(); }
     }
 
-    pub fn approval(&self) -> Option<Approval> { self.live.as_ref()?.approval() }
+    pub fn approval(&self) -> Option<Approval> {
+        if let Some(remote) = &self.remote {
+            return remote.approval();
+        }
+        self.live.as_ref()?.approval()
+    }
 
     pub fn decide(&self, id: &str, allow: bool) -> Result<(), String> {
+        if let Some(remote) = &self.remote {
+            return remote.decide(id, allow);
+        }
         self.live.as_ref().ok_or("Este provedor está sem canal de aprovação.")?.decide(id, allow)
     }
 
-    pub fn can_steer(&self) -> bool { self.live.as_ref().is_some_and(|live| live.can_steer()) }
+    pub fn can_steer(&self) -> bool {
+        if let Some(remote) = &self.remote {
+            return remote.can_steer();
+        }
+        self.live.as_ref().is_some_and(|live| live.can_steer())
+    }
 
     pub fn steer(&self, text: &str) -> Result<(), String> {
+        if let Some(remote) = &self.remote {
+            return remote.steer(text);
+        }
         self.live.as_ref().ok_or("Este provedor está sem canal de orientação.")?.steer(text)
+    }
+
+    /// Avisa o executor de que o app está aberto (ele só manda aviso do Windows quando o app está fechado).
+    pub fn heartbeat(&self) {
+        if let Some(remote) = &self.remote {
+            remote.heartbeat();
+        }
     }
 }
 
@@ -892,7 +926,7 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
             let _ = std::fs::remove_dir_all(dir);
         }
     });
-    Ok(Session { events: rx, control, live })
+    Ok(Session { events: rx, control, live, remote: None })
 }
 
 fn verify_terminal(terminal: Event, checks: Option<&crate::verify::Checks>, cwd: &Path, control: &Control, stream: &mut Stream) -> Event {

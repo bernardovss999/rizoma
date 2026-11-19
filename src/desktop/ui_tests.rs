@@ -168,3 +168,99 @@ fn matriz_de_uso_mostra_contas_e_abre_a_quebra_do_modelo_por_clique() {
     assert_eq!(h.state().ex.host, "NOTE");
     assert!(h.query_by_label("Claude · Trabalho").is_none(), "o filtro de máquina tira a conta de outra máquina");
 }
+
+// ----- v0.0.12 -----
+
+#[test]
+fn clique_passa_a_conversa_para_outro_provedor_levando_o_historico() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        let mut t = thread_in(&cwd, "Conversa para passar");
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::Agent, text: "Fiz a primeira parte.".into(), ok: Some(true), ..Default::default() });
+        t.session = Some("sessao-claude".into());
+        app.threads.push(t);
+        app.open_thread("t-ui");
+    });
+    let other = h.state().harnesses.iter().map(|x| x.label.clone()).find(|l| l != "Claude Code" && super::inicio::provider_of(l).is_some());
+    let Some(other) = other else {
+        eprintln!("sem outro CLI instalado: teste de troca não se aplica");
+        return;
+    };
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Claude Code").click();
+    h.run_steps(4);
+    h.get_by_label(&other).click();
+    h.run_steps(4);
+    let t = &h.state().threads[0];
+    assert_eq!(t.target.label(), other);
+    assert_eq!(t.session, None, "a sessão do provedor anterior não é retomada");
+    assert!(t.notice_next.contains("[Pessoa]\npedido de teste") && t.notice_next.contains("Fiz a primeira parte."), "{}", t.notice_next);
+    assert!(t.messages.last().is_some_and(|m| m.text.starts_with("Conversa passada de Claude Code")));
+}
+
+#[test]
+fn sugestao_de_guardar_aparece_depois_de_entrega_e_some_com_agora_nao() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        let mut t = thread_in(&cwd, "Conversa com entrega");
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::Agent, text: "Mudei o menu.".into(), ok: Some(true), files: vec!["menu.css".into()], ..Default::default() });
+        app.threads.push(t);
+        app.open_thread("t-ui");
+    });
+    assert!(h.query_by_label("Guardar o resultado desta conversa na memória do projeto?").is_some());
+    h.get_by_label("Agora não").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Guardar o resultado desta conversa na memória do projeto?").is_none());
+}
+
+#[test]
+fn notas_relacionadas_aparecem_ao_digitar_e_o_clique_anexa() {
+    let root = std::env::temp_dir().join(format!("rizoma-ui-busca-{}-{}", std::process::id(), crate::threads::now_ms()));
+    std::fs::create_dir_all(root.join("vault")).unwrap();
+    std::fs::create_dir_all(root.join("mem")).unwrap();
+    std::fs::write(root.join("vault/padaria.md"), "# Padaria Sabor\nSite da padaria com pedidos pelo WhatsApp e integração com WhatsApp Business.").unwrap();
+    std::fs::write(root.join("vault/oficina.md"), "# Oficina\nRevisões e peças.").unwrap();
+    let index = crate::busca::Index::build(None, &[(crate::busca::Origin::Obsidian, root.join("vault")), (crate::busca::Origin::Memory, root.join("mem"))], &mut |_, _| {});
+    let mut h = app(|app| {
+        app.cb.index = Some(std::sync::Arc::new(index));
+        app.composer = "Melhore a integração do WhatsApp no site da padaria".into();
+    });
+    h.run_steps(60);
+    let chip = h.get_by_label("+ Padaria Sabor");
+    chip.click();
+    h.run_steps(4);
+    assert!(h.state().contexts.iter().any(|c| c.title == "Padaria Sabor" && c.text.contains("WhatsApp Business")), "a nota virou contexto do pedido");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn configurar_o_projeto_por_clique_vale_para_a_conversa_nova() {
+    let mut h = app(|app| {
+        app.project = "rizoma".into();
+    });
+    h.state_mut().open_project_settings(&egui::Context::default(), "rizoma");
+    h.run_steps(4);
+    assert!(h.query_by_label("Configurar o projeto").is_some());
+    wheel_until_visible(&mut h, "Carregar os MCP do usuário");
+    h.get_by_label("Carregar os MCP do usuário").click();
+    h.run_steps(2);
+    wheel_until_visible(&mut h, "Salvar");
+    h.get_by_label("Salvar").click();
+    h.run_steps(6);
+    assert_eq!(h.state().project_config("rizoma").mcp, Some(true));
+    assert!(h.state().t3.mcp, "a conversa nova já nasce com a configuração do projeto");
+}
+
+#[test]
+fn previa_sem_index_html_explica_o_que_configurar() {
+    let cwd = std::env::temp_dir().join(format!("rizoma-ui-previa-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd).unwrap();
+    let dir = cwd.to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_in(&dir, "Site sem index"));
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Prévia").click();
+    h.run_steps(8);
+    assert!(h.query_by_label_contains("Não achei index.html").is_some());
+    let _ = std::fs::remove_dir_all(&cwd);
+}

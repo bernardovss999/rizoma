@@ -270,7 +270,7 @@ impl Desktop {
         }
     }
 
-    fn thread_index(&self, id: &str) -> Option<usize> {
+    pub(super) fn thread_index(&self, id: &str) -> Option<usize> {
         self.threads.iter().position(|t| t.id == id)
     }
 
@@ -286,6 +286,9 @@ impl Desktop {
                 continue;
             };
             let Some(run) = self.runs.get(&id) else { continue };
+            if let Some(session) = &run.session {
+                session.heartbeat();
+            }
             let receiver = match &run.session {
                 Some(session) => &session.events,
                 None => &run.events,
@@ -535,6 +538,9 @@ impl Desktop {
                     queue: Vec::new(),
                     mcp: self.t3.mcp,
                     titled: false,
+                    watch_pr: String::new(),
+                    watch_fix: false,
+                    watch_seen: Vec::new(),
                 });
                 self.current = Some(id);
                 let index = self.threads.len() - 1;
@@ -626,6 +632,7 @@ impl Desktop {
             }
         }
         let now = ctx.input(|i| i.time);
+        let mut used_dir: Option<String> = None;
         let thread = &self.threads[index];
         let launch = match &thread.target {
             Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), String::new(), true)),
@@ -667,11 +674,19 @@ impl Desktop {
                             });
                         }
                         request.images = images.iter().map(PathBuf::from).collect();
-                        let warm = match self.ex.warm.take() {
-                            Some((id, warm)) if id == thread.id => Some(warm),
-                            _ => None, // de outra thread: sai do escopo e o processo é encerrado
+                        // O turno roda num executor fora do app: fechar a janela não para o trabalho
+                        // (`RIZOMA_SEM_EXECUTOR=1` volta a rodar dentro do app).
+                        let run_dir = self.local.as_ref().filter(|_| std::env::var_os("RIZOMA_SEM_EXECUTOR").is_none())
+                            .map(|l| l.data_path("turnos").join(format!("{}-{}", thread.id, thread.messages.len())));
+                        let w = wake.clone();
+                        let session = match run_dir.as_ref().map(|dir| (dir, crate::runner::start(dir, &request, &thread.title, move || w.request_repaint()))) {
+                            Some((dir, Ok(session))) => {
+                                used_dir = Some(dir.to_string_lossy().into_owned());
+                                Ok(session)
+                            }
+                            _ => sessions::spawn(request, move || wake.request_repaint()),
                         };
-                        sessions::spawn_warm(request, warm, move || wake.request_repaint()).map(|session| {
+                        session.map(|session| {
                             let (_, idle) = mpsc::channel();
                             Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false }
                         })
@@ -683,6 +698,11 @@ impl Desktop {
         match result {
             Ok(run) => {
                 self.runs.insert(thread.id.clone(), run);
+                if let Some(dir) = used_dir
+                    && let Some(message) = self.threads[index].messages.last_mut()
+                {
+                    message.run_dir = dir;
+                }
             }
             Err(error) => {
                 if let Some(message) = self.threads[index].messages.last_mut() {
@@ -697,22 +717,6 @@ impl Desktop {
 }
 
 impl Desktop {
-    /// O CLI, o modelo, o esforço e a instrução fixa de uma thread de CLI ou de agente do Rizoma.
-    pub(super) fn cli_spec(&self, thread: &Thread) -> Option<(String, String, String, String)> {
-        match &thread.target {
-            Target::Bot { .. } => None,
-            Target::Cli { label } => Some((label.clone(), thread.model.clone(), thread.effort.clone(), String::new())),
-            Target::Agent { id, .. } => self.agents.iter().find(|agent| &agent.id == id).map(|agent| {
-                (
-                    agent.cli.clone(),
-                    if thread.model.is_empty() { agent.model.clone() } else { thread.model.clone() },
-                    if thread.effort.is_empty() { agent.effort.clone() } else { thread.effort.clone() },
-                    agent.instructions.clone(),
-                )
-            }),
-        }
-    }
-
     /// O pedido ao CLI de uma thread, com tudo o que muda os argumentos do processo. O envio e o pré-aquecimento usam
     /// esta mesma função: assim o processo aberto antes serve exatamente para o turno.
     pub(super) fn cli_request(&self, thread: &Thread, label: &str, prompt: String, model: String, effort: String, instructions: String) -> Option<Request> {
@@ -731,7 +735,7 @@ impl Desktop {
         request.create = thread.work_mode() == "create";
         request.interactive = true;
         request.lean = !thread.mcp;
-        request.stable_instructions = instructions;
+        request.stable_instructions = crate::projetos::merge_instructions(&instructions, &self.project_config(&thread.project).instructions);
         request.effort = (!effort.is_empty()).then_some(effort);
         if provider == Provider::ClaudeCode {
             request.extra_env = self.account_env(thread);
@@ -744,19 +748,6 @@ impl Desktop {
             request.model = Some(model);
         }
         Some(request)
-    }
-
-    /// O pedido que o próximo envio da thread aberta faria, com as configurações da tela (para pré-aquecer).
-    pub(super) fn next_request(&self, index: usize) -> Option<Request> {
-        let mut thread = self.threads[index].clone();
-        let screen = threads::TurnSettings { access: self.access.clone(), mode: self.work_mode(), effort: self.t3.effort.clone(), model: self.t3.model.clone() };
-        screen.apply(&mut thread);
-        if matches!(&thread.target, Target::Cli { label } | Target::Agent { cli: label, .. } if label == "Claude Code") && thread.account.is_empty() {
-            thread.account = self.ag.account.clone();
-        }
-        let (label, model, effort, instructions) = self.cli_spec(&thread)?;
-        let request = self.cli_request(&thread, &label, ".".into(), model, effort, instructions)?;
-        (request.provider == Provider::ClaudeCode).then_some(request)
     }
 }
 

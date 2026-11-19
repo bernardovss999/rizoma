@@ -10,6 +10,8 @@ mod paineis;
 mod t3;
 mod agentico;
 mod extras;
+mod cerebro;
+mod oficina;
 #[cfg(test)]
 mod ui_tests;
 
@@ -182,6 +184,10 @@ struct Desktop {
     ag: agentico::Agentic,
     /// Títulos por IA, commit e PR, histórico em matriz e o Claude pré-aquecido (`extras.rs`).
     ex: extras::Extras,
+    /// Índice de relevância, notas relacionadas e captura para a memória (`cerebro.rs`).
+    cb: cerebro::Cerebro,
+    /// Configuração por projeto, prévia do site e GitHub depois do PR (`oficina.rs`).
+    of: oficina::Oficina,
     target: Option<Target>,
     edit: bool,
     /// `read`, `edit` ou `full`.
@@ -374,6 +380,8 @@ impl Desktop {
             runs: HashMap::new(),
             t3: Default::default(),
             ex: Default::default(),
+            cb: Default::default(),
+            of: Default::default(),
             sent_at: None,
             auto_filter: 0,
             editor: None,
@@ -409,6 +417,7 @@ impl Desktop {
                 .map(|text| (text, std::env::var("RIZOMA_PREVIEW_CWD").unwrap_or_default())),
         };
         app.start_watch(context);
+        app.reattach_runs(context);
         #[cfg(feature = "preview")]
         app.preview_setup();
         app.start(context, move |local| {
@@ -1250,6 +1259,8 @@ impl eframe::App for Desktop {
         self.poll_runs(ctx, now);
         self.poll_agentic(ctx, now);
         self.poll_extras(ctx, now);
+        self.poll_cerebro(ctx, now);
+        self.poll_oficina(ctx, now);
         self.poll_changes();
         #[cfg(feature = "preview")]
         if self.fontes.is_some()

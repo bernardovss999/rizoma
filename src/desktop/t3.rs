@@ -312,6 +312,7 @@ impl Desktop {
         self.t3.verify_edit = None;
         self.composer.clear();
         self.t3.focus_composer = true;
+        self.apply_project_defaults();
     }
 
     fn run_action(&mut self, action: Action) {
@@ -762,6 +763,20 @@ impl Desktop {
                         {
                             self.open_git(ui.ctx(), index);
                         }
+                        if !matches!(thread.target, Target::Bot { .. })
+                            && pill_button(ui, Icon::Eye, "Prévia", self.ag.overlay == Some(super::agentico::Overlay::Previa))
+                                .on_hover_text("O site desta pasta em celular, tablet e desktop (Edge sem janela)")
+                                .clicked()
+                        {
+                            self.open_preview(ui.ctx(), index);
+                        }
+                        if !matches!(thread.target, Target::Bot { .. })
+                            && pill_button(ui, Icon::Memory, "Guardar", self.ag.overlay == Some(super::agentico::Overlay::Captura))
+                                .on_hover_text("Resumir o resultado desta conversa e guardar no AI Memory do projeto, com sua revisão")
+                                .clicked()
+                        {
+                            self.open_capture(ui.ctx(), index);
+                        }
                         if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
                             self.run_action(Action::ToggleTerminal);
                         }
@@ -782,6 +797,7 @@ impl Desktop {
                     ui.add_space(((full - lane) / 2.0).max(0.0));
                     ui.vertical(|ui| {
                         ui.set_width(lane);
+                        self.capture_hint(ui, index);
                         self.approval_ui(ui, index);
                         self.queue_ui(ui, index);
                         self.t3_composer(ui, Some(index));
@@ -1139,6 +1155,7 @@ impl Desktop {
                     self.context_chips(ui);
                     ui.add_space(4.0);
                 }
+                self.related_ui(ui);
                 let hint = match &target {
                     Some(t) if running => format!("{} está trabalhando… Enter põe na fila", t.label()),
                     Some(t) => format!("Escreva para {}… @ arquivo · / comando", t.label()),
@@ -1169,7 +1186,8 @@ impl Desktop {
                     ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 8.0 };
                     // Destino: CLI ou bot. Numa thread já aberta ele é fixo.
                     let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher".into());
-                    let pill = dropdown_pill(ui, &self.logos, target.as_ref().map(target_logo), None, &label, fixed.is_none());
+                    // Clicável também numa conversa aberta: aí o menu passa a conversa para outro agente.
+                    let pill = dropdown_pill(ui, &self.logos, target.as_ref().map(target_logo), None, &label, true);
                     if fixed.is_none() {
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(270.0);
@@ -1215,8 +1233,34 @@ impl Desktop {
                                 }
                             });
                         });
-                    } else {
-                        pill.on_hover_text("O destino é fixo nesta thread. Abra uma thread nova para trocar.");
+                    } else if let Some(index) = current {
+                        // Trocar de provedor no meio da conversa, levando o histórico (o handoff do t3code).
+                        Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
+                            ui.set_min_width(300.0);
+                            ui.label(bold("Passar a conversa para…", 12.0, MUTED));
+                            ui.label(RichText::new("A próxima mensagem leva o pedido original e as mensagens recentes (até 16 mil bytes).").size(11.5).color(MUTED));
+                            let clis: Vec<String> = self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
+                            let mut pick = None;
+                            for cli in clis {
+                                let on = matches!(&self.threads[index].target, Target::Cli { label } if *label == cli);
+                                if ui.add_enabled(!on, egui::Button::selectable(on, &cli)).clicked() {
+                                    pick = Some(Target::Cli { label: cli });
+                                }
+                            }
+                            if !self.agents.is_empty() {
+                                ui.separator();
+                                for agent in self.agents.clone() {
+                                    let on = matches!(&self.threads[index].target, Target::Agent { id, .. } if *id == agent.id);
+                                    if ui.add_enabled(!on, egui::Button::selectable(on, format!("{} · {}", agent.name, agent.cli))).clicked() {
+                                        pick = Some(Target::Agent { id: agent.id, name: agent.name, cli: agent.cli });
+                                    }
+                                }
+                            }
+                            if let Some(target) = pick {
+                                self.handoff_to(index, target);
+                                ui.close();
+                            }
+                        });
                     }
                     if is_cli {
                         let cli = cli_label.clone().unwrap_or_default();
@@ -1576,10 +1620,16 @@ impl Desktop {
                                 for entry in self.projects.clone() {
                                     if ui.selectable_label(self.project == entry.id, &entry.title).clicked() {
                                         self.project = entry.id;
+                                        self.apply_project_defaults();
                                         ui.close();
                                     }
                                 }
                             });
+                            if ui.button("Configurar este projeto…").on_hover_text("Instruções fixas, verificação, destino, modelo, conta, MCP, pasta e prévia do site").clicked() {
+                                let id = self.project.clone();
+                                self.open_project_settings(ui.ctx(), &id);
+                                ui.close();
+                            }
                             if let Some(fontes) = &self.fontes {
                                 for option in fontes.cwds.clone() {
                                     let name = std::path::Path::new(&option).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(option.clone());

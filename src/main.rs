@@ -3,12 +3,14 @@
 mod acervo;
 mod agentes;
 mod bench_turn;
+mod busca;
 mod contas;
 mod desktop;
 mod ecosystem;
 mod esteiras;
 mod fontes;
 mod gitops;
+mod handoff;
 mod harness;
 mod ledger;
 mod local;
@@ -16,6 +18,9 @@ mod mcp;
 mod motion;
 mod openbot;
 mod pick;
+mod previa;
+mod projetos;
+mod runner;
 mod sessions;
 mod t3;
 mod term;
@@ -32,10 +37,28 @@ fn main() -> local::Result<()> {
         println!("Rizoma {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if command.as_deref() == Some("--turno-iniciar") {
+        let dir = args.next().ok_or("Informe a pasta do turno.")?;
+        return runner::launch(std::path::Path::new(&dir));
+    }
+    if command.as_deref() == Some("--turno") {
+        let dir = args.next().ok_or("Informe a pasta do turno.")?;
+        return runner::serve(std::path::Path::new(&dir));
+    }
     if command.as_deref() == Some("--bench-turn") {
         return bench_turn::run(args.next(), args.next());
     }
     let local = local::Local::load();
+    if command.as_deref() == Some("--busca") {
+        let local = local?;
+        let query = args.collect::<Vec<_>>().join(" ");
+        let started = std::time::Instant::now();
+        let index = busca::refresh(&local.data_path(""), &local.python(), local.vault(), &local.data_path("ai-memory").join("wiki"));
+        let built = started.elapsed().as_secs_f64();
+        let found: Vec<_> = index.search(&query, 8).into_iter().map(|f| serde_json::json!({"titulo": f.title, "onde": format!("{:?} / {}", f.origin, f.rel), "termos": f.matched, "pontos": (f.score * 10.0).round() / 10.0})).collect();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({"notas": index.len(), "segundos": built, "resultados": found}))?);
+        return Ok(());
+    }
     if command.as_deref() == Some("--uso") {
         let local = local?;
         let days: i64 = args.next().and_then(|d| d.parse().ok()).unwrap_or(7);

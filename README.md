@@ -6,6 +6,43 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.0.12 — 18/11/2026
+
+1. **Passar a conversa para outro agente.** Numa conversa aberta, o seletor de destino agora tem **Passar a conversa para…** (Claude Code, Codex, OpenCode, Hermes ou um agente do Rizoma).
+   - A próxima mensagem leva o pedido original e as mensagens recentes, até 16 mil bytes, em ordem e com quem disse cada uma, incluindo turnos que falharam, arquivos alterados e as últimas ações. É o "portable handoff" do t3code: uma seleção, não um resumo.
+   - A sessão do provedor anterior não é retomada; modelo e esforço voltam ao padrão do novo destino.
+   - Serve, por exemplo, para seguir no Codex quando a janela do Claude acabar.
+2. **Turnos que continuam com o app fechado.** Cada turno roda num executor próprio, fora da janela (`Rizoma.exe --turno <pasta>`, em `turnos\`).
+   - O app só acompanha o arquivo de eventos; aprovar, orientar e parar vão por um arquivo de controle.
+   - Ao abrir de novo, o Rizoma reencontra o turno e o reproduz desde o começo.
+   - Com o app fechado, o executor manda um aviso do Windows quando o turno termina ou pede aprovação.
+   - Provado com o Claude real: o lançador saiu em menos de 0,7 s e o executor terminou sozinho 2 s depois.
+   - `RIZOMA_SEM_EXECUTOR=1` volta a rodar dentro do app.
+   - O pré-aquecimento da v0.0.10 saiu: não deu ganho mensurável na tarefa inteira e não combina com o executor separado.
+3. **Busca por relevância no segundo cérebro.** É um índice BM25 das notas do Obsidian e das páginas do AI Memory:
+   - ignora acentos e palavras comuns e usa um radical simples do português;
+   - não exige que todas as palavras apareçam.
+
+   O vault vem do índice local do plugin (`knowledge\index.sqlite`), sem abrir as notas no Google Drive: 8.072 notas em 3,2 s na primeira vez e 0,43 s com o cache. Na **Memória**, a busca ganha o cartão **Por relevância**. No **compositor**, aparecem até 3 **notas relacionadas** ao que você escreve, e um clique anexa a nota como contexto. Não é busca por significado: este computador não tem modelo de embeddings local (sem Ollama; o AI Memory está com `embedding_provider = "none"`). `RIZOMA_SEM_INDICE=1` desliga.
+4. **Guardar o resultado na memória.**
+   - **Quando aparece:** depois de um turno que mudou arquivos ou passou na verificação, surge **Guardar o resultado desta conversa na memória do projeto?**. Também há o botão **Guardar** no cabeçalho.
+   - **O resumo:** o Haiku escreve título, tipo (decisão, fato, regra ou cuidado) e corpo. Você revisa e edita.
+   - **Onde grava:** no AI Memory do projeto e, se marcar, também no Obsidian.
+   - **O que nunca faz:** gravar sem o seu clique.
+5. **Configuração por projeto** (**Configurar este projeto…**, no seletor de projeto da conversa nova):
+   - instruções fixas para o agente, que valem em todo turno das conversas do projeto;
+   - verificação padrão;
+   - destino, modelo, esforço, conta do Claude e MCP;
+   - pasta de trabalho e endereço da prévia.
+
+   A configuração fica em `projetos-config.json`.
+6. **Prévia do site** (botão **Prévia** no cabeçalho). O site da pasta (`index.html`, `dist`, `public`…) ou o endereço do projeto é capturado em celular (390×844), tablet (820×1180) e desktop (1440×900) pelo Edge sem janela, com perfil próprio. **Anexar ao próximo pedido** manda as três imagens para o agente ver o layout. A captura real das três imagens levou 3,9 s.
+7. **GitHub depois do PR** (no painel **Commit e PR**):
+   - **Acompanhar o PR:** confere a CI a cada 2 minutos, avisa na conversa quando falha (uma vez por checagem) ou passa, e para quando o PR é integrado ou fechado. Com **pedir a correção ao agente sozinho**, a falha vira um turno com o nome das checagens e o fim do log (`gh run view --log-failed`), sem push automático.
+   - **Issues abertas:** **Trabalhar nesta** abre uma conversa nova com a issue no compositor.
+   - **Guia de revisão:** o Haiku lê o diff e monta paradas em ordem de leitura, com os pontos que pedem a sua decisão (prompt adaptado do t3code).
+- **Testes:** 305 passam. Os testes de clique cobrem a troca de provedor, as notas relacionadas, a sugestão de guardar, a configuração do projeto e a prévia sem `index.html`. Um desses testes pegou o seletor de destino travado numa conversa aberta, antes da entrega.
+
 ### v0.0.11 — 18/11/2026
 
 - **Tamanho da resposta conferido.** Quando o pedido traz uma faixa de palavras, o Rizoma confere a resposta ao fim do turno, sem chamar modelo. Valem formatos como "450 a 750 palavras", "entre 300 e 500", "no máximo 200", "pelo menos 800" e "between 300 and 500 words".
@@ -208,7 +245,7 @@ O Início segue a estrutura e o comportamento do [t3code](https://github.com/pin
 
 Como cada destino roda: os CLIs rodam sem console, com o pedido por stdin, pelo motor de `src/sessions.rs`. **Só leitura** e **Pode editar** viram a permissão de cada CLI (Claude Code: `dontAsk` com só `Read`, `Glob` e `Grep` / `acceptEdits`; Codex: sandbox `read-only` / `workspace-write`; OpenCode: agente `plan` / agente padrão; Hermes: sem ou com ferramentas de arquivo). **Planejar** usa o modo de plano do CLI quando existe (Claude Code, OpenCode) e, nos outros, uma instrução antes do pedido, em só leitura. Para um **bot do OpenBot**, o pedido entra na conversa do bot pela API local e o Rizoma acompanha a entrega até a resposta, avisando quando o bot espera uma decisão sua. O bot precisa estar com **Local scripts** ligado.
 
-Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). Aprovação no meio do turno, orientação no mesmo turno e worktree por thread entraram na v0.0.9; commit, push e PR pelo painel, títulos por IA e o histórico de uso em matriz, na v0.0.10. O que do t3code ainda não foi trazido: trocar de provedor no meio da conversa levando o histórico (portable handoff), bifurcar conversa, servidor em segundo plano (turnos que continuam com o app fechado), acesso remoto e celular, ditado, navegador embutido e prévia de HTML, acompanhar o PR e a CI, guias de revisão, issues e configuração por projeto.
+Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). Aprovação no meio do turno, orientação no mesmo turno e worktree por thread entraram na v0.0.9; commit, push e PR pelo painel, títulos por IA e o histórico de uso em matriz, na v0.0.10. Na v0.0.12 entraram a troca de provedor com histórico, os turnos com o app fechado, a configuração por projeto, a prévia do site, o acompanhamento da CI, as issues e o guia de revisão. O que do t3code ainda não foi trazido: bifurcar conversa, acesso remoto e celular, ditado, um navegador embutido de verdade (a prévia é por capturas) e o painel de PRs vinculados com comentários de revisão.
 
 As threads ficam em `harness-threads.json`, na pasta local do Rizoma. Com `RIZOMA_SESSOES_ISOLADAS=1`, as sessões dos CLIs não carregam hooks, MCP nem instruções globais; sem isso, os hooks do vault registram as sessões como em qualquer uso dos CLIs.
 

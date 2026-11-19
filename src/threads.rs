@@ -100,6 +100,29 @@ pub struct Message {
     /// Turno de autocorreção pedido pelo Rizoma depois de uma verificação reprovada (só um por entrega).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_fix: bool,
+    /// Pasta do executor deste turno (`runner`): o turno continua com o app fechado e é reencontrado ao abrir.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub run_dir: String,
+}
+
+impl Message {
+    /// Volta ao estado de antes dos eventos, para reproduzir o turno do arquivo do executor desde o começo.
+    pub fn reset_progress(&mut self) {
+        self.text.clear();
+        self.tools.clear();
+        self.files.clear();
+        self.thinking.clear();
+        self.todos.clear();
+        self.usage.clear();
+        self.usage_details = None;
+        self.first_text_ms = None;
+        self.verification = None;
+        self.tool_failures = 0;
+        self.run_errors = 0;
+        self.models.clear();
+        self.context_used = 0;
+        self.ok = None;
+    }
 }
 
 /// O motivo da reprovação quando o último turno do agente falhou na verificação e ainda não teve autocorreção.
@@ -192,12 +215,25 @@ pub struct Thread {
     /// O título já foi gerado por IA (ou escrito pela pessoa): não gera de novo.
     #[serde(default)]
     pub titled: bool,
+    /// PR acompanhado (endereço): a CI é conferida a cada 2 minutos enquanto ele estiver aberto.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub watch_pr: String,
+    /// Quando a CI falhar, pedir a correção ao agente sozinho.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watch_fix: bool,
+    /// Checagens que já viraram aviso (não avisa duas vezes da mesma falha).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch_seen: Vec<String>,
 }
 
 impl Thread {
     /// Uma fila carregada do disco exige retomada explícita. O turno que ficou aberto não é reenviado.
     pub(crate) fn recover_interrupted(&mut self) {
         if let Some(message) = self.messages.last_mut().filter(|m| m.role == Role::Agent && m.ok.is_none()) {
+            // Turno num executor que continua vivo (ou já terminou e gravou tudo): o app reencontra, não interrompe.
+            if !message.run_dir.is_empty() && crate::runner::recoverable(std::path::Path::new(&message.run_dir)) {
+                return;
+            }
             if !message.text.is_empty() {
                 message.text.push_str("\n\n");
             }
@@ -442,6 +478,9 @@ mod tests {
             worktree_from: String::new(),
             mcp: false,
             titled: false,
+            watch_pr: String::new(),
+            watch_fix: false,
+            watch_seen: Vec::new(),
         }
     }
 
