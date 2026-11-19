@@ -68,6 +68,12 @@ fn sidebar_name(
     false
 }
 
+fn toggle_group(collapsed: &mut std::collections::HashSet<String>, project: &str) {
+    if !collapsed.remove(project) {
+        collapsed.insert(project.to_owned());
+    }
+}
+
 impl Desktop {
     fn save_sidebar_name(&mut self, ctx: &egui::Context, edit: Rename) {
         let title = edit.draft.trim();
@@ -194,12 +200,19 @@ impl Desktop {
                     );
                     if plus_hit.on_hover_text("Nova thread neste projeto").clicked() {
                         action = Some(Action::Project(project.clone()));
-                    } else if response.clicked() && (!editing || response.double_clicked()) {
-                        if closed {
-                            self.t3.collapsed.remove(&project);
-                        } else {
-                            self.t3.collapsed.insert(project.clone());
+                    } else if response.double_clicked() {
+                        // Duplo clique renomeia: desfaz o recolher/expandir que o primeiro clique acabou de fazer.
+                        let key = response.id.with("recolheu");
+                        let now = ui.input(|i| i.time);
+                        let before: Option<f64> = ui.data(|d| d.get_temp(key));
+                        if before.is_some_and(|at| now - at < 0.6) {
+                            toggle_group(&mut self.t3.collapsed, &project);
                         }
+                        ui.data_mut(|d| d.remove::<f64>(key));
+                    } else if response.clicked() && !editing {
+                        toggle_group(&mut self.t3.collapsed, &project);
+                        let now = ui.input(|i| i.time);
+                        ui.data_mut(|d| d.insert_temp(response.id.with("recolheu"), now));
                     }
                     if closed {
                         continue;
