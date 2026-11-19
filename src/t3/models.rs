@@ -494,25 +494,36 @@ pub fn load(provider: Provider, exe: &Path) -> Catalog {
             let help = run_text(exe, &["chat", "--help"]);
             hermes_from(config.as_deref(), help.as_deref())
         }
-        Provider::Grok => grok_reserva(),
+        Provider::Grok => catalogo_grok(exe),
     }
 }
 
-fn grok_reserva() -> Catalog {
-    let efforts = strings(&["low", "medium", "high"]);
+fn catalogo_grok(exe: &Path) -> Catalog {
+    let lido = crate::grok::catalogo(exe);
+    let efforts = lido
+        .modelos
+        .iter()
+        .find(|m| Some(m.id.as_str()) == lido.padrao.as_deref())
+        .map(|m| m.esforcos.clone())
+        .filter(|e| !e.is_empty())
+        .unwrap_or_else(|| strings(&["low", "medium", "high"]));
     Catalog {
         provider: Provider::Grok,
-        models: vec![ModelOption {
-            id: "grok-4.7".into(),
-            label: "Grok 4.7".into(),
-            efforts: efforts.clone(),
-            default_effort: Some("low".into()),
-            model_provider: None,
-        }],
-        default_model: Some("grok-4.7".into()),
-        default_effort: Some("low".into()),
+        models: lido
+            .modelos
+            .iter()
+            .map(|m| ModelOption {
+                id: m.id.clone(),
+                label: if m.nome.is_empty() { m.id.clone() } else { m.nome.clone() },
+                efforts: m.esforcos.clone(),
+                default_effort: m.esforco_padrao.clone(),
+                model_provider: None,
+            })
+            .collect(),
+        default_model: lido.padrao,
+        default_effort: lido.esforco_padrao,
         efforts,
-        source: "reserva".into(),
+        source: lido.fonte,
     }
 }
 
