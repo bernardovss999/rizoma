@@ -19,6 +19,9 @@ mod pergunta_view;
 mod ditado;
 mod recursos;
 mod padroes_view;
+mod subagentes_view;
+mod varias_ias_view;
+mod editar_view;
 mod ajustes;
 #[cfg(test)]
 pub(crate) mod testes_cartoes;
