@@ -17,6 +17,27 @@ pub enum Line {
     Exit(Option<i32>),
 }
 
+/// Quantas linhas de saída o terminal guarda (o t3code guarda 5.000 por terminal; as mais antigas saem primeiro).
+pub const MAX_LINES: usize = 5000;
+
+/// O programa e os argumentos para rodar `command` com o shell escolhido em `RIZOMA_TERMINAL_SHELL` (nome do
+/// executável ou caminho completo, sem aspas nem argumentos; o equivalente do `T3CODE_TERMINAL_SHELL`). Vazio ou
+/// ausente = PowerShell. `bash`, `sh`, `zsh` e `fish` recebem `-c`; `cmd` recebe `/D /C`; `pwsh` e `powershell` os
+/// argumentos do PowerShell. No Git Bash use o `bash.exe` da pasta `bin`, e não o `git-bash.exe`.
+pub fn shell_invocation(shell: Option<&str>, command: &str) -> (String, Vec<String>) {
+    let shell = shell.map(|s| s.trim().trim_matches('"')).filter(|s| !s.is_empty());
+    let Some(shell) = shell else {
+        return ("powershell.exe".into(), shell_args(command));
+    };
+    let name = std::path::Path::new(shell).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let args = match name.as_str() {
+        "powershell" | "pwsh" => shell_args(command),
+        "cmd" => vec!["/D".into(), "/C".into(), command.to_owned()],
+        _ => vec!["-c".into(), command.to_owned()],
+    };
+    (shell.to_owned(), args)
+}
+
 pub struct Run {
     pub lines: mpsc::Receiver<Line>,
     child: Arc<Mutex<Option<Child>>>,
@@ -74,9 +95,22 @@ pub fn run(command: &str, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -
     if command.trim().is_empty() {
         return Err("Escreva um comando.".into());
     }
-    let mut process = Command::new("powershell.exe");
-    process.args(shell_args(command)).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = crate::local::hidden(&mut process).spawn()?;
+    let chosen = std::env::var("RIZOMA_TERMINAL_SHELL").ok();
+    let spawn = |program: &str, args: &[String]| {
+        let mut process = Command::new(program);
+        process.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        crate::local::hidden(&mut process).spawn()
+    };
+    let (program, args) = shell_invocation(chosen.as_deref(), command);
+    // Se o shell escolhido não abre, cai no PowerShell, como o t3code cai nos shells de sempre.
+    let mut child = match spawn(&program, &args) {
+        Ok(child) => child,
+        Err(_) if chosen.as_deref().is_some_and(|s| !s.trim().is_empty()) => {
+            let (program, args) = shell_invocation(None, command);
+            spawn(&program, &args)?
+        }
+        Err(error) => return Err(error.into()),
+    };
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let (sender, lines) = mpsc::channel();
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
@@ -110,6 +144,20 @@ mod tests {
             }
         }
         lines
+    }
+
+    #[test]
+    fn shell_escolhido_vira_programa_e_argumentos() {
+        assert_eq!(shell_invocation(None, "ls").0, "powershell.exe");
+        assert_eq!(shell_invocation(Some("   "), "ls").0, "powershell.exe");
+        let (program, args) = shell_invocation(Some(r#""C:\Program Files\Git\bin\bash.exe""#), "git status");
+        assert_eq!(program, r"C:\Program Files\Git\bin\bash.exe");
+        assert_eq!(args, ["-c", "git status"]);
+        assert_eq!(shell_invocation(Some("cmd"), "dir").1, ["/D", "/C", "dir"]);
+        let (program, args) = shell_invocation(Some("pwsh"), "ls");
+        assert_eq!(program, "pwsh");
+        assert_eq!(args, shell_args("ls"));
+        assert_eq!(MAX_LINES, 5000);
     }
 
     #[test]
