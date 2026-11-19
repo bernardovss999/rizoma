@@ -2,6 +2,7 @@
 
 mod acervo;
 mod agenda;
+mod atividades;
 mod agentes;
 mod bench_turn;
 mod busca;
