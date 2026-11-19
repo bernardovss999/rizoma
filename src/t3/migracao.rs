@@ -234,17 +234,37 @@ pub struct Resumo {
     pub threads_importadas: usize,
     pub mensagens_importadas: usize,
     pub existentes_pulados: usize,
+    #[serde(default)]
+    pub anexos_copiados: usize,
+    #[serde(default)]
+    pub anexos_ausentes: usize,
+    /// Threads que tinham sessão ativa no T3.
+    #[serde(default)]
+    pub sessoes_ativas: Vec<String>,
+    #[serde(default)]
+    pub aviso: Option<String>,
 }
 
 /// Importa threads ausentes sem sobrescrever conversas que já existem no Rizoma.
 /// O banco T3 é aberto com `SQLITE_OPEN_READ_ONLY` e não recebe alterações.
 pub fn importar(origem: &Path, destino_threads: &Path) -> crate::local::Result<Resumo> {
+    importar_com_anexos(origem, destino_threads, None)
+}
+
+/// Como `importar`, e copia o conteúdo dos anexos (imagens e arquivos) da pasta `attachments` do T3 para
+/// `(pasta_t3, pasta_do_rizoma)`. Anexos que sumiram da pasta do T3 ficam anotados nos metadados, sem erro.
+pub fn importar_com_anexos(
+    origem: &Path,
+    destino_threads: &Path,
+    anexos: Option<(&Path, &Path)>,
+) -> crate::local::Result<Resumo> {
     let connection = Sqlite::open(origem, true)?;
     let v1_threads = table_rows(&connection, "projection_threads")?;
     let v1_messages = table_rows(&connection, "projection_thread_messages")?;
     let projects = table_rows(&connection, "projection_projects")?;
     let v2_threads = table_rows(&connection, "orchestration_v2_projection_threads")?;
     let v2_messages = table_rows(&connection, "orchestration_v2_projection_messages")?;
+    let ativas = sessoes_ativas(&connection)?;
 
     let roots = projects
         .iter()
@@ -459,15 +479,25 @@ pub fn importar(origem: &Path, destino_threads: &Path) -> crate::local::Result<R
         .map(|thread| thread.id.clone())
         .collect::<HashSet<_>>();
     let mut resumo = Resumo::default();
-    for (id, thread) in imported {
+    for (id, mut thread) in imported {
         if existing_ids.contains(&id) {
             resumo.existentes_pulados += 1;
             continue;
+        }
+        if ativas.contains(&id) {
+            resumo.sessoes_ativas.push(id.clone());
+        }
+        if let Some((pasta_t3, pasta_rizoma)) = anexos {
+            for mensagem in thread.messages.iter_mut() {
+                copiar_anexos_da_mensagem(mensagem, &id, pasta_t3, pasta_rizoma, &mut resumo);
+            }
         }
         resumo.mensagens_importadas += thread.messages.len();
         resumo.threads_importadas += 1;
         existing.push(thread);
     }
+    resumo.sessoes_ativas.sort();
+    resumo.aviso = aviso_de_sessoes(&resumo.sessoes_ativas);
     if resumo.threads_importadas > 0 {
         threads::save(destino_threads, &existing)?;
     }
@@ -672,6 +702,116 @@ fn attachment_names(attachments: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Onde o T3 guarda os anexos: a pasta `attachments` ao lado do banco `statev2.sqlite`.
+pub fn pasta_de_anexos_do_t3(banco: &Path) -> std::path::PathBuf {
+    banco.parent().unwrap_or_else(|| Path::new(".")).join("attachments")
+}
+
+fn nome_seguro(texto: &str) -> String {
+    let limpo: String = texto
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+        .collect();
+    let limpo = limpo.trim_matches('.').to_owned();
+    if limpo.is_empty() { "anexo".to_owned() } else { limpo.chars().take(120).collect() }
+}
+
+/// Acha o arquivo de um anexo na pasta do T3 (`<id><extensão>`, como `attachmentStore.ts`). O id nunca pode sair da pasta.
+fn resolver_anexo_t3(pasta: &Path, anexo: &Value) -> Option<std::path::PathBuf> {
+    let id = anexo.get("id")?.as_str()?.trim();
+    if id.is_empty() || id.contains(['/', '\\', '\0']) || id.contains("..") {
+        return None;
+    }
+    let nome = anexo.get("name").and_then(Value::as_str).unwrap_or_default();
+    let mut candidatos = Vec::new();
+    if let Some(ext) = Path::new(nome).extension().and_then(|e| e.to_str()) {
+        candidatos.push(format!("{id}.{}", ext.to_ascii_lowercase()));
+    }
+    for ext in ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "avif", "heic", "bin"] {
+        candidatos.push(format!("{id}.{ext}"));
+    }
+    candidatos.push(id.to_owned());
+    candidatos.into_iter().map(|c| pasta.join(c)).find(|p| p.is_file())
+}
+
+/// Copia os anexos de uma mensagem para a pasta de anexos do Rizoma e anota o resultado nos metadados.
+fn copiar_anexos_da_mensagem(
+    mensagem: &mut Message,
+    thread_id: &str,
+    pasta_t3: &Path,
+    pasta_rizoma: &Path,
+    resumo: &mut Resumo,
+) {
+    let Some(meta) = mensagem.import_metadata.as_mut() else { return };
+    let lista = meta
+        .get("attachments")
+        .or_else(|| meta.get("payload").and_then(|p| p.get("attachments")))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if lista.is_empty() {
+        return;
+    }
+    let destino_dir = pasta_rizoma.join(nome_seguro(thread_id));
+    let mut copiados = Vec::new();
+    let mut ausentes = Vec::new();
+    for anexo in &lista {
+        let id = anexo.get("id").and_then(Value::as_str).unwrap_or_default();
+        let nome = anexo.get("name").and_then(Value::as_str).unwrap_or("anexo");
+        let copiado = resolver_anexo_t3(pasta_t3, anexo).and_then(|origem| {
+            fs::create_dir_all(&destino_dir).ok()?;
+            let destino = destino_dir.join(format!("{}-{}", nome_seguro(id), nome_seguro(nome)));
+            fs::copy(&origem, &destino).ok()?;
+            Some(destino)
+        });
+        match copiado {
+            Some(destino) => {
+                resumo.anexos_copiados += 1;
+                copiados.push(json!({"id":id, "name":nome, "destino":destino.to_string_lossy()}));
+            }
+            None => {
+                resumo.anexos_ausentes += 1;
+                ausentes.push(json!({"id":id, "name":nome}));
+            }
+        }
+    }
+    if let Some(objeto) = meta.as_object_mut() {
+        objeto.insert("anexosCopiados".into(), Value::Array(copiados));
+        if !ausentes.is_empty() {
+            objeto.insert("anexosAusentes".into(), Value::Array(ausentes));
+        }
+    }
+}
+
+/// Threads com sessão de provedor ou run ainda ativos no banco do T3 (o histórico entra como estava; a sessão não).
+fn sessoes_ativas(connection: &Sqlite) -> crate::local::Result<Vec<String>> {
+    let mut ids = HashSet::new();
+    for row in table_rows(connection, "projection_thread_sessions")? {
+        if matches!(get(&row, "status"), Some("starting" | "running")) {
+            ids.extend(get(&row, "thread_id").map(str::to_owned));
+        }
+    }
+    for row in table_rows(connection, "orchestration_v2_projection_runs")? {
+        if matches!(get(&row, "status"), Some("preparing" | "queued" | "starting" | "running" | "waiting")) {
+            ids.extend(get(&row, "thread_id").map(str::to_owned));
+        }
+    }
+    let mut ids: Vec<String> = ids.into_iter().collect();
+    ids.sort();
+    Ok(ids)
+}
+
+fn aviso_de_sessoes(ativas: &[String]) -> Option<String> {
+    if ativas.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} conversa(s) tinham sessão ativa no T3 ({}). O histórico foi importado como estava, mas a sessão não é retomada: feche o T3 antes de continuar por aqui.",
+        ativas.len(),
+        ativas.join(", ")
+    ))
+}
+
 fn read_destination(path: &Path) -> crate::local::Result<Vec<Thread>> {
     match fs::read_to_string(path) {
         Ok(raw) => Ok(serde_json::from_str(raw.trim_start_matches('\u{feff}'))?),
@@ -851,7 +991,8 @@ mod tests {
             Resumo {
                 threads_importadas: 1,
                 mensagens_importadas: 2,
-                existentes_pulados: 0
+                existentes_pulados: 0,
+                ..Default::default()
             }
         );
         assert_eq!(thread.id, "thread:legacy");
@@ -950,5 +1091,79 @@ mod tests {
         );
         assert!(now_iso().ends_with('Z'));
         assert_eq!(civil_from_days(0), (1970, 1, 1));
+    }
+
+    fn seed_anexos(path: &Path) {
+        let db = Sqlite::open(path, false).unwrap();
+        db.exec_batch(r#"
+            CREATE TABLE projection_projects(project_id TEXT, workspace_root TEXT);
+            CREATE TABLE projection_threads(
+              thread_id TEXT, project_id TEXT, title TEXT, model_selection_json TEXT,
+              runtime_mode TEXT, interaction_mode TEXT, branch TEXT, worktree_path TEXT,
+              created_at TEXT, updated_at TEXT, archived_at TEXT, pinned_at TEXT, deleted_at TEXT
+            );
+            CREATE TABLE projection_thread_messages(
+              message_id TEXT, thread_id TEXT, role TEXT, text TEXT, attachments_json TEXT,
+              context_json TEXT, is_streaming INTEGER, created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE projection_thread_sessions(thread_id TEXT, status TEXT);
+            INSERT INTO projection_threads VALUES (
+              'thread:a','p','Com anexos','{"instanceId":"codex","model":"m"}','auto','default',NULL,NULL,
+              '2026-07-13T14:00:00.000Z','2026-07-13T14:00:00.000Z',NULL,NULL,NULL);
+            INSERT INTO projection_threads VALUES (
+              'thread:b','p','Parada','{"instanceId":"codex","model":"m"}','auto','default',NULL,NULL,
+              '2026-07-13T14:00:00.000Z','2026-07-13T14:00:00.000Z',NULL,NULL,NULL);
+            INSERT INTO projection_thread_sessions VALUES ('thread:a','running'),('thread:b','stopped');
+            INSERT INTO projection_thread_messages VALUES
+              ('m1','thread:a','user','olha','[{"type":"image","id":"thread-a-11111111-1111-1111-1111-111111111111","name":"foto.png","mimeType":"image/png","sizeBytes":4},{"type":"file","id":"thread-a-22222222-2222-2222-2222-222222222222","name":"notas.txt","mimeType":"text/plain","sizeBytes":5},{"type":"file","id":"../segredo","name":"../../x.txt","mimeType":"text/plain","sizeBytes":1},{"type":"file","id":"thread-a-sumiu","name":"sumiu.txt","mimeType":"text/plain","sizeBytes":1}]',NULL,0,'2026-07-13T14:01:00.000Z','2026-07-13T14:01:00.000Z');
+        "#).unwrap();
+    }
+
+    #[test]
+    fn copia_o_conteudo_dos_anexos_e_avisa_de_sessao_ativa() {
+        let dir = temp_dir();
+        let source = dir.join("state").join("statev2.sqlite");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        seed_anexos(&source);
+        let t3 = pasta_de_anexos_do_t3(&source);
+        fs::create_dir_all(&t3).unwrap();
+        fs::write(t3.join("thread-a-11111111-1111-1111-1111-111111111111.png"), [137u8, 80, 78, 71]).unwrap();
+        fs::write(t3.join("thread-a-22222222-2222-2222-2222-222222222222.txt"), "notas").unwrap();
+        fs::write(dir.join("state").join("segredo.txt"), "fora da pasta").unwrap();
+        let destino_anexos = dir.join("rizoma").join("anexos");
+        let dest = dir.join("harness-threads.json");
+
+        let resumo = importar_com_anexos(&source, &dest, Some((&t3, &destino_anexos))).unwrap();
+        assert_eq!(resumo.anexos_copiados, 2);
+        assert_eq!(resumo.anexos_ausentes, 2, "o sumido e o id que tenta sair da pasta");
+        assert_eq!(resumo.sessoes_ativas, ["thread:a"]);
+        assert!(resumo.aviso.as_deref().unwrap().contains("thread:a"));
+        assert!(!resumo.aviso.as_deref().unwrap().contains("thread:b"));
+
+        let salvas: Vec<Thread> = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
+        let a = salvas.iter().find(|t| t.id == "thread:a").unwrap();
+        let meta = a.messages[0].import_metadata.as_ref().unwrap();
+        let copiados = meta["anexosCopiados"].as_array().unwrap();
+        assert_eq!(copiados.len(), 2);
+        let foto = Path::new(copiados[0]["destino"].as_str().unwrap());
+        assert!(foto.starts_with(&destino_anexos), "{foto:?}");
+        assert_eq!(fs::read(foto).unwrap(), [137u8, 80, 78, 71]);
+        assert_eq!(fs::read_to_string(copiados[1]["destino"].as_str().unwrap()).unwrap(), "notas");
+        assert_eq!(meta["anexosAusentes"].as_array().unwrap().len(), 2);
+        // Nada vazou para fora da pasta de anexos do Rizoma.
+        assert!(!dir.join("rizoma").join("segredo.txt").exists());
+        assert_eq!(fs::read_to_string(dir.join("state").join("segredo.txt")).unwrap(), "fora da pasta");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sem_pasta_de_anexos_a_importacao_segue_sem_copiar() {
+        let dir = temp_dir();
+        let source = dir.join("t3.sqlite");
+        seed_anexos(&source);
+        let resumo = importar(&source, &dir.join("harness-threads.json")).unwrap();
+        assert_eq!((resumo.anexos_copiados, resumo.anexos_ausentes), (0, 0));
+        assert_eq!(resumo.threads_importadas, 2);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
