@@ -2,6 +2,7 @@
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT. Cada arquivo lista as origens.
 #![allow(dead_code)]
 
+pub mod boas_vindas;
 pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;
@@ -9,5 +10,10 @@ pub mod diff;
 pub mod keys;
 pub mod limits;
 pub mod markdown;
+pub mod atividade;
+pub mod html_render;
 pub mod models;
+pub mod prompt_links;
+pub mod rascunho;
+pub mod triage;
 pub mod timeline;

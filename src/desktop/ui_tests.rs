@@ -415,3 +415,88 @@ fn pasta_do_projeto_vale_para_a_conversa_nova_depois_da_checagem() {
     until(&mut h, "a pasta do projeto virar a da conversa", |h| h.state().cwd == path);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn thread_with_steps(cwd: &str) -> Thread {
+    let raw = serde_json::json!({
+        "id": "t-ui", "title": "Conversa com passos", "project": "rizoma",
+        "target": {"kind": "cli", "label": "Claude Code"}, "cwd": cwd,
+        "messages": [
+            {"role": "user", "text": "pedido de teste", "ok": true},
+            {"role": "agent", "text": "Resposta final pronta.", "ok": true, "secs": 5.0, "tools": ["Read a.rs", "Edit b.rs"]},
+        ],
+    });
+    serde_json::from_value(raw).unwrap()
+}
+
+#[test]
+fn trocar_o_modo_das_chamadas_de_ferramenta_mantem_a_resposta() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_with_steps(&cwd));
+        app.open_thread("t-ui");
+    });
+    // O grupo é desenhado com o pincel (sem rótulo de acessibilidade): aqui se confere que cada modo desenha a
+    // conversa inteira sem quebrar e que a resposta final continua na tela; quem decide o grupo é `shows_group`.
+    for mode in crate::t3::atividade::ToolCalls::ALL {
+        h.state_mut().t3.rec.tools = mode;
+        h.run_steps(4);
+        assert!(h.query_by_label_contains("Resposta final pronta").is_some(), "a resposta continua no modo {mode:?}");
+    }
+}
+
+#[test]
+fn link_de_prompt_colado_no_compositor_vira_rascunho_sem_enviar() {
+    let mut h = app(|app| {
+        app.composer = "rizoma://novo?prompt=Corrija%20o%20bot%C3%A3o%20de%20envio".into();
+    });
+    h.run_steps(4);
+    assert_eq!(h.state().composer, "Corrija o botão de envio");
+    assert!(h.state().threads.is_empty(), "o link nunca envia");
+}
+
+#[test]
+fn passar_de_120_mil_caracteres_avisa_no_compositor() {
+    let mut h = app(|_| {});
+    h.state_mut().composer = "x".repeat(crate::t3::rascunho::MAX_MESSAGE_CHARS + 5);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("a mais que o limite").is_some());
+}
+
+#[test]
+fn clique_em_citar_poe_a_resposta_como_citacao_no_compositor() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_with_steps(&cwd));
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Citar").click();
+    h.run_steps(4);
+    assert_eq!(h.state().composer, "> Resposta final pronta.\n\n");
+}
+
+#[test]
+fn boas_vindas_aparece_sem_conversas_e_some_com_entendi() {
+    let mut h = app(|_| {});
+    assert!(h.query_by_label("Entendi").is_some(), "sem conversas a página de boas-vindas aparece");
+    h.get_by_label("Entendi").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Entendi").is_none(), "depois de dispensar ela some");
+}
+
+#[test]
+fn boas_vindas_nao_aparece_com_conversas() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let h = app(|app| {
+        app.threads.push(thread_in(&cwd, "Já tenho conversa"));
+    });
+    assert!(h.query_by_label("Entendi").is_none());
+}
+
+#[test]
+fn ctrl_u_abre_o_uso_como_no_t3_code() {
+    let mut h = app(|_| {});
+    assert!(matches!(h.state().page, Page::Home));
+    h.input_mut().events.push(egui::Event::Key { key: egui::Key::U, physical_key: Some(egui::Key::U), pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
+    h.run_steps(4);
+    assert!(matches!(h.state().page, Page::Apps), "Ctrl+U leva ao Uso");
+}

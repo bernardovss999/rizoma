@@ -106,6 +106,8 @@ pub(super) struct T3State {
     verify_edit: Option<(String, String)>,
     /// MCP do usuário no Claude para a thread aberta (ou a próxima nova). Desligado = modo enxuto.
     pub mcp: bool,
+    /// v0.1.0: link de prompt, chamadas de ferramenta, rascunhos e afins (`recursos.rs`).
+    pub(super) rec: super::recursos::Estado,
 }
 
 impl T3State {
@@ -158,6 +160,7 @@ impl Default for T3State {
             new_verify_command: Vec::new(),
             verify_edit: None,
             mcp: false,
+            rec: Default::default(),
         }
     }
 }
@@ -174,6 +177,7 @@ enum Action {
     Go(u8),
     Target(Target),
     Project(String),
+    Recurso(super::recursos::Recurso),
 }
 
 /// `aaaa-mm-dd hh:mm:ss` em milissegundos (relógio local; só serve para diferenças).
@@ -325,7 +329,7 @@ impl Desktop {
         self.apply_project_defaults();
     }
 
-    fn run_action(&mut self, action: Action) {
+    fn run_action(&mut self, ctx: &egui::Context, action: Action) {
         match action {
             Action::NewThread => self.new_thread(),
             Action::OpenThread(id) => self.open_thread(&id),
@@ -354,6 +358,7 @@ impl Desktop {
                 self.project = id;
                 self.new_thread();
             }
+            Action::Recurso(recurso) => self.run_recurso(ctx, recurso),
         }
     }
 
@@ -367,6 +372,10 @@ impl Desktop {
         let mut thread_step: Option<bool> = None;
         let keys = self.t3.keys.clone();
         ctx.input_mut(|i| {
+            if i.consume_key(Modifiers::COMMAND, Key::U) {
+                // `usage.open` do t3code (`mod+u`): abre o Uso.
+                action = Some(Action::Go(4));
+            }
             for (command, _) in crate::t3::atalhos::CONFIGURABLE {
                 let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
                 if !i.consume_key(modifiers, key) {
@@ -402,7 +411,7 @@ impl Desktop {
             };
         }
         if let Some(action) = action {
-            self.run_action(action);
+            self.run_action(ctx, action);
         }
     }
 
@@ -725,7 +734,7 @@ impl Desktop {
             self.save_threads();
         }
         if let Some(action) = action {
-            self.run_action(action);
+            self.run_action(ui.ctx(), action);
         }
     }
 
@@ -866,11 +875,11 @@ impl Desktop {
                             self.open_capture(ui.ctx(), index);
                         }
                         if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
-                            self.run_action(Action::ToggleTerminal);
+                            self.run_action(ui.ctx(), Action::ToggleTerminal);
                         }
                         let label = if thread.adds + thread.dels > 0 { format!("Diff  +{} −{}", thread.adds, thread.dels) } else { "Diff".to_owned() };
                         if pill_button(ui, Icon::Branch, &label, self.t3.diff_open).on_hover_text("Ctrl+D").clicked() {
-                            self.run_action(Action::ToggleDiff);
+                            self.run_action(ui.ctx(), Action::ToggleDiff);
                         }
                     });
                 });
@@ -996,7 +1005,10 @@ impl Desktop {
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
-                if steps > 0 || live {
+                if self.t3.rec.tools.shows_thinking_label(live) {
+                    ui.label(RichText::new("Pensando…").size(13.5).color(MUTED));
+                }
+                if self.t3.rec.tools.shows_group(steps, live, message.ok) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
                     let label = if live {
                         let secs = running.unwrap_or(0.0) as u64;
@@ -1117,6 +1129,10 @@ impl Desktop {
                             && let Some(index) = self.threads.iter().position(|t| t.id == thread.id)
                         {
                             self.fork_thread(index, at);
+                        }
+                        if ghost_button(ui, Icon::Copy, "Citar").on_hover_text("Cita esta resposta no compositor").clicked() {
+                            self.composer = crate::t3::rascunho::quote_into(&self.composer, &message.text, 40);
+                            self.t3.focus_composer = true;
                         }
                         if last && ghost_button(ui, Icon::Memory, "Guardar na memória").clicked() {
                             self.draft = Some(Draft {
@@ -1271,6 +1287,7 @@ impl Desktop {
                 }
                 let menu_open = !self.ag.menu.is_empty() || picked.is_some();
                 self.composer_menu(ui, &edit, picked);
+                self.recursos_do_compositor(ui, &edit, menu_open);
                 let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
                 ui.add_space(4.0);
                 let compact = ui.available_width() < 600.0;
@@ -1699,6 +1716,7 @@ impl Desktop {
                     ui.add_space(16.0);
                     self.t3_composer(ui, None);
                     ui.add_space(8.0);
+                    self.welcome_card(ui);
                     // Faixa de contexto: projeto e pasta da thread nova.
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -2050,8 +2068,8 @@ impl Desktop {
             term.run = None;
             term.focus = true;
         }
-        if term.lines.len() > 4000 {
-            let cut = term.lines.len() - 4000;
+        if term.lines.len() > crate::term::MAX_LINES {
+            let cut = term.lines.len() - crate::term::MAX_LINES;
             term.lines.drain(..cut);
         }
     }
@@ -2206,6 +2224,7 @@ impl Desktop {
         for project in &self.projects {
             items.push(("Nova thread no projeto", project.title.clone(), String::new(), Action::Project(project.id.clone())));
         }
+        items.extend(self.recurso_palette_items().into_iter().map(|(group, title, hint, recurso)| (group, title, hint, Action::Recurso(recurso))));
         items
     }
 
@@ -2310,7 +2329,7 @@ impl Desktop {
         }
         if let Some(index) = chosen {
             let action = all[index].3.clone();
-            self.run_action(action);
+            self.run_action(ctx, action);
             self.t3.focus_composer = true;
             return;
         }

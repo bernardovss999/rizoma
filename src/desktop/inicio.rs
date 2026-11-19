@@ -227,6 +227,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                             if ui.small_button("Copiar").clicked() {
                                 ui.ctx().copy_text(code.clone());
                             }
+                            super::recursos::html_button(ui, lang, code);
                         });
                     });
                     egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
@@ -517,6 +518,10 @@ impl Desktop {
     pub(super) fn send(&mut self, ctx: &egui::Context) {
         let request = self.composer.trim().to_owned();
         if request.is_empty() && self.contexts.is_empty() {
+            return;
+        }
+        if request.chars().count() > crate::t3::rascunho::MAX_MESSAGE_CHARS {
+            self.notice(format!("O pedido passa de {} caracteres. Encurte ou divida em mensagens.", crate::t3::rascunho::MAX_MESSAGE_CHARS), true);
             return;
         }
         if let Some((name, arg)) = crate::t3::composer::parse_command(&request)
