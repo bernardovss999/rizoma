@@ -264,3 +264,17 @@ fn previa_sem_index_html_explica_o_que_configurar() {
     assert!(h.query_by_label_contains("Não achei index.html").is_some());
     let _ = std::fs::remove_dir_all(&cwd);
 }
+
+#[test]
+fn previa_interativa_sem_index_html_explica_o_que_configurar() {
+    let cwd = std::env::temp_dir().join(format!("rizoma-ui-previa-interativa-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd).unwrap();
+    let dir = cwd.to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_in(&dir, "Site sem index"));
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Abrir interativa").click();
+    until(&mut h, "mensagem da prévia interativa", |h| h.query_by_label_contains("Não achei index.html").is_some());
+    std::fs::remove_dir_all(&cwd).unwrap();
+}
