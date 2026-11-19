@@ -20,6 +20,9 @@ pub(super) enum Msg {
     Issues(std::result::Result<Vec<Issue>, String>),
     Issue(std::result::Result<Issue, String>),
     Guide(std::result::Result<Vec<Stop>, String>),
+    /// v0.1.0: revisão do PR (revisões e comentários) e o resultado de aprovar ou integrar.
+    Review(std::result::Result<crate::gitops::PrReview, String>),
+    ReviewAction(std::result::Result<String, String>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -53,6 +56,10 @@ pub(super) struct Oficina {
     guide: Vec<Stop>,
     guide_busy: bool,
     note: String,
+    review: Option<crate::gitops::PrReview>,
+    review_busy: bool,
+    /// Integrar pede um segundo clique: guarda até quando o botão de confirmar vale.
+    merge_armed_until: f64,
 }
 
 impl Default for Oficina {
@@ -71,6 +78,9 @@ impl Default for Oficina {
             guide: Vec::new(),
             guide_busy: false,
             note: String::new(),
+            review: None,
+            review_busy: false,
+            merge_armed_until: 0.0,
         }
     }
 }
@@ -225,6 +235,21 @@ impl Desktop {
                             self.composer = crate::gitops::issue_prompt(&issue);
                             self.notice(format!("Issue #{} no compositor de uma conversa nova. Revise e envie.", issue.number), false);
                         }
+                        Err(error) => self.of.note = error,
+                    }
+                }
+                Msg::Review(result) => {
+                    self.of.review_busy = false;
+                    match result {
+                        Ok(review) => self.of.review = Some(review),
+                        Err(error) => self.of.note = error,
+                    }
+                }
+                Msg::ReviewAction(result) => {
+                    self.of.review_busy = false;
+                    self.of.review = None;
+                    match result {
+                        Ok(text) => self.notice(text, false),
                         Err(error) => self.of.note = error,
                     }
                 }
@@ -451,6 +476,102 @@ impl Desktop {
     // GitHub depois do PR: acompanhar a CI, issues e guia de revisão (no painel Commit e PR)
     // ------------------------------------------------------------------------------------------------------------
 
+    /// v0.1.0: revisão do PR dentro do app (como o painel de PR do t3code): ler revisões e comentários, aprovar,
+    /// integrar (com confirmação) e pedir ao agente que resolva os comentários. Todo `gh` roda fora da janela.
+    fn pr_review_section(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
+        let ctx = ui.ctx().clone();
+        let now = ui.input(|i| i.time);
+        let pr = self.ex.git.pr_url.clone();
+        divider(ui);
+        section_title(ui, "Revisão do PR");
+        ui.horizontal(|ui| {
+            if !self.of.review_busy && outline_button(ui, Some(Icon::Refresh), "Ver revisão", false).on_hover_text("Lê as revisões e os comentários do PR deste ramo pelo gh.").clicked() {
+                self.of.review_busy = true;
+                self.of.note.clear();
+                let (tx, wake, dir, pr) = (self.of.tx.clone(), ctx.clone(), cwd.to_owned(), pr.clone());
+                thread::spawn(move || {
+                    let _ = tx.send(Msg::Review(crate::gitops::pr_review(Path::new(&dir), &pr)));
+                    wake.request_repaint();
+                });
+            }
+            if self.of.review_busy {
+                ui.spinner();
+            }
+        });
+        let Some(review) = self.of.review.clone() else { return };
+        let decision = match review.decision.as_str() {
+            "APPROVED" => "aprovado",
+            "CHANGES_REQUESTED" => "com mudanças pedidas",
+            "REVIEW_REQUIRED" => "aguardando revisão",
+            _ => "sem decisão",
+        };
+        let merge_note = match review.mergeable.as_str() {
+            "CONFLICTING" => " · tem conflito com a base",
+            "MERGEABLE" => " · pode integrar",
+            _ => "",
+        };
+        ui.label(RichText::new(format!("#{} {} · {decision}{merge_note}", review.number, review.title)).size(13.0));
+        egui::ScrollArea::vertical().id_salt("revisao-pr").max_height(180.0).show(ui, |ui| {
+            if review.notes.is_empty() {
+                ui.label(RichText::new("Nenhum comentário de revisão.").size(12.5).color(MUTED));
+            }
+            for note in &review.notes {
+                let place = match (note.path.is_empty(), note.line) {
+                    (false, Some(l)) => format!(" · {}:{l}", note.path),
+                    (false, None) => format!(" · {}", note.path),
+                    _ => String::new(),
+                };
+                let tag = match note.state.as_str() {
+                    "CHANGES_REQUESTED" => " · pediu mudanças",
+                    "APPROVED" => " · aprovou",
+                    _ => "",
+                };
+                ui.label(RichText::new(format!("{}{tag}{place}", note.author)).size(12.0).color(TEAL));
+                if !note.body.trim().is_empty() {
+                    ui.label(RichText::new(note.body.trim().chars().take(600).collect::<String>()).size(12.5));
+                }
+                ui.add_space(3.0);
+            }
+        });
+        if review.state != "OPEN" {
+            return;
+        }
+        let pr_ref = review.number.to_string();
+        ui.horizontal_wrapped(|ui| {
+            let busy = self.of.review_busy || self.runs.contains_key(&self.threads[index].id);
+            let points = review.open_points();
+            if points > 0 && !busy && mint_button(ui, Icon::Bolt, &format!("Pedir ao agente: resolver {points} ponto(s)")).clicked() {
+                let prompt = crate::gitops::review_fix_prompt(&review);
+                self.note_thread(index, format!("O Rizoma pediu ao agente que resolva a revisão do PR #{}.", review.number));
+                self.dispatch_turn(&ctx, index, prompt, Vec::new(), Vec::new());
+            }
+            if !busy && outline_button(ui, Some(Icon::Check), "Aprovar", false).clicked() {
+                self.of.review_busy = true;
+                let (tx, wake, dir, pr) = (self.of.tx.clone(), ctx.clone(), cwd.to_owned(), pr_ref.clone());
+                thread::spawn(move || {
+                    let _ = tx.send(Msg::ReviewAction(crate::gitops::approve_pr(Path::new(&dir), &pr, "")));
+                    wake.request_repaint();
+                });
+            }
+            let armed = now < self.of.merge_armed_until;
+            let label = if armed { "Confirmar: integrar (squash)" } else { "Integrar" };
+            if !busy && review.mergeable != "CONFLICTING" && outline_button(ui, Some(Icon::Branch), label, armed).on_hover_text("Integra o PR na base com squash, pelo gh. Pede um segundo clique em até 5 s.").clicked() {
+                if armed {
+                    self.of.merge_armed_until = 0.0;
+                    self.of.review_busy = true;
+                    let (tx, wake, dir, pr) = (self.of.tx.clone(), ctx.clone(), cwd.to_owned(), pr_ref.clone());
+                    thread::spawn(move || {
+                        let _ = tx.send(Msg::ReviewAction(crate::gitops::merge_pr(Path::new(&dir), &pr, "squash")));
+                        wake.request_repaint();
+                    });
+                } else {
+                    self.of.merge_armed_until = now + 5.0;
+                    ctx.request_repaint_after(std::time::Duration::from_secs(5));
+                }
+            }
+        });
+    }
+
     pub(super) fn github_section(&mut self, ui: &mut Ui, has_gh: bool, base: &str) {
         let ctx = ui.ctx().clone();
         let Some(index) = self.thread_index(&self.ex.git.thread) else { return };
@@ -490,6 +611,7 @@ impl Desktop {
                 }
             });
         }
+        self.pr_review_section(ui, &cwd, index);
         divider(ui);
         section_title(ui, "Issues abertas");
         ui.horizontal(|ui| {
