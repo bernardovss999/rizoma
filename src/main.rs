@@ -28,6 +28,7 @@ mod textgen;
 mod threads;
 mod uso;
 mod verify;
+mod vigia;
 mod worktree;
 
 fn main() -> local::Result<()> {
@@ -43,12 +44,20 @@ fn main() -> local::Result<()> {
     }
     if command.as_deref() == Some("--turno") {
         let dir = args.next().ok_or("Informe a pasta do turno.")?;
+        // O executor também registra pânico em `falhas.log` (a pasta de dados fica dois níveis acima: turnos\<id>).
+        if let Some(data) = std::path::Path::new(&dir).parent().and_then(|p| p.parent()) {
+            vigia::install(data);
+        }
         return runner::serve(std::path::Path::new(&dir));
     }
     if command.as_deref() == Some("--bench-turn") {
         return bench_turn::run(args.next(), args.next());
     }
     let local = local::Local::load();
+    // O vigia e o gancho de pânico valem para a janela e para o executor de turnos.
+    if let Ok(local) = &local {
+        vigia::install(&local.data_path(""));
+    }
     if command.as_deref() == Some("--busca") {
         let local = local?;
         let query = args.collect::<Vec<_>>().join(" ");
