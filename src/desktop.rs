@@ -12,6 +12,7 @@ mod agentico;
 mod extras;
 mod cerebro;
 mod oficina;
+mod recursos;
 #[cfg(test)]
 mod ui_tests;
 
