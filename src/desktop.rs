@@ -784,6 +784,7 @@ impl Desktop {
                 self.saving = false;
                 self.new_project = None;
                 self.projects = self.local.as_ref().map(Local::projects).unwrap_or_default();
+                self.apply_project_titles();
                 self.project = project.id.clone();
                 self.hits = None;
                 self.selected = None;
@@ -1337,6 +1338,7 @@ impl Desktop {
         self.poll_cerebro(ctx, now);
         stage("poll_oficina");
         self.poll_oficina(ctx, now);
+        self.poll_project_titles(ctx);
         stage("poll_agenda");
         self.poll_agenda(ctx);
         stage("poll_changes");

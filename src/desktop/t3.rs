@@ -173,8 +173,74 @@ pub(super) struct Term {
     focus: bool,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum RenameTarget {
+    Thread(String),
+    Project(String),
+}
+
+pub(super) struct Rename {
+    target: RenameTarget,
+    draft: String,
+    focus: bool,
+}
+
+impl Rename {
+    fn start(target: RenameTarget, title: &str) -> Self {
+        Self { target, draft: title.to_owned(), focus: true }
+    }
+}
+
+fn sidebar_name(
+    ui: &mut Ui,
+    row: &egui::Response,
+    rect: Rect,
+    target: RenameTarget,
+    title: &str,
+    rename: &mut Option<Rename>,
+    accepted: &mut Option<Rename>,
+) -> bool {
+    let field = row.id.with(("renomear", match &target {
+        RenameTarget::Thread(id) | RenameTarget::Project(id) => id,
+    }));
+    if let Some(edit) = rename.as_mut().filter(|edit| edit.target == target) {
+        let first_frame = std::mem::take(&mut edit.focus);
+        if first_frame {
+            ui.memory_mut(|memory| memory.request_focus(field));
+        }
+        let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        let response = ui.put(rect, egui::TextEdit::singleline(&mut edit.draft)
+            .id(field).desired_width(rect.width()));
+        if first_frame {
+            let mut state = egui::TextEdit::load_state(ui.ctx(), field).unwrap_or_default();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0), egui::text::CCursor::new(edit.draft.chars().count()),
+            )));
+            state.store(ui.ctx(), field);
+        }
+        if escape {
+            *rename = None;
+        } else if !first_frame && enter && (response.has_focus() || response.lost_focus()) {
+            *accepted = rename.take();
+        } else if !first_frame && !response.has_focus() {
+            *rename = None;
+        }
+        return true;
+    }
+    if row.double_clicked() && row.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
+        *rename = Some(Rename::start(target, title));
+        ui.ctx().request_repaint();
+        return true;
+    }
+    false
+}
+
 pub(super) struct T3State {
     pub side_open: bool,
+    pub(super) rename: Option<Rename>,
+    pub(super) project_titles: crate::projetos::Titles,
+    project_titles_loaded: bool,
+    project_title_busy: bool,
     pub diff_open: bool,
     pub term_open: bool,
     /// Altura da gaveta do terminal (280 px no t3code; aqui começa em 250).
@@ -238,6 +304,10 @@ impl Default for T3State {
     fn default() -> Self {
         Self {
             side_open: true,
+            rename: None,
+            project_titles: Default::default(),
+            project_titles_loaded: false,
+            project_title_busy: false,
             diff_open: false,
             term_open: false,
             term_height: 250.0,
@@ -626,6 +696,75 @@ impl Desktop {
     // Barra lateral
     // ------------------------------------------------------------------------------------------------------------
 
+    pub(super) fn poll_project_titles(&mut self, ctx: &egui::Context) {
+        if self.t3.project_titles_loaded {
+            return;
+        }
+        self.t3.project_titles_loaded = true;
+        let Some(local) = &self.local else { return };
+        let path = local.data_path("projetos-nomes.json");
+        self.t3.project_title_busy = true;
+        self.cb.bg.spawn(ctx, move || crate::projetos::load_titles(&path), Self::finish_project_titles);
+    }
+
+    fn finish_project_titles(&mut self, result: std::result::Result<crate::projetos::Titles, String>) {
+        self.t3.project_title_busy = false;
+        match result {
+            Ok(titles) => {
+                self.t3.project_titles = titles;
+                self.apply_project_titles();
+            }
+            Err(error) => self.notice(format!("Não foi possível carregar ou salvar os nomes dos projetos: {error}"), true),
+        }
+    }
+
+    pub(super) fn apply_project_titles(&mut self) {
+        for project in &mut self.projects {
+            if let Some(title) = self.t3.project_titles.get(&project.id) {
+                project.title.clone_from(title);
+            }
+        }
+    }
+
+    fn save_sidebar_name(&mut self, ctx: &egui::Context, edit: Rename) {
+        let title = edit.draft.trim();
+        if title.is_empty() {
+            return;
+        }
+        match edit.target {
+            RenameTarget::Thread(id) => {
+                if let Some(thread) = self.threads.iter_mut().find(|thread| thread.id == id)
+                    && thread.rename(title)
+                {
+                    self.save_threads();
+                }
+            }
+            RenameTarget::Project(id) => {
+                if self.t3.project_titles.get(&id).map(String::as_str)
+                    .or_else(|| self.projects.iter().find(|project| project.id == id).map(|project| project.title.as_str()))
+                    .unwrap_or(&id) == title
+                {
+                    return;
+                }
+                let title = title.to_owned();
+                if let Some(local) = &self.local {
+                    let path = local.data_path("projetos-nomes.json");
+                    self.t3.project_title_busy = true;
+                    self.cb.bg.spawn(ctx, move || {
+                        // Se a leitura inicial falhou, preserva o arquivo e mostra o erro.
+                        let mut stored = crate::projetos::load_titles(&path)?;
+                        stored.insert(id, title);
+                        crate::projetos::save_titles(&path, &stored)?;
+                        Ok(stored)
+                    }, Self::finish_project_titles);
+                } else {
+                    self.t3.project_titles.insert(id, title);
+                    self.apply_project_titles();
+                }
+            }
+        }
+    }
+
     fn t3_sidebar(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let width = ui.available_width();
@@ -655,6 +794,7 @@ impl Desktop {
         let footer = 104.0;
         let mut action = None;
         let mut delete = None;
+        let mut accepted_name = None;
         // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
         let mut mark: Option<(String, &'static str)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
@@ -669,13 +809,35 @@ impl Desktop {
                     ui.add(egui::Label::new(RichText::new("Nenhuma thread ainda. Escreva um pedido ao lado para começar.").size(13.5).color(SIDE_MUTED)).wrap());
                 }
                 for (project, list) in crate::threads::by_project(&self.threads) {
-                    let title = self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()).unwrap_or_else(|| project.clone());
+                    let title = self.t3.project_titles.get(&project).cloned()
+                        .or_else(|| self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()))
+                        .unwrap_or_else(|| project.clone());
                     let closed = self.t3.collapsed.contains(&project);
                     let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                     ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 * hover));
                     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(16.0)), Icon::Folder, PAPER);
-                    ui.painter().text(pos2(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, &title, font(15.0, "dm-bold"), PAPER);
+                    let name_rect = Rect::from_min_max(
+                        pos2(rect.left() + 32.0, rect.top() + 5.0),
+                        pos2(rect.right() - 51.0, rect.bottom() - 5.0),
+                    );
+                    let target = RenameTarget::Project(project.clone());
+                    let editing = !self.t3.project_title_busy && sidebar_name(
+                        ui, &response, name_rect, target.clone(), &title,
+                        &mut self.t3.rename, &mut accepted_name,
+                    );
+                    if !editing {
+                        ui.painter().with_clip_rect(name_rect).text(
+                            name_rect.left_center(), Align2::LEFT_CENTER, &title, font(15.0, "dm-bold"), PAPER,
+                        );
+                    }
+                    let response = labeled(response, &title);
+                    response.context_menu(|ui| {
+                        if ui.add_enabled(!self.t3.project_title_busy, egui::Button::new("Renomear")).clicked() {
+                            self.t3.rename = Some(Rename::start(target, &title));
+                            ui.close();
+                        }
+                    });
                     let plus = Rect::from_center_size(pos2(rect.right() - 38.0, rect.center().y), Vec2::splat(22.0));
                     let plus_hit = ui.interact(plus, response.id.with("mais"), Sense::click());
                     if hover > 0.0 || plus_hit.hovered() {
@@ -689,7 +851,7 @@ impl Desktop {
                     );
                     if plus_hit.on_hover_text("Nova thread neste projeto").clicked() {
                         action = Some(Action::Project(project.clone()));
-                    } else if response.clicked() {
+                    } else if response.clicked() && (!editing || response.double_clicked()) {
                         if closed {
                             self.t3.collapsed.remove(&project);
                         } else {
@@ -711,11 +873,17 @@ impl Desktop {
                         icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 17.0, rect.top() + 17.0), Vec2::splat(15.0)), Icon::Chat, PALE);
                         let text_x = rect.left() + 34.0;
                         let max = rect.right() - text_x - 24.0;
-                        let mut name = thread.title.clone();
-                        while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(14.0), PAPER).size().x > max {
-                            name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                        let target = RenameTarget::Thread(thread.id.clone());
+                        let name_rect = Rect::from_min_size(pos2(text_x, rect.top() + 4.0), vec2(max, 24.0));
+                        let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
+                            &mut self.t3.rename, &mut accepted_name);
+                        if !editing {
+                            let mut name = thread.title.clone();
+                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(14.0), PAPER).size().x > max {
+                                name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                            }
+                            ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), PAPER);
                         }
-                        ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), PAPER);
                         let rel = relative_time(now_ms, stamp_ms(&thread.updated));
                         let rel = if thread.pinned { format!("Fixada · {rel}") } else { rel };
                         let mut x = text_x;
@@ -741,12 +909,16 @@ impl Desktop {
                             ui.painter().circle_filled(dot, 4.0, MINT);
                         }
                         let response = labeled(response, &thread.title);
-                        if response.clicked() {
+                        if !editing && response.clicked() {
                             action = Some(Action::OpenThread(thread.id.clone()));
                         }
                         let id = thread.id.clone();
                         let (pinned, busy) = (thread.pinned, running);
                         response.context_menu(|ui| {
+                            if ui.button("Renomear").clicked() {
+                                self.t3.rename = Some(Rename::start(target, &thread.title));
+                                ui.close();
+                            }
                             if ui.button(if pinned { "Desafixar" } else { "Fixar no topo do projeto" }).clicked() {
                                 mark = Some((id.clone(), if pinned { "desafixar" } else { "fixar" }));
                                 ui.close();
@@ -785,17 +957,27 @@ impl Desktop {
                             let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, PAPER.gamma_multiply(0.06 * hover));
-                            let mut name = thread.title.clone();
-                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(13.5), SIDE_MUTED).size().x > rect.width() - 28.0 {
-                                name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                            let target = RenameTarget::Thread(thread.id.clone());
+                            let name_rect = rect.shrink2(vec2(16.0, 3.0));
+                            let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
+                                &mut self.t3.rename, &mut accepted_name);
+                            if !editing {
+                                let mut name = thread.title.clone();
+                                while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(13.5), SIDE_MUTED).size().x > rect.width() - 28.0 {
+                                    name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                                }
+                                ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), SIDE_MUTED);
                             }
-                            ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), SIDE_MUTED);
                             let response = labeled(response, &thread.title);
-                            if response.clicked() {
+                            if !editing && response.clicked() {
                                 action = Some(Action::OpenThread(thread.id.clone()));
                             }
                             let id = thread.id.clone();
                             response.context_menu(|ui| {
+                                if ui.button("Renomear").clicked() {
+                                    self.t3.rename = Some(Rename::start(target, &thread.title));
+                                    ui.close();
+                                }
                                 if ui.button("Desarquivar").clicked() {
                                     mark = Some((id.clone(), "desarquivar"));
                                     ui.close();
@@ -833,6 +1015,9 @@ impl Desktop {
             None => "lendo o ecossistema…".into(),
         };
         ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), SIDE_MUTED);
+        if let Some(edit) = accepted_name {
+            self.save_sidebar_name(ui.ctx(), edit);
+        }
         if let Some((id, what)) = mark {
             self.mark_thread(&id, what);
         }
