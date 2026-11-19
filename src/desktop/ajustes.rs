@@ -32,6 +32,7 @@ impl Desktop {
         content(ui, |ui| {
             let mut p = self.padroes();
             let before = p.clone();
+            let cli_names: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
 
             section_title(ui, "Aparência", "Tema do Rizoma. “Sistema” acompanha o claro ou escuro do Windows.");
             card(ui, |ui| {
@@ -104,6 +105,59 @@ impl Desktop {
                 }
             });
 
+            section_title(ui, "Uso", "Preços personalizados (US$ por milhão de tokens) valem sobre a tabela na página Uso; modelos escondidos saem do seletor.");
+            card(ui, |ui| {
+                ui.label(bold("Preços personalizados", 14.0, c_ink()));
+                let mut remove = None;
+                for (model, [input, output]) in p.prices.iter_mut() {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([220.0, 24.0], egui::Label::new(RichText::new(model.as_str()).size(13.5).color(c_ink())).truncate());
+                        ui.label(RichText::new("entrada").size(12.5).color(c_muted()));
+                        ui.add(egui::DragValue::new(input).speed(0.05).range(0.0..=10_000.0).prefix("US$ "));
+                        ui.label(RichText::new("saída").size(12.5).color(c_muted()));
+                        ui.add(egui::DragValue::new(output).speed(0.05).range(0.0..=10_000.0).prefix("US$ "));
+                        if small_btn(ui, "Remover").clicked() {
+                            remove = Some(model.clone());
+                        }
+                    });
+                }
+                if let Some(model) = remove {
+                    p.prices.remove(&model);
+                }
+                let draft_id = egui::Id::new("preco-novo");
+                let mut draft: (String, f64, f64) = ui.data_mut(|d| d.get_temp(draft_id).unwrap_or_default());
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text("modelo, ex.: claude-opus-5").desired_width(220.0));
+                    ui.add(egui::DragValue::new(&mut draft.1).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
+                    ui.add(egui::DragValue::new(&mut draft.2).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
+                    if secondary(ui, "Adicionar preço").clicked() && !draft.0.trim().is_empty() {
+                        p.prices.insert(draft.0.trim().to_owned(), [draft.1, draft.2]);
+                        draft = Default::default();
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(draft_id, draft));
+                ui.add_space(6.0);
+                ui.label(bold("Modelos no seletor", 14.0, c_ink()));
+                let mut any = false;
+                for cli in &cli_names {
+                    let Some(catalog) = self.t3.catalog(cli) else { continue };
+                    for model in &catalog.models {
+                        any = true;
+                        let mut shown = !p.hidden_models.contains(&model.id);
+                        if ui.checkbox(&mut shown, format!("{} · {}", cli, model.label)).clicked() {
+                            if shown {
+                                p.hidden_models.retain(|m| m != &model.id);
+                            } else {
+                                p.hidden_models.push(model.id.clone());
+                            }
+                        }
+                    }
+                }
+                if !any {
+                    ui.label(RichText::new("Os modelos aparecem aqui depois que o Início lê cada CLI.").size(13.0).color(c_muted()));
+                }
+            });
+
             section_title(ui, "Atalhos de teclado", "Os mesmos comandos do T3 Code; troque a tecla de cada um.");
             card(ui, |ui| {
                 if secondary(ui, "Editar atalhos…").clicked() {
@@ -122,6 +176,7 @@ impl Desktop {
                 if self.current.is_none() {
                     self.apply_padroes();
                 }
+                self.apply_custom_prices();
                 ui.ctx().request_repaint();
             }
         });
@@ -172,5 +227,35 @@ mod tests {
             let rects: Vec<_> = h.get_all_by_label_contains("Acesso").map(|n| n.rect()).collect();
             assert!(!rects.is_empty() && rects.iter().all(|r| r.max.x <= w + 0.5), "fora da janela {w}: {rects:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_uso {
+    use crate::ledger::{Prices, Tokens};
+    use crate::padroes::{Padroes, is_hidden};
+
+    #[test]
+    fn preco_personalizado_vale_sobre_a_tabela() {
+        let mut prices = Prices::from_litellm(r#"{"modelo-x":{"input_cost_per_token":0.000003,"output_cost_per_token":0.000015}}"#);
+        let tokens = Tokens { uncached: 1_000_000, output: 1_000_000, ..Default::default() };
+        assert!((prices.cost("modelo-x", &tokens).unwrap() - 18.0).abs() < 1e-9);
+        prices.set_custom("modelo-x", 1.0, 2.0);
+        assert!((prices.cost("modelo-x", &tokens).unwrap() - 3.0).abs() < 1e-9);
+        prices.set_custom("so-meu", 5.0, 10.0);
+        assert!(prices.cost("so-meu", &tokens).is_some(), "modelo fora da tabela passa a ter preço");
+    }
+
+    #[test]
+    fn precos_e_modelos_escondidos_sobrevivem_ao_arquivo_e_lixo_e_descartado() {
+        let raw = r#"{"prices":{"a":[1.0,2.0],"":[1.0,1.0],"b":[-1.0,2.0]},"hidden_models":["x","x"," ","y"]}"#;
+        let p: Padroes = serde_json::from_str(raw).unwrap();
+        let p = p.normalized();
+        assert_eq!(p.prices.len(), 1);
+        assert_eq!(p.hidden_models, ["x", "y"]);
+        assert_eq!(p.theme, "light");
+        assert!(is_hidden(&p.hidden_models, "x", "z"));
+        assert!(!is_hidden(&p.hidden_models, "x", "x"), "o modelo da conversa nunca some");
+        assert!(!is_hidden(&p.hidden_models, "w", "z"));
     }
 }
