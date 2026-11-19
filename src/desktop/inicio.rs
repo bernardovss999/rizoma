@@ -17,8 +17,40 @@ pub(super) fn provider_of(label: &str) -> Option<Provider> {
         "Codex CLI" => Some(Provider::Codex),
         "OpenCode CLI" => Some(Provider::OpenCode),
         "Hermes Agent" => Some(Provider::Hermes),
+        "Grok CLI" => Some(Provider::Grok),
         _ => None,
     }
+}
+
+pub(super) struct DestinoMenu {
+    pub texto: String,
+    pub enabled: bool,
+}
+
+/// CLIs com motor de sessão, mais Cursor e Gemini. Sem o programa, o item fica "não instalado".
+pub(super) fn destinos_do_seletor(harnesses: &[crate::harness::Harness]) -> Vec<DestinoMenu> {
+    const AVISO: &[&str] = &["Cursor CLI", "Gemini CLI"];
+    let mut itens: Vec<DestinoMenu> = harnesses
+        .iter()
+        .filter_map(|h| {
+            let motor = provider_of(&h.label).is_some();
+            match &h.delivery {
+                crate::harness::Delivery::Cli { .. } if motor => {
+                    Some(DestinoMenu { texto: h.label.clone(), enabled: true })
+                }
+                crate::harness::Delivery::Cli { .. } if AVISO.contains(&h.label.as_str()) => {
+                    Some(DestinoMenu { texto: h.label.clone(), enabled: false })
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    for nome in AVISO {
+        if !harnesses.iter().any(|h| h.label == *nome) {
+            itens.push(DestinoMenu { texto: format!("{nome} · não instalado"), enabled: false });
+        }
+    }
+    itens
 }
 
 /// Acompanha uma mensagem enviada a um bot do OpenBot até a resposta, como `openbot-cli run --wait`.
@@ -435,6 +467,9 @@ impl Desktop {
             let restart_queue = run.as_ref().is_some_and(|run| run.restart_queue);
             let pause_queue = run.is_some_and(|run| run.pause_queue);
             if let Some(index) = self.thread_index(&id) {
+                let titulo = self.threads[index].title.clone();
+                let destino = self.threads[index].target.label().to_string();
+                self.registrar_atividade(succeeded, &titulo, &destino);
                 if self.current.as_deref() != Some(id.as_str()) {
                     self.notice(format!("“{}” terminou.", self.threads[index].title), false);
                 }
@@ -717,6 +752,17 @@ impl Desktop {
 }
 
 impl Desktop {
+    fn registrar_atividade(&mut self, ok: bool, titulo: &str, destino: &str) {
+        let Some(path) = self.local.as_ref().map(|l| l.data_path("atividades.jsonl")) else { return };
+        let carimbo = crate::local::now_stamp();
+        let (dia, hora) = carimbo.split_once(' ').map(|(d, h)| (d.to_string(), h.chars().take(5).collect())).unwrap_or((carimbo, String::new()));
+        let texto = crate::atividades::fato_turno(ok, titulo, destino);
+        std::thread::spawn(move || {
+            let _ = crate::atividades::registrar(&path, &dia, &hora, &texto);
+        });
+        self.atividade_pronta = false;
+    }
+
     /// O pedido ao CLI de uma thread, com tudo o que muda os argumentos do processo. O envio e o pré-aquecimento usam
     /// esta mesma função: assim o processo aberto antes serve exatamente para o turno.
     pub(super) fn cli_request(&self, thread: &Thread, label: &str, prompt: String, model: String, effort: String, instructions: String) -> Option<Request> {
@@ -808,7 +854,23 @@ mod tests {
         assert!(provider_of("Codex CLI").is_some());
         assert!(provider_of("OpenCode CLI").is_some());
         assert!(provider_of("Hermes Agent").is_some());
+        assert!(provider_of("Grok CLI").is_some());
         assert!(provider_of("Grok Bot").is_none(), "app sem entrada externa");
+        let aviso = destinos_do_seletor(&[
+            harness::Harness { label: "Claude Code".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("claude.exe"), style: harness::Style::Claude } },
+            harness::Harness { label: "OpenCode CLI".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("opencode.exe"), style: harness::Style::OpenCode } },
+            harness::Harness { label: "Gemini CLI".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("gemini.cmd"), style: harness::Style::Gemini } },
+            harness::Harness { label: "Antigravity CLI".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("agy.exe"), style: harness::Style::Antigravity } },
+        ]);
+        assert_eq!(aviso[0].texto, "Claude Code");
+        assert!(aviso[0].enabled);
+        assert_eq!(aviso[1].texto, "OpenCode CLI");
+        assert!(aviso[1].enabled);
+        assert_eq!(aviso[2].texto, "Gemini CLI");
+        assert!(!aviso[2].enabled, "detectado, sem motor de sessão");
+        assert_eq!(aviso[3].texto, "Cursor CLI · não instalado");
+        assert!(!aviso[3].enabled);
+        assert_eq!(aviso.len(), 4, "Antigravity continua fora do seletor de conversa");
         assert_eq!(plan_name("plus"), "Plus");
         assert_eq!(plan_name(""), "sem dado");
     }

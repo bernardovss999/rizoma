@@ -175,6 +175,9 @@ struct Desktop {
     // Harness do Início.
     threads: Vec<Thread>,
     threads_dirty_at: Option<f64>,
+    /// Texto do registro diário, lido uma vez até o próximo turno.
+    atividade_cache: String,
+    atividade_pronta: bool,
     /// Agentes criados no Rizoma (`agentes.json`), separados dos bots do OpenBot.
     agents: Vec<crate::agentes::Agent>,
     current: Option<String>,
@@ -382,6 +385,8 @@ impl Desktop {
             acervo_show: 40,
             threads,
             threads_dirty_at: None,
+            atividade_cache: String::new(),
+            atividade_pronta: false,
             agents,
             current: None,
             composer: String::new(),

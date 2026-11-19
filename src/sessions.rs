@@ -76,6 +76,7 @@ pub enum Provider {
     Codex,
     OpenCode,
     Hermes,
+    Grok,
 }
 
 impl Provider {
@@ -85,6 +86,7 @@ impl Provider {
             Provider::Codex => "Codex",
             Provider::OpenCode => "OpenCode",
             Provider::Hermes => "Hermes",
+            Provider::Grok => "Grok",
         }
     }
 }
@@ -529,6 +531,30 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
                 add(&["--standalone"]);
             }
         }
+        Provider::Grok => {
+            // O pedido vai em `-p`: o headless do Grok não lê o stdin como o Codex. O formato é uma linha JSON
+            // por evento (`streaming-json`), no mesmo papel do `--json` do Codex e do `--format json` do OpenCode.
+            args.extend(os(&["-p"]));
+            args.push(OsString::from(req.effective_prompt()));
+            args.extend(os(&["--output-format", "streaming-json", "--cwd"]));
+            args.push(req.cwd.clone().into_os_string());
+            let model = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or("grok-4.7");
+            args.extend(os(&["-m", model]));
+            if let Some(effort) = effort {
+                args.extend(os(&["--effort", effort]));
+            }
+            let mode = match (req.plan, access) {
+                (true, _) => "plan",
+                (false, Access::ReadOnly) => "dontAsk",
+                (false, Access::EditFiles) => "acceptEdits",
+                (false, Access::Approve) => "default",
+                (false, Access::Full) => "bypassPermissions",
+            };
+            args.extend(os(&["--permission-mode", mode]));
+            if let Some(id) = &req.resume {
+                args.extend(os(&["--resume", id]));
+            }
+        }
         Provider::Hermes => {
             add(&["chat", "--query-file", "-", "--format", "stream-json"]);
             args.push("--in".into());
@@ -630,6 +656,7 @@ fn plan_for(req: &Request) -> Res<Plan> {
         Provider::Codex => (parse_codex_line, live_provider.is_none()),
         Provider::OpenCode => (parse_opencode_line, true),
         Provider::Hermes => (parse_hermes_line, false),
+        Provider::Grok => (parse_grok_line, false),
     };
     Ok(Plan {
         label: req.provider.label(),
@@ -637,7 +664,11 @@ fn plan_for(req: &Request) -> Res<Plan> {
         args: build_args(req),
         env,
         cwd: req.cwd.clone(),
-        stdin: if live_provider.is_some() { Vec::new() } else { req.effective_prompt().into_bytes() },
+        stdin: if live_provider.is_some() || req.provider == Provider::Grok {
+            Vec::new()
+        } else {
+            req.effective_prompt().into_bytes()
+        },
         live: live_provider.map(|provider| (provider, req.clone())),
         verification: req.verification.clone(),
         telemetry: req.telemetry,
@@ -1489,6 +1520,91 @@ pub fn parse_hermes_line(line: &str) -> Vec<Event> {
     events
 }
 
+/// Linha do `grok -p … --output-format streaming-json`. O texto chega em pedaços (`data`). O id da sessão e o gasto
+/// fechado vêm só no `end`; as linhas `usage` do meio repetem o mesmo turno e não viram evento.
+pub fn parse_grok_line(line: &str) -> Vec<Event> {
+    let Some(v) = parse_json(line) else { return Vec::new() };
+    let mut events = Vec::new();
+    match str_of(&v, "type") {
+        Some("text") => {
+            if let Some(text) = str_of(&v, "data").filter(|t| !t.is_empty()) {
+                events.push(Event::Text(text.to_string()));
+            }
+        }
+        Some("thought") => {
+            if let Some(text) = str_of(&v, "data").filter(|t| !t.trim().is_empty()) {
+                events.push(Event::Thinking(text.to_string()));
+            }
+        }
+        Some("tool_call") => {
+            let name = str_of(&v, "toolName").or_else(|| str_of(&v, "title")).unwrap_or("ferramenta");
+            let input = v.get("rawInput").cloned().unwrap_or(Value::Null);
+            events.push(Event::Tool { name: name.to_string(), detail: tool_detail(&input) });
+        }
+        Some("tool_call_update") => {
+            if str_of(&v, "status") == Some("completed")
+                && grok_escreve(&v)
+                && let Some(path) = grok_path(&v)
+            {
+                events.push(Event::FileChange { path });
+            }
+        }
+        Some("end") => {
+            if let Some(id) = str_of(&v, "sessionId").filter(|id| !id.is_empty()) {
+                events.push(Event::Started { session_id: id.to_string() });
+            }
+            let usage = v.get("usage").cloned().unwrap_or(Value::Null);
+            let cached = usage.get("cache_read_input_tokens").and_then(Value::as_u64);
+            let written = usage.get("cache_creation_input_tokens").and_then(Value::as_u64);
+            let uncached = usage.get("input_tokens").and_then(Value::as_u64);
+            let details = TokenDetails {
+                uncached,
+                cache_read: cached,
+                cache_write: written,
+                reasoning: usage.get("reasoning_tokens").and_then(Value::as_u64),
+            };
+            let input = uncached.unwrap_or(0) + cached.unwrap_or(0) + written.unwrap_or(0);
+            let output = num_of(&usage, "output_tokens");
+            if input > 0 || output > 0 {
+                events.push(Event::Usage {
+                    input_tokens: input,
+                    output_tokens: output,
+                    cost_usd: v.get("total_cost_usd").and_then(Value::as_f64).filter(|c| *c > 0.0),
+                    details: (details != TokenDetails::default()).then_some(details),
+                });
+            }
+            let reason = str_of(&v, "stopReason").unwrap_or("");
+            let ok = reason == "end_turn";
+            if ok {
+                events.push(Event::Done { ok: true, summary: String::new() });
+            } else {
+                let message = if reason.is_empty() { "O Grok não terminou o turno.".into() } else { format!("O Grok parou: {reason}.") };
+                events.push(Event::Error(message.clone()));
+                events.push(Event::Done { ok: false, summary: message });
+            }
+        }
+        Some("error") => {
+            let message = str_of(&v, "message").unwrap_or("O Grok devolveu um erro.").to_string();
+            events.push(Event::Error(message.clone()));
+            events.push(Event::Done { ok: false, summary: message });
+        }
+        _ => {}
+    }
+    events
+}
+
+fn grok_escreve(v: &Value) -> bool {
+    matches!(str_of(v, "kind"), Some("edit" | "write" | "delete" | "move"))
+        || matches!(str_of(v, "toolName"), Some("search_replace" | "write" | "delete_file" | "apply_patch"))
+}
+
+fn grok_path(v: &Value) -> Option<String> {
+    v.get("locations")
+        .and_then(Value::as_array)
+        .and_then(|items| items.iter().find_map(|item| str_of(item, "path").map(str::to_string)))
+        .or_else(|| v.get("rawInput").and_then(path_of))
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // git diff
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1945,6 +2061,51 @@ mod tests {
     }
 
     #[test]
+    fn grok_headless_usa_streaming_json_e_o_pedido_em_p() {
+        let mut req = pedido(Provider::Grok);
+        req.model = None;
+        req.effort = Some("low".into());
+        req.access = Access::EditFiles;
+        let args = build_args(&req);
+        let texto: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(contem_sequencia(&args, &["-p", "oi"]));
+        assert!(contem_sequencia(&args, &["--output-format", "streaming-json"]));
+        assert!(contem_sequencia(&args, &["-m", "grok-4.7"]));
+        assert!(contem_sequencia(&args, &["--effort", "low"]));
+        assert!(contem_sequencia(&args, &["--permission-mode", "acceptEdits"]));
+        assert!(texto.iter().any(|a| a == "--cwd"));
+        req.plan = true;
+        assert!(contem_sequencia(&build_args(&req), &["--permission-mode", "plan"]));
+        req.plan = false;
+        req.resume = Some("sessao-1".into());
+        req.model = Some("grok-4".into());
+        assert!(contem_sequencia(&build_args(&req), &["--resume", "sessao-1"]));
+        assert!(contem_sequencia(&build_args(&req), &["-m", "grok-4"]));
+    }
+
+    #[test]
+    fn grok_streaming_json_vira_texto_ferramenta_e_fim() {
+        let fixture = include_str!("../tests/fixtures/grok-streaming.jsonl");
+        let mut events = Vec::new();
+        for line in fixture.lines().take(6) {
+            events.extend(parse_grok_line(line));
+        }
+        assert!(events.iter().any(|e| matches!(e, Event::Text(t) if t == "ok")));
+        assert!(events.iter().any(|e| matches!(e, Event::Thinking(t) if t == "Analisando.")));
+        assert!(events.iter().any(|e| matches!(e, Event::Tool { name, .. } if name == "read_file")));
+        assert!(events.iter().any(|e| matches!(e, Event::FileChange { path } if path == "src/lib.rs")));
+        assert!(events.iter().any(|e| matches!(e, Event::Started { session_id } if session_id == "sessao-teste")));
+        assert!(events.iter().any(|e| matches!(e, Event::Usage { input_tokens: 11, output_tokens: 2, cost_usd: Some(c), .. } if (*c - 0.01).abs() < 1e-9)));
+        assert!(matches!(events.last(), Some(Event::Done { ok: true, .. })));
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Usage { .. })).count(), 1, "a linha usage do meio não conta de novo");
+        let erro = parse_grok_line(fixture.lines().nth(6).unwrap());
+        assert!(matches!(erro.last(), Some(Event::Done { ok: false, .. })));
+        let recusa = parse_grok_line(fixture.lines().nth(7).unwrap());
+        assert!(matches!(recusa.last(), Some(Event::Done { ok: false, .. })));
+        assert!(parse_grok_line(r#"{"type":"available_commands","tools":[]}"#).is_empty());
+    }
+
+    #[test]
     fn modelo_retomada_e_isolamento_chegam_a_cada_cli() {
         for provider in [Provider::ClaudeCode, Provider::Codex, Provider::OpenCode, Provider::Hermes] {
             let mut req = pedido(provider);
@@ -1966,6 +2127,7 @@ mod tests {
                 Provider::Codex => "--ignore-user-config",
                 Provider::OpenCode => "--standalone",
                 Provider::Hermes => "--safe-mode",
+                Provider::Grok => "\0",
             };
             assert!(texto.iter().any(|a| a == isolamento), "{provider:?} sem {isolamento}: {texto:?}");
             req.isolated = false;

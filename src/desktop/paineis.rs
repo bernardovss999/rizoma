@@ -418,6 +418,19 @@ impl Desktop {
         );
         masthead(ui, "Uso", "contas, bots e ferramentas", &subtitle, 2);
         content(ui, |ui| {
+            if !self.atividade_pronta {
+                self.atividade_cache = self
+                    .local
+                    .as_ref()
+                    .map(|l| crate::atividades::texto(&l.data_path("atividades.jsonl")))
+                    .unwrap_or_default();
+                self.atividade_pronta = true;
+            }
+            if !self.atividade_cache.is_empty() {
+                ui.label(display("O que o Rizoma fez", 25.0, INK));
+                ui.label(RichText::new(&self.atividade_cache).size(13.5).color(INK));
+                ui.add_space(14.0);
+            }
             ui.horizontal_wrapped(|ui| live_badge(ui, self));
             let fontes = self.fontes.clone().unwrap_or_default();
             let cli = ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA"));
