@@ -6,6 +6,56 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.0 — 19/11/2026
+
+Feita num loop de automelhora de 1 hora com cinco agentes, cada um no seu ramo, integrados e testados juntos: Opus (coordenação), três Sonnet médios, Grok 4.7 baixo e GPT-6.2 Sol baixo. A fila e a tabela de paridade com o T3 Code ficam em `rizoma-loop/` (`BACKLOG.md`, `T3-PARIDADE.md`).
+
+1. **Sem travar a janela.** Em 19/11 às 08:40 o Windows fechou o Rizoma v0.0.12 por "parar de responder" (AppHang), com a conversa numa pasta do Google Drive.
+   - **Vigia** (`vigia.rs`): cada quadro avisa o início e o fim, e cada etapa diz o nome. Quadro parado por mais de 2 s grava em `travamentos.log` a etapa em curso e, depois, quanto durou.
+   - **Pânico:** vai para `falhas.log`, com o backtrace, também no executor de turnos. Na abertura seguinte, o rodapé avisa que o Rizoma travou ou caiu e onde está o registro.
+   - **Auditoria:** 17 pontos que liam o Drive, rodavam git ou abriam processos na thread da janela foram para segundo plano (`desktop/segundo_plano.rs`):
+     - a nota anexada, com aviso aos 4 s e desistência aos 30 s;
+     - o checkpoint e o worktree do git;
+     - a abertura dos CLIs e do terminal;
+     - os diálogos de arquivo e pasta;
+     - o desfazer turno;
+     - o catálogo de CLIs;
+     - a conferência de pastas;
+     - a busca por relevância, que era recalculada a cada quadro.
+
+     Os testes de clique com disco lento falham se um quadro passar de 700 ms.
+   - **O que não ficou provado:** a causa exata do travamento das 08:40. O vigia grava a etapa se acontecer de novo.
+2. **Sem Haiku: tudo por código.** Pedido do Bernardo. Título da conversa, mensagem de commit, título e texto do PR, resumo para a memória e guia de revisão agora saem de funções determinísticas em `textgen.rs`, sem gastar cota. A passagem de conversa já era seleção, não resumo.
+3. **Conversas como no T3:**
+   - bifurcar a partir de uma mensagem;
+   - fixar e arquivar na lista lateral;
+   - atalhos configuráveis (janela **Atalhos de teclado**, `atalhos.json`);
+   - **Citar** uma resposta no compositor;
+   - rascunhos com Ctrl+S;
+   - seta para cima repete o último pedido;
+   - colar 32 KiB ou mais vira anexo, e pedido acima de 120 mil caracteres é recusado com aviso;
+   - link de prompt `rizoma://novo?prompt=…`, que vira rascunho e nunca envia;
+   - ocultar chamadas de ferramenta (Tudo, Só falhas, Nada, Zen);
+   - **Diagnosticar um problema**;
+   - página de boas-vindas;
+   - Ctrl+U abre o Uso;
+   - shell do terminal por `RIZOMA_TERMINAL_SHELL`, com 5.000 linhas guardadas;
+   - bloco HTML **Abrir no navegador**.
+4. **Grok como agente de código** (`grok -p … --output-format streaming-json`, Grok 4.7), conferido com a saída real do Grok Build 1.0.89. Cursor CLI e Gemini CLI aparecem no seletor quando instalados e, quando faltam, como "não instalado".
+5. **Revisão do PR no app**, no painel **Commit e PR**: revisões e comentários presos ao código, **Aprovar**, **Integrar** (squash, com segundo clique de confirmação) e **Pedir ao agente** que resolva os comentários. O pedido ao agente é montado por código, e os comentários vão como dados de terceiros.
+6. **Pedidos agendados** (painel **Automações** da conversa): horário diário, dias úteis ou a cada N minutos.
+   - **Com o app aberto:** uma thread confere a cada 20 s e dispara pelo caminho normal.
+   - **Com o app fechado:** a opção **Rodar também com o app fechado** registra uma tarefa no Agendador do Windows (pasta `Rizoma\`), que chama `Rizoma.exe --agendado <id>` e abre o Rizoma minimizado.
+   - **Horário perdido:** roda se o app abrir em até 12 h.
+   - **Sobre o OpenBot:** a API local dele não cria rotinas, por isso o agendamento é do próprio Rizoma.
+7. **Prévia interativa:** **Abrir interativa** abre o site em três janelas do Edge (celular, tablet e desktop), lado a lado.
+8. **Registro de atividades:** cada conversa concluída vai para `atividades.jsonl`, e a página Uso mostra os dias recentes.
+9. **Busca por significado (início):** detecta o Ollama com `nomic-embed-text` e mostra o que a busca está usando. Sem o Ollama, segue o BM25. Ainda não grava os vetores.
+10. **Conferido nesta versão:**
+    - **Aviso do Windows:** o sistema aceitou e mostrou o aviso do executor (notificador habilitado).
+    - **CI:** os grupos reais do `gh pr checks` (`pass`, `skipping`) e o log de uma execução reprovada do t3code foram lidos.
+    - **Grok:** a fixture escrita à mão foi trocada pela saída real.
+
 ### v0.0.12 — 18/11/2026
 
 1. **Passar a conversa para outro agente.** Numa conversa aberta, o seletor de destino agora tem **Passar a conversa para…** (Claude Code, Codex, OpenCode, Hermes ou um agente do Rizoma).

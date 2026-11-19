@@ -2118,7 +2118,7 @@ dependencies = [
 
 [[package]]
 name = "rizoma"
-version = "0.0.12"
+version = "0.1.0"
 dependencies = [
  "eframe",
  "egui_kittest",
