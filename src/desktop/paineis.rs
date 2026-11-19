@@ -6,7 +6,7 @@ use super::*;
 use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, money, status_ok, status_pt};
 
 fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
-    card(ui, |ui| {
+    card_equal(ui, "stat", |ui| {
         ui.label(display(value, 30.0, INK));
         ui.label(bold(label, 14.0, INK));
         if !note.is_empty() {
@@ -151,7 +151,7 @@ impl Desktop {
             if let Some((_, sum)) = fontes.usage_by_bot().into_iter().find(|(id, _)| *id == bot.id) {
                 ui.label(RichText::new(format!("30 dias: {}", usage_line(&sum))).size(12.0).color(MUTED));
             }
-            if ui.small_button("Conversar no Início").clicked() {
+            if small_btn(ui, "Conversar no Início").clicked() {
                 self.talk_to(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
             }
         });
@@ -703,7 +703,7 @@ impl Desktop {
                     crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::vendor(&bot.model).1, tile, 1.0);
                     ui.label(bold(&bot.name, 17.0, INK));
                     ui.label(RichText::new(format!("{} · {} rotinas", crate::ecosystem::pretty(&bot.model), routines.len())).size(13.0).color(MUTED));
-                    if ui.small_button("Conversar").clicked() {
+                    if small_btn(ui, "Conversar").clicked() {
                         self.talk_to(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
                     }
                 });
