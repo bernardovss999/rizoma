@@ -540,6 +540,53 @@ pub fn rank(query: &str, candidates: &[&str]) -> Vec<(usize, u32, Vec<usize>)> {
     out
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Foco do teclado (docs/user/keyboard-focus.md): F6 troca de área; setas andam pela lista de threads.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// As áreas por onde F6 passa, na ordem do T3 (threads, conversa, campo de mensagem, painéis).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    Sidebar,
+    Conversation,
+    Composer,
+    Diff,
+    Terminal,
+}
+
+pub const AREAS: [Area; 5] = [Area::Sidebar, Area::Conversation, Area::Composer, Area::Diff, Area::Terminal];
+
+/// A próxima área visível (F6) ou a anterior (Shift+F6), dando a volta. Área escondida é pulada; sem área atual
+/// (foco fora de todas), F6 vai para a primeira e Shift+F6 para a última.
+pub fn next_area(current: Option<Area>, visible: &[Area], backwards: bool) -> Option<Area> {
+    let ordered: Vec<Area> = AREAS.iter().copied().filter(|a| visible.contains(a)).collect();
+    if ordered.is_empty() {
+        return None;
+    }
+    let position = current.and_then(|c| ordered.iter().position(|a| *a == c));
+    let index = match (position, backwards) {
+        (Some(i), false) => (i + 1) % ordered.len(),
+        (Some(i), true) => (i + ordered.len() - 1) % ordered.len(),
+        (None, false) => 0,
+        (None, true) => ordered.len() - 1,
+    };
+    Some(ordered[index])
+}
+
+/// Para onde vai o cursor da lista com Cima/Baixo: não dá a volta (como a lista de threads do T3) e sem cursor
+/// começa no primeiro (Baixo) ou no último (Cima). Lista vazia: `None`.
+pub fn step_cursor(len: usize, current: Option<usize>, down: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    Some(match (current, down) {
+        (Some(i), true) => (i + 1).min(len - 1),
+        (Some(i), false) => i.saturating_sub(1).min(len - 1),
+        (None, true) => 0,
+        (None, false) => len - 1,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,5 +730,32 @@ mod tests {
         let ordem = rank("deploy", &["Deploy timeout on Railway", "Deploy"]);
         assert_eq!(ordem[0].0, 1);
         assert_eq!(ordem[0].1, 150);
+    }
+
+    #[test]
+    fn f6_anda_pelas_areas_visiveis_e_da_a_volta() {
+        use Area::*;
+        let todas = [Sidebar, Conversation, Composer, Diff, Terminal];
+        assert_eq!(next_area(Some(Sidebar), &todas, false), Some(Conversation));
+        assert_eq!(next_area(Some(Terminal), &todas, false), Some(Sidebar));
+        assert_eq!(next_area(Some(Sidebar), &todas, true), Some(Terminal));
+        // Área escondida é pulada.
+        let sem_painel = [Sidebar, Conversation, Composer];
+        assert_eq!(next_area(Some(Composer), &sem_painel, false), Some(Sidebar));
+        assert_eq!(next_area(Some(Diff), &sem_painel, false), Some(Sidebar), "a área atual sumiu: recomeça");
+        assert_eq!(next_area(None, &sem_painel, true), Some(Composer));
+        assert_eq!(next_area(Some(Composer), &[], false), None);
+        assert_eq!(next_area(Some(Composer), &[Composer], false), Some(Composer));
+    }
+
+    #[test]
+    fn cursor_da_lista_de_threads_nao_da_a_volta() {
+        assert_eq!(step_cursor(0, None, true), None);
+        assert_eq!(step_cursor(3, None, true), Some(0));
+        assert_eq!(step_cursor(3, None, false), Some(2));
+        assert_eq!(step_cursor(3, Some(2), true), Some(2));
+        assert_eq!(step_cursor(3, Some(0), false), Some(0));
+        assert_eq!(step_cursor(3, Some(1), true), Some(2));
+        assert_eq!(step_cursor(2, Some(9), true), Some(1), "cursor velho depois de apagar threads");
     }
 }

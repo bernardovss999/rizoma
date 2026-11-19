@@ -17,6 +17,9 @@ mod agenda_view;
 mod atalhos;
 mod recursos;
 mod padroes_view;
+mod terminal_abas;
+mod commits;
+mod foco;
 #[cfg(test)]
 mod ui_tests;
 

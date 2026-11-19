@@ -244,8 +244,8 @@ pub(super) struct T3State {
     pub diff_open: bool,
     pub term_open: bool,
     /// Altura da gaveta do terminal (280 px no t3code; aqui começa em 250).
-    term_height: f32,
-    collapsed: HashSet<String>,
+    pub(super) term_height: f32,
+    pub(super) collapsed: HashSet<String>,
     open_groups: HashSet<String>,
     closed_groups: HashSet<String>,
     /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
@@ -253,7 +253,7 @@ pub(super) struct T3State {
     pub keys_open: bool,
     pub keys_capture: Option<String>,
     pub keys_note: String,
-    palette: Option<Palette>,
+    pub(super) palette: Option<Palette>,
     pub effort: String,
     pub plan: bool,
     /// `talk`, `plan` ou `create`. `plan` fica alinhado com o campo `plan`.
@@ -274,6 +274,12 @@ pub(super) struct T3State {
     catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
     diff: DiffView,
     term: Term,
+    /// D2: abas do terminal interativo (`terminal_abas.rs`).
+    pub(super) abas: super::terminal_abas::Abas,
+    /// D1: aba "Commits" do painel de diff (`commits.rs`).
+    pub(super) commits: super::commits::Commits,
+    /// D3: área do foco do teclado e thread marcada na barra lateral (`foco.rs`).
+    pub(super) foco: super::foco::Foco,
     git: HashMap<String, Option<diff::GitInfo>>,
     git_rx: Option<mpsc::Receiver<(String, Option<diff::GitInfo>)>>,
     git_at: f64,
@@ -334,6 +340,9 @@ impl Default for T3State {
             catalog_rx: None,
             diff: DiffView::default(),
             term: Term::default(),
+            abas: Default::default(),
+            commits: Default::default(),
+            foco: Default::default(),
             git: HashMap::new(),
             git_rx: None,
             git_at: -100.0,
@@ -520,6 +529,7 @@ impl Desktop {
             Action::ToggleTerminal => {
                 self.t3.term_open = !self.t3.term_open;
                 self.t3.term.focus = self.t3.term_open;
+                self.t3.abas.focus = self.t3.term_open;
             }
             Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
             Action::Shortcuts => self.t3.keys_open = true,
@@ -550,6 +560,7 @@ impl Desktop {
         if self.t3.keys_capture.is_some() {
             return; // a janela de atalhos está esperando uma tecla nova
         }
+        self.foco_keys(ctx);
         let mut action = None;
         let mut palette = false;
         let mut thread_step: Option<bool> = None;
@@ -672,7 +683,7 @@ impl Desktop {
             .show_separator_line(false)
             .exact_height(self.t3.term_height)
             .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 18, ne: 0, sw: 0, se: 0 }).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
-            .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal(ui, &cwd));
+            .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal_abas(ui, &cwd));
         let (diff_min, diff_max) = diff_width_range(ui.available_width());
         egui::SidePanel::right("t3-diff")
             .resizable(true)
@@ -869,6 +880,9 @@ impl Desktop {
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 10, PAPER.gamma_multiply(if selected { 0.12 } else { 0.06 * hover }));
+                        }
+                        if self.t3.foco.marks(&thread.id) {
+                            ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), 10, Stroke::new(1.5_f32, MINT), StrokeKind::Inside);
                         }
                         icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 17.0, rect.top() + 17.0), Vec2::splat(15.0)), Icon::Chat, PALE);
                         let text_x = rect.left() + 34.0;
@@ -2084,13 +2098,17 @@ impl Desktop {
                                     }
                                 }
                             }
+                            if ui.selectable_label(self.sem_projeto_ativo(), "Sem projeto (pasta própria)").on_hover_text("Cada thread sem projeto trabalha numa pasta nova, sem git. Ctrl+Alt+N").clicked() {
+                                self.escolher_sem_projeto();
+                                ui.close();
+                            }
                             if ui.button("Escolher pasta do computador").clicked() {
                                 self.pick_in_background(ui.ctx(), super::segundo_plano::Dialog::Folder, |d, path| d.cwd = path);
                                 ui.close();
                             }
                         });
                         if matches!(self.target, Some(Target::Cli { .. } | Target::Agent { .. })) {
-                            let name = std::path::Path::new(&self.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.clone());
+                            let name = if self.sem_projeto_ativo() { "Sem projeto".to_owned() } else { std::path::Path::new(&self.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.clone()) };
                             let pill = dropdown_pill(ui, &self.logos, None, Some(Icon::Folder), &name, true);
                             Popup::menu(&pill).align(RectAlign::BOTTOM_START).gap(6.0).show(|ui| {
                                 ui.set_min_width(420.0);
@@ -2248,17 +2266,25 @@ impl Desktop {
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            if chip(ui, "Última resposta", !self.t3.diff.live).clicked() {
+            if chip(ui, "Última resposta", !self.t3.diff.live && !self.t3.commits.open).clicked() {
                 self.t3.diff.live = false;
+                self.t3.commits.open = false;
             }
-            if chip(ui, "Pasta agora", self.t3.diff.live).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
+            if chip(ui, "Pasta agora", self.t3.diff.live && !self.t3.commits.open).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
                 self.t3.diff.live = true;
+                self.t3.commits.open = false;
+            }
+            if chip(ui, "Commits", self.t3.commits.open).on_hover_text("Um commit de cada vez, ou cole um link de commit.").clicked() {
+                self.t3.commits.open = true;
             }
             if self.t3.diff.loading {
                 ui.spinner();
             }
         });
         ui.add_space(4.0);
+        if self.t3_commits_view(ui, &cwd) {
+            return;
+        }
         if files.is_empty() {
             let text = if self.t3.diff.loading {
                 "Lendo as alterações…"
