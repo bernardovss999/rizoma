@@ -103,8 +103,10 @@ pub(super) struct T3State {
     pub agent_name: String,
     pub agent_text: String,
     pub agent_cli: String,
-    /// Modelo escolhido para o CLI da thread nova (vazio = o padrão do CLI).
+    /// Modelo escolhido para o CLI da thread nova (vazio só até o catálogo chegar: `resolve_model` completa).
     pub model: String,
+    /// Padrões de todo o Rizoma (`padroes.json`), lidos uma vez.
+    pub padroes: Option<crate::padroes::Padroes>,
     /// Modelos e esforços de cada CLI, lidos em segundo plano das fontes locais.
     catalogs: HashMap<String, crate::t3::models::Catalog>,
     catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
@@ -161,6 +163,7 @@ impl Default for T3State {
             agent_text: String::new(),
             agent_cli: "Claude Code".into(),
             model: String::new(),
+            padroes: None,
             catalogs: HashMap::new(),
             catalog_rx: None,
             diff: DiffView::default(),
@@ -1399,6 +1402,7 @@ impl Desktop {
                     if is_cli {
                         let cli = cli_label.clone().unwrap_or_default();
                         self.ensure_catalog(ui.ctx(), &cli);
+                        self.resolve_model(&cli);
                         let catalog = self.t3.catalogs.get(&cli).cloned();
                         let model_label = if self.t3.model.is_empty() {
                             catalog
@@ -1437,8 +1441,7 @@ impl Desktop {
                                 if cli == "Claude Code" {
                                     ui.label(bold("Conta do Claude", 12.0, MUTED));
                                     for acc in self.ag.accounts.clone() {
-                                        let plan = self.ag_plan(&acc.id);
-                                        let label = if plan.is_empty() { acc.name.clone() } else { format!("{} · {plan}", acc.name) };
+                                        let label = self.ag_title(&acc);
                                         if ui.selectable_label(acc.id == account.id, label).clicked() {
                                             self.set_account(ui.ctx(), &acc.id);
                                         }
@@ -1457,25 +1460,12 @@ impl Desktop {
                                     });
                                     return;
                                 };
-                                let default = match &catalog.default_model {
-                                    Some(model) => {
-                                        let label = catalog
-                                            .models
-                                            .iter()
-                                            .find(|m| &m.id == model)
-                                            .map(|m| m.label.clone())
-                                            .unwrap_or_else(|| crate::t3::models::versioned_label(model, model));
-                                        format!("Padrão do CLI · {label}")
-                                    }
-                                    None => "Padrão do CLI".to_owned(),
-                                };
-                                if ui.selectable_label(self.t3.model.is_empty(), default).clicked() {
-                                    self.t3.model.clear();
-                                }
+                                // Sempre um modelo de verdade (pedido do Bernardo): sem a opção "Padrão do CLI".
                                 egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
                                     for model in &catalog.models {
                                         if ui.selectable_label(self.t3.model == model.id, &model.label).on_hover_text(&model.id).clicked() {
                                             self.t3.model = model.id.clone();
+                                            self.remember_padroes();
                                         }
                                     }
                                 });
@@ -1489,6 +1479,7 @@ impl Desktop {
                                 } else {
                                     if let Some(picked) = effort_track(ui, &self.t3.effort, &efforts) {
                                         self.t3.effort = picked;
+                                        self.remember_padroes();
                                     }
                                     ui.label(RichText::new(effort_hint(&self.t3.effort)).size(12.0).color(MUTED));
                                 }
@@ -1625,11 +1616,13 @@ impl Desktop {
     pub(super) fn set_mode(&mut self, mode: &str) {
         self.t3.mode = mode.to_owned();
         self.t3.plan = mode == "plan";
+        self.remember_padroes();
     }
 
     fn set_access(&mut self, access: &str) {
         self.access = access.to_owned();
         self.edit = access != "read";
+        self.remember_padroes();
     }
 
     /// Clique na faixa da direita da rolagem, ou o botão do meio, desce sozinho. A roda do mouse para.

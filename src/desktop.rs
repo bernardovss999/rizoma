@@ -16,6 +16,7 @@ mod oficina;
 mod agenda_view;
 mod atalhos;
 mod recursos;
+mod padroes_view;
 #[cfg(test)]
 mod ui_tests;
 

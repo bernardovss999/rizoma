@@ -527,3 +527,13 @@ fn cabecalho_da_conversa_cabe_em_860_com_e_sem_diff() {
         }
     }
 }
+
+/// Pedido do Bernardo (19/11): a conversa nova nasce em Criar, Acesso total e esforço Médio.
+#[test]
+fn conversa_nova_nasce_em_criar_com_acesso_total() {
+    let h = app(|_| {});
+    assert_eq!(h.state().t3.mode, "create");
+    assert_eq!(h.state().access, "full");
+    assert!(h.state().edit);
+    assert_eq!(h.state().t3.effort, "medium");
+}

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -157,10 +157,64 @@ fn command(exe: &Path, account: &Account) -> Command {
 pub fn read_status(exe: &Path, account: &Account) -> Status {
     let mut cmd = command(exe, account);
     cmd.args(["auth", "status", "--json"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    match hidden(&mut cmd).output() {
+    let status = match hidden(&mut cmd).output() {
         // `auth status` sai com código 1 quando não há login, mas o JSON vem do mesmo jeito.
         Ok(out) => parse_status(&String::from_utf8_lossy(&out.stdout)),
         Err(e) => Status { error: format!("Não rodei o Claude Code: {e}"), ..Default::default() },
+    };
+    let saved = std::fs::read_to_string(credentials_path(account)).ok().and_then(|raw| plan_from_credentials(&raw));
+    with_saved_plan(status, saved)
+}
+
+/// O arquivo de login do Claude Code da conta (na Padrão, `~/.claude/.credentials.json`).
+pub fn credentials_path(account: &Account) -> PathBuf {
+    let dir = if account.is_default() {
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default().join(".claude")
+    } else {
+        PathBuf::from(&account.dir)
+    };
+    dir.join(".credentials.json")
+}
+
+/// O plano que o login gravou (`max`, `pro`…). Lê só `claudeAiOauth.subscriptionType`, nunca o token.
+pub fn plan_from_credentials(raw: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(raw.trim()).ok()?;
+    let plan = v.get("claudeAiOauth")?.get("subscriptionType")?.as_str()?.trim().to_lowercase();
+    (!plan.is_empty()).then_some(plan)
+}
+
+/// Completa o estado com o plano gravado no login quando o `auth status` não disse (ou não rodou).
+pub fn with_saved_plan(mut status: Status, saved: Option<String>) -> Status {
+    let Some(plan) = saved else { return status };
+    if status.subscription.is_empty() && status.method != "console" {
+        status.subscription = plan;
+        if !status.error.is_empty() && !status.logged_in {
+            status.logged_in = true;
+            status.method = "claude.ai".into();
+            status.error.clear();
+        }
+    }
+    status
+}
+
+/// O nome da conta no seletor, como a Anthropic chama: "Claude Max" na Padrão, "Sett · Claude Max" nas outras.
+/// Sem estado lido ainda, só "Claude" (nunca o nome interno "Padrão").
+pub fn account_title(account: &Account, status: Option<&Status>) -> String {
+    let plan = match status {
+        Some(s) if !s.logged_in && s.error.is_empty() => "sem login".to_string(),
+        Some(s) if s.logged_in => match plan_label(s).as_str() {
+            "Console (API)" => "Claude · Console (API)".to_string(),
+            "Assinatura" => "Claude".to_string(),
+            plan => format!("Claude {plan}"),
+        },
+        _ => String::new(),
+    };
+    match (account.is_default(), plan.as_str()) {
+        (true, "") => "Claude".into(),
+        (true, "sem login") => "Claude · sem login".into(),
+        (true, _) => plan,
+        (false, "") => account.name.clone(),
+        (false, _) => format!("{} · {plan}", account.name),
     }
 }
 
