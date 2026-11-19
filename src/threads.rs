@@ -83,6 +83,9 @@ pub struct Message {
     /// O raciocínio do modelo neste turno (resumo que o CLI mostra).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub thinking: String,
+    /// Perguntas que o agente fez neste turno (`AskUserQuestion`); a resposta é a mensagem seguinte da pessoa.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<crate::t3::pergunta::Pergunta>,
     /// A lista de tarefas do agente, a última versão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<crate::sessions::TodoItem>,
@@ -119,6 +122,7 @@ impl Message {
         self.files.clear();
         self.thinking.clear();
         self.todos.clear();
+        self.questions.clear();
         self.usage.clear();
         self.usage_details = None;
         self.first_text_ms = None;

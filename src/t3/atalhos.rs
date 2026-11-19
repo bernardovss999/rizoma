@@ -11,6 +11,7 @@ pub const CONFIGURABLE: &[(&str, &str)] = &[
     ("commandPalette.toggle", "Paleta de comandos"),
     ("chat.new", "Nova thread"),
     ("sidebar.toggle", "Mostrar ou esconder a barra lateral"),
+    ("composer.dictate", "Ditar por voz"),
     ("diff.toggle", "Mostrar ou esconder o diff"),
     ("terminal.toggle", "Abrir ou fechar o terminal"),
     ("thread.previous", "Thread anterior"),

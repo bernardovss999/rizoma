@@ -68,6 +68,10 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
 impl Desktop {
     /// F2 renomeia a thread aberta e Shift+F10 abre o menu dela (como a barra lateral do T3: `Sidebar.tsx`).
     pub(super) fn thread_key_command(&mut self, ctx: &egui::Context, command: &str) {
+        if command == "composer.dictate" {
+            self.alternar_ditado(ctx);
+            return;
+        }
         let Some(thread) = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)) else { return };
         let id = thread.id.clone();
         if command == "thread.rename" {
@@ -123,11 +127,11 @@ impl Desktop {
         }
         let mut open = true;
         egui::Window::new("Atalhos de teclado").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.label(RichText::new("Clique em Mudar e aperte a nova combinação. Use Ctrl ou Alt junto com a tecla; Esc cancela.").size(13.0).color(MUTED));
+            ui.label(RichText::new("Clique em Mudar e aperte a nova combinação. Use Ctrl ou Alt junto com a tecla; Esc cancela.").size(13.0).color(c_muted()));
             ui.add_space(6.0);
             for (command, label) in CONFIGURABLE {
                 ui.horizontal(|ui| {
-                    ui.add_sized([280.0, 24.0], egui::Label::new(RichText::new(*label).size(14.0).color(INK)).halign(Align::LEFT));
+                    ui.add_sized([280.0, 24.0], egui::Label::new(RichText::new(*label).size(14.0).color(c_ink())).halign(Align::LEFT));
                     let waiting = self.t3.keys_capture.as_deref() == Some(*command);
                     let shown = if waiting { "Aperte as teclas…".to_owned() } else { self.t3.keys.label_for(command) };
                     ui.add_sized([150.0, 24.0], egui::Label::new(RichText::new(shown).monospace().size(13.5).color(if waiting { AMBER } else { TEAL })));

@@ -150,7 +150,7 @@ impl Desktop {
         }
         ui.add(egui::TextEdit::multiline(&mut form.prompt).hint_text("O pedido que vai rodar sozinho nesta conversa").desired_rows(2).desired_width(f32::INFINITY));
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Horário").size(12.5).color(MUTED));
+            ui.label(RichText::new("Horário").size(12.5).color(c_muted()));
             ui.add(egui::TextEdit::singleline(&mut self.agenda.time).desired_width(56.0));
             let mut repeat = form.every_minutes > 0;
             if ui.checkbox(&mut repeat, "Repetir a cada").changed() {

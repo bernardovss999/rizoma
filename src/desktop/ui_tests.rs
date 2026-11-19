@@ -727,3 +727,28 @@ fn f2_sem_thread_aberta_nao_faz_nada() {
     }
     assert!(h.state().t3.rename.is_none());
 }
+
+/// X3 (T3 question-attachments): a pergunta do agente aparece com as opções, só pergunta de resposta livre oferece
+/// anexos, e a resposta só pode ser enviada depois de respondida.
+#[test]
+fn pergunta_do_agente_oferece_anexos_so_quando_aceita_resposta_livre() {
+    let mut h = app(|app| {
+        let mut t = thread_in("", "Conversa com pergunta");
+        let perguntas = serde_json::json!([
+            {"id": "q1", "header": "Banco", "question": "Qual banco usar?", "options": [{"label": "SQLite", "description": "local"}]},
+            {"id": "q2", "header": "Modo", "question": "Qual modo?", "options": [{"label": "Rápido"}], "allow_custom_answer": false}
+        ]);
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::Agent, text: "Preciso saber:".into(), ok: Some(true), questions: serde_json::from_value(perguntas).unwrap(), ..Default::default() });
+        app.threads.push(t);
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Qual banco usar?");
+    assert!(h.query_by_label("Anexar arquivos").is_some(), "pergunta de resposta livre oferece anexos");
+    assert!(h.query_by_label_contains("Enviar respostas").is_some());
+    h.get_by_label_contains("SQLite").click();
+    h.run_steps(3);
+    h.get_by_label("Próxima").click();
+    h.run_steps(3);
+    h.get_by_label("Qual modo?");
+    assert!(h.query_by_label("Anexar arquivos").is_none(), "pergunta só de opções não oferece anexos");
+}
