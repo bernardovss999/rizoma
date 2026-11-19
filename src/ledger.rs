@@ -715,6 +715,12 @@ impl Prices {
         self.rates.is_empty()
     }
 
+    /// Preço personalizado (US$ por milhão de tokens, como o T3 Code) que vale sobre a tabela; o cache cai na entrada.
+    pub fn set_custom(&mut self, model: &str, input_per_million: f64, output_per_million: f64) {
+        let (input, output) = (input_per_million / 1e6, output_per_million / 1e6);
+        self.rates.insert(model.trim().to_owned(), Rate { input, output, cache_read: input, cache_write: input });
+    }
+
     /// O preço do modelo: nome exato, sem o sufixo de data, ou com `.` no lugar de `-` na versão.
     pub fn rate(&self, model: &str) -> Option<Rate> {
         let model = model.trim();

@@ -83,6 +83,9 @@ pub(super) struct Agentic {
     attach_tab: u8,
     attach_query: String,
     pub images: Vec<String>,
+    /// Janelas do Windows que dá para capturar (`t3::captura_janela`), lidas em segundo plano ao pedir.
+    janelas: Option<Vec<crate::t3::captura_janela::Janela>>,
+    janela_ocupada: bool,
     new_account: String,
     /// O formulário de conta nova está aberto.
     adding: bool,
@@ -464,10 +467,10 @@ impl Desktop {
             ui.set_max_width(rect.width());
             ui.multiply_opacity(t);
             let frame = Frame::new()
-                .fill(PAPER)
-                .stroke(Stroke::new(1.0_f32, LINE))
+                .fill(c_paper())
+                .stroke(Stroke::new(1.0_f32, c_line()))
                 .corner_radius(radius)
-                .shadow(Shadow { offset: [0, 10], blur: 34, spread: 0, color: INK.gamma_multiply(0.20) })
+                .shadow(Shadow { offset: [0, 10], blur: 34, spread: 0, color: DEEP.gamma_multiply(0.20) })
                 .inner_margin(Margin { left: 22, right: 18, top: 18, bottom: 14 })
                 .show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
@@ -483,7 +486,7 @@ impl Desktop {
                             Overlay::Projeto => ("Configurar o projeto", 28.0),
                             Overlay::Previa => ("Prévia do site", 28.0),
                         };
-                        ui.label(display(title, size, INK));
+                        ui.label(display(title, size, c_ink()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if close_button(ui).on_hover_text("Fechar (Esc)").clicked() {
                                 close = true;
@@ -528,10 +531,10 @@ impl Desktop {
                             };
                             ui.horizontal(|ui| {
                                 let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                                icon(ui.painter(), r, Icon::Refresh, MUTED);
-                                ui.label(RichText::new(text).size(13.0).color(MUTED));
+                                icon(ui.painter(), r, Icon::Refresh, c_muted());
+                                ui.label(RichText::new(text).size(13.0).color(c_muted()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(13.0).color(LINK).underline()).sense(Sense::click())).clicked() {
+                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(13.0).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
                                         self.page = Page::Apps;
                                         close = true;
                                     }
@@ -556,9 +559,9 @@ impl Desktop {
                 let x = x.clamp(frame.rect.left() + 30.0, frame.rect.right() - 30.0);
                 let base = frame.rect.bottom() - 1.0;
                 let points = vec![pos2(x - 11.0, base), pos2(x + 11.0, base), pos2(x, base + 14.0)];
-                ui.painter().add(egui::Shape::convex_polygon(points.clone(), PAPER, Stroke::NONE));
-                ui.painter().line_segment([points[0], points[2]], Stroke::new(1.0_f32, LINE));
-                ui.painter().line_segment([points[1], points[2]], Stroke::new(1.0_f32, LINE));
+                ui.painter().add(egui::Shape::convex_polygon(points.clone(), c_paper(), Stroke::NONE));
+                ui.painter().line_segment([points[0], points[2]], Stroke::new(1.0_f32, c_line()));
+                ui.painter().line_segment([points[1], points[2]], Stroke::new(1.0_f32, c_line()));
             }
         });
         if close {
@@ -612,7 +615,7 @@ impl Desktop {
         });
         let email = status.as_ref().map(|s| s.email.clone()).unwrap_or_default();
         let place = if selected.is_default() { "~/.claude".to_string() } else { short_path(&selected.dir) };
-        ui.label(RichText::new(if email.is_empty() { place } else { format!("{place} · {email}") }).size(12.0).color(MUTED));
+        ui.label(RichText::new(if email.is_empty() { place } else { format!("{place} · {email}") }).size(12.0).color(c_muted()));
         if status.as_ref().is_some_and(|s| !s.logged_in) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Esta conta ainda não tem login.").size(12.5).color(CORAL));
@@ -634,11 +637,11 @@ impl Desktop {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("Nome da conta").desired_width(150.0));
                     let ready = !self.ag.new_account.trim().is_empty();
-                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, INK)).fill(MINT).corner_radius(12)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
+                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, c_ink())).fill(MINT).corner_radius(12)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
                         self.add_account(false);
                         self.ag.adding = false;
                     }
-                    if ui.add_enabled(ready, egui::Button::new(bold("Console (API)", 13.0, INK)).fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
+                    if ui.add_enabled(ready, egui::Button::new(bold("Console (API)", 13.0, c_ink())).fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
                         self.add_account(true);
                         self.ag.adding = false;
                     }
@@ -646,7 +649,7 @@ impl Desktop {
             });
         }
         if !compact {
-            ui.label(RichText::new("Cada conta é uma pasta de configuração do Claude Code (CLAUDE_CONFIG_DIR). Trocar a conta de uma thread abre uma sessão nova nela.").size(12.0).color(MUTED));
+            ui.label(RichText::new("Cada conta é uma pasta de configuração do Claude Code (CLAUDE_CONFIG_DIR). Trocar a conta de uma thread abre uma sessão nova nela.").size(12.0).color(c_muted()));
         }
         divider(ui);
 
@@ -687,7 +690,7 @@ impl Desktop {
                     if !efforts.is_empty() {
                         ui.add_space(10.0);
                         let (sep, _) = ui.allocate_exact_size(vec2(1.0, 62.0), Sense::hover());
-                        ui.painter().line_segment([sep.center_top() + vec2(0.0, 22.0), sep.center_bottom()], Stroke::new(1.0_f32, LINE));
+                        ui.painter().line_segment([sep.center_top() + vec2(0.0, 22.0), sep.center_bottom()], Stroke::new(1.0_f32, c_line()));
                         ui.add_space(10.0);
                         ui.vertical(|ui| {
                             section_title(ui, "Esforço");
@@ -715,7 +718,7 @@ impl Desktop {
                 }
             });
             let note = if running { "Vale a partir da próxima mensagem; o turno atual continua no modelo dele." } else { "Vale a partir da próxima mensagem, na mesma conversa." };
-            ui.label(RichText::new(note).size(12.0).color(MUTED));
+            ui.label(RichText::new(note).size(12.0).color(c_muted()));
             divider(ui);
         }
 
@@ -739,22 +742,22 @@ impl Desktop {
                             ("Raciocínio na saída", details.reasoning),
                         ] {
                             if let Some(value) = value {
-                                ui.label(RichText::new(format!("{label}  {}", fontes::human_tokens(value))).size(12.0).color(MUTED));
+                                ui.label(RichText::new(format!("{label}  {}", fontes::human_tokens(value))).size(12.0).color(c_muted()));
                             }
                         }
                     });
                 }
                 ui.horizontal_wrapped(|ui| {
                     let attempts = format!("{} passos · {} falhas de ferramenta · {} erros do turno", last.tools.len(), last.tool_failures, last.run_errors);
-                    ui.label(RichText::new(attempts).size(12.0).color(MUTED));
+                    ui.label(RichText::new(attempts).size(12.0).color(c_muted()));
                     if let Some(ms) = last.idle_ms {
-                        ui.label(RichText::new(format!("Após {} de pausa", crate::t3::timeline::duration_label(ms))).size(12.0).color(MUTED));
+                        ui.label(RichText::new(format!("Após {} de pausa", crate::t3::timeline::duration_label(ms))).size(12.0).color(c_muted()));
                     }
                     if let Some(ms) = last.first_text_ms {
-                        ui.label(RichText::new(format!("Primeiro texto em {:.2} s", ms as f64 / 1000.0)).size(12.0).color(MUTED));
+                        ui.label(RichText::new(format!("Primeiro texto em {:.2} s", ms as f64 / 1000.0)).size(12.0).color(c_muted()));
                     }
                     if last.secs > 0.0 {
-                        ui.label(RichText::new(format!("Turno em {:.2} s", last.secs)).size(12.0).color(MUTED));
+                        ui.label(RichText::new(format!("Turno em {:.2} s", last.secs)).size(12.0).color(c_muted()));
                     }
                 });
                 if let Some(result) = &last.verification {
@@ -789,14 +792,14 @@ impl Desktop {
                 section_title(ui, "Uso por modelo nesta thread");
                 egui::Grid::new(("uso-modelos", &thread.id)).num_columns(4).spacing(vec2(14.0, 4.0)).show(ui, |ui| {
                     for m in &by_model {
-                        ui.label(bold(crate::t3::models::versioned_label(&m.model, ""), 13.0, INK));
-                        let input = ui.label(RichText::new(format!("{} entrada", limits::tokens_short(m.input_tokens))).size(12.5).color(MUTED));
+                        ui.label(bold(crate::t3::models::versioned_label(&m.model, ""), 13.0, c_ink()));
+                        let input = ui.label(RichText::new(format!("{} entrada", limits::tokens_short(m.input_tokens))).size(12.5).color(c_muted()));
                         if let Some(details) = &m.details {
                             let count = |n: Option<u64>| n.map(fontes::human_tokens).unwrap_or_else(|| "indisponível".into());
                             input.on_hover_text(format!("Sem leitura de cache {}\nCache lido {}\nCache gravado {}", count(details.uncached), count(details.cache_read), count(details.cache_write)));
                         }
-                        ui.label(RichText::new(format!("{} saída", limits::tokens_short(m.output_tokens))).size(12.5).color(MUTED));
-                        ui.label(RichText::new(fontes::money(m.cost_usd)).size(12.5).color(MUTED)).on_hover_text("Preço de tabela que o CLI informa. Na assinatura, o que conta são os limites.");
+                        ui.label(RichText::new(format!("{} saída", limits::tokens_short(m.output_tokens))).size(12.5).color(c_muted()));
+                        ui.label(RichText::new(fontes::money(m.cost_usd)).size(12.5).color(c_muted())).on_hover_text("Preço de tabela que o CLI informa. Na assinatura, o que conta são os limites.");
                         ui.end_row();
                     }
                 });
@@ -814,7 +817,7 @@ impl Desktop {
         }
         if windows.is_empty() {
             let note = self.ag.limits_note.get(&key).cloned().unwrap_or_else(|| if self.ag.loading.contains(&key) { "Lendo o uso da conta…".into() } else { "Sem leitura ainda. Clique em Atualizar agora.".into() });
-            ui.label(RichText::new(note).size(12.5).color(MUTED));
+            ui.label(RichText::new(note).size(12.5).color(c_muted()));
         } else {
             limits_card(ui, &windows, now_secs, TEAL);
         }
@@ -824,7 +827,7 @@ impl Desktop {
             section_title(ui, &format!("ChatGPT / Codex · {}", plan_name(&codex.plan)));
             limits_card(ui, &codex_windows(&codex), now_secs, TEAL);
             let source = if codex.live { "da conta, agora" } else { "do último turno gravado" };
-            ui.label(RichText::new(format!("lido {source} · {}", codex.at)).size(11.5).color(MUTED));
+            ui.label(RichText::new(format!("lido {source} · {}", codex.at)).size(11.5).color(c_muted()));
         }
         if let Some(desktop) = self.fontes.as_ref().and_then(|f| f.subs.desktop.clone()) {
             let list: Vec<Window> = [("five_hour", &desktop.five), ("seven_day", &desktop.week)]
@@ -889,7 +892,7 @@ impl Desktop {
     fn automation_body(&mut self, ui: &mut Ui) {
         self.agenda_section(ui);
         let Some(fontes) = self.fontes.clone() else {
-            ui.label(RichText::new("Lendo o OpenBot…").color(MUTED));
+            ui.label(RichText::new("Lendo o OpenBot…").color(c_muted()));
             return;
         };
         if self.wizard_inline(ui, &fontes) {
@@ -901,7 +904,7 @@ impl Desktop {
             self.ag.auto_bot = bots.first().map(|b| b.id.clone());
         }
         let Some(bot) = self.ag.auto_bot.clone().and_then(|id| fontes.bots.iter().find(|b| b.id == id).cloned()) else {
-            ui.label(RichText::new("Nenhum bot com rotina.").color(MUTED));
+            ui.label(RichText::new("Nenhum bot com rotina.").color(c_muted()));
             return;
         };
         // Bot escolhido e "+ Nova rotina", como no mockup.
@@ -919,7 +922,7 @@ impl Desktop {
             });
             ui.add_space(6.0);
             let (sep, _) = ui.allocate_exact_size(vec2(1.0, 30.0), Sense::hover());
-            ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0_f32, LINE));
+            ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0_f32, c_line()));
             ui.add_space(6.0);
             if mint_button(ui, Icon::Plus, "Nova rotina").clicked() {
                 self.creator = Some(esteiras_view::Creator::new(bot.clone(), true));
@@ -929,43 +932,43 @@ impl Desktop {
                 ui.add_space(14.0);
                 let text = format!("{} · {}", crate::ecosystem::pretty(&bot.model), if bot.effort.is_empty() { "esforço padrão".into() } else { crate::t3::models::effort_label(&bot.effort).to_lowercase() });
                 let room = ui.available_width().max(60.0);
-                ui.label(RichText::new(fit_text(ui, &text, FontId::proportional(12.5), room)).size(12.5).color(MUTED));
+                ui.label(RichText::new(fit_text(ui, &text, FontId::proportional(12.5), room)).size(12.5).color(c_muted()));
             });
         });
         ui.add_space(10.0);
         // Tabela: rotina, próxima execução, estado e ações.
         let routines: Vec<_> = fontes.routines_of(&bot.id).into_iter().cloned().collect();
         let now_stamp = crate::local::now_stamp();
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(14).inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(14).inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             let width = ui.available_width();
-            let button_w = |label: &str| ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 48.0;
+            let button_w = |label: &str| ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), c_ink()).size().x + 48.0;
             let actions_w = button_w("Editar") + button_w("Rodar agora") + 30.0 + 18.0;
             let (next_x, state_x, name_room, next_room) = routine_columns(width, actions_w);
             let cols = [16.0, next_x, state_x];
             let (head, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
             for (x, text) in cols.iter().zip(["Rotina", "Próxima execução", "Estado"]) {
-                ui.painter().text(pos2(head.left() + x, head.center().y), Align2::LEFT_CENTER, text, font(13.0, "dm-bold"), MUTED);
+                ui.painter().text(pos2(head.left() + x, head.center().y), Align2::LEFT_CENTER, text, font(13.0, "dm-bold"), c_muted());
             }
             for routine in &routines {
                 let (row, _) = ui.allocate_exact_size(vec2(width, 58.0), Sense::hover());
-                ui.painter().line_segment([pos2(row.left() + 12.0, row.top()), pos2(row.right() - 12.0, row.top())], Stroke::new(1.0_f32, LINE.gamma_multiply(0.7)));
+                ui.painter().line_segment([pos2(row.left() + 12.0, row.top()), pos2(row.right() - 12.0, row.top())], Stroke::new(1.0_f32, c_line().gamma_multiply(0.7)));
                 let left = row.left() + cols[0];
-                icon(ui.painter(), Rect::from_center_size(pos2(left + 8.0, row.center().y), Vec2::splat(17.0)), Icon::Calendar, INK);
+                icon(ui.painter(), Rect::from_center_size(pos2(left + 8.0, row.center().y), Vec2::splat(17.0)), Icon::Calendar, c_ink());
                 let name = fit_text(ui, &routine.name, font(14.5, "dm-bold"), name_room);
-                ui.painter().text(pos2(left + 26.0, row.center().y - 9.0), Align2::LEFT_CENTER, name, font(14.5, "dm-bold"), INK);
+                ui.painter().text(pos2(left + 26.0, row.center().y - 9.0), Align2::LEFT_CENTER, name, font(14.5, "dm-bold"), c_ink());
                 let agenda = fit_text(ui, &fontes::describe_schedule(&routine.schedule), FontId::proportional(12.5), name_room);
-                ui.painter().text(pos2(left + 26.0, row.center().y + 10.0), Align2::LEFT_CENTER, agenda, FontId::proportional(12.5), MUTED);
+                ui.painter().text(pos2(left + 26.0, row.center().y + 10.0), Align2::LEFT_CENTER, agenda, FontId::proportional(12.5), c_muted());
                 let next = if !routine.active { "Próxima: —".to_string() } else { format!("Próxima: {}", friendly_next(&routine.next_run, &now_stamp)) };
                 let next = fit_text(ui, &next, FontId::proportional(13.0), next_room);
-                ui.painter().text(pos2(row.left() + cols[1], row.center().y), Align2::LEFT_CENTER, next, FontId::proportional(13.0), INK);
+                ui.painter().text(pos2(row.left() + cols[1], row.center().y), Align2::LEFT_CENTER, next, FontId::proportional(13.0), c_ink());
                 // Chave Ativa/Pausada: pede confirmação, como Pausar/Retomar na aba Automações.
                 let switch = Rect::from_min_size(pos2(row.left() + cols[2], row.center().y - 10.0), vec2(36.0, 20.0));
                 let response = ui.interact(switch, ui.id().with(("chave", &routine.id)), Sense::click());
                 let on = motion::toggle(ui.ctx(), response.id.with("v"), routine.active, 0.2);
-                ui.painter().rect_filled(switch, 10, mix(LINE, TEAL, on));
+                ui.painter().rect_filled(switch, 10, mix(c_line(), TEAL, on));
                 ui.painter().circle_filled(pos2(switch.left() + 10.0 + 16.0 * on, switch.center().y), 7.5, Color32::WHITE);
-                ui.painter().text(pos2(switch.right() + 8.0, row.center().y), Align2::LEFT_CENTER, if routine.active { "Ativa" } else { "Pausada" }, FontId::proportional(13.0), INK);
+                ui.painter().text(pos2(switch.right() + 8.0, row.center().y), Align2::LEFT_CENTER, if routine.active { "Ativa" } else { "Pausada" }, FontId::proportional(13.0), c_ink());
                 if response.on_hover_text(if routine.active { "Pausar (pede confirmação)" } else { "Retomar (pede confirmação)" }).clicked() {
                     self.confirm = Some(esteiras_view::Confirm::Toggle(routine.clone()));
                 }
@@ -989,7 +992,7 @@ impl Desktop {
                     }
                 });
                 for (label, which) in [("Editar", Icon::Pencil), ("Rodar agora", Icon::Play)] {
-                    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 48.0;
+                    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), c_ink()).size().x + 48.0;
                     let r = Rect::from_min_max(pos2(x - w, row.center().y - 15.0), pos2(x, row.center().y + 15.0));
                     x = r.left() - 6.0;
                     let resp = ui.interact(r, ui.id().with((label, &routine.id)), Sense::click());
@@ -1009,26 +1012,26 @@ impl Desktop {
         let chains: Vec<_> = fontes.chains.iter().filter(|c| c.from == bot.id || c.to == bot.id).take(6).cloned().collect();
         if !chains.is_empty() {
             ui.add_space(10.0);
-            Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(14).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+            Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(14).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.label(display("Esteiras", 19.0, INK));
+                ui.label(display("Esteiras", 19.0, c_ink()));
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                     for chain in chains {
                         let text = format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to));
-                        let galley = ui.painter().layout_no_wrap(text, font(13.0, "dm-bold"), INK);
+                        let galley = ui.painter().layout_no_wrap(text, font(13.0, "dm-bold"), c_ink());
                         let (r, resp) = ui.allocate_exact_size(galley.size() + vec2(30.0, 14.0), Sense::hover());
-                        ui.painter().rect_filled(r, 14, Color32::WHITE);
-                        ui.painter().rect_stroke(r, 14, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                        ui.painter().galley(r.center() - galley.size() / 2.0, galley, INK);
+                        ui.painter().rect_filled(r, 14, c_bright());
+                        ui.painter().rect_stroke(r, 14, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+                        ui.painter().galley(r.center() - galley.size() / 2.0, galley, c_ink());
                         resp.on_hover_text(format!("{} mensagens em 30 dias", chain.count));
                     }
                 });
             });
         }
         ui.add_space(6.0);
-        ui.label(RichText::new("Rodar agora usa a API local do OpenBot. Pausar, editar, criar e ligar viram um pedido ao Sett, com confirmação.").size(11.5).color(MUTED));
+        ui.label(RichText::new("Rodar agora usa a API local do OpenBot. Pausar, editar, criar e ligar viram um pedido ao Sett, com confirmação.").size(11.5).color(c_muted()));
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -1067,11 +1070,11 @@ impl Desktop {
         ui.add_space(8.0);
         if self.ag.attach_tab != 3 {
             // Campo de busca com a lupa, em moldura própria.
-            let enter = Frame::new().fill(Color32::WHITE).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(10).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+            let enter = Frame::new().fill(c_bright()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(10).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
-                    icon(ui.painter(), r, Icon::Search, MUTED);
+                    icon(ui.painter(), r, Icon::Search, c_muted());
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.ag.attach_query).frame(false).hint_text("Buscar arquivo, nota ou memória… (@)").desired_width(f32::INFINITY));
                     if self.ag.overlay_at > ctx.input(|i| i.time) - 0.05 {
                         edit.request_focus();
@@ -1092,13 +1095,13 @@ impl Desktop {
                     None => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new(format!("Lendo os arquivos de {}…", short_path(&cwd))).size(13.0).color(MUTED));
+                            ui.label(RichText::new(format!("Lendo os arquivos de {}…", short_path(&cwd))).size(13.0).color(c_muted()));
                         });
                     }
                     Some(files) => {
                         let picks: Vec<String> = composer::rank_files(&files, &self.ag.attach_query, 30).into_iter().map(str::to_string).collect();
                         if picks.is_empty() {
-                            ui.label(RichText::new("Nada com esse nome nesta pasta.").size(13.0).color(MUTED));
+                            ui.label(RichText::new("Nada com esse nome nesta pasta.").size(13.0).color(c_muted()));
                         }
                         for path in picks {
                             let (name, folder) = match path.rsplit_once('/') {
@@ -1110,9 +1113,9 @@ impl Desktop {
                             }
                         }
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{} arquivos em {}", files.len(), short_path(&cwd))).size(11.5).color(MUTED));
+                            ui.label(RichText::new(format!("{} arquivos em {}", files.len(), short_path(&cwd))).size(11.5).color(c_muted()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(LINK).underline()).sense(Sense::click())).clicked() {
+                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
                                     self.pick_file_as_context(&ctx);
                                 }
                             });
@@ -1157,11 +1160,11 @@ impl Desktop {
                     self.read_vault_path(&ctx, path);
                 }
                 if shown == 0 {
-                    ui.label(RichText::new("Digite e tecle Enter para buscar.").size(13.0).color(MUTED));
+                    ui.label(RichText::new("Digite e tecle Enter para buscar.").size(13.0).color(c_muted()));
                 }
             }
             _ => {
-                ui.label(RichText::new("A imagem vai junto com a próxima mensagem. No Codex ela entra como imagem do pedido; nos outros CLIs, o caminho vai no pedido para o agente abrir.").size(12.5).color(MUTED));
+                ui.label(RichText::new("A imagem vai junto com a próxima mensagem. No Codex ela entra como imagem do pedido; nos outros CLIs, o caminho vai no pedido para o agente abrir.").size(12.5).color(c_muted()));
                 ui.add_space(4.0);
                 if mint_button(ui, Icon::Plus, "Escolher imagem").clicked() {
                     self.pick_in_background(&ctx, super::segundo_plano::Dialog::Image, |d, path| {
@@ -1170,11 +1173,51 @@ impl Desktop {
                         }
                     });
                 }
+                ui.add_space(6.0);
+                if mint_button(ui, Icon::Eye, "Capturar uma janela").clicked() && !self.ag.janela_ocupada {
+                    self.ag.janela_ocupada = true;
+                    self.background(&ctx, crate::t3::captura_janela::listar, |d, result| {
+                        d.ag.janela_ocupada = false;
+                        match result {
+                            Ok(lista) => d.ag.janelas = Some(lista),
+                            Err(erro) => d.notice(erro, true),
+                        }
+                    });
+                }
+                let mut escolhida = None;
+                if let Some(lista) = &self.ag.janelas {
+                    if lista.is_empty() {
+                        ui.label(RichText::new("Nenhuma janela com título aberta.").size(13.0).color(c_muted()));
+                    }
+                    for janela in lista.iter().take(12) {
+                        if result_row(ui, Icon::Eye, &janela.titulo, &janela.processo).clicked() {
+                            escolhida = Some(janela.clone());
+                        }
+                    }
+                }
+                if let Some(janela) = escolhida {
+                    self.ag.janela_ocupada = true;
+                    let pasta = std::env::temp_dir().join("rizoma-capturas");
+                    let carimbo = crate::local::now_stamp();
+                    self.background(&ctx, move || crate::t3::captura_janela::capturar(&janela, &pasta, &carimbo), |d, result| {
+                        d.ag.janela_ocupada = false;
+                        match result {
+                            Ok(path) => {
+                                d.ag.janelas = None;
+                                if !d.ag.images.contains(&path) {
+                                    d.ag.images.push(path);
+                                }
+                                d.notice("Janela capturada: vai com a próxima mensagem.", false);
+                            }
+                            Err(erro) => d.notice(erro, true),
+                        }
+                    });
+                }
             }
         }
         if !self.contexts.is_empty() || !self.ag.images.is_empty() {
             ui.add_space(6.0);
-            ui.label(bold("Vai com a próxima mensagem", 12.0, MUTED));
+            ui.label(bold("Vai com a próxima mensagem", 12.0, c_muted()));
             self.context_chips(ui);
         }
     }
@@ -1314,10 +1357,10 @@ impl Desktop {
         egui::Area::new(Id::new("t3-menu-compositor")).order(Order::Foreground).fixed_pos(pos).show(&ctx, |ui| {
             ui.multiply_opacity(t);
             Frame::new()
-                .fill(CARD)
-                .stroke(Stroke::new(1.0_f32, LINE))
+                .fill(c_card())
+                .stroke(Stroke::new(1.0_f32, c_line()))
                 .corner_radius(14)
-                .shadow(Shadow { offset: [0, 6], blur: 22, spread: 0, color: INK.gamma_multiply(0.14) })
+                .shadow(Shadow { offset: [0, 6], blur: 22, spread: 0, color: DEEP.gamma_multiply(0.14) })
                 .inner_margin(Margin::same(7))
                 .show(ui, |ui| {
                     ui.set_width(width - 14.0);
@@ -1328,15 +1371,15 @@ impl Desktop {
                             ui.painter().rect_filled(rect, 9, MINT_LIGHT.gamma_multiply(0.7));
                         }
                         let which = if item.insert.starts_with('/') { Icon::Bolt } else { Icon::File };
-                        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(14.0)), which, if on { INK } else { MUTED });
-                        let label = ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, &item.label, font(13.5, "dm-bold"), INK);
+                        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(14.0)), which, if on { c_ink() } else { c_muted() });
+                        let label = ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, &item.label, font(13.5, "dm-bold"), c_ink());
                         let room = rect.right() - label.right() - 20.0;
                         if room > 40.0 && !item.detail.is_empty() {
                             let mut detail = item.detail.clone();
-                            while detail.chars().count() > 6 && ui.painter().layout_no_wrap(detail.clone(), FontId::proportional(12.0), MUTED).size().x > room {
+                            while detail.chars().count() > 6 && ui.painter().layout_no_wrap(detail.clone(), FontId::proportional(12.0), c_muted()).size().x > room {
                                 detail = format!("…{}", detail.chars().skip(4).collect::<String>().trim_start_matches('…'));
                             }
-                            ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, detail, FontId::proportional(12.0), MUTED);
+                            ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, detail, FontId::proportional(12.0), c_muted());
                         }
                         if response.clicked() {
                             clicked = Some(item.clone());
@@ -1452,7 +1495,7 @@ impl Desktop {
         let mut action = None;
         for (i, queued) in thread.queue.iter().enumerate() {
             let edit = self.ag.queue_edits.get_mut(&id).filter(|(row, _)| *row == i);
-            Frame::new().fill(MINT_LIGHT.gamma_multiply(0.35)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+            Frame::new().fill(MINT_LIGHT.gamma_multiply(0.35)).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if let Some((_, draft)) = edit {
                     ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
@@ -1553,17 +1596,17 @@ impl Desktop {
         let head = if live && message.text.is_empty() { "Pensando" } else { "Pensou" };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
         let hover = motion::toggle(ui.ctx(), id.with("h"), response.hovered(), 0.12);
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(11.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, MUTED);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(11.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
         let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 2.6) as f32).sin().abs() } else { 1.0 };
-        let head_rect = ui.painter().text(pos2(rect.left() + 20.0, rect.center().y), Align2::LEFT_CENTER, head, font(13.0, "dm-bold"), mix(MUTED, INK, hover).gamma_multiply(shine));
+        let head_rect = ui.painter().text(pos2(rect.left() + 20.0, rect.center().y), Align2::LEFT_CENTER, head, font(13.0, "dm-bold"), mix(c_muted(), c_ink(), hover).gamma_multiply(shine));
         if !open {
             let room = rect.right() - head_rect.right() - 12.0;
             let mut preview = flat.clone();
-            while preview.chars().count() > 10 && ui.painter().layout_no_wrap(preview.clone(), FontId::proportional(13.0), MUTED).size().x > room {
+            while preview.chars().count() > 10 && ui.painter().layout_no_wrap(preview.clone(), FontId::proportional(13.0), c_muted()).size().x > room {
                 let keep = preview.chars().count() * 4 / 5;
                 preview = format!("{}…", preview.chars().take(keep).collect::<String>().trim_end_matches('…'));
             }
-            ui.painter().text(pos2(head_rect.right() + 8.0, rect.center().y), Align2::LEFT_CENTER, preview, FontId::proportional(13.0), MUTED);
+            ui.painter().text(pos2(head_rect.right() + 8.0, rect.center().y), Align2::LEFT_CENTER, preview, FontId::proportional(13.0), c_muted());
         }
         if response.clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(id, !open));
@@ -1572,7 +1615,7 @@ impl Desktop {
             let shown = ui.ctx().animate_bool_with_time(id.with("abre"), true, if motion::get(ui.ctx()).on { 0.18 } else { 0.0 });
             Frame::new().inner_margin(Margin { left: 20, right: 0, top: 0, bottom: 4 }).show(ui, |ui| {
                 ui.multiply_opacity(shown);
-                ui.add(egui::Label::new(RichText::new(message.thinking.trim()).size(13.0).color(MUTED).italics()).wrap().selectable(true));
+                ui.add(egui::Label::new(RichText::new(message.thinking.trim()).size(13.0).color(c_muted()).italics()).wrap().selectable(true));
             });
         }
         if live {
@@ -1586,13 +1629,13 @@ impl Desktop {
             return;
         }
         let done = message.todos.iter().filter(|t| t.status == "completed").count();
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(bold("Plano", 14.0, INK));
-                ui.label(RichText::new(format!("{done} de {}", message.todos.len())).size(12.5).color(MUTED));
+                ui.label(bold("Plano", 14.0, c_ink()));
+                ui.label(RichText::new(format!("{done} de {}", message.todos.len())).size(12.5).color(c_muted()));
                 let (bar, _) = ui.allocate_exact_size(vec2(90.0, 6.0), Sense::hover());
-                ui.painter().rect_filled(bar, 3, LINE.gamma_multiply(0.6));
+                ui.painter().rect_filled(bar, 3, c_line().gamma_multiply(0.6));
                 let f = ui.ctx().animate_value_with_time(ui.id().with(("plano", message.at.as_str())), done as f32 / message.todos.len().max(1) as f32, 0.3);
                 ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * f, bar.height())), 3, TEAL);
             });
@@ -1609,10 +1652,10 @@ impl Desktop {
                         ui.painter().rect_filled(mark.shrink(4.0), 2, TEAL);
                     }
                     _ => {
-                        ui.painter().rect_stroke(mark, 4, Stroke::new(1.2_f32, MUTED), StrokeKind::Inside);
+                        ui.painter().rect_stroke(mark, 4, Stroke::new(1.2_f32, c_muted()), StrokeKind::Inside);
                     }
                 }
-                let color = if todo.status == "completed" { MUTED } else { INK };
+                let color = if todo.status == "completed" { c_muted() } else { c_ink() };
                 ui.painter().text(pos2(rect.left() + 26.0, rect.center().y), Align2::LEFT_CENTER, &todo.text, FontId::proportional(13.5), color);
             }
         });
@@ -1681,7 +1724,7 @@ impl Desktop {
             _ => TEAL,
         };
         let c = rect.center();
-        ui.painter().circle_stroke(c, 10.0, Stroke::new(3.0_f32, LINE.gamma_multiply(0.7)));
+        ui.painter().circle_stroke(c, 10.0, Stroke::new(3.0_f32, c_line().gamma_multiply(0.7)));
         let steps = 40;
         let end = shown / 100.0 * std::f32::consts::TAU;
         let points: Vec<egui::Pos2> = (0..=steps).map(|k| {
@@ -1732,10 +1775,9 @@ impl Desktop {
 // Peças de desenho
 // ----------------------------------------------------------------------------------------------------------------
 
-const LINK: Color32 = Color32::from_rgb(30, 110, 130);
 
 pub(super) fn section_title(ui: &mut Ui, text: &str) {
-    ui.label(display(text, 18.0, INK));
+    ui.label(display(text, 18.0, c_ink()));
     ui.add_space(4.0);
 }
 
@@ -1762,7 +1804,7 @@ fn limit_line(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
 
 /// Cartão com uma linha por janela de limite.
 fn limits_card(ui: &mut Ui, windows: &[Window], now: i64, tone: Color32) {
-    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 6)).show(ui, |ui| {
+    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(Margin::symmetric(14, 6)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         for w in windows {
             limit_line(ui, w, now, tone);
@@ -1773,13 +1815,13 @@ fn limits_card(ui: &mut Ui, windows: &[Window], now: i64, tone: Color32) {
 /// Barra do contexto da thread, com o tom de aviso do t3code (80% e 90%).
 fn context_bar(ui: &mut Ui, used: u64, window: u64, model: &str) {
     let Some((pct, tone)) = limits::context_level(used, window) else {
-        ui.label(RichText::new(format!("{} tokens em uso", limits::tokens_short(used))).size(12.5).color(MUTED));
+        ui.label(RichText::new(format!("{} tokens em uso", limits::tokens_short(used))).size(12.5).color(c_muted()));
         return;
     };
     let width = ui.available_width();
     let (row, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
     let text = format!("{} de {} tokens", limits::tokens_short(used), limits::tokens_short(window));
-    let label = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(13.5), INK);
+    let label = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(13.5), c_ink());
     let bar = Rect::from_min_max(pos2(row.left(), row.center().y - 4.0), pos2(row.right() - label.size().x - 14.0, row.center().y + 4.0));
     let color = match tone {
         2 => CORAL,
@@ -1787,9 +1829,9 @@ fn context_bar(ui: &mut Ui, used: u64, window: u64, model: &str) {
         _ => TEAL,
     };
     let shown = ui.ctx().animate_value_with_time(ui.id().with("contexto"), pct as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
-    ui.painter().rect_filled(bar, 4, LINE.gamma_multiply(0.55));
+    ui.painter().rect_filled(bar, 4, c_line().gamma_multiply(0.55));
     ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, bar.height())), 4, color);
-    ui.painter().galley(pos2(row.right() - label.size().x, row.center().y - label.size().y / 2.0), label, INK);
+    ui.painter().galley(pos2(row.right() - label.size().x, row.center().y - label.size().y / 2.0), label, c_ink());
     response.on_hover_text(format!("{pct:.0}% da janela de contexto · {model}"));
 }
 
@@ -1798,20 +1840,20 @@ fn result_row(ui: &mut Ui, which: Icon, title: &str, place: &str) -> egui::Respo
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
     ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, MINT_LIGHT.gamma_multiply(0.45 * hover));
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), which, INK);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), which, c_ink());
     let room = rect.width() - 56.0;
     let title = fit_text(ui, title, font(14.5, "dm-bold"), room);
-    ui.painter().text(pos2(rect.left() + 44.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, font(14.5, "dm-bold"), INK);
+    ui.painter().text(pos2(rect.left() + 44.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, font(14.5, "dm-bold"), c_ink());
     let place = fit_text(ui, place, FontId::proportional(12.5), room);
-    ui.painter().text(pos2(rect.left() + 44.0, rect.center().y + 10.0), Align2::LEFT_CENTER, place, FontId::proportional(12.5), MUTED);
-    ui.painter().line_segment([pos2(rect.left() + 8.0, rect.bottom()), pos2(rect.right() - 8.0, rect.bottom())], Stroke::new(1.0_f32, LINE.gamma_multiply(0.6)));
+    ui.painter().text(pos2(rect.left() + 44.0, rect.center().y + 10.0), Align2::LEFT_CENTER, place, FontId::proportional(12.5), c_muted());
+    ui.painter().line_segment([pos2(rect.left() + 8.0, rect.bottom()), pos2(rect.right() - 8.0, rect.bottom())], Stroke::new(1.0_f32, c_line().gamma_multiply(0.6)));
     response
 }
 
 /// Corta o texto com reticências para caber em `max` pixels.
 fn fit_text(ui: &Ui, text: &str, font_id: FontId, max: f32) -> String {
     let mut out = text.to_owned();
-    while out.chars().count() > 4 && ui.painter().layout_no_wrap(out.clone(), font_id.clone(), INK).size().x > max {
+    while out.chars().count() > 4 && ui.painter().layout_no_wrap(out.clone(), font_id.clone(), c_ink()).size().x > max {
         let keep = out.chars().count().saturating_sub(3);
         out = format!("{}…", out.chars().take(keep).collect::<String>().trim_end_matches('…').trim_end());
     }
@@ -1834,30 +1876,30 @@ pub(super) fn routine_columns(width: f32, actions_w: f32) -> (f32, f32, f32, f32
 pub(super) fn divider(ui: &mut Ui) {
     ui.add_space(8.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, LINE));
+    ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, c_line()));
     ui.add_space(8.0);
 }
 
 /// Contorno de botão em pílula (desenho), com ícone e rótulo, ou só um ícone no centro.
 fn draw_outline(ui: &Ui, rect: Rect, hovered: bool, lead: Option<Icon>, label: &str, center: Option<Icon>) {
     let h = motion::toggle(ui.ctx(), ui.id().with(("contorno", rect.min.x as i32, rect.min.y as i32)), hovered, 0.12);
-    ui.painter().rect_filled(rect, rect.height() / 2.0, mix(Color32::WHITE, MINT_LIGHT, h * 0.5));
-    ui.painter().rect_stroke(rect, rect.height() / 2.0, Stroke::new(1.0_f32, mix(LINE, TEAL, h)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, rect.height() / 2.0, mix(c_bright(), MINT_LIGHT, h * 0.5));
+    ui.painter().rect_stroke(rect, rect.height() / 2.0, Stroke::new(1.0_f32, mix(c_line(), TEAL, h)), StrokeKind::Inside);
     if let Some(which) = center {
-        icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), which, INK);
+        icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), which, c_ink());
         return;
     }
     let mut x = rect.left() + 14.0;
     if let Some(which) = lead {
-        icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(13.0)), which, INK);
+        icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(13.0)), which, c_ink());
         x += 20.0;
     }
-    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), INK);
+    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), c_ink());
 }
 
 /// Botão em pílula branca com contorno (Atualizar agora, Adicionar conta, Abrir a aba inteira).
 pub(super) fn outline_button(ui: &mut Ui, lead: Option<Icon>, label: &str, active: bool) -> egui::Response {
-    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + if lead.is_some() { 48.0 } else { 28.0 };
+    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), c_ink()).size().x + if lead.is_some() { 48.0 } else { 28.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
     draw_outline(ui, rect, response.hovered() || active, lead, label, None);
     labeled(response, label)
@@ -1865,31 +1907,31 @@ pub(super) fn outline_button(ui: &mut Ui, lead: Option<Icon>, label: &str, activ
 
 /// Botão menta em pílula (Nova rotina, Escolher imagem).
 pub(super) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> egui::Response {
-    let w = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK).size().x + 50.0;
+    let w = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), c_ink()).size().x + 50.0;
     let (rect, response) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     let press = if response.is_pointer_button_down_on() { 0.97 } else { 1.0 };
     let r = Rect::from_center_size(rect.center(), rect.size() * press);
     ui.painter().rect_filled(r, 18, mix(MINT, MINT_LIGHT, h));
-    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, INK);
-    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(14.0, "dm-bold"), INK);
+    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, c_ink());
+    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(14.0, "dm-bold"), c_ink());
     labeled(response, label)
 }
 
 /// Caixa de seleção com logo, rótulo e seta (abre um menu).
 fn select_box(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, label: &str, min_width: f32) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.5, "dm-bold"), INK);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.5, "dm-bold"), c_ink());
     let lead = if logo.is_some() { 34.0 } else { 0.0 };
     let w = (galley.size().x + lead + 50.0).max(min_width);
     let (rect, response) = ui.allocate_exact_size(vec2(w, 40.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 12, Color32::WHITE);
-    ui.painter().rect_stroke(rect, 12, Stroke::new(1.0_f32 + 0.3 * h, mix(LINE, TEAL, h)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 12, c_bright());
+    ui.painter().rect_stroke(rect, 12, Stroke::new(1.0_f32 + 0.3 * h, mix(c_line(), TEAL, h)), StrokeKind::Inside);
     if let Some(logo) = logo {
         crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(24.0)), 1.0);
     }
-    ui.painter().galley(pos2(rect.left() + 14.0 + lead, rect.center().y - galley.size().y / 2.0), galley, INK);
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(13.0)), Icon::ChevronDown, INK);
+    ui.painter().galley(pos2(rect.left() + 14.0 + lead, rect.center().y - galley.size().y / 2.0), galley, c_ink());
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(13.0)), Icon::ChevronDown, c_ink());
     labeled(response, label)
 }
 
@@ -1904,9 +1946,9 @@ fn menu_row(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, la
         crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), 1.0);
         x += 26.0;
     }
-    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.0), INK);
+    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.0), c_ink());
     if selected {
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(13.0)), Icon::Check, INK);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(13.0)), Icon::Check, c_ink());
     }
     labeled(response, label)
 }
@@ -1920,7 +1962,7 @@ fn effort_bars(ui: &mut Ui, levels: &[String], current: Option<&str>) {
     for (i, h) in heights.iter().enumerate() {
         let x = rect.left() + 2.0 + i as f32 * (bw + 2.0);
         let r = Rect::from_min_max(pos2(x, rect.bottom() - *h as f32 - 2.0), pos2(x + bw, rect.bottom() - 2.0));
-        ui.painter().rect_filled(r, 1, if i < glyph.filled { TEAL } else { LINE });
+        ui.painter().rect_filled(r, 1, if i < glyph.filled { TEAL } else { c_line() });
     }
 }
 
@@ -1948,14 +1990,14 @@ fn friendly_next(next_run: &str, now_stamp: &str) -> String {
 /// Ficha com ícone, nome e um x. Devolve verdadeiro quando o x é clicado.
 fn removable_chip(ui: &mut Ui, which: Icon, label: &str, hover: &str) -> bool {
     let text = if label.chars().count() > 28 { format!("{}…", label.chars().take(27).collect::<String>()) } else { label.to_owned() };
-    let galley = ui.painter().layout_no_wrap(text, font(12.5, "dm-bold"), INK);
+    let galley = ui.painter().layout_no_wrap(text, font(12.5, "dm-bold"), c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 52.0, 28.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     ui.painter().rect_filled(rect, 14, mix(PALE.gamma_multiply(0.75), MINT_LIGHT, h));
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(12.0)), which, INK);
-    ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(12.0)), which, c_ink());
+    ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     let x = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0));
-    icon(ui.painter(), x, Icon::Close, mix(MUTED, CORAL, h));
+    icon(ui.painter(), x, Icon::Close, mix(c_muted(), CORAL, h));
     let clicked_x = response.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 24.0);
     response.on_hover_text(hover);
     clicked_x
@@ -1964,8 +2006,8 @@ fn removable_chip(ui: &mut Ui, which: Icon, label: &str, hover: &str) -> bool {
 pub(super) fn close_button(ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().circle_filled(rect.center(), 15.0, INK.gamma_multiply(0.06 + 0.06 * h));
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), Icon::Close, INK);
+    ui.painter().circle_filled(rect.center(), 15.0, c_ink().gamma_multiply(0.06 + 0.06 * h));
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), Icon::Close, c_ink());
     response
 }
 

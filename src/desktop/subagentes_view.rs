@@ -17,41 +17,41 @@ impl Desktop {
         let now_ms = crate::threads::now_ms();
         let running = subagentes::running(&message.subagents);
         if live && running > 0 {
-            ui.label(RichText::new(subagentes::waiting_label(running)).size(13.5).color(MUTED));
+            ui.label(RichText::new(subagentes::waiting_label(running)).size(13.5).color(c_muted()));
         }
         for sub in &message.subagents {
             let card = format!("{key}#sub#{}", sub.id);
             let open = self.t3.open_groups.contains(&card);
             let frame = Frame::new()
-                .fill(CARD)
-                .stroke(Stroke::new(1.0_f32, if sub.status.live() { TEAL.gamma_multiply(0.6) } else { LINE }))
+                .fill(c_card())
+                .stroke(Stroke::new(1.0_f32, if sub.status.live() { TEAL.gamma_multiply(0.6) } else { c_line() }))
                 .corner_radius(16)
                 .inner_margin(Margin::symmetric(14, 8))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     let head = ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        icon(ui.painter(), Rect::from_center_size(ui.cursor().min + vec2(7.0, 10.0), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, INK);
+                        icon(ui.painter(), Rect::from_center_size(ui.cursor().min + vec2(7.0, 10.0), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, c_ink());
                         ui.add_space(16.0);
-                        ui.add(egui::Label::new(bold(&sub.name, 14.0, INK)).truncate());
+                        ui.add(egui::Label::new(bold(&sub.name, 14.0, c_ink())).truncate());
                         if !sub.model.is_empty() {
-                            tag(ui, &crate::t3::models::versioned_label(&sub.model, &sub.model), PALE.gamma_multiply(0.6), INK);
+                            tag(ui, &crate::t3::models::versioned_label(&sub.model, &sub.model), PALE.gamma_multiply(0.6), c_ink());
                         }
                         let (color, text) = match sub.status {
                             Status::Running => (TEAL, subagentes::status_label(sub, now_ms)),
                             Status::Failed | Status::Stopped => (CORAL, subagentes::status_label(sub, now_ms)),
-                            Status::Done => (MUTED, subagentes::status_label(sub, now_ms)),
+                            Status::Done => (c_muted(), subagentes::status_label(sub, now_ms)),
                         };
                         ui.label(RichText::new(text).size(12.5).color(color));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(RichText::new("Roda sozinho").size(12.0).color(MUTED));
+                            ui.label(RichText::new("Roda sozinho").size(12.0).color(c_muted()));
                             if !sub.steps.is_empty() {
-                                ui.label(RichText::new(subagentes::steps_label(sub.steps.len())).size(12.0).color(MUTED));
+                                ui.label(RichText::new(subagentes::steps_label(sub.steps.len())).size(12.0).color(c_muted()));
                             }
                         });
                     });
                     if !sub.task.is_empty() {
-                        ui.add(egui::Label::new(RichText::new(&sub.task).size(13.0).color(MUTED)).wrap());
+                        ui.add(egui::Label::new(RichText::new(&sub.task).size(13.0).color(c_muted())).wrap());
                     }
                     if open {
                         let skip = sub.steps.len().saturating_sub(40);
@@ -60,15 +60,15 @@ impl Desktop {
                             let active = sub.status.live() && i + 1 == sub.steps.len();
                             let (kind, title) = step_title(name, detail, active);
                             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::hover());
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(13.0)), step_icon(kind), MUTED);
-                            ui.painter().with_clip_rect(rect).text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(13.0), if active { INK } else { MUTED });
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(13.0)), step_icon(kind), c_muted());
+                            ui.painter().with_clip_rect(rect).text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(13.0), if active { c_ink() } else { c_muted() });
                             if !detail.is_empty() {
                                 response.on_hover_text(detail);
                             }
                         }
                         if !sub.summary.is_empty() {
                             ui.add_space(4.0);
-                            ui.add(egui::Label::new(RichText::new(&sub.summary).size(13.0).color(INK)).wrap().selectable(true));
+                            ui.add(egui::Label::new(RichText::new(&sub.summary).size(13.0).color(c_ink())).wrap().selectable(true));
                         }
                     }
                     head.response

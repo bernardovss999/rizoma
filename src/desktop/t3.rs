@@ -22,14 +22,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
-const BUBBLE: Color32 = Color32::from_rgb(200, 244, 233);
-const ADD_FG: Color32 = Color32::from_rgb(4, 120, 87);
-const DEL_FG: Color32 = Color32::from_rgb(185, 50, 36);
-const ADD_BG: Color32 = Color32::from_rgb(214, 245, 229);
-const DEL_BG: Color32 = Color32::from_rgb(252, 225, 219);
 const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
 const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
-const LINK: Color32 = Color32::from_rgb(30, 110, 130);
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px).
 const LANE: f32 = 780.0;
 /// Largura do cabeçalho da conversa a partir da qual os botões ficam ao lado do título.
@@ -130,16 +124,16 @@ pub(super) fn header_fit(room: f32, widths: &[f32]) -> usize {
 
 /// Largura de uma pílula do cabeçalho com este rótulo (a mesma conta de `pill_button`).
 fn pill_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK).size().x + 46.0
+    ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), c_ink()).size().x + 46.0
 }
 
 /// O botão "…" do cabeçalho (mais ações).
 fn more_button(ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(HEADER_MORE, 34.0), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 11, mix(CARD, Color32::WHITE, hover));
-    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), Icon::More, INK);
+    ui.painter().rect_filled(rect, 11, mix(c_card(), c_bright(), hover));
+    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(c_line(), TEAL, hover)), StrokeKind::Inside);
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), Icon::More, c_ink());
     labeled(response, "Mais ações").on_hover_text("Mais ações")
 }
 
@@ -149,17 +143,36 @@ pub(super) struct Palette {
     focus: bool,
 }
 
+impl T3State {
+    /// O total do painel de diff (testes).
+    #[cfg(test)]
+    pub(super) fn diff_total(&self) -> diff::Stat {
+        self.diff.total
+    }
+}
+
+impl DiffView {
+    fn set(&mut self, parsed: diff::Parsed) {
+        self.files = parsed.files;
+        self.total = parsed.total;
+        self.rows = parsed.rows;
+    }
+}
+
 #[derive(Default)]
 pub(super) struct DiffView {
     key: String,
     files: Arc<Vec<FileDiff>>,
+    /// Total e árvore calculados junto com `files` (nunca por quadro).
+    total: diff::Stat,
+    rows: Arc<Vec<diff::TreeRow>>,
     picked: Option<String>,
     collapsed: HashSet<String>,
     /// `true`: a pasta como está agora (git); `false`: o diff guardado na última resposta.
     live: bool,
     loading: bool,
     note: String,
-    rx: Option<mpsc::Receiver<Option<String>>>,
+    rx: Option<mpsc::Receiver<Option<diff::Parsed>>>,
 }
 
 #[derive(Default)]
@@ -186,7 +199,7 @@ pub(super) struct Rename {
 }
 
 impl Rename {
-    fn start(target: RenameTarget, title: &str) -> Self {
+    pub(super) fn start(target: RenameTarget, title: &str) -> Self {
         Self { target, draft: title.to_owned(), focus: true }
     }
 }
@@ -273,6 +286,10 @@ pub(super) struct T3State {
     pub(super) varias: Vec<String>,
     /// "Editar daqui": (conversa, mensagem) em edição no compositor.
     pub(super) editing: Option<(String, usize)>,
+    /// Altura medida de cada mensagem (`thread#n` → assinatura, altura), para não desenhar o que está fora da tela.
+    pub(super) heights: HashMap<String, (u64, f32)>,
+    /// Quantas mensagens a timeline desenhou no último quadro (testes de desempenho).
+    pub(super) drawn: usize,
     /// Modelos e esforços de cada CLI, lidos em segundo plano das fontes locais.
     catalogs: HashMap<String, crate::t3::models::Catalog>,
     catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
@@ -287,7 +304,7 @@ pub(super) struct T3State {
     git: HashMap<String, Option<diff::GitInfo>>,
     git_rx: Option<mpsc::Receiver<(String, Option<diff::GitInfo>)>>,
     git_at: f64,
-    parsed: HashMap<String, (usize, Arc<Vec<FileDiff>>)>,
+    parsed: HashMap<String, (usize, Arc<Vec<FileDiff>>, diff::Stat)>,
     pub focus_composer: bool,
     pub new_worktree: bool,
     pub new_verify_command: Vec<String>,
@@ -342,6 +359,8 @@ impl Default for T3State {
             padroes: None,
             varias: Vec::new(),
             editing: None,
+            heights: HashMap::new(),
+            drawn: 0,
             catalogs: HashMap::new(),
             catalog_rx: None,
             diff: DiffView::default(),
@@ -411,6 +430,16 @@ pub(super) fn palette_score(query: &str, candidate: &str) -> Option<u32> {
     crate::t3::keys::score(query, candidate).map(|(score, _)| score)
 }
 
+/// Muda quando a altura de uma mensagem pode mudar: texto, passos, subagentes, plano, estado, arquivos e largura.
+fn timeline_sig(message: &crate::threads::Message, lane: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (message.text.len(), message.thinking.len(), message.tools.len(), message.files.len(), message.todos.len()).hash(&mut h);
+    (message.subagents.len(), message.subagents.iter().map(|s| s.steps.len()).sum::<usize>(), message.ok, message.diff.len(), message.reverted).hash(&mut h);
+    (lane as u32, message.usage.len(), message.verification.is_some()).hash(&mut h);
+    h.finish()
+}
+
 pub(super) fn step_icon(kind: StepKind) -> Icon {
     match kind {
         StepKind::Command => Icon::Terminal,
@@ -427,14 +456,14 @@ pub(super) fn step_icon(kind: StepKind) -> Icon {
 
 /// Botão em pílula com ícone e rótulo (cabeçalho da conversa).
 fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 46.0, 34.0), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    let fill = if active { mix(CARD, MINT, 0.55) } else { mix(CARD, Color32::WHITE, hover) };
+    let fill = if active { mix(c_card(), MINT, 0.55) } else { mix(c_card(), c_bright(), hover) };
     ui.painter().rect_filled(rect, 11, fill);
-    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0)), which, INK);
-    ui.painter().galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(c_line(), TEAL, hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0)), which, c_ink());
+    ui.painter().galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     labeled(response, label)
 }
 
@@ -442,24 +471,24 @@ fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Res
 fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, which: Option<Icon>, label: &str, enabled: bool) -> egui::Response {
     // Com pouco espaço (painel de diff aberto), a pílula mostra só o ícone e o rótulo vai para a dica.
     let compact = ui.data(|d| d.get_temp::<bool>(Id::new("t3-compacto"))).unwrap_or(false) && (logo.is_some() || which.is_some());
-    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, font(13.5, "dm-bold"), INK);
+    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, font(13.5, "dm-bold"), c_ink());
     let lead = if logo.is_some() || which.is_some() { 24.0 } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + lead + 40.0, 34.0), if enabled { Sense::click() } else { Sense::hover() });
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
-    ui.painter().rect_filled(rect, 17, mix(Color32::WHITE, MINT_LIGHT, hover * 0.5));
-    ui.painter().rect_stroke(rect, 17, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, 17, mix(c_bright(), MINT_LIGHT, hover * 0.5));
+    ui.painter().rect_stroke(rect, 17, Stroke::new(1.0_f32, mix(c_line(), TEAL, hover)), StrokeKind::Inside);
     let mut x = rect.left() + 12.0;
     if let Some(logo) = logo {
         crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(20.0)), 1.0);
         x += lead;
     } else if let Some(which) = which {
-        icon(ui.painter(), Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(14.0)), which, INK);
+        icon(ui.painter(), Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(14.0)), which, c_ink());
         x += lead;
     }
-    let text = if enabled { INK } else { MUTED };
+    let text = if enabled { c_ink() } else { c_muted() };
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
     if enabled {
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), Vec2::splat(12.0)), Icon::ChevronDown, MUTED);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), Vec2::splat(12.0)), Icon::ChevronDown, c_muted());
     }
     let response = labeled(response, label);
     if compact { response.on_hover_text(label) } else { response }
@@ -470,18 +499,18 @@ fn round_button(ui: &mut Ui, which: Icon, size: f32, fill: Color32, color: Color
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
     let press = if response.is_pointer_button_down_on() { 0.94 } else { 1.0 + 0.05 * hover };
-    ui.painter().circle_filled(rect.center(), size / 2.0 * press, if enabled { mix(fill, Color32::WHITE, hover * 0.18) } else { LINE.gamma_multiply(0.7) });
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.44)), which, if enabled { color } else { MUTED });
+    ui.painter().circle_filled(rect.center(), size / 2.0 * press, if enabled { mix(fill, Color32::WHITE, hover * 0.18) } else { c_line().gamma_multiply(0.7) });
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.44)), which, if enabled { color } else { c_muted() });
     labeled(response, which.name())
 }
 
 /// Botão pequeno sem moldura, com ícone e texto (ações de uma mensagem).
 pub(super) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(12.5), MUTED);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(12.5), c_muted());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, 24.0), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 7, INK.gamma_multiply(0.07 * hover));
-    let color = mix(MUTED, INK, hover);
+    ui.painter().rect_filled(rect, 7, c_ink().gamma_multiply(0.07 * hover));
+    let color = mix(c_muted(), c_ink(), hover);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), which, color);
     ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
     labeled(response, label)
@@ -490,8 +519,8 @@ pub(super) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Respo
 /// `+N −N` em verde e vermelho.
 fn stat_text(ui: &mut Ui, adds: u32, dels: u32, size: f32) {
     ui.spacing_mut().item_spacing.x = 6.0;
-    ui.label(RichText::new(format!("+{adds}")).monospace().size(size).color(ADD_FG));
-    ui.label(RichText::new(format!("−{dels}")).monospace().size(size).color(DEL_FG));
+    ui.label(RichText::new(format!("+{adds}")).monospace().size(size).color(crate::tema::c_add_fg()));
+    ui.label(RichText::new(format!("−{dels}")).monospace().size(size).color(crate::tema::c_del_fg()));
 }
 
 impl Desktop {
@@ -570,6 +599,7 @@ impl Desktop {
         let mut action = None;
         let mut palette = false;
         let mut thread_step: Option<bool> = None;
+        let mut thread_key: Option<&str> = None;
         let keys = self.t3.keys.clone();
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::COMMAND, Key::U) {
@@ -589,11 +619,15 @@ impl Desktop {
                     "sidebar.toggle" => action = Some(Action::ToggleSidebar),
                     "thread.previous" => thread_step = Some(false),
                     "thread.next" => thread_step = Some(true),
+                    "thread.rename" | "thread.menu" => thread_key = Some(*command),
                     _ => {}
                 }
                 break;
             }
         });
+        if let Some(command) = thread_key {
+            self.thread_key_command(ctx, command);
+        }
         if let Some(next) = thread_step {
             let order: Vec<String> = crate::threads::by_project(&self.threads)
                 .into_iter()
@@ -695,13 +729,13 @@ impl Desktop {
             .resizable(true)
             .default_width(470.0f32.clamp(diff_min, diff_max))
             .width_range(diff_min..=diff_max)
-            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }))
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }))
             .show_animated_inside(ui, self.t3.diff_open && current.is_some(), |ui| {
                 if let Some(index) = current {
                     self.t3_diff(ui, index);
                 }
             });
-        egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show_inside(ui, |ui| match current {
+        egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| match current {
             Some(index) => self.t3_chat(ui, index),
             None => self.t3_draft(ui),
         });
@@ -802,8 +836,8 @@ impl Desktop {
         let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
         ui.painter().rect_filled(rect, 12, mix(MINT, MINT_LIGHT, hover));
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, INK);
-        ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), INK);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, c_ink());
+        ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), c_ink());
         if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
             self.new_thread();
         }
@@ -934,6 +968,7 @@ impl Desktop {
                         }
                         let id = thread.id.clone();
                         let (pinned, busy) = (thread.pinned, running);
+                        super::atalhos::abrir_menu_pedido(ui.ctx(), &response, &id);
                         response.context_menu(|ui| {
                             if ui.button("Renomear").clicked() {
                                 self.t3.rename = Some(Rename::start(target, &thread.title));
@@ -1065,7 +1100,7 @@ impl Desktop {
     fn sidebar_toggle(&mut self, ui: &mut Ui) {
         if !self.t3.side_open {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-            icon(ui.painter(), rect.shrink(6.0), Icon::Sidebar, if response.hovered() { INK } else { MUTED });
+            icon(ui.painter(), rect.shrink(6.0), Icon::Sidebar, if response.hovered() { c_ink() } else { c_muted() });
             if response.on_hover_text("Mostrar a barra lateral (Ctrl+B)").clicked() {
                 self.t3.side_open = true;
             }
@@ -1196,7 +1231,7 @@ impl Desktop {
         let git = self.t3.git.get(&thread.cwd).cloned().flatten();
         egui::TopBottomPanel::top("t3-cabecalho")
             .show_separator_line(false)
-            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 26, right: 20, top: 14, bottom: 8 }))
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 26, right: 20, top: 14, bottom: 8 }))
             .show_inside(ui, |ui| {
                 // Uma linha só, como no T3: o título fica com pelo menos `HEADER_TITLE_MIN` e os botões que não cabem
                 // vão para o menu "…".
@@ -1215,7 +1250,7 @@ impl Desktop {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let title_room = (buttons.left() - ui.cursor().min.x - 16.0).max(80.0);
                         ui.set_max_width(title_room);
-                        ui.add(egui::Label::new(display(&thread.title, 25.0, INK)).truncate());
+                        ui.add(egui::Label::new(display(&thread.title, 25.0, c_ink())).truncate());
                         let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
                         let mut parts = vec![project];
                         match &thread.target {
@@ -1231,13 +1266,13 @@ impl Desktop {
                             }
                             Target::Bot { .. } => parts.push("bot do OpenBot".into()),
                         }
-                        ui.add(egui::Label::new(RichText::new(parts.join("  •  ")).size(14.0).color(LINK)).truncate());
+                        ui.add(egui::Label::new(RichText::new(parts.join("  •  ")).size(14.0).color(crate::tema::c_link())).truncate());
                     });
                 });
             });
         egui::TopBottomPanel::bottom("t3-compositor")
             .show_separator_line(false)
-            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 0, right: 0, top: 4, bottom: 14 }))
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 0, right: 0, top: 4, bottom: 14 }))
             .show_inside(ui, |ui| {
                 let full = ui.available_width();
                 let lane = (full - 40.0).min(LANE);
@@ -1252,31 +1287,49 @@ impl Desktop {
                     });
                 });
             });
-        egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show_inside(ui, |ui| self.t3_timeline(ui, index));
+        egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| self.t3_timeline(ui, index));
     }
 
     fn parsed_diff(&mut self, key: &str, text: &str) -> Arc<Vec<FileDiff>> {
-        if let Some((len, files)) = self.t3.parsed.get(key)
-            && *len == text.len()
-        {
-            return files.clone();
-        }
-        let files = Arc::new(diff::parse_unified(text));
-        self.t3.parsed.insert(key.to_owned(), (text.len(), files.clone()));
-        files
+        self.parsed_diff_total(key, text).0
     }
 
+    /// O diff de uma resposta e o total dele, lidos uma vez por versão do texto (não a cada quadro).
+    fn parsed_diff_total(&mut self, key: &str, text: &str) -> (Arc<Vec<FileDiff>>, diff::Stat) {
+        if let Some((len, files, total)) = self.t3.parsed.get(key)
+            && *len == text.len()
+        {
+            return (files.clone(), *total);
+        }
+        let parsed = diff::parse_all(text);
+        self.t3.parsed.insert(key.to_owned(), (text.len(), parsed.files.clone(), parsed.total));
+        (parsed.files, parsed.total)
+    }
+
+    /// A conversa, como a timeline do t3code (`MessagesTimeline`): só as mensagens perto da área visível são
+    /// desenhadas; as outras ocupam a altura medida da última vez. A thread não é mais copiada inteira a cada quadro:
+    /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
-        let thread = self.threads[index].clone();
+        let messages = std::mem::take(&mut self.threads[index].messages);
+        let mut thread = self.threads[index].clone();
+        self.threads[index].messages = messages;
+        let count = self.threads[index].messages.len();
+        // `mark_seen` só olha o id e quantas mensagens há: uma sonda sem conteúdo basta.
+        thread.messages = vec![crate::threads::Message::default(); count];
         self.mark_seen(&thread);
+        thread.messages.clear();
         let run_started = self.runs.get(&thread.id).map(|r| r.started);
         let now = motion::get(ui.ctx()).now;
+        let mut drawn = 0;
         egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
                 self.note_glide(ui);
+                let top = ui.max_rect().top();
+                // Uma margem acima e abaixo da área visível: a rolagem não mostra buraco antes do quadro seguinte.
+                let wanted = viewport.expand2(vec2(0.0, 600.0));
                 let full = ui.available_width();
                 let lane = (full - 40.0).min(LANE);
                 ui.horizontal_top(|ui| {
@@ -1285,49 +1338,68 @@ impl Desktop {
                         ui.set_width(lane);
                         ui.add_space(10.0);
                         self.group_tabs(ui, index);
-                        if thread.messages.is_empty() {
-                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(MUTED));
+                        if count == 0 {
+                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));
                         }
-                        for (at, message) in thread.messages.iter().enumerate() {
-                            let last = at + 1 == thread.messages.len();
+                        for at in 0..count {
+                            let key = format!("{}#{at}", thread.id);
+                            let last = at + 1 == count;
+                            let sig = timeline_sig(&self.threads[index].messages[at], lane);
+                            let y = ui.cursor().top() - top;
+                            let cached = self.t3.heights.get(&key).filter(|(s, _)| *s == sig).map(|(_, h)| *h);
+                            if let Some(height) = cached
+                                && at + 2 < count
+                                && (y + height < wanted.top() || y > wanted.bottom())
+                            {
+                                ui.allocate_space(vec2(lane, height));
+                                ui.add_space(14.0);
+                                continue;
+                            }
+                            drawn += 1;
+                            let message = self.threads[index].messages[at].clone();
+                            let before = ui.cursor().top();
                             // Cada mensagem nova sobe e aparece (as que já estavam na tela não animam).
-                            let t = self.appear(ui, &thread.id, &format!("{}#{at}", thread.id));
+                            let t = self.appear(ui, &thread.id, &key);
                             ui.scope(|ui| {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
-                                    Role::User => self.user_bubble(ui, message, lane, if run_started.is_none() { Some(at) } else { None }),
+                                    Role::User => self.user_bubble(ui, &message, lane, if run_started.is_none() { Some(at) } else { None }),
                                     Role::Note => {
                                         // Aviso do sistema (ex.: "Conversa passada de X para Y"): quebra a linha dentro da coluna.
                                         ui.horizontal_top(|ui| {
                                             let (r, _) = ui.allocate_exact_size(vec2((lane * 0.12).min(56.0), 18.0), Sense::hover());
-                                            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, LINE));
-                                            ui.add(egui::Label::new(RichText::new(&message.text).italics().size(13.0).color(MUTED)).wrap());
+                                            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, c_line()));
+                                            ui.add(egui::Label::new(RichText::new(&message.text).italics().size(13.0).color(c_muted())).wrap());
                                         });
                                     }
-                                    Role::Agent => self.agent_message(ui, &thread, at, message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
+                                    Role::Agent => self.agent_message(ui, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
                                 }
                             });
+                            if t >= 1.0 {
+                                self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
+                            }
                             ui.add_space(14.0);
                         }
                         ui.add_space(6.0);
                     });
                 });
             });
+        self.t3.drawn = drawn;
     }
 
     /// A mensagem de quem pede: bolha à direita, com no máximo 80% da coluna.
     /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
     fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, editable: Option<usize>) {
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            Frame::new().fill(BUBBLE).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_max_width(lane * 0.8 - 28.0);
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(INK)).wrap().selectable(true));
+                    ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(c_ink())).wrap().selectable(true));
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        ui.label(RichText::new(clock(&message.at)).size(11.5).color(LINK));
+                        ui.label(RichText::new(clock(&message.at)).size(11.5).color(crate::tema::c_link()));
                         if let Some(at) = editable
-                            && labeled(ui.add(egui::Button::new(RichText::new("Editar").size(11.5).color(LINK)).frame(false)), "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
+                            && labeled(ui.add(egui::Button::new(RichText::new("Editar").size(11.5).color(crate::tema::c_link())).frame(false)), "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
                         {
                             self.start_edit(at);
                         }
@@ -1349,23 +1421,23 @@ impl Desktop {
             ui.vertical(|ui| {
                 ui.set_width(lane - 48.0);
                 ui.horizontal(|ui| {
-                    ui.label(bold(thread.target.label(), 15.5, INK));
-                    ui.label(RichText::new(clock(&message.at)).size(12.5).color(MUTED));
+                    ui.label(bold(thread.target.label(), 15.5, c_ink()));
+                    ui.label(RichText::new(clock(&message.at)).size(12.5).color(c_muted()));
                     if message.ok == Some(false) {
-                        tag(ui, "com erro", CORAL.gamma_multiply(0.22), INK);
+                        tag(ui, "com erro", CORAL.gamma_multiply(0.22), DEEP);
                     }
                     if !message.model.is_empty() {
-                        tag(ui, &crate::t3::models::versioned_label(&message.model, ""), PALE.gamma_multiply(0.6), INK);
+                        tag(ui, &crate::t3::models::versioned_label(&message.model, ""), PALE.gamma_multiply(0.6), DEEP);
                     }
                     if message.reverted {
-                        tag(ui, "desfeito", AMBER.gamma_multiply(0.25), INK);
+                        tag(ui, "desfeito", AMBER.gamma_multiply(0.25), DEEP);
                     }
                 });
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
                 if self.t3.rec.tools.shows_thinking_label(live) {
-                    ui.label(RichText::new("Pensando…").size(13.5).color(MUTED));
+                    ui.label(RichText::new("Pensando…").size(13.5).color(c_muted()));
                 }
                 if self.t3.rec.tools.shows_group(steps, live, message.ok) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
@@ -1381,14 +1453,14 @@ impl Desktop {
                     } else {
                         format!("Trabalhou · {}", passos(steps))
                     };
-                    let galley = ui.painter().layout_no_wrap(label, FontId::proportional(13.5), INK);
+                    let galley = ui.painter().layout_no_wrap(label, FontId::proportional(13.5), c_ink());
                     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 48.0, 32.0), Sense::click());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                    ui.painter().rect_filled(rect, 16, mix(CARD, Color32::WHITE, hover));
-                    ui.painter().rect_stroke(rect, 16, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
-                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, INK);
+                    ui.painter().rect_filled(rect, 16, mix(c_card(), c_bright(), hover));
+                    ui.painter().rect_stroke(rect, 16, Stroke::new(1.0_f32, mix(c_line(), TEAL, hover)), StrokeKind::Inside);
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, c_ink());
                     let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 3.0) as f32).sin().abs() } else { 1.0 };
-                    ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, INK.gamma_multiply(shine));
+                    ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, c_ink().gamma_multiply(shine));
                     if response.clicked() {
                         let (set, other) = if live { (&mut self.t3.closed_groups, open) } else { (&mut self.t3.open_groups, !open) };
                         if other {
@@ -1404,13 +1476,13 @@ impl Desktop {
                             let active = live && i + 1 == steps;
                             let (kind, title) = step_title(name, detail, active);
                             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 25.0), Sense::hover());
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)), step_icon(kind), MUTED);
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)), step_icon(kind), c_muted());
                             let mut title = title;
                             let max = rect.width() - 44.0;
-                            while title.chars().count() > 8 && ui.painter().layout_no_wrap(title.clone(), FontId::proportional(13.5), MUTED).size().x > max {
+                            while title.chars().count() > 8 && ui.painter().layout_no_wrap(title.clone(), FontId::proportional(13.5), c_muted()).size().x > max {
                                 title = format!("{}…", title.chars().take(title.chars().count().saturating_sub(4)).collect::<String>().trim_end());
                             }
-                            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(13.5), if active { INK } else { MUTED });
+                            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(13.5), if active { c_ink() } else { c_muted() });
                             if !detail.is_empty() {
                                 response.on_hover_text(detail);
                             }
@@ -1422,13 +1494,13 @@ impl Desktop {
                 self.todos_ui(ui, message);
                 if message.text.is_empty() && live {
                     if steps == 0 && message.thinking.is_empty() {
-                        ui.label(RichText::new("Esperando a primeira resposta…").size(14.0).color(MUTED));
+                        ui.label(RichText::new("Esperando a primeira resposta…").size(14.0).color(c_muted()));
                     }
                 } else {
                     markdown(ui, &message.text);
                 }
                 // Arquivos alterados, com +/− quando há diff.
-                let files = self.parsed_diff(&key, &message.diff);
+                let (files, diff_total) = self.parsed_diff_total(&key, &message.diff);
                 let mut paths: Vec<String> = files.iter().map(|f| f.path().to_owned()).collect();
                 for file in &message.files {
                     let short = file.replace('\\', "/");
@@ -1438,13 +1510,13 @@ impl Desktop {
                 }
                 if !paths.is_empty() {
                     ui.add_space(6.0);
-                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                            icon(ui.painter(), r, Icon::File, INK);
-                            ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, 15.0, INK));
-                            let total = diff::total(&files);
+                            icon(ui.painter(), r, Icon::File, c_ink());
+                            ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, 15.0, c_ink()));
+                            let total = diff_total;
                             if !total.is_zero() {
                                 stat_text(ui, total.additions, total.deletions, 12.5);
                             }
@@ -1459,12 +1531,12 @@ impl Desktop {
                             let stat = files.iter().find(|f| f.path() == path).map(|f| (f.additions, f.deletions));
                             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 27.0), Sense::click());
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
-                            ui.painter().rect_filled(rect, 7, INK.gamma_multiply(0.05 * hover));
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(14.0)), Icon::File, MUTED);
-                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(13.0), INK);
+                            ui.painter().rect_filled(rect, 7, c_ink().gamma_multiply(0.05 * hover));
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(14.0)), Icon::File, c_muted());
+                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(13.0), c_ink());
                             if let Some((adds, dels)) = stat {
-                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(12.5), DEL_FG);
-                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(12.5), ADD_FG);
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(12.5), crate::tema::c_del_fg());
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(12.5), crate::tema::c_add_fg());
                             }
                             if response.clicked() && stat.is_some() {
                                 self.t3.diff_open = true;
@@ -1473,7 +1545,7 @@ impl Desktop {
                             }
                         }
                         if paths.len() > 14 {
-                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(12.5).color(MUTED));
+                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(12.5).color(c_muted()));
                         }
                     });
                 }
@@ -1508,7 +1580,7 @@ impl Desktop {
                         }
                         if !message.usage.is_empty() {
                             ui.add_space(8.0);
-                            ui.label(RichText::new(&message.usage).size(12.0).color(MUTED));
+                            ui.label(RichText::new(&message.usage).size(12.0).color(c_muted()));
                         }
                     });
                 }
@@ -1549,9 +1621,9 @@ impl Desktop {
             return;
         };
         let mut decision = None;
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(12).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(bold(format!("Autorizar {}?", approval.tool), 14.0, INK));
+            ui.label(bold(format!("Autorizar {}?", approval.tool), 14.0, c_ink()));
             egui::ScrollArea::vertical().id_salt((&id, &approval.id)).max_height(140.0).show(ui, |ui| {
                 ui.label(RichText::new(&approval.detail).monospace().size(12.0));
             });
@@ -1613,10 +1685,10 @@ impl Desktop {
         let can_steer = current.and_then(|index| self.runs.get(&self.threads[index].id))
             .and_then(|run| run.session.as_ref()).is_some_and(|s| s.can_steer());
         let composer_rect = Frame::new()
-            .fill(CARD)
-            .stroke(Stroke::new(1.0_f32, LINE))
+            .fill(c_card())
+            .stroke(Stroke::new(1.0_f32, c_line()))
             .corner_radius(18)
-            .shadow(Shadow { offset: [0, 5], blur: 22, spread: 0, color: INK.gamma_multiply(0.10) })
+            .shadow(Shadow { offset: [0, 5], blur: 22, spread: 0, color: DEEP.gamma_multiply(0.10) })
             .inner_margin(Margin { left: 16, right: 12, top: 12, bottom: 10 })
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
@@ -1636,7 +1708,7 @@ impl Desktop {
                     egui::TextEdit::multiline(&mut self.composer)
                         .id(Id::new(super::agentico::COMPOSER_ID))
                         .frame(false)
-                        .hint_text(RichText::new(hint).color(MUTED))
+                        .hint_text(RichText::new(hint).color(c_muted()))
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .font(FontId::proportional(15.5))
@@ -1667,7 +1739,7 @@ impl Desktop {
                     if fixed.is_none() {
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(270.0);
-                            ui.label(bold("Agentes de código", 12.0, MUTED));
+                            ui.label(bold("Agentes de código", 12.0, c_muted()));
                             for destino in destinos_do_seletor(&self.harnesses) {
                                 let on = matches!(&self.target, Some(Target::Cli { label }) if *label == destino.texto);
                                 if ui.add_enabled(destino.enabled, egui::Button::selectable(on, &destino.texto)).clicked() {
@@ -1678,7 +1750,7 @@ impl Desktop {
                                 }
                             }
                             ui.separator();
-                            ui.label(bold("Agentes do Rizoma", 12.0, MUTED));
+                            ui.label(bold("Agentes do Rizoma", 12.0, c_muted()));
                             for agent in self.agents.clone() {
                                 let on = matches!(&self.target, Some(Target::Agent { id, .. }) if *id == agent.id);
                                 if ui.selectable_label(on, format!("{} · {}", agent.name, agent.cli)).clicked() {
@@ -1696,7 +1768,7 @@ impl Desktop {
                                 ui.close();
                             }
                             ui.separator();
-                            ui.label(bold("Bots do OpenBot", 12.0, MUTED));
+                            ui.label(bold("Bots do OpenBot", 12.0, c_muted()));
                             let bots = self.fontes.as_ref().map(|f| f.bots.clone()).unwrap_or_default();
                             egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                                 for bot in bots {
@@ -1712,8 +1784,8 @@ impl Desktop {
                         // Trocar de provedor no meio da conversa, levando o histórico (o handoff do t3code).
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(300.0);
-                            ui.label(bold("Passar a conversa para…", 12.0, MUTED));
-                            ui.label(RichText::new("A próxima mensagem leva o pedido original e as mensagens recentes (até 16 mil bytes).").size(11.5).color(MUTED));
+                            ui.label(bold("Passar a conversa para…", 12.0, c_muted()));
+                            ui.label(RichText::new("A próxima mensagem leva o pedido original e as mensagens recentes (até 16 mil bytes).").size(11.5).color(c_muted()));
                             let mut pick = None;
                             for destino in destinos_do_seletor(&self.harnesses) {
                                 let on = matches!(&self.threads[index].target, Target::Cli { label } if *label == destino.texto);
@@ -1776,7 +1848,7 @@ impl Desktop {
                                 ui.set_min_width(320.0);
                                 ui.set_max_width(380.0);
                                 if cli == "Claude Code" {
-                                    ui.label(bold("Conta do Claude", 12.0, MUTED));
+                                    ui.label(bold("Conta do Claude", 12.0, c_muted()));
                                     for acc in self.ag.accounts.clone() {
                                         let label = self.ag_title(&acc);
                                         if ui.selectable_label(acc.id == account.id, label).clicked() {
@@ -1789,17 +1861,19 @@ impl Desktop {
                                     }
                                     ui.separator();
                                 }
-                                ui.label(bold("Modelo", 12.0, MUTED));
+                                ui.label(bold("Modelo", 12.0, c_muted()));
                                 let Some(catalog) = &catalog else {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
-                                        ui.label(RichText::new("Lendo os modelos deste CLI…").size(13.0).color(MUTED));
+                                        ui.label(RichText::new("Lendo os modelos deste CLI…").size(13.0).color(c_muted()));
                                     });
                                     return;
                                 };
                                 // Sempre um modelo de verdade (pedido do Bernardo): sem a opção "Padrão do CLI".
+                                let hidden = self.padroes().hidden_models;
+                                let selected = self.t3.model.clone();
                                 egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
-                                    for model in &catalog.models {
+                                    for model in catalog.models.iter().filter(|m| !crate::padroes::is_hidden(&hidden, &m.id, &selected)) {
                                         if ui.selectable_label(self.t3.model == model.id, &model.label).on_hover_text(&model.id).clicked() {
                                             self.t3.model = model.id.clone();
                                             self.remember_padroes();
@@ -1807,20 +1881,20 @@ impl Desktop {
                                     }
                                 });
                                 ui.separator();
-                                ui.label(bold("Esforço", 12.0, MUTED));
+                                ui.label(bold("Esforço", 12.0, c_muted()));
                                 let model = (!self.t3.model.is_empty()).then(|| self.t3.model.clone());
                                 let efforts = catalog.efforts_for(model.as_deref()).to_vec();
                                 if efforts.is_empty() {
-                                    ui.label(RichText::new("Este CLI não tem ajuste de esforço.").size(12.5).color(MUTED));
+                                    ui.label(RichText::new("Este CLI não tem ajuste de esforço.").size(12.5).color(c_muted()));
                                     self.t3.effort.clear();
                                 } else {
                                     if let Some(picked) = effort_track(ui, &self.t3.effort, &efforts) {
                                         self.t3.effort = picked;
                                         self.remember_padroes();
                                     }
-                                    ui.label(RichText::new(effort_hint(&self.t3.effort)).size(12.0).color(MUTED));
+                                    ui.label(RichText::new(effort_hint(&self.t3.effort)).size(12.0).color(c_muted()));
                                 }
-                                ui.label(RichText::new(format!("Fonte: {}", catalog.source)).size(11.5).color(MUTED));
+                                ui.label(RichText::new(format!("Fonte: {}", catalog.source)).size(11.5).color(c_muted()));
                             });
                         let mode_label = match self.t3.mode.as_str() {
                             "plan" => "Planejar",
@@ -1835,7 +1909,7 @@ impl Desktop {
                         let pill = dropdown_pill(ui, &self.logos, None, Some(mode_icon), mode_label, true);
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(280.0);
-                            ui.label(bold("Modo", 12.0, MUTED));
+                            ui.label(bold("Modo", 12.0, c_muted()));
                             if ui.selectable_label(self.t3.mode == "talk", "Conversar").on_hover_text("O agente responde e trabalha direto.").clicked() {
                                 self.set_mode("talk");
                                 ui.close();
@@ -1862,9 +1936,9 @@ impl Desktop {
                         let pill = dropdown_pill(ui, &self.logos, None, Some(perm_icon), perm_label, true);
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(320.0);
-                            ui.label(bold("Permissões", 12.0, MUTED));
+                            ui.label(bold("Permissões", 12.0, c_muted()));
                             if self.t3.mode == "plan" {
-                                ui.label(RichText::new("No modo Planejar o acesso fica em só leitura.").size(12.0).color(MUTED));
+                                ui.label(RichText::new("No modo Planejar o acesso fica em só leitura.").size(12.0).color(c_muted()));
                             }
                             if ui.selectable_label(self.access == "read", "Só leitura").on_hover_text("O agente lê a pasta e não altera nada.").clicked() {
                                 self.set_access("read");
@@ -1917,7 +1991,7 @@ impl Desktop {
                         } else {
                             let ready = has_text && target.is_some();
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
-                            let clicked = round_button(ui, Icon::Send, 40.0, MINT, INK, ready).on_hover_text(tip).clicked();
+                            let clicked = round_button(ui, Icon::Send, 40.0, MINT, DEEP, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
                                 self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {
@@ -1937,7 +2011,7 @@ impl Desktop {
                             self.many_button(ui);
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
-                        let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { Color32::WHITE }, INK, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
+                        let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { c_bright() }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
                         self.ag.clip_rect = Some(clip.rect);
                         if clip.clicked() {
                             self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);
@@ -2007,8 +2081,8 @@ impl Desktop {
 
     pub(super) fn agent_card(&mut self, ui: &mut Ui) {
         card(ui, |ui| {
-            ui.label(bold("Agente do Rizoma", 15.0, INK));
-            ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido. O bot do OpenBot continua no OpenBot.").size(12.5).color(MUTED));
+            ui.label(bold("Agente do Rizoma", 15.0, c_ink()));
+            ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido. O bot do OpenBot continua no OpenBot.").size(12.5).color(c_muted()));
             ui.horizontal(|ui| {
                 ui.label("Nome");
                 ui.add(egui::TextEdit::singleline(&mut self.t3.agent_name).margin(Margin::symmetric(10, 7)).desired_width(220.0).hint_text("Revisor"));
@@ -2077,12 +2151,12 @@ impl Desktop {
                     let m = motion::get(ui.ctx());
                     let shown = |delay: f64| if m.on { ease_out_cubic(progress(m.now, self.page_at + delay, 0.55)) } else { 1.0 };
                     let (rect, _) = ui.allocate_exact_size(vec2(lane, 118.0), Sense::hover());
-                    for (text, y, color, t) in [("O que vamos", 30.0, INK, shown(0.0)), ("construir hoje?", 86.0, TEAL, shown(0.1))] {
+                    for (text, y, color, t) in [("O que vamos", 30.0, c_ink(), shown(0.0)), ("construir hoje?", 86.0, TEAL, shown(0.1))] {
                         ui.painter().text(pos2(rect.center().x, rect.top() + y + 18.0 * (1.0 - t)), Align2::CENTER_CENTER, text, font(52.0, "space"), color.gamma_multiply(t));
                     }
                     let project = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_else(|| self.project.clone());
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(format!("Thread nova no projeto {project}")).size(15.0).color(MUTED));
+                        ui.label(RichText::new(format!("Thread nova no projeto {project}")).size(15.0).color(c_muted()));
                     });
                     ui.add_space(16.0);
                     self.t3_composer(ui, None);
@@ -2094,8 +2168,8 @@ impl Desktop {
                         let pill = dropdown_pill(ui, &self.logos, None, Some(Icon::Memory), &project, true);
                         Popup::menu(&pill).align(RectAlign::BOTTOM_START).gap(6.0).show(|ui| {
                             ui.set_min_width(260.0);
-                            ui.label(bold("Projeto do AI Memory", 12.0, MUTED));
-                            ui.label(RichText::new("Uma pasta do computador muda o lugar de trabalho. O projeto do AI Memory continua o selecionado.").size(12.0).color(MUTED));
+                            ui.label(bold("Projeto do AI Memory", 12.0, c_muted()));
+                            ui.label(RichText::new("Uma pasta do computador muda o lugar de trabalho. O projeto do AI Memory continua o selecionado.").size(12.0).color(c_muted()));
                             egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                                 for entry in self.projects.clone() {
                                     if ui.selectable_label(self.project == entry.id, &entry.title).clicked() {
@@ -2133,7 +2207,7 @@ impl Desktop {
                             let pill = dropdown_pill(ui, &self.logos, None, Some(Icon::Folder), &name, true);
                             Popup::menu(&pill).align(RectAlign::BOTTOM_START).gap(6.0).show(|ui| {
                                 ui.set_min_width(420.0);
-                                ui.label(bold("Pasta onde o agente trabalha", 12.0, MUTED));
+                                ui.label(bold("Pasta onde o agente trabalha", 12.0, c_muted()));
                                 let mut options: Vec<String> = Vec::new();
                                 if let Some(local) = &self.local {
                                     options.push(local.vault().display().to_string());
@@ -2155,8 +2229,8 @@ impl Desktop {
                             });
                             if let Some(branch) = self.t3.git.get(&self.cwd).cloned().flatten().and_then(|g| g.branch) {
                                 let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                                icon(ui.painter(), r, Icon::Branch, MUTED);
-                                ui.label(RichText::new(branch).size(13.0).color(MUTED));
+                                icon(ui.painter(), r, Icon::Branch, c_muted());
+                                ui.label(RichText::new(branch).size(13.0).color(c_muted()));
                             }
                         }
                     });
@@ -2175,25 +2249,25 @@ impl Desktop {
         };
         ui.columns(3, |columns| {
             card_equal(&mut columns[0], "pulso-inicio", |ui| {
-                ui.label(bold("Assinaturas", 15.0, INK));
+                ui.label(bold("Assinaturas", 15.0, c_ink()));
                 if let Some(claude) = &fontes.subs.claude {
                     ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(13.0));
                     if let Some(week) = &claude.week {
                         usage_bar(ui, week.pct, ui.available_width());
-                        ui.label(RichText::new(crate::t3::limits::used_in(week.pct, "semana")).size(11.5).color(MUTED));
+                        ui.label(RichText::new(crate::t3::limits::used_in(week.pct, "semana")).size(11.5).color(c_muted()));
                     }
                 }
                 if let Some(desktop) = &fontes.subs.desktop {
                     ui.label(RichText::new("Claude Desktop").size(13.0));
                     if let Some(five) = &desktop.five {
-                        ui.label(RichText::new(format!("{} · {}", crate::t3::limits::used_in(five.pct, "5 h"), crate::t3::limits::used_in(desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0), "semana"))).size(11.5).color(MUTED));
+                        ui.label(RichText::new(format!("{} · {}", crate::t3::limits::used_in(five.pct, "5 h"), crate::t3::limits::used_in(desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0), "semana"))).size(11.5).color(c_muted()));
                     }
                 }
                 if let Some(codex) = &fontes.subs.codex {
                     ui.label(RichText::new(format!("ChatGPT · {}", plan_name(&codex.plan))).size(13.0));
                     if let Some(window) = &codex.primary {
                         usage_bar(ui, window.pct, ui.available_width());
-                        ui.label(RichText::new(crate::t3::limits::used_in(window.pct, &fontes::window_name(window, "uso"))).size(11.5).color(MUTED));
+                        ui.label(RichText::new(crate::t3::limits::used_in(window.pct, &fontes::window_name(window, "uso"))).size(11.5).color(c_muted()));
                     }
                 }
                 if small_btn(ui, "Abrir Uso").clicked() {
@@ -2201,28 +2275,28 @@ impl Desktop {
                 }
             });
             card_equal(&mut columns[1], "pulso-inicio", |ui| {
-                ui.label(bold("Próximas rotinas", 15.0, INK));
+                ui.label(bold("Próximas rotinas", 15.0, c_ink()));
                 let mut next: Vec<_> = fontes.routines.iter().filter(|r| r.active && !r.next_run.is_empty()).collect();
                 next.sort_by_key(|r| fontes::stamp_key(&r.next_run));
                 if next.is_empty() {
-                    ui.label(RichText::new("Nenhuma rotina ativa com horário.").size(13.0).color(MUTED));
+                    ui.label(RichText::new("Nenhuma rotina ativa com horário.").size(13.0).color(c_muted()));
                 }
                 for routine in next.into_iter().take(3) {
                     ui.add(egui::Label::new(RichText::new(&routine.name).size(13.0)).truncate());
-                    ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(11.5).color(MUTED));
+                    ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(11.5).color(c_muted()));
                 }
                 if small_btn(ui, "Abrir Automações").clicked() {
                     self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
                 }
             });
             card_equal(&mut columns[2], "pulso-inicio", |ui| {
-                ui.label(bold("Esteiras · 30 dias", 15.0, INK));
+                ui.label(bold("Esteiras · 30 dias", 15.0, c_ink()));
                 if fontes.chains.is_empty() {
-                    ui.label(RichText::new("Nenhuma mensagem entre bots.").size(13.0).color(MUTED));
+                    ui.label(RichText::new("Nenhuma mensagem entre bots.").size(13.0).color(c_muted()));
                 }
                 for chain in fontes.chains.iter().take(4) {
                     ui.label(RichText::new(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to))).size(13.0));
-                    ui.label(RichText::new(format!("{} mensagens", chain.count)).size(11.5).color(MUTED));
+                    ui.label(RichText::new(format!("{} mensagens", chain.count)).size(11.5).color(c_muted()));
                 }
             });
         });
@@ -2242,12 +2316,19 @@ impl Desktop {
             self.t3.diff.key = key;
             self.t3.diff.note.clear();
             self.t3.diff.rx = None;
+            self.t3.diff.set(diff::Parsed::default());
             if self.t3.diff.live {
-                self.t3.diff.files = Arc::new(Vec::new());
                 self.refresh_live_diff(ui.ctx(), &cwd);
             } else {
-                self.t3.diff.files = Arc::new(diff::parse_unified(saved));
-                self.t3.diff.loading = false;
+                // O diff guardado pode ser grande: é lido fora da thread da janela.
+                let (sender, receiver) = mpsc::channel();
+                let (text, wake) = (saved.to_owned(), ui.ctx().clone());
+                thread::spawn(move || {
+                    let _ = sender.send(Some(diff::parse_all(&text)));
+                    wake.request_repaint();
+                });
+                self.t3.diff.rx = Some(receiver);
+                self.t3.diff.loading = true;
             }
         }
         if let Some(rx) = &self.t3.diff.rx
@@ -2256,30 +2337,30 @@ impl Desktop {
             self.t3.diff.rx = None;
             self.t3.diff.loading = false;
             match answer {
-                Some(text) => self.t3.diff.files = Arc::new(diff::parse_unified(&text)),
+                Some(parsed) => self.t3.diff.set(parsed),
                 None => self.t3.diff.note = "Esta pasta não é um repositório git.".into(),
             }
         }
         let files = self.t3.diff.files.clone();
-        let total = diff::total(&files);
+        let total = self.t3.diff.total;
         ui.horizontal(|ui| {
-            ui.label(display("Alterações", 23.0, INK));
+            ui.label(display("Alterações", 23.0, c_ink()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                icon(ui.painter(), rect.shrink(7.0), Icon::Close, if response.hovered() { INK } else { MUTED });
+                icon(ui.painter(), rect.shrink(7.0), Icon::Close, if response.hovered() { c_ink() } else { c_muted() });
                 if response.on_hover_text("Fechar (Ctrl+D)").clicked() {
                     self.t3.diff_open = false;
                 }
                 if self.t3.diff.live {
                     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                    icon(ui.painter(), rect.shrink(6.0), Icon::Refresh, if response.hovered() { INK } else { MUTED });
+                    icon(ui.painter(), rect.shrink(6.0), Icon::Refresh, if response.hovered() { c_ink() } else { c_muted() });
                     if response.on_hover_text("Atualizar o diff").clicked() {
                         self.refresh_live_diff(ui.ctx(), &cwd);
                     }
                 }
                 if !total.is_zero() {
-                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
+                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| stat_text(ui, total.additions, total.deletions, 14.0));
                     });
                 }
@@ -2316,12 +2397,12 @@ impl Desktop {
             } else {
                 "Esta thread ainda não tem diff. Ele aparece quando o agente edita arquivos numa pasta com git."
             };
-            ui.add(egui::Label::new(RichText::new(text).size(13.5).color(MUTED)).wrap());
+            ui.add(egui::Label::new(RichText::new(text).size(13.5).color(c_muted())).wrap());
             return;
         }
         let picked = self.t3.diff.picked.clone().filter(|p| files.iter().any(|f| f.path() == p)).unwrap_or_else(|| files[0].path().to_owned());
         // Árvore de arquivos.
-        let rows = diff::tree(&files);
+        let rows = self.t3.diff.rows.clone();
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
         egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).show(ui, |ui| {
             for row in &visible {
@@ -2331,14 +2412,14 @@ impl Desktop {
                 if selected {
                     ui.painter().rect_filled(rect, 8, MINT.gamma_multiply(0.45));
                 } else if hover > 0.0 {
-                    ui.painter().rect_filled(rect, 8, INK.gamma_multiply(0.05 * hover));
+                    ui.painter().rect_filled(rect, 8, c_ink().gamma_multiply(0.05 * hover));
                 }
                 let mut x = rect.left() + 8.0 + row.depth as f32 * 14.0;
                 if row.is_dir {
                     let closed = self.t3.diff.collapsed.contains(&row.path);
-                    icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(11.0)), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, MUTED);
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(11.0)), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, c_muted());
                     x += 16.0;
-                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::Folder, MUTED);
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::Folder, c_muted());
                     if response.clicked() {
                         if closed {
                             self.t3.diff.collapsed.remove(&row.path);
@@ -2348,15 +2429,15 @@ impl Desktop {
                     }
                 } else {
                     x += 16.0;
-                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::File, INK);
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::File, c_ink());
                     if response.clicked() {
                         self.t3.diff.picked = Some(row.path.clone());
                     }
                 }
-                ui.painter().text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &row.name, if row.is_dir { FontId::monospace(12.0) } else { FontId::monospace(13.0) }, INK);
+                ui.painter().text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &row.name, if row.is_dir { FontId::monospace(12.0) } else { FontId::monospace(13.0) }, c_ink());
                 if let Some(stat) = &row.stat {
-                    let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", stat.deletions), FontId::monospace(11.5), DEL_FG);
-                    ui.painter().text(pos2(del.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", stat.additions), FontId::monospace(11.5), ADD_FG);
+                    let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", stat.deletions), FontId::monospace(11.5), crate::tema::c_del_fg());
+                    ui.painter().text(pos2(del.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", stat.additions), FontId::monospace(11.5), crate::tema::c_add_fg());
                 }
             }
         });
@@ -2365,17 +2446,17 @@ impl Desktop {
         let Some(file) = files.iter().find(|f| f.path() == picked) else {
             return;
         };
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).show(ui, |ui| {
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             Frame::new().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    icon(ui.painter(), r, Icon::File, INK);
-                    ui.add(egui::Label::new(bold(file.path(), 14.0, INK)).truncate());
+                    icon(ui.painter(), r, Icon::File, c_ink());
+                    ui.add(egui::Label::new(bold(file.path(), 14.0, c_ink())).truncate());
                 });
             });
             if file.binary {
-                ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(MUTED));
+                ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(c_muted()));
             }
             egui::ScrollArea::both().id_salt(("t3-diff-linhas", &picked)).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -2383,31 +2464,31 @@ impl Desktop {
                 let mut shown = 0;
                 for hunk in &file.hunks {
                     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(600.0), 22.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 0, INK.gamma_multiply(0.04));
-                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &hunk.header, FontId::monospace(11.5), MUTED);
+                    ui.painter().rect_filled(rect, 0, c_ink().gamma_multiply(0.04));
+                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &hunk.header, FontId::monospace(11.5), c_muted());
                     for line in &hunk.lines {
                         shown += 1;
                         if shown > 3000 {
                             break;
                         }
-                        let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), INK);
+                        let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
                         let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::hover());
                         let (bg, sign, color) = match line.kind {
-                            LineKind::Add => (ADD_BG, "+", ADD_FG),
-                            LineKind::Del => (DEL_BG, "−", DEL_FG),
-                            LineKind::Context => (Color32::TRANSPARENT, "", MUTED),
+                            LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
+                            LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
+                            LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                         };
                         if bg != Color32::TRANSPARENT {
                             ui.painter().rect_filled(rect, 0, bg);
                         }
                         let number = line.new_no.or(line.old_no).map(|n| n.to_string()).unwrap_or_default();
-                        ui.painter().text(pos2(rect.left() + 46.0, rect.center().y), Align2::RIGHT_CENTER, number, FontId::monospace(11.5), MUTED);
+                        ui.painter().text(pos2(rect.left() + 46.0, rect.center().y), Align2::RIGHT_CENTER, number, FontId::monospace(11.5), c_muted());
                         ui.painter().text(pos2(rect.left() + 60.0, rect.center().y), Align2::CENTER_CENTER, sign, mono.clone(), color);
-                        ui.painter().galley(pos2(rect.left() + 76.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+                        ui.painter().galley(pos2(rect.left() + 76.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
                     }
                 }
                 if shown > 3000 {
-                    ui.label(RichText::new("   Diff longo: mostrando as primeiras 3.000 linhas.").size(12.5).color(MUTED));
+                    ui.label(RichText::new("   Diff longo: mostrando as primeiras 3.000 linhas.").size(12.5).color(c_muted()));
                 }
             });
         });
@@ -2417,7 +2498,7 @@ impl Desktop {
         let (sender, receiver) = mpsc::channel();
         let (path, wake) = (PathBuf::from(cwd), ctx.clone());
         thread::spawn(move || {
-            let _ = sender.send(crate::sessions::git_diff(&path));
+            let _ = sender.send(crate::sessions::git_diff(&path).map(|text| diff::parse_all(&text)));
             wake.request_repaint();
         });
         self.t3.diff.rx = Some(receiver);
@@ -2641,7 +2722,7 @@ impl Desktop {
         let screen = ctx.screen_rect();
         let backdrop = egui::Area::new(Id::new("t3-paleta-fundo")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, 0, INK.gamma_multiply(0.35));
+            ui.painter().rect_filled(rect, 0, DEEP.gamma_multiply(0.35));
             response.clicked()
         });
         let width = 580.0_f32.min(screen.width() - 40.0);
@@ -2650,16 +2731,16 @@ impl Desktop {
             .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + (screen.height() * 0.12).max(70.0)))
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .fill(c_card())
+                    .stroke(Stroke::new(1.0_f32, c_line()))
                     .corner_radius(16)
-                    .shadow(Shadow { offset: [0, 18], blur: 48, spread: 0, color: INK.gamma_multiply(0.35) })
+                    .shadow(Shadow { offset: [0, 18], blur: 48, spread: 0, color: DEEP.gamma_multiply(0.35) })
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(width - 20.0);
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                            icon(ui.painter(), r.shrink(2.0), Icon::Search, MUTED);
+                            icon(ui.painter(), r.shrink(2.0), Icon::Search, c_muted());
                             let edit = ui.add(
                                 egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(10, 7))
                                     .frame(false)
@@ -2678,7 +2759,7 @@ impl Desktop {
                         ui.separator();
                         egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                             if matches.is_empty() {
-                                ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(MUTED));
+                                ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(c_muted()));
                             }
                             let mut group = "";
                             for (position, (_, index)) in matches.iter().enumerate() {
@@ -2686,25 +2767,25 @@ impl Desktop {
                                 if *item_group != group && palette.query.trim().is_empty() {
                                     group = item_group;
                                     ui.add_space(4.0);
-                                    ui.label(bold(group, 12.0, MUTED));
+                                    ui.label(bold(group, 12.0, c_muted()));
                                 }
                                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
                                 let active = position == palette.index;
                                 if active || response.hovered() {
-                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(0.45) } else { INK.gamma_multiply(0.05) });
+                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(0.45) } else { c_ink().gamma_multiply(0.05) });
                                 }
                                 if active && (up || down) {
                                     ui.scroll_to_rect(rect, None);
                                 }
-                                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), INK);
-                                ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.0), MUTED);
+                                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), c_ink());
+                                ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.0), c_muted());
                                 if response.clicked() {
                                     chosen = Some(*index);
                                 }
                             }
                         });
                         ui.separator();
-                        ui.label(RichText::new("↑ ↓ navegar  ·  Enter escolher  ·  Esc fechar").size(12.0).color(MUTED));
+                        ui.label(RichText::new("↑ ↓ navegar  ·  Enter escolher  ·  Esc fechar").size(12.0).color(c_muted()));
                     });
             });
         if backdrop.inner {

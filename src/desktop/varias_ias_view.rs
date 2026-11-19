@@ -19,18 +19,18 @@ impl Desktop {
         }
         let chosen = varias_ias::targets(&self.t3.varias, &labels).len();
         let text = varias_ias::button_label(chosen);
-        let pill = ui.add(egui::Button::new(bold(&text, 12.5, INK)).fill(if chosen >= 2 { MINT } else { Color32::WHITE }).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(18))
+        let pill = ui.add(egui::Button::new(bold(&text, 12.5, c_ink())).fill(if chosen >= 2 { MINT } else { Color32::WHITE }).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(18))
             .on_hover_text("Perguntar a várias IAs: o mesmo pedido vai em paralelo para 2 ou 3 agentes, cada um na sua conversa.");
         Popup::menu(&pill).align(RectAlign::TOP_END).gap(6.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_min_width(240.0);
-            ui.label(bold("Perguntar a várias IAs", 12.5, MUTED));
+            ui.label(bold("Perguntar a várias IAs", 12.5, c_muted()));
             for label in &labels {
                 let on = self.t3.varias.contains(label);
                 if ui.selectable_label(on, label.as_str()).clicked() && !varias_ias::toggle(&mut self.t3.varias, label) {
                     self.notice(format!("No máximo {} agentes por pedido.", varias_ias::MAX), true);
                 }
             }
-            ui.label(RichText::new("Escolha de 2 a 3. Cada um responde na sua conversa; as abas mostram as respostas lado a lado.").size(12.0).color(MUTED));
+            ui.label(RichText::new("Escolha de 2 a 3. Cada um responde na sua conversa; as abas mostram as respostas lado a lado.").size(12.0).color(c_muted()));
             if !self.t3.varias.is_empty() && small_btn(ui, "Só um agente").clicked() {
                 self.t3.varias.clear();
                 ui.close();
@@ -90,7 +90,7 @@ impl Desktop {
         let mut keep = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            ui.label(RichText::new("Mesmo pedido em").size(12.5).color(MUTED));
+            ui.label(RichText::new("Mesmo pedido em").size(12.5).color(c_muted()));
             for &i in &members {
                 let thread = &self.threads[i];
                 let state = if self.runs.contains_key(&thread.id) || thread.running() {

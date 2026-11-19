@@ -117,7 +117,6 @@ fn ficha() -> Hit {
 /// Quantas notas de cada fonte a lista mostra no máximo.
 const PER_SOURCE: usize = 15;
 
-const OBSIDIAN_BG: Color32 = Color32::from_rgb(226, 214, 245);
 
 /// Com largura de sobra a nota lida fica ao lado da lista; na janela estreita ocupa o lugar dela (com "Voltar").
 pub(super) fn preview_beside(content_width: f32) -> bool {
@@ -198,7 +197,7 @@ impl Desktop {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Procurar em").size(13.0).color(MUTED));
+            ui.label(RichText::new("Procurar em").size(13.0).color(c_muted()));
             for (scope, label) in [(0, "Obsidian e AI Memory"), (1, "Só Obsidian"), (2, "Só AI Memory")] {
                 if chip(ui, label, self.mem_scope == scope).clicked() {
                     self.mem_scope = scope;
@@ -206,7 +205,7 @@ impl Desktop {
             }
         });
         let how = self.semantic_line();
-        ui.label(RichText::new(format!("{how} Enter busca também dentro do texto completo.")).size(12.5).color(MUTED));
+        ui.label(RichText::new(format!("{how} Enter busca também dentro do texto completo.")).size(12.5).color(c_muted()));
     }
 
     /// O que é cada fonte e em que estado está, em uma linha. Com busca ou nota aberta, vira uma faixa compacta.
@@ -226,10 +225,10 @@ impl Desktop {
         if !full {
             ui.horizontal_wrapped(|ui| {
                 origin_tag(ui, &Source::Vault);
-                ui.label(RichText::new(&obsidian_state).size(12.5).color(if obsidian_ok { MUTED } else { CORAL }));
+                ui.label(RichText::new(&obsidian_state).size(12.5).color(if obsidian_ok { c_muted() } else { CORAL }));
                 ui.add_space(8.0);
                 origin_tag(ui, &Source::Memory(String::new()));
-                ui.label(RichText::new(&memory_state).size(12.5).color(MUTED));
+                ui.label(RichText::new(&memory_state).size(12.5).color(c_muted()));
             });
             return;
         }
@@ -244,9 +243,9 @@ impl Desktop {
             card_equal(ui, "mem-fonte", |ui| {
                 ui.horizontal(|ui| {
                     origin_tag(ui, &Source::Vault);
-                    ui.label(bold("Seu caderno de notas", 15.0, INK));
+                    ui.label(bold("Seu caderno de notas", 15.0, c_ink()));
                 });
-                ui.label(RichText::new("As notas que você escreve no Obsidian: ideias, clientes, estudos, registros.").size(13.0).color(MUTED));
+                ui.label(RichText::new("As notas que você escreve no Obsidian: ideias, clientes, estudos, registros.").size(13.0).color(c_muted()));
                 ui.label(RichText::new(&obsidian_state).size(13.0).color(if obsidian_ok { TEAL } else { CORAL }));
                 if small_btn(ui, "+ Nota nova").on_hover_text("Cria uma nota na entrada do vault.").clicked() {
                     *new_note = true;
@@ -257,12 +256,12 @@ impl Desktop {
             card_equal(ui, "mem-fonte", |ui| {
                 ui.horizontal(|ui| {
                     origin_tag(ui, &Source::Memory(String::new()));
-                    ui.label(bold("O que as IAs guardam", 15.0, INK));
+                    ui.label(bold("O que as IAs guardam", 15.0, c_ink()));
                 });
-                ui.label(RichText::new("Decisões, regras e fatos de cada projeto, que o Claude e o Codex lembram nas próximas conversas.").size(13.0).color(MUTED));
+                ui.label(RichText::new("Decisões, regras e fatos de cada projeto, que o Claude e o Codex lembram nas próximas conversas.").size(13.0).color(c_muted()));
                 ui.label(RichText::new(&memory_state).size(13.0).color(TEAL));
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Projeto").size(13.0).color(MUTED));
+                    ui.label(RichText::new("Projeto").size(13.0).color(c_muted()));
                     let label = projects.iter().find(|p| p.id == *chosen).map(|p| p.title.clone()).unwrap_or_else(|| chosen.clone());
                     egui::ComboBox::from_id_salt("mem-projeto").selected_text(label).width(190.0).show_ui(ui, |ui| {
                         for p in &projects {
@@ -326,10 +325,10 @@ impl Desktop {
         let loading = self.pending.is_some();
         ui.horizontal_wrapped(|ui| {
             if rows.is_empty() {
-                ui.label(bold("Nenhum resultado", 16.0, INK));
+                ui.label(bold("Nenhum resultado", 16.0, c_ink()));
             } else {
                 let vault = rows.iter().filter(|r| r.origin == Origin::Obsidian).count();
-                ui.label(bold(format!("{} resultados · {vault} no Obsidian · {} no AI Memory", rows.len(), rows.len() - vault), 15.0, INK));
+                ui.label(bold(format!("{} resultados · {vault} no Obsidian · {} no AI Memory", rows.len(), rows.len() - vault), 15.0, c_ink()));
             }
             if loading {
                 ui.spinner();
@@ -344,7 +343,7 @@ impl Desktop {
         if found.is_none() && rows.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Montando o índice das notas. Os resultados aparecem em instantes; Enter busca já.").color(MUTED));
+                ui.label(RichText::new("Montando o índice das notas. Os resultados aparecem em instantes; Enter busca já.").color(c_muted()));
             });
             return;
         }
@@ -353,7 +352,7 @@ impl Desktop {
                 1 | 2 => "Nada nessa fonte. Tente “Obsidian e AI Memory”, menos palavras ou outra grafia.",
                 _ => "Nenhuma nota tem essas palavras. Tente menos palavras ou um sinônimo. Acentos e plural não importam.",
             };
-            ui.label(RichText::new(hint).color(MUTED));
+            ui.label(RichText::new(hint).color(c_muted()));
             return;
         }
         let since = self.hits_at;
@@ -375,8 +374,8 @@ impl Desktop {
     /// Uma linha de resultado. Devolve se foi clicada.
     fn memoria_row(&self, ui: &mut Ui, index: usize, row: &Row, selected: bool) -> bool {
         let frame = Frame::new()
-            .fill(if selected { MINT.gamma_multiply(0.22) } else { CARD })
-            .stroke(Stroke::new(1.0_f32, if selected { TEAL } else { LINE }))
+            .fill(if selected { MINT.gamma_multiply(0.22) } else { c_card() })
+            .stroke(Stroke::new(1.0_f32, if selected { TEAL } else { c_line() }))
             .corner_radius(10)
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
@@ -391,11 +390,11 @@ impl Desktop {
                         let title = self.projects.iter().find(|p| p.id == *project).map(|p| p.title.clone()).unwrap_or_else(|| project.clone());
                         ui.label(RichText::new(title).size(12.5).color(TEAL));
                     }
-                    ui.add(egui::Label::new(RichText::new(&row.path).size(12.0).color(MUTED)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&row.path).size(12.0).color(c_muted())).truncate());
                 });
-                ui.add(egui::Label::new(bold(&row.title, 15.5, INK)).truncate());
+                ui.add(egui::Label::new(bold(&row.title, 15.5, c_ink())).truncate());
                 if !row.snippet.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(&row.snippet).size(13.0).color(MUTED)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&row.snippet).size(13.0).color(c_muted())).truncate());
                 }
             });
         let response = ui.interact(frame.response.rect, ui.id().with(("mem-linha", index)), Sense::click());
@@ -415,7 +414,7 @@ impl Desktop {
 
     /// Sem busca: três passos curtos e as notas mexidas por último.
     fn memoria_empty(&mut self, ui: &mut Ui, docs: &[crate::acervo::Doc]) {
-        ui.label(bold("Como usar", 16.0, INK));
+        ui.label(bold("Como usar", 16.0, c_ink()));
         ui.add_space(4.0);
         let steps = [
             ("1", "Procure", "Digite uma palavra ou uma frase. A busca olha nas duas fontes ao mesmo tempo."),
@@ -435,19 +434,19 @@ impl Desktop {
             }
         }
         ui.add_space(10.0);
-        ui.label(bold("Notas mexidas por último", 16.0, INK));
+        ui.label(bold("Notas mexidas por último", 16.0, c_ink()));
         let mut recent: Vec<&crate::acervo::Doc> = docs.iter().filter(|d| !matches!(d.kind.as_str(), "registro" | "fonte-importada")).collect();
         recent.sort_by(|a, b| b.mtime.cmp(&a.mtime));
         if recent.is_empty() {
             let text = if self.acervo.is_none() && self.acervo_error.is_empty() { "Lendo o índice do vault…" } else { "Quando o índice do vault estiver pronto, as notas mais recentes aparecem aqui." };
-            ui.label(RichText::new(text).color(MUTED));
+            ui.label(RichText::new(text).color(c_muted()));
         }
         let mut open = None;
         for doc in recent.into_iter().take(6) {
             let title = if doc.title.is_empty() { doc.name() } else { &doc.title };
             ui.horizontal(|ui| {
-                ui.label(RichText::new(doc.date()).size(12.5).color(MUTED));
-                let link = ui.add(egui::Label::new(bold(title, 14.0, INK)).truncate().sense(Sense::click()));
+                ui.label(RichText::new(doc.date()).size(12.5).color(c_muted()));
+                let link = ui.add(egui::Label::new(bold(title, 14.0, c_ink())).truncate().sense(Sense::click()));
                 if link.on_hover_text(&doc.path).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     open = Some(doc.path.clone());
                 }
@@ -460,10 +459,10 @@ impl Desktop {
 
     /// Explorar o vault por pasta, tag e data: o que a página antiga mostrava de cara, agora recolhido.
     fn memoria_explore(&mut self, ui: &mut Ui, docs: &[crate::acervo::Doc]) {
-        egui::CollapsingHeader::new(bold("Explorar o vault por pasta, tag e data", 15.0, INK)).id_salt("mem-explorar").default_open(false).show(ui, |ui| {
+        egui::CollapsingHeader::new(bold("Explorar o vault por pasta, tag e data", 15.0, c_ink())).id_salt("mem-explorar").default_open(false).show(ui, |ui| {
             if docs.is_empty() {
                 let text = if self.acervo_error.is_empty() { "Lendo o índice do vault…".to_owned() } else { self.acervo_error.clone() };
-                ui.label(RichText::new(text).color(MUTED));
+                ui.label(RichText::new(text).color(c_muted()));
                 return;
             }
             self.memoria_filters(ui, docs);
@@ -481,7 +480,7 @@ impl Desktop {
             self.acervo_show = 40;
         }
         ui.add_space(4.0);
-        ui.label(bold("Pasta", 13.0, MUTED));
+        ui.label(bold("Pasta", 13.0, c_muted()));
         let base = Filter { top: None, ..self.acervo_filter.clone() };
         let mut areas = counts(docs.iter().filter(|d| base.accepts(d)), |d| vec![d.top().to_owned()]);
         let total: usize = areas.iter().map(|a| a.1).sum();
@@ -498,7 +497,7 @@ impl Desktop {
                 }
             }
         });
-        ui.label(bold("Categoria", 13.0, MUTED));
+        ui.label(bold("Categoria", 13.0, c_muted()));
         let base = Filter { kind: None, ..self.acervo_filter.clone() };
         ui.horizontal_wrapped(|ui| {
             for (kind, count) in counts(docs.iter().filter(|d| base.accepts(d)), |d| vec![d.kind.clone()]) {
@@ -509,7 +508,7 @@ impl Desktop {
                 }
             }
         });
-        ui.label(bold("Tags mais usadas", 13.0, MUTED));
+        ui.label(bold("Tags mais usadas", 13.0, c_muted()));
         let base = Filter { tag: None, ..self.acervo_filter.clone() };
         let tags = counts(docs.iter().filter(|d| base.accepts(d)), |d| d.tags.clone());
         ui.horizontal_wrapped(|ui| {
@@ -529,7 +528,7 @@ impl Desktop {
 
     fn memoria_groups(&mut self, ui: &mut Ui, docs: &[crate::acervo::Doc]) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(bold("Agrupar por", 13.0, MUTED));
+            ui.label(bold("Agrupar por", 13.0, c_muted()));
             for (group, label) in [(Group::Folder, "Pasta"), (Group::Kind, "Categoria"), (Group::Type, "Tipo de nota"), (Group::Tag, "Tag"), (Group::Month, "Mês")] {
                 if chip(ui, label, self.acervo_group == group).clicked() {
                     self.acervo_group = group;
@@ -539,14 +538,14 @@ impl Desktop {
         });
         let groups = grouped(docs, &self.acervo_filter, self.acervo_group);
         let shown: usize = docs.iter().filter(|d| self.acervo_filter.accepts(d)).count();
-        ui.label(RichText::new(format!("{shown} notas · {} grupos", groups.len())).size(13.0).color(MUTED));
+        ui.label(RichText::new(format!("{shown} notas · {} grupos", groups.len())).size(13.0).color(c_muted()));
         ui.add_space(4.0);
         let group = self.acervo_group;
         let limit = self.acervo_show;
         let mut open = None;
         let mut more = false;
         for (index, (key, items)) in groups.iter().enumerate().take(80) {
-            egui::CollapsingHeader::new(bold(format!("{}  ·  {}", group_label(group, key), items.len()), 15.0, INK))
+            egui::CollapsingHeader::new(bold(format!("{}  ·  {}", group_label(group, key), items.len()), 15.0, c_ink()))
                 .id_salt(("acervo-grupo", group as u8, key))
                 .default_open(index < 1)
                 .show(ui, |ui| {
@@ -554,16 +553,16 @@ impl Desktop {
                         Frame::new().inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 let title = if doc.title.is_empty() { doc.name() } else { &doc.title };
-                                if ui.link(bold(title, 14.0, INK)).on_hover_text(&doc.path).clicked() {
+                                if ui.link(bold(title, 14.0, c_ink())).on_hover_text(&doc.path).clicked() {
                                     open = Some(doc.path.clone());
                                 }
-                                ui.label(RichText::new(format!("{} · {}", doc.date(), human_size(doc.size))).size(12.0).color(MUTED));
+                                ui.label(RichText::new(format!("{} · {}", doc.date(), human_size(doc.size))).size(12.0).color(c_muted()));
                                 for t in doc.tags.iter().take(3) {
                                     ui.label(RichText::new(format!("#{t}")).size(12.0).color(TEAL));
                                 }
                             });
                             if group != Group::Folder {
-                                ui.label(RichText::new(doc.folder()).size(11.5).color(MUTED));
+                                ui.label(RichText::new(doc.folder()).size(11.5).color(c_muted()));
                             }
                         });
                     }
@@ -573,7 +572,7 @@ impl Desktop {
                 });
         }
         if groups.len() > 80 {
-            ui.label(RichText::new(format!("Mais {} grupos. Use os filtros para reduzir.", groups.len() - 80)).size(12.5).color(MUTED));
+            ui.label(RichText::new(format!("Mais {} grupos. Use os filtros para reduzir.", groups.len() - 80)).size(12.5).color(c_muted()));
         }
         if more {
             self.acervo_show += 60;
@@ -600,8 +599,8 @@ impl Desktop {
         });
         ui.add_space(4.0);
         card(ui, |ui| {
-            ui.label(bold(&selected.note.title, 20.0, INK));
-            ui.add(egui::Label::new(RichText::new(selected.source.link(&selected.note)).size(12.5).color(MUTED)).truncate());
+            ui.label(bold(&selected.note.title, 20.0, c_ink()));
+            ui.add(egui::Label::new(RichText::new(selected.source.link(&selected.note)).size(12.5).color(c_muted())).truncate());
             ui.separator();
             let body = strip_frontmatter(&selected.note.text);
             egui::ScrollArea::vertical().id_salt(("mem-nota", &selected.note.path)).max_height(360.0).show(ui, |ui| {
@@ -653,23 +652,23 @@ impl Desktop {
             }
         });
         ui.add_space(4.0);
-        ui.label(RichText::new("Anexar não muda a nota: a conversa recebe uma cópia do texto.").size(12.0).color(MUTED));
+        ui.label(RichText::new("Anexar não muda a nota: a conversa recebe uma cópia do texto.").size(12.0).color(c_muted()));
     }
 }
 
 fn step(ui: &mut Ui, n: &str, title: &str, text: &str) {
     ui.horizontal(|ui| {
-        tag(ui, n, MINT.gamma_multiply(0.6), INK);
-        ui.label(bold(title, 15.0, INK));
+        tag(ui, n, MINT.gamma_multiply(0.6), DEEP);
+        ui.label(bold(title, 15.0, c_ink()));
     });
-    ui.label(RichText::new(text).size(13.0).color(MUTED));
+    ui.label(RichText::new(text).size(13.0).color(c_muted()));
 }
 
 /// De qual memória veio: Obsidian ou AI Memory.
 fn origin_tag(ui: &mut Ui, source: &Source) {
     match source {
-        Source::Vault => tag(ui, "Obsidian", OBSIDIAN_BG, INK),
-        Source::Memory(_) => tag(ui, "AI Memory", MINT.gamma_multiply(0.55), INK),
+        Source::Vault => tag(ui, "Obsidian", crate::tema::c_obsidian(), DEEP),
+        Source::Memory(_) => tag(ui, "AI Memory", MINT.gamma_multiply(0.55), DEEP),
     }
 }
 
