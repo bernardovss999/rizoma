@@ -72,6 +72,11 @@ pub(super) struct T3State {
     collapsed: HashSet<String>,
     open_groups: HashSet<String>,
     closed_groups: HashSet<String>,
+    /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
+    pub keys: crate::t3::atalhos::Custom,
+    pub keys_open: bool,
+    pub keys_capture: Option<String>,
+    pub keys_note: String,
     palette: Option<Palette>,
     pub effort: String,
     pub plan: bool,
@@ -125,6 +130,10 @@ impl Default for T3State {
             collapsed: HashSet::new(),
             open_groups: HashSet::new(),
             closed_groups: HashSet::new(),
+            keys: Default::default(),
+            keys_open: false,
+            keys_capture: None,
+            keys_note: String::new(),
             palette: None,
             effort: String::new(),
             plan: false,
@@ -161,6 +170,7 @@ enum Action {
     ToggleDiff,
     ToggleTerminal,
     ToggleSidebar,
+    Shortcuts,
     Go(u8),
     Target(Target),
     Project(String),
@@ -325,6 +335,7 @@ impl Desktop {
                 self.t3.term.focus = self.t3.term_open;
             }
             Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
+            Action::Shortcuts => self.t3.keys_open = true,
             Action::Go(page) => {
                 self.page = match page {
                     1 => Page::Memory,
@@ -346,32 +357,35 @@ impl Desktop {
         }
     }
 
-    /// Os atalhos padrão do t3code que fazem sentido aqui.
+    /// Os atalhos do Início: os padrões do t3code, com as trocas da pessoa (`atalhos.json`, janela "Atalhos de teclado").
     fn t3_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.t3.keys_capture.is_some() {
+            return; // a janela de atalhos está esperando uma tecla nova
+        }
         let mut action = None;
         let mut palette = false;
+        let mut thread_step: Option<bool> = None;
+        let keys = self.t3.keys.clone();
         ctx.input_mut(|i| {
-            let ctrl = Modifiers::COMMAND;
-            let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-            if i.consume_key(ctrl, Key::K) {
-                palette = true;
-            } else if i.consume_key(ctrl, Key::N) {
-                action = Some(Action::NewThread);
-            } else if i.consume_key(ctrl, Key::D) {
-                action = Some(Action::ToggleDiff);
-            } else if i.consume_key(ctrl, Key::J) {
-                action = Some(Action::ToggleTerminal);
-            } else if i.consume_key(ctrl, Key::B) {
-                action = Some(Action::ToggleSidebar);
-            } else if i.consume_key(ctrl_shift, Key::OpenBracket) || i.consume_key(ctrl_shift, Key::CloseBracket) {
-                // tratado abaixo, com a lista de threads
+            for (command, _) in crate::t3::atalhos::CONFIGURABLE {
+                let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
+                if !i.consume_key(modifiers, key) {
+                    continue;
+                }
+                match *command {
+                    "commandPalette.toggle" => palette = true,
+                    "chat.new" => action = Some(Action::NewThread),
+                    "diff.toggle" => action = Some(Action::ToggleDiff),
+                    "terminal.toggle" => action = Some(Action::ToggleTerminal),
+                    "sidebar.toggle" => action = Some(Action::ToggleSidebar),
+                    "thread.previous" => thread_step = Some(false),
+                    "thread.next" => thread_step = Some(true),
+                    _ => {}
+                }
+                break;
             }
         });
-        let (prev, next) = ctx.input(|i| {
-            let both = i.modifiers.command && i.modifiers.shift;
-            (both && i.key_pressed(Key::OpenBracket), both && i.key_pressed(Key::CloseBracket))
-        });
-        if prev || next {
+        if let Some(next) = thread_step {
             let order: Vec<String> = crate::threads::by_project(&self.threads)
                 .into_iter()
                 .flat_map(|(_, list)| list)
@@ -445,6 +459,7 @@ impl Desktop {
     pub(super) fn home(&mut self, ui: &mut Ui) {
         let area = ui.max_rect();
         self.t3_shortcuts(ui.ctx());
+        self.keys_window(ui.ctx());
         let current = self.current_index();
         let cwd = current.map(|i| self.threads[i].cwd.clone()).unwrap_or_else(|| self.cwd.clone());
         self.poll_git(ui.ctx(), &cwd);
@@ -516,6 +531,8 @@ impl Desktop {
         let footer = 104.0;
         let mut action = None;
         let mut delete = None;
+        // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
+        let mut mark: Option<(String, &'static str)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let m = motion::get(ui.ctx());
         egui::ScrollArea::vertical()
@@ -576,6 +593,7 @@ impl Desktop {
                         }
                         ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), PAPER);
                         let rel = relative_time(now_ms, stamp_ms(&thread.updated));
+                        let rel = if thread.pinned { format!("Fixada · {rel}") } else { rel };
                         let mut x = text_x;
                         let small = FontId::proportional(12.0);
                         let rel_rect = ui.painter().text(pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, &rel, small.clone(), SIDE_MUTED);
@@ -603,12 +621,67 @@ impl Desktop {
                             action = Some(Action::OpenThread(thread.id.clone()));
                         }
                         let id = thread.id.clone();
+                        let (pinned, busy) = (thread.pinned, running);
                         response.context_menu(|ui| {
+                            if ui.button(if pinned { "Desafixar" } else { "Fixar no topo do projeto" }).clicked() {
+                                mark = Some((id.clone(), if pinned { "desafixar" } else { "fixar" }));
+                                ui.close();
+                            }
+                            if ui.add_enabled(!busy, egui::Button::new("Arquivar")).on_disabled_hover_text("Espere o turno terminar para arquivar.").clicked() {
+                                mark = Some((id.clone(), "arquivar"));
+                                ui.close();
+                            }
                             if ui.button("Apagar esta thread do Rizoma").clicked() {
                                 delete = Some(id.clone());
                                 ui.close();
                             }
                         });
+                    }
+                    ui.add_space(8.0);
+                }
+                let archived = crate::threads::archived_list(&self.threads);
+                if !archived.is_empty() {
+                    const KEY: &str = "__arquivadas_aberto__";
+                    let open = self.t3.collapsed.contains(KEY);
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 * hover));
+                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, format!("Arquivadas ({})", archived.len()), font(13.5, "dm-bold"), SIDE_MUTED);
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(13.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, PALE);
+                    if labeled(response, "Arquivadas").clicked() {
+                        if open {
+                            self.t3.collapsed.remove(KEY);
+                        } else {
+                            self.t3.collapsed.insert(KEY.to_owned());
+                        }
+                    }
+                    if open {
+                        for index in archived {
+                            let thread = &self.threads[index];
+                            let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, PAPER.gamma_multiply(0.06 * hover));
+                            let mut name = thread.title.clone();
+                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(13.5), SIDE_MUTED).size().x > rect.width() - 28.0 {
+                                name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                            }
+                            ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), SIDE_MUTED);
+                            let response = labeled(response, &thread.title);
+                            if response.clicked() {
+                                action = Some(Action::OpenThread(thread.id.clone()));
+                            }
+                            let id = thread.id.clone();
+                            response.context_menu(|ui| {
+                                if ui.button("Desarquivar").clicked() {
+                                    mark = Some((id.clone(), "desarquivar"));
+                                    ui.close();
+                                }
+                                if ui.button("Apagar esta thread do Rizoma").clicked() {
+                                    delete = Some(id.clone());
+                                    ui.close();
+                                }
+                            });
+                        }
                     }
                     ui.add_space(8.0);
                 }
@@ -636,6 +709,9 @@ impl Desktop {
             None => "lendo o ecossistema…".into(),
         };
         ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), SIDE_MUTED);
+        if let Some((id, what)) = mark {
+            self.mark_thread(&id, what);
+        }
         if let Some(id) = delete {
             if let Some(run) = self.runs.remove(&id)
                 && let Some(session) = &run.session
@@ -758,7 +834,7 @@ impl Desktop {
                         });
                         if !matches!(thread.target, Target::Bot { .. })
                             && pill_button(ui, Icon::Check, "Commit e PR", self.ag.overlay == Some(super::agentico::Overlay::Git))
-                                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição escritas pelo Haiku")
+                                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição montadas por código, para você revisar")
                                 .clicked()
                         {
                             self.open_git(ui.ctx(), index);
@@ -1031,6 +1107,11 @@ impl Desktop {
                         if ghost_button(ui, Icon::Copy, "Copiar").clicked() {
                             ui.ctx().copy_text(message.text.clone());
                             self.notice("Resposta copiada.", false);
+                        }
+                        if ghost_button(ui, Icon::Branch, "Bifurcar").on_hover_text("Abre uma conversa nova com o histórico até esta mensagem; a original não muda.").clicked()
+                            && let Some(index) = self.threads.iter().position(|t| t.id == thread.id)
+                        {
+                            self.fork_thread(index, at);
                         }
                         if last && ghost_button(ui, Icon::Memory, "Guardar na memória").clicked() {
                             self.draft = Some(Draft {
@@ -2092,10 +2173,11 @@ impl Desktop {
 
     fn palette_items(&self) -> Vec<(&'static str, String, String, Action)> {
         let mut items = vec![
-            ("Ações", "Nova thread".to_owned(), "Ctrl+N".to_owned(), Action::NewThread),
-            ("Ações", "Alternar o diff".to_owned(), "Ctrl+D".to_owned(), Action::ToggleDiff),
-            ("Ações", "Alternar o terminal".to_owned(), "Ctrl+J".to_owned(), Action::ToggleTerminal),
-            ("Ações", "Alternar a barra lateral".to_owned(), "Ctrl+B".to_owned(), Action::ToggleSidebar),
+            ("Ações", "Nova thread".to_owned(), self.t3.keys.label_for("chat.new"), Action::NewThread),
+            ("Ações", "Alternar o diff".to_owned(), self.t3.keys.label_for("diff.toggle"), Action::ToggleDiff),
+            ("Ações", "Alternar o terminal".to_owned(), self.t3.keys.label_for("terminal.toggle"), Action::ToggleTerminal),
+            ("Ações", "Alternar a barra lateral".to_owned(), self.t3.keys.label_for("sidebar.toggle"), Action::ToggleSidebar),
+            ("Ações", "Atalhos de teclado".to_owned(), "trocar as teclas".to_owned(), Action::Shortcuts),
             ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
             ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
             ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
@@ -2273,5 +2355,19 @@ mod tests {
         assert_eq!(passos(1), "1 passo");
         assert_eq!(passos(6), "6 passos");
         assert_eq!(step_icon(StepKind::Command), Icon::Terminal);
+    }
+}
+
+#[cfg(test)]
+impl Desktop {
+    pub(super) fn test_palette_open(&self) -> bool {
+        self.t3.palette.is_some()
+    }
+}
+
+impl T3State {
+    /// O estado inicial com as teclas que a pessoa trocou (lidas de `atalhos.json`).
+    pub(super) fn with_keys(keys: crate::t3::atalhos::Custom) -> Self {
+        Self { keys, ..Default::default() }
     }
 }

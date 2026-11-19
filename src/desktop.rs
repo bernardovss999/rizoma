@@ -13,6 +13,7 @@ mod extras;
 mod cerebro;
 mod oficina;
 mod agenda_view;
+mod atalhos;
 #[cfg(test)]
 mod ui_tests;
 
@@ -335,6 +336,7 @@ impl Desktop {
             .as_ref()
             .map(|l| crate::threads::load(&l.data_path("harness-threads.json")))
             .unwrap_or_default();
+        let keys = local.as_ref().and_then(|l| std::fs::read_to_string(l.data_path("atalhos.json")).ok()).map(|raw| crate::t3::atalhos::Custom::parse(&raw)).unwrap_or_default();
         for thread in &mut threads {
             thread.recover_interrupted();
         }
@@ -397,7 +399,7 @@ impl Desktop {
             access: "read".into(),
             cwd,
             runs: HashMap::new(),
-            t3: Default::default(),
+            t3: t3::T3State::with_keys(keys),
             ex: Default::default(),
             cb: Default::default(),
             of: Default::default(),

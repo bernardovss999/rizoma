@@ -576,6 +576,9 @@ impl Desktop {
                     watch_pr: String::new(),
                     watch_fix: false,
                     watch_seen: Vec::new(),
+                    pinned: false,
+                    archived: false,
+                    forked_from: String::new(),
                 });
                 self.current = Some(id);
                 let index = self.threads.len() - 1;

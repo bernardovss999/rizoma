@@ -13,16 +13,14 @@ use crate::ledger::{self, Prices, Row};
 use crate::threads::{self, Message, Role};
 use crate::{gitops, textgen};
 use eframe::egui::{Id, Popup, RectAlign};
-use std::collections::HashSet;
 
 /// Os períodos da matriz, como no t3code (24 h, 7, 30 e 90 dias).
 pub(super) const PERIODS: [(i64, &str); 4] = [(1, "24 h"), (7, "7 dias"), (30, "30 dias"), (90, "90 dias")];
 
 pub(super) enum Job {
-    Title { id: String, result: std::result::Result<(Option<String>, textgen::Spent), String> },
     GitStatus(String, std::result::Result<gitops::Status, String>),
-    GitMessage(std::result::Result<(textgen::json::Commit, textgen::Spent), String>),
-    GitPr(std::result::Result<(String, String, textgen::Spent), String>),
+    GitMessage(std::result::Result<textgen::Commit, String>),
+    GitPr(std::result::Result<(String, String), String>),
     GitDone(&'static str, std::result::Result<String, String>),
     History(std::result::Result<(Vec<Row>, u64), String>, Prices, f64),
 }
@@ -47,7 +45,6 @@ pub(super) struct Extras {
     tx: mpsc::Sender<Job>,
     rx: mpsc::Receiver<Job>,
     pub git: GitPanel,
-    titles: HashSet<String>,
     rows: Vec<Row>,
     prices: Prices,
     loading: bool,
@@ -68,7 +65,6 @@ impl Default for Extras {
             tx,
             rx,
             git: GitPanel::default(),
-            titles: HashSet::new(),
             rows: Vec::new(),
             prices: Prices::default(),
             loading: false,
@@ -88,29 +84,8 @@ fn money(v: f64) -> String {
     if v >= 100.0 { format!("US$ {v:.0}") } else if v >= 1.0 { format!("US$ {v:.2}") } else { format!("US$ {v:.3}") }
 }
 
-pub(super) fn spent_row(spent: &textgen::Spent, account: &str) -> Row {
-    let now = threads::now_ms() as i64;
-    Row {
-        day: ledger::local_day(now, ledger::local_offset_secs()),
-        host: String::new(),
-        account: account.to_owned(),
-        provider: "claude".into(),
-        model: spent.model.clone(),
-        surface: "texto".into(),
-        tokens: ledger::Tokens {
-            uncached: spent.uncached,
-            cache_read: spent.cache_read,
-            cache_write: spent.cache_write,
-            output: spent.output,
-            requests: 1,
-            reported_usd: spent.cost_usd,
-            ..Default::default()
-        },
-    }
-}
-
 /// O primeiro pedido de uma thread, sem os contextos anexados.
-fn first_request(thread: &threads::Thread) -> Option<String> {
+pub(super) fn first_request(thread: &threads::Thread) -> Option<String> {
     let text = &thread.messages.iter().find(|m| m.role == Role::User)?.text;
     Some(text.split("\n\n[Contexto:").next().unwrap_or(text).split("\n\n[Imagem:").next().unwrap_or(text).to_owned())
 }
@@ -127,10 +102,6 @@ pub(super) fn accept_title(thread: &threads::Thread, generated: &str) -> bool {
 }
 
 impl Desktop {
-    fn extras_extra_path(&self) -> Option<PathBuf> {
-        self.local.as_ref().map(|l| l.data_path("uso-texto.jsonl"))
-    }
-
     // ------------------------------------------------------------------------------------------------------------
     // Ciclo: resultados em segundo plano e pré-aquecimento
     // ------------------------------------------------------------------------------------------------------------
@@ -142,26 +113,6 @@ impl Desktop {
         }
         for job in got {
             match job {
-                Job::Title { id, result } => {
-                    self.ex.titles.remove(&id);
-                    match result {
-                        Ok((title, spent)) => {
-                            let account = self.current_account().name;
-                            if let Some(path) = self.extras_extra_path() {
-                                ledger::append_extra(&path, &spent_row(&spent, &account));
-                            }
-                            if let Some(title) = title
-                                && let Some(thread) = self.threads.iter_mut().find(|t| t.id == id)
-                                && accept_title(thread, &title)
-                            {
-                                thread.title = title;
-                                thread.titled = true;
-                                self.save_threads();
-                            }
-                        }
-                        Err(_) => {} // sem título por IA: fica o automático, sem incomodar
-                    }
-                }
                 Job::GitStatus(cwd, result) => {
                     if cwd == self.ex.git.cwd {
                         self.ex.git.busy = None;
@@ -178,17 +129,14 @@ impl Desktop {
                 Job::GitMessage(result) => {
                     self.ex.git.busy = None;
                     match result {
-                        Ok((commit, spent)) => {
+                        Ok(commit) => {
                             self.ex.git.subject = commit.subject;
                             self.ex.git.body = commit.body;
                             if self.ex.git.branch.is_empty() {
                                 self.ex.git.branch = commit.branch;
                             }
-                            self.ex.git.note = format!("Mensagem gerada pelo Haiku ({}).", money(spent.cost_usd));
+                            self.ex.git.note = "Mensagem montada a partir das mudanças. Revise antes do commit.".into();
                             self.ex.git.error = false;
-                            if let Some(path) = self.extras_extra_path() {
-                                ledger::append_extra(&path, &spent_row(&spent, &self.current_account().name));
-                            }
                         }
                         Err(error) => {
                             self.ex.git.note = error;
@@ -200,14 +148,11 @@ impl Desktop {
                 Job::GitPr(result) => {
                     self.ex.git.busy = None;
                     match result {
-                        Ok((title, body, spent)) => {
+                        Ok((title, body)) => {
                             self.ex.git.pr_title = title;
                             self.ex.git.pr_body = body;
                             self.ex.git.note = "Título e descrição do PR prontos. Revise e clique em Abrir o PR.".into();
                             self.ex.git.error = false;
-                            if let Some(path) = self.extras_extra_path() {
-                                ledger::append_extra(&path, &spent_row(&spent, &self.current_account().name));
-                            }
                         }
                         Err(error) => {
                             self.ex.git.note = error;
@@ -331,28 +276,58 @@ impl Desktop {
         self.t3.focus_composer = true;
     }
     // ------------------------------------------------------------------------------------------------------------
-    // Título por IA
+    // Bifurcar, fixar e arquivar
     // ------------------------------------------------------------------------------------------------------------
 
-    /// Gera o título da thread com o Haiku, em segundo plano, depois do primeiro pedido.
-    pub(super) fn request_title(&mut self, ctx: &egui::Context, index: usize, message: &str) {
-        if std::env::var_os("RIZOMA_SEM_TITULO_IA").is_some() || self.threads[index].titled || message.trim().chars().count() < 12 {
+    /// Bifurca a conversa `index` a partir da mensagem `at` e abre a nova (`Thread::fork_at`).
+    pub(super) fn fork_thread(&mut self, index: usize, at: usize) {
+        let id = format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id());
+        let Some(fork) = self.threads[index].fork_at(at, id.clone(), &crate::local::now_stamp()) else {
+            self.notice("Espere o turno terminar para bifurcar a conversa.", true);
+            return;
+        };
+        self.threads.push(fork);
+        self.current = Some(id);
+        self.save_threads();
+        self.t3.focus_composer = true;
+        self.notice("Conversa bifurcada. A original continua como estava.", false);
+    }
+
+    /// Fixa, desafixa, arquiva ou desarquiva a conversa `id` (`fixar`, `desafixar`, `arquivar`, `desarquivar`).
+    pub(super) fn mark_thread(&mut self, id: &str, what: &str) {
+        let Some(thread) = self.threads.iter_mut().find(|t| t.id == id) else { return };
+        match what {
+            "fixar" => thread.pinned = true,
+            "desafixar" => thread.pinned = false,
+            "arquivar" => {
+                thread.archived = true;
+                thread.pinned = false;
+            }
+            "desarquivar" => thread.archived = false,
+            _ => return,
+        }
+        if what == "arquivar" && self.current.as_deref() == Some(id) {
+            self.current = None;
+        }
+        self.save_threads();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Título por código
+    // ------------------------------------------------------------------------------------------------------------
+
+    /// Dá à thread o título tirado do primeiro pedido (`textgen::derive_title`), sem IA nem espera: é uma função pura.
+    pub(super) fn request_title(&mut self, _ctx: &egui::Context, index: usize, message: &str) {
+        if self.threads[index].titled || message.trim().chars().count() < 12 {
             return;
         }
-        let Some(exe) = self.claude_exe() else { return };
-        let id = self.threads[index].id.clone();
-        if !self.ex.titles.insert(id.clone()) {
-            return;
+        if let Some(title) = textgen::derive_title(message)
+            && accept_title(&self.threads[index], &title)
+        {
+            self.threads[index].title = title;
+            self.threads[index].titled = true;
+            self.save_threads();
         }
-        let env = self.account_env(&self.threads[index]);
-        let env = if env.is_empty() { self.account_of("").env().into_iter().collect() } else { env };
-        let project = self.projects.iter().find(|p| p.id == self.threads[index].project).map(|p| p.title.clone()).unwrap_or_default();
-        let (tx, wake, message) = (self.ex.tx.clone(), ctx.clone(), message.to_owned());
-        thread::spawn(move || {
-            let result = textgen::title(&exe, &env, &message, &project);
-            let _ = tx.send(Job::Title { id, result });
-            wake.request_repaint();
-        });
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -395,12 +370,6 @@ impl Desktop {
             let _ = tx.send(job(std::path::Path::new(&cwd)));
             wake.request_repaint();
         });
-    }
-
-    fn text_env(&self) -> Option<(PathBuf, Vec<(String, String)>)> {
-        let exe = self.claude_exe()?;
-        let env = self.current_account().env().into_iter().collect();
-        Some((exe, env))
     }
 
     /// O corpo da janela "Commit e PR".
@@ -449,17 +418,12 @@ impl Desktop {
         ui.add(egui::TextEdit::singleline(&mut self.ex.git.subject).hint_text("Assunto (imperativo, até 72 caracteres)").desired_width(f32::INFINITY));
         ui.add(egui::TextEdit::multiline(&mut self.ex.git.body).hint_text("Detalhes (opcional)").desired_rows(3).desired_width(f32::INFINITY));
         let busy = self.ex.git.busy;
-        let can_ai = self.claude_exe().is_some();
         ui.horizontal_wrapped(|ui| {
-            if can_ai && outline_button(ui, Some(Icon::Bolt), "Gerar com IA", false).on_hover_text("O Haiku escreve a mensagem a partir do que mudou (tudo é preparado com git add -A). Custa frações de centavo.").clicked() && busy.is_none() && !status.changed.is_empty() {
-                let Some((exe, env)) = self.text_env() else { return };
+            if outline_button(ui, Some(Icon::Bolt), "Sugerir mensagem", false).on_hover_text("Monta a mensagem a partir dos arquivos que mudaram e das linhas somadas e removidas (tudo é preparado com git add -A). Sem IA: você revisa antes do commit.").clicked() && busy.is_none() && !status.changed.is_empty() {
                 let branch = status.branch.clone();
-                self.git_job(&ctx, "Gerando a mensagem…", move |cwd| {
-                    let result = gitops::stage_all(cwd).and_then(|(summary, patch)| {
-                        let prompt = textgen::commit_prompt(branch.as_deref(), &summary, &patch);
-                        let (value, spent) = textgen::run(&exe, &env, textgen::MODEL, textgen::COMMIT_SCHEMA, &prompt, None)?;
-                        Ok((textgen::summary_of(&value), spent))
-                    });
+                let hint = self.threads.iter().find(|t| t.id == self.ex.git.thread).and_then(first_request).unwrap_or_default();
+                self.git_job(&ctx, "Montando a mensagem…", move |cwd| {
+                    let result = gitops::stage_all(cwd).and_then(|_| gitops::staged_numstat(cwd)).map(|changes| textgen::commit_message(branch.as_deref(), &changes, &hint));
                     Job::GitMessage(result)
                 });
             }
@@ -504,18 +468,14 @@ impl Desktop {
                 });
             } else {
                 ui.horizontal_wrapped(|ui| {
-                    if can_ai && outline_button(ui, Some(Icon::Bolt), "Preparar o PR com IA", false).on_hover_text(format!("O Haiku escreve título e descrição a partir dos commits contra {base} e do pedido desta conversa.")).clicked() && busy.is_none() {
-                        let Some((exe, env)) = self.text_env() else { return };
+                    if outline_button(ui, Some(Icon::Bolt), "Sugerir título e descrição", false).on_hover_text(format!("Monta título e descrição a partir dos commits contra {base}, dos arquivos que mudaram e do pedido desta conversa. Sem IA: você revisa antes de abrir o PR.")).clicked() && busy.is_none() {
                         let head = status.branch.clone().unwrap_or_default();
-                        let thread_text = self.threads.iter().find(|t| t.id == self.ex.git.thread).map(|t| {
-                            t.messages.iter().filter(|m| m.role == Role::User).map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n---\n")
-                        }).unwrap_or_default();
+                        let request = self.threads.iter().find(|t| t.id == self.ex.git.thread).and_then(first_request).unwrap_or_default();
                         let base2 = base.clone();
-                        self.git_job(&ctx, "Escrevendo o PR…", move |cwd| {
-                            let result = gitops::pr_inputs(cwd, &base2).and_then(|(commits, stat, patch)| {
-                                let prompt = textgen::pr_prompt(&base2, &head, &commits, &stat, &patch, &thread_text);
-                                let (value, spent) = textgen::run(&exe, &env, textgen::MODEL, textgen::PR_SCHEMA, &prompt, None)?;
-                                Ok((value["title"].as_str().unwrap_or_default().trim().to_owned(), value["body"].as_str().unwrap_or_default().trim().to_owned(), spent))
+                        self.git_job(&ctx, "Montando o PR…", move |cwd| {
+                            let result = gitops::pr_commits(cwd, &base2).and_then(|commits| {
+                                let changes = gitops::pr_numstat(cwd, &base2)?;
+                                Ok(textgen::pr_content(&base2, &head, &commits, &changes, &request))
                             });
                             Job::GitPr(result)
                         });
@@ -877,12 +837,11 @@ mod tests {
     }
 
     #[test]
-    fn gasto_do_texto_vira_linha_do_historico() {
-        let spent = textgen::Spent { model: "claude-haiku-5-5".into(), uncached: 10, cache_read: 3000, output: 20, cost_usd: 0.0001, ..Default::default() };
-        let row = spent_row(&spent, "Padrão");
-        assert_eq!(row.surface, "texto");
-        assert_eq!(row.tokens.requests, 1);
-        assert_eq!(row.tokens.cache_read, 3000);
-        assert_eq!(row.day.len(), 10);
+    fn titulo_da_conversa_sai_do_pedido_sem_ia() {
+        let mut t = thread_with("Oi! Corrija o menu do site que não fecha no celular", "Oi! Corrija o menu do site que não fecha no celular");
+        assert_eq!(textgen::derive_title("Oi! Corrija o menu do site que não fecha no celular").unwrap(), "Corrija o menu do site que não fecha no celular");
+        assert!(accept_title(&t, "Corrija o menu do site que não fecha no celular"));
+        t.titled = true;
+        assert!(!accept_title(&t, "Outro"));
     }
 }

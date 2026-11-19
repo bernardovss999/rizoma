@@ -14,7 +14,6 @@ const NOTE_CHARS: usize = 7_500;
 
 pub(super) enum Msg {
     Index(Arc<Index>, f64),
-    Summary(String, std::result::Result<(String, String, String, crate::textgen::Spent), String>),
     Saved(String, std::result::Result<String, String>),
 }
 
@@ -97,6 +96,44 @@ pub(super) fn conversation_text(thread: &Thread) -> (String, Vec<String>) {
     (out, files)
 }
 
+/// A verificação do turno em palavras, só com o que foi medido.
+pub(super) fn verification_text(v: &crate::verify::Result) -> String {
+    let mut parts = Vec::new();
+    match v.tests_ok {
+        Some(true) => parts.push("testes passaram"),
+        Some(false) => parts.push("testes falharam"),
+        None => {}
+    }
+    match v.diff_ok {
+        Some(true) => parts.push("diff conferido"),
+        Some(false) => parts.push("diff com problema"),
+        None => {}
+    }
+    match v.words_ok {
+        Some(true) => parts.push("limite de palavras respeitado"),
+        Some(false) => parts.push("limite de palavras estourado"),
+        None => {}
+    }
+    parts.join(", ")
+}
+
+/// A nota da memória (título, tipo, corpo) de uma conversa, por código.
+pub(super) fn capture_note(thread: &Thread) -> (String, &'static str, String) {
+    let (_, files) = conversation_text(thread);
+    let request = super::extras::first_request(thread).unwrap_or_default();
+    let last = thread.messages.iter().rev().find(|m| m.role == Role::Agent && !m.text.trim().is_empty());
+    let answer = last.map(|m| m.text.as_str()).unwrap_or_default();
+    let verification = thread.messages.iter().rev().find(|m| m.role == Role::Agent).and_then(|m| m.verification.as_ref()).map(verification_text);
+    let (title, kind, body) = crate::textgen::memory_note(&request, answer, &files, verification.as_deref());
+    let kind = match kind.as_str() {
+        "decision" => "decision",
+        "rule" => "rule",
+        "gotcha" => "gotcha",
+        _ => "fact",
+    };
+    (title, kind, body)
+}
+
 /// Sugerir guardar: a conversa terminou bem um turno que mudou arquivos ou passou na verificação, e a sugestão não
 /// foi recusada nem já usada neste ponto da conversa.
 pub(super) fn capture_due(thread: &Thread, dismissed: &HashSet<(String, usize)>) -> bool {
@@ -117,29 +154,6 @@ impl Desktop {
                     self.cb.built_at = Some(now);
                     self.cb.build_secs = secs;
                     self.cb.related_for.clear();
-                }
-                Msg::Summary(thread, result) => {
-                    if self.cb.capture.thread != thread {
-                        continue;
-                    }
-                    self.cb.capture.busy = None;
-                    match result {
-                        Ok((title, kind, body, spent)) => {
-                            self.cb.capture.title = title;
-                            self.cb.capture.kind = kind;
-                            self.cb.capture.body = body;
-                            self.cb.capture.note = "Revise e clique em Guardar.".into();
-                            self.cb.capture.error = false;
-                            if let Some(local) = &self.local {
-                                let row = super::extras::spent_row(&spent, &self.current_account().name);
-                                crate::ledger::append_extra(&local.data_path("uso-texto.jsonl"), &row);
-                            }
-                        }
-                        Err(error) => {
-                            self.cb.capture.note = error;
-                            self.cb.capture.error = true;
-                        }
-                    }
                 }
                 Msg::Saved(thread, result) => {
                     self.cb.capture.busy = None;
@@ -294,32 +308,20 @@ impl Desktop {
         ui.add_space(4.0);
     }
 
+    /// Abre a janela com o resumo já montado por código (`textgen::memory_note`): pedido, primeiras frases da resposta,
+    /// arquivos e verificação. A pessoa revisa e edita antes de guardar.
     pub(super) fn open_capture(&mut self, ctx: &egui::Context, index: usize) {
         let thread = &self.threads[index];
-        self.cb.capture = Capture { thread: thread.id.clone(), project: thread.project.clone(), kind: "decision".into(), ..Default::default() };
-        let Some(exe) = self.claude_exe() else {
-            self.cb.capture.note = "Sem o Claude Code, escreva o resumo à mão.".into();
-            self.open_overlay(ctx, Overlay::Captura);
-            return;
+        let (title, kind, body) = capture_note(thread);
+        self.cb.capture = Capture {
+            thread: thread.id.clone(),
+            project: thread.project.clone(),
+            title,
+            kind: kind.into(),
+            body,
+            note: "Resumo montado a partir da conversa. Revise e clique em Guardar.".into(),
+            ..Default::default()
         };
-        let (conversation, files) = conversation_text(thread);
-        let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
-        let env: Vec<(String, String)> = self.current_account().env().into_iter().collect();
-        self.cb.capture.busy = Some("O Haiku está resumindo a conversa…");
-        let (tx, wake, id) = (self.cb.tx.clone(), ctx.clone(), thread.id.clone());
-        thread::spawn(move || {
-            let prompt = crate::textgen::memory_prompt(&project, &conversation, &files);
-            let result = crate::textgen::run(&exe, &env, crate::textgen::MODEL, crate::textgen::MEMORY_SCHEMA, &prompt, None).map(|(v, spent)| {
-                (
-                    v["title"].as_str().unwrap_or_default().trim().to_owned(),
-                    v["kind"].as_str().unwrap_or("decision").to_owned(),
-                    v["body"].as_str().unwrap_or_default().trim().to_owned(),
-                    spent,
-                )
-            });
-            let _ = tx.send(Msg::Summary(id, result));
-            wake.request_repaint();
-        });
         self.open_overlay(ctx, Overlay::Captura);
     }
 
@@ -426,8 +428,24 @@ mod tests {
         let (text, files) = conversation_text(&t);
         assert!(text.contains("[Pessoa]\narrume o menu") && text.contains("[Agente]\narrumei") && !text.contains("interna"));
         assert_eq!(files, vec!["menu.css"]);
-        let prompt = crate::textgen::memory_prompt("Padaria", &text, &files);
-        assert!(prompt.contains("Project: Padaria") && prompt.contains("menu.css") && prompt.contains("never invent"));
-        serde_json::from_str::<serde_json::Value>(crate::textgen::MEMORY_SCHEMA).unwrap();
+    }
+
+    #[test]
+    fn resumo_da_memoria_sai_do_codigo_com_pedido_arquivos_e_verificacao() {
+        let t = thread(serde_json::json!({
+            "id": "t", "title": "t", "target": {"kind":"cli","label":"Claude Code"},
+            "messages": [
+                {"role":"user","text":"Bom dia! Arrume o menu mobile que não fecha."},
+                {"role":"agent","text":"Corrigi o menu. A causa era o overflow no body.","files":["menu.css"],
+                 "verification":{"diff_ok":true,"tests_ok":true,"detail":"ok"}}
+            ],
+        }));
+        let (title, kind, body) = capture_note(&t);
+        assert_eq!(title, "Arrume o menu mobile que não fecha");
+        assert_eq!(kind, "gotcha");
+        assert!(body.contains("**Pedido:**") && body.contains("**Arquivos alterados:** menu.css"));
+        assert!(body.ends_with("**Verificação:** testes passaram, diff conferido"));
+        let v = crate::verify::Result { diff_ok: None, tests_ok: Some(false), detail: String::new(), words_ok: None };
+        assert_eq!(verification_text(&v), "testes falharam");
     }
 }
