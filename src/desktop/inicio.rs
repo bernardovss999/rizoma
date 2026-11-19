@@ -534,18 +534,42 @@ impl Desktop {
                     return;
                 };
                 let stamp = crate::local::now_stamp();
-                let id = format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id());
+                let ready = self.cb.bg.wt_ready.take();
+                let id = match &ready {
+                    Some((id, _)) => id.clone(),
+                    None => format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id()),
+                };
                 let mode = self.work_mode();
                 let mut cwd = self.cwd.clone();
                 let mut worktree_from = String::new();
                 if self.t3.new_worktree && !matches!(target, Target::Bot { .. }) {
-                    match crate::worktree::create(std::path::Path::new(&cwd), &id) {
-                        Ok(path) => {
+                    match ready {
+                        Some((_, path)) => {
                             worktree_from = cwd;
-                            cwd = path.to_string_lossy().into_owned();
+                            cwd = path;
                             self.t3.new_worktree = false;
                         }
-                        Err(error) => { self.notice(error, true); return; }
+                        None => {
+                            // O git da pasta (pode estar no Drive) roda em segundo plano; ao terminar, o envio recomeça.
+                            if self.cb.bg.wt_busy {
+                                self.notice("Criando a worktree… aguarde.", false);
+                                return;
+                            }
+                            self.cb.bg.wt_busy = true;
+                            self.notice("Criando a worktree…", false);
+                            let wake = ctx.clone();
+                            self.background(ctx, move || crate::worktree::create(std::path::Path::new(&cwd), &id).map(|p| (id, p.to_string_lossy().into_owned())), move |d, result| {
+                                d.cb.bg.wt_busy = false;
+                                match result {
+                                    Ok(ready) => {
+                                        d.cb.bg.wt_ready = Some(ready);
+                                        d.send(&wake);
+                                    }
+                                    Err(error) => d.notice(error, true),
+                                }
+                            });
+                            return;
+                        }
                     }
                 }
                 self.threads.push(Thread {
@@ -658,19 +682,31 @@ impl Desktop {
             .map(|message| threads::now_ms().saturating_sub(message.finished_ms));
         self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, idle_ms, ..Default::default() });
         self.threads[index].updated = stamp;
-        // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code).
+        // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code). O git da pasta (que pode estar
+        // no Drive) roda em segundo plano e o turno só começa depois dele.
         let editing = !matches!(self.threads[index].target, Target::Bot { .. }) && self.threads[index].access_kind() != "read" && self.threads[index].work_mode() != "plan";
         if editing {
-            let turn = self.threads[index].messages.len();
-            let reference = crate::t3::checkpoint::ref_name(&self.threads[index].id, turn);
-            if let Ok(Some(point)) = crate::t3::checkpoint::capture(std::path::Path::new(&self.threads[index].cwd), &reference)
-                && let Some(message) = self.threads[index].messages.last_mut()
-            {
-                message.checkpoint = point;
-            }
+            let id = self.threads[index].id.clone();
+            let reference = crate::t3::checkpoint::ref_name(&id, self.threads[index].messages.len());
+            let cwd = PathBuf::from(&self.threads[index].cwd);
+            let wake = ctx.clone();
+            self.background(ctx, move || crate::t3::checkpoint::capture(&cwd, &reference), move |d, point| {
+                let Some(index) = d.thread_index(&id) else { return };
+                if let Ok(Some(point)) = point
+                    && let Some(message) = d.threads[index].messages.last_mut()
+                {
+                    message.checkpoint = point;
+                }
+                d.launch_turn(&wake, index, prompt, images, words, editing);
+            });
+            return;
         }
+        self.launch_turn(ctx, index, prompt, images, words, editing);
+    }
+
+    /// A segunda metade de `dispatch_turn`: monta o pedido e inicia a sessão do CLI ou a entrega ao bot.
+    fn launch_turn(&mut self, ctx: &egui::Context, index: usize, prompt: String, images: Vec<String>, words: Option<(usize, usize)>, editing: bool) {
         let now = ctx.input(|i| i.time);
-        let mut used_dir: Option<String> = None;
         let thread = &self.threads[index];
         let launch = match &thread.target {
             Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), String::new(), true)),
@@ -716,18 +752,39 @@ impl Desktop {
                         // (`RIZOMA_SEM_EXECUTOR=1` volta a rodar dentro do app).
                         let run_dir = self.local.as_ref().filter(|_| std::env::var_os("RIZOMA_SEM_EXECUTOR").is_none())
                             .map(|l| l.data_path("turnos").join(format!("{}-{}", thread.id, thread.messages.len())));
-                        let w = wake.clone();
-                        let session = match run_dir.as_ref().map(|dir| (dir, crate::runner::start(dir, &request, &thread.title, move || w.request_repaint()))) {
-                            Some((dir, Ok(session))) => {
-                                used_dir = Some(dir.to_string_lossy().into_owned());
-                                Ok(session)
+                        // Gravar o pedido e abrir o processo (com a pasta no Drive) ficam fora da thread da janela.
+                        let (id, title) = (thread.id.clone(), thread.title.clone());
+                        self.background(ctx, move || {
+                            let w = wake.clone();
+                            let started = match run_dir.as_ref().map(|dir| (dir, crate::runner::start(dir, &request, &title, move || w.request_repaint()))) {
+                                Some((dir, Ok(session))) => Ok((session, Some(dir.to_string_lossy().into_owned()))),
+                                _ => sessions::spawn(request, move || wake.request_repaint()).map(|session| (session, None)),
+                            };
+                            started.map_err(|error| error.to_string())
+                        }, move |d, started| {
+                            let Some(index) = d.thread_index(&id) else { return };
+                            match started {
+                                Ok((session, dir)) => {
+                                    let (_, idle) = mpsc::channel();
+                                    d.runs.insert(id, Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false });
+                                    if let Some(dir) = dir
+                                        && let Some(message) = d.threads[index].messages.last_mut()
+                                    {
+                                        message.run_dir = dir;
+                                    }
+                                }
+                                Err(error) => {
+                                    if let Some(message) = d.threads[index].messages.last_mut() {
+                                        message.ok = Some(false);
+                                        message.run_errors += 1;
+                                        message.text = format!("Não consegui começar: {error}");
+                                    }
+                                }
                             }
-                            _ => sessions::spawn(request, move || wake.request_repaint()),
-                        };
-                        session.map(|session| {
-                            let (_, idle) = mpsc::channel();
-                            Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false }
-                        })
+                            d.save_threads();
+                        });
+                        self.save_threads();
+                        return;
                     }
                     None => Err(format!("{label} não está instalado neste computador.").into()),
                 }
@@ -736,11 +793,6 @@ impl Desktop {
         match result {
             Ok(run) => {
                 self.runs.insert(thread.id.clone(), run);
-                if let Some(dir) = used_dir
-                    && let Some(message) = self.threads[index].messages.last_mut()
-                {
-                    message.run_dir = dir;
-                }
             }
             Err(error) => {
                 if let Some(message) = self.threads[index].messages.last_mut() {

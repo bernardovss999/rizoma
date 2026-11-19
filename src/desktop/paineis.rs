@@ -80,22 +80,27 @@ fn billing_name(billing: &str) -> String {
 }
 
 impl Desktop {
-    fn open_harness(&mut self, label: &str) {
+    fn open_harness(&mut self, ctx: &egui::Context, label: &str) {
         let Some(harness) = self.harnesses.iter().find(|h| h.label == label).cloned() else {
             return;
         };
-        let result = match &harness.delivery {
-            harness::Delivery::OpenBot => self.local.as_ref().ok_or_else(|| "Rizoma indisponível.".into()).and_then(Local::open_openbot),
-            harness::Delivery::Cli { exe, .. } => {
-                let dir = self.local.as_ref().map(|l| l.vault().to_path_buf()).unwrap_or_default();
-                harness::open_cli(exe, &dir)
-            }
-            harness::Delivery::App(open) => harness::launch_app(open),
-        };
-        match result {
-            Ok(()) => self.notice(format!("{label} abrindo."), false),
-            Err(error) => self.notice(error.to_string(), true),
-        }
+        let local = self.local.clone();
+        let label = label.to_owned();
+        // A pasta do cofre fica no Drive: abrir o processo nela é feito fora da thread da janela.
+        self.background(ctx, move || {
+            let result = match &harness.delivery {
+                harness::Delivery::OpenBot => local.as_ref().ok_or_else(|| "Rizoma indisponível.".into()).and_then(Local::open_openbot),
+                harness::Delivery::Cli { exe, .. } => {
+                    let dir = local.as_ref().map(|l| l.vault().to_path_buf()).unwrap_or_default();
+                    harness::open_cli(exe, &dir)
+                }
+                harness::Delivery::App(open) => harness::launch_app(open),
+            };
+            result.map_err(|e| e.to_string())
+        }, move |d, result| match result {
+            Ok(()) => d.notice(format!("{label} abrindo."), false),
+            Err(error) => d.notice(error, true),
+        });
     }
 
     /// Leva o harness para o compositor do Início.
@@ -190,7 +195,7 @@ impl Desktop {
                                 self.talk_to(Target::Cli { label: label.clone() });
                             }
                             if secondary(ui, "Abrir").clicked() {
-                                self.open_harness(label);
+                                self.open_harness(&ui.ctx().clone(), label);
                             }
                             if secondary(ui, "Fechar").clicked() {
                                 close = true;
@@ -517,7 +522,7 @@ impl Desktop {
                     }
                 });
                 if secondary(ui, "Abrir o OpenBot").clicked() {
-                    self.open_harness("OpenBot");
+                    self.open_harness(&ui.ctx().clone(), "OpenBot");
                 }
             }
             section_title(ui, "Ferramentas instaladas", "Só IAs de texto: CLIs de agente e apps de conversa. Os bots ficam logo acima e em Automações.");
@@ -558,7 +563,7 @@ impl Desktop {
                             ui.label(RichText::new(model).size(13.0));
                             ui.horizontal_wrapped(|ui| {
                                 if primary(ui, "Abrir").clicked() {
-                                    self.open_harness(&harness.label);
+                                    self.open_harness(&ui.ctx().clone(), &harness.label);
                                 }
                                 if inicio::provider_of(&harness.label).is_some() && secondary(ui, "Conversar").clicked() {
                                     self.talk_to(Target::Cli { label: harness.label.clone() });
@@ -591,7 +596,7 @@ impl Desktop {
             ui.horizontal_wrapped(|ui| {
                 live_badge(ui, self);
                 if secondary(ui, "Abrir o OpenBot").clicked() {
-                    self.open_harness("OpenBot");
+                    self.open_harness(&ui.ctx().clone(), "OpenBot");
                 }
             });
             card(ui, |ui| {

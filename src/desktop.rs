@@ -11,6 +11,7 @@ mod t3;
 mod agentico;
 mod extras;
 mod cerebro;
+mod segundo_plano;
 mod oficina;
 mod agenda_view;
 mod atalhos;
@@ -562,7 +563,8 @@ impl Desktop {
                 names.push(describe_path(&text));
             }
             if install {
-                self.harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+                // A busca dos executáveis varre o PATH (pode ter pasta de rede ou do Drive): fora da thread da janela.
+                self.background(ctx, || harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some()), |d, list| d.harnesses = list);
             }
             names.dedup();
             self.live_note = format!("{} mudou", names.join(", "));
@@ -942,13 +944,17 @@ impl Desktop {
             match selected.source {
                 Source::Vault => {
                     if secondary(ui, "Abrir no Obsidian").clicked() {
-                        let result = self
-                            .local
-                            .as_ref()
-                            .ok_or_else(|| "Rizoma indisponível.".into())
-                            .and_then(|local| local.open_note(&selected.note.path));
-                        if let Err(error) = result {
-                            self.notice(error.to_string(), true);
+                        // `open_note` confere o caminho no cofre (Drive): fora da thread da janela.
+                        match self.local.clone() {
+                            Some(local) => {
+                                let path = selected.note.path.clone();
+                                self.background(ui.ctx(), move || local.open_note(&path).map_err(|e| e.to_string()), |d, result| {
+                                    if let Err(error) = result {
+                                        d.notice(error, true);
+                                    }
+                                });
+                            }
+                            None => self.notice("Rizoma indisponível.", true),
                         }
                     }
                 }
