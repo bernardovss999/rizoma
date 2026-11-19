@@ -22,7 +22,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
-const BUBBLE: Color32 = Color32::from_rgb(200, 244, 233);
+/// Balão do pedido: neutro como o `bg-message` do t3code (a menta fica para o botão de enviar).
+const BUBBLE: Color32 = Color32::from_rgb(237, 233, 225);
 const ADD_FG: Color32 = Color32::from_rgb(4, 120, 87);
 const DEL_FG: Color32 = Color32::from_rgb(185, 50, 36);
 const ADD_BG: Color32 = Color32::from_rgb(214, 245, 229);
@@ -49,7 +50,10 @@ pub(super) fn diff_width_range(available: f32) -> (f32, f32) {
 pub(super) const HEADER_TITLE_MIN: f32 = 200.0;
 const HEADER_GAP: f32 = 8.0;
 /// Largura do botão "…" do cabeçalho.
-const HEADER_MORE: f32 = 36.0;
+const HEADER_MORE: f32 = 30.0;
+/// Altura e fonte das pílulas do cabeçalho e do compositor (`size="sm"` do t3code: 28 px, 13 px).
+const PILL_HEIGHT: f32 = 28.0;
+const PILL_FONT: f32 = 13.0;
 
 /// As ações do cabeçalho da conversa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,16 +134,16 @@ pub(super) fn header_fit(room: f32, widths: &[f32]) -> usize {
 
 /// Largura de uma pílula do cabeçalho com este rótulo (a mesma conta de `pill_button`).
 fn pill_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK).size().x + 46.0
+    ui.painter().layout_no_wrap(label.to_owned(), font(PILL_FONT, "dm-bold"), INK).size().x + 40.0
 }
 
 /// O botão "…" do cabeçalho (mais ações).
 fn more_button(ui: &mut Ui) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(HEADER_MORE, 34.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(HEADER_MORE, PILL_HEIGHT), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 11, mix(CARD, Color32::WHITE, hover));
-    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), Icon::More, INK);
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, mix(CARD, Color32::WHITE, hover));
+    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(hover)), StrokeKind::Inside);
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), Icon::More, INK);
     labeled(response, "Mais ações").on_hover_text("Mais ações")
 }
 
@@ -421,14 +425,15 @@ fn step_icon(kind: StepKind) -> Icon {
 
 /// Botão em pílula com ícone e rótulo (cabeçalho da conversa).
 fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK);
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 46.0, 34.0), Sense::click());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(PILL_FONT, "dm-bold"), INK);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, PILL_HEIGHT), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    let fill = if active { mix(CARD, MINT, 0.55) } else { mix(CARD, Color32::WHITE, hover) };
-    ui.painter().rect_filled(rect, 11, fill);
-    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0)), which, INK);
-    ui.painter().galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+    // `Button variant="outline" size="sm"` do t3code; ligado = fundo neutro (`data-pressed:bg-accent`), não menta.
+    let fill = if active { mix(CARD, INK, 0.08) } else { mix(CARD, Color32::WHITE, hover) };
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, fill);
+    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), Vec2::splat(14.0)), which, INK);
+    ui.painter().galley(pos2(rect.left() + 30.0, rect.center().y - galley.size().y / 2.0), galley, INK);
     labeled(response, label)
 }
 
@@ -436,24 +441,24 @@ fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Res
 fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, which: Option<Icon>, label: &str, enabled: bool) -> egui::Response {
     // Com pouco espaço (painel de diff aberto), a pílula mostra só o ícone e o rótulo vai para a dica.
     let compact = ui.data(|d| d.get_temp::<bool>(Id::new("t3-compacto"))).unwrap_or(false) && (logo.is_some() || which.is_some());
-    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, font(13.5, "dm-bold"), INK);
-    let lead = if logo.is_some() || which.is_some() { 24.0 } else { 0.0 };
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + lead + 40.0, 34.0), if enabled { Sense::click() } else { Sense::hover() });
+    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, font(PILL_FONT, "dm-bold"), INK);
+    let lead = if logo.is_some() || which.is_some() { 22.0 } else { 0.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + lead + 34.0, PILL_HEIGHT), if enabled { Sense::click() } else { Sense::hover() });
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
-    ui.painter().rect_filled(rect, 17, mix(Color32::WHITE, MINT_LIGHT, hover * 0.5));
-    ui.painter().rect_stroke(rect, 17, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
-    let mut x = rect.left() + 12.0;
+    // Controles do compositor do t3code: botão fantasma, o hover só acende um fundo neutro.
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, INK.gamma_multiply(0.06 * hover));
+    let mut x = rect.left() + 9.0;
     if let Some(logo) = logo {
-        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(20.0)), 1.0);
+        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)), 1.0);
         x += lead;
     } else if let Some(which) = which {
-        icon(ui.painter(), Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(14.0)), which, INK);
+        icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(13.0)), which, MUTED);
         x += lead;
     }
-    let text = if enabled { INK } else { MUTED };
+    let text = if enabled { mix(MUTED, INK, 0.6 + 0.4 * hover) } else { MUTED };
     ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
     if enabled {
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), Vec2::splat(12.0)), Icon::ChevronDown, MUTED);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0)), Icon::ChevronDown, MUTED);
     }
     let response = labeled(response, label);
     if compact { response.on_hover_text(label) } else { response }
@@ -474,7 +479,7 @@ pub(super) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Respo
     let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(12.5), MUTED);
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, 24.0), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 7, INK.gamma_multiply(0.07 * hover));
+    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, INK.gamma_multiply(0.07 * hover));
     let color = mix(MUTED, INK, hover);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), which, color);
     ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
@@ -673,7 +678,7 @@ impl Desktop {
             .show_separator_line(false)
             .default_width(284.0)
             .width_range(236.0..=380.0)
-            .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 0 }).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
+            .frame(Frame::new().fill(NAVY).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
             .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
         // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
         let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
@@ -682,7 +687,7 @@ impl Desktop {
             .resizable(false)
             .show_separator_line(false)
             .exact_height(self.t3.term_height)
-            .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 18, ne: 0, sw: 0, se: 0 }).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
+            .frame(Frame::new().fill(NAVY).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
             .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal_abas(ui, &cwd));
         let (diff_min, diff_max) = diff_width_range(ui.available_width());
         egui::SidePanel::right("t3-diff")
@@ -1188,9 +1193,10 @@ impl Desktop {
     fn t3_chat(&mut self, ui: &mut Ui, index: usize) {
         let thread = self.threads[index].clone();
         let git = self.t3.git.get(&thread.cwd).cloned().flatten();
+        // Cabeçalho do t3code (`ChatHeader`): título de 15 px, linha de contexto cinza de 12 px e borda fina embaixo.
         egui::TopBottomPanel::top("t3-cabecalho")
-            .show_separator_line(false)
-            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 26, right: 20, top: 14, bottom: 8 }))
+            .show_separator_line(true)
+            .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 20, right: 16, top: 8, bottom: 6 }))
             .show_inside(ui, |ui| {
                 // Uma linha só, como no T3: o título fica com pelo menos `HEADER_TITLE_MIN` e os botões que não cabem
                 // vão para o menu "…".
@@ -1209,7 +1215,7 @@ impl Desktop {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let title_room = (buttons.left() - ui.cursor().min.x - 16.0).max(80.0);
                         ui.set_max_width(title_room);
-                        ui.add(egui::Label::new(display(&thread.title, 25.0, INK)).truncate());
+                        ui.add(egui::Label::new(bold(&thread.title, 15.0, INK)).truncate());
                         let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
                         let mut parts = vec![project];
                         match &thread.target {
@@ -1225,7 +1231,7 @@ impl Desktop {
                             }
                             Target::Bot { .. } => parts.push("bot do OpenBot".into()),
                         }
-                        ui.add(egui::Label::new(RichText::new(parts.join("  •  ")).size(14.0).color(LINK)).truncate());
+                        ui.add(egui::Label::new(RichText::new(parts.join("  ·  ")).size(12.0).color(MUTED)).truncate());
                     });
                 });
             });
@@ -1371,8 +1377,8 @@ impl Desktop {
                     let galley = ui.painter().layout_no_wrap(label, FontId::proportional(13.5), INK);
                     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 48.0, 32.0), Sense::click());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                    ui.painter().rect_filled(rect, 16, mix(CARD, Color32::WHITE, hover));
-                    ui.painter().rect_stroke(rect, 16, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
+                    ui.painter().rect_filled(rect, CONTROL_RADIUS, mix(CARD, Color32::WHITE, hover));
+                    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
                     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, INK);
                     let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 3.0) as f32).sin().abs() } else { 1.0 };
                     ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, INK.gamma_multiply(shine));
@@ -1424,7 +1430,7 @@ impl Desktop {
                 }
                 if !paths.is_empty() {
                     ui.add_space(6.0);
-                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
@@ -1535,7 +1541,7 @@ impl Desktop {
             return;
         };
         let mut decision = None;
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(12).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.label(bold(format!("Autorizar {}?", approval.tool), 14.0, INK));
             egui::ScrollArea::vertical().id_salt((&id, &approval.id)).max_height(140.0).show(ui, |ui| {
@@ -1601,8 +1607,9 @@ impl Desktop {
         let composer_rect = Frame::new()
             .fill(CARD)
             .stroke(Stroke::new(1.0_f32, LINE))
-            .corner_radius(18)
-            .shadow(Shadow { offset: [0, 5], blur: 22, spread: 0, color: INK.gamma_multiply(0.10) })
+            // `--shadow-composer` do t3code: sombra curta, quase só a borda.
+            .corner_radius(14)
+            .shadow(Shadow { offset: [0, 1], blur: 3, spread: 0, color: INK.gamma_multiply(0.06) })
             .inner_margin(Margin { left: 16, right: 12, top: 12, bottom: 10 })
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
@@ -2055,15 +2062,15 @@ impl Desktop {
                     ui.add_space((height * 0.10).clamp(12.0, 90.0));
                     let m = motion::get(ui.ctx());
                     let shown = |delay: f64| if m.on { ease_out_cubic(progress(m.now, self.page_at + delay, 0.55)) } else { 1.0 };
-                    let (rect, _) = ui.allocate_exact_size(vec2(lane, 118.0), Sense::hover());
-                    for (text, y, color, t) in [("O que vamos", 30.0, INK, shown(0.0)), ("construir hoje?", 86.0, TEAL, shown(0.1))] {
-                        ui.painter().text(pos2(rect.center().x, rect.top() + y + 18.0 * (1.0 - t)), Align2::CENTER_CENTER, text, font(52.0, "space"), color.gamma_multiply(t));
-                    }
+                    // Chamada do t3code (`DraftHeroHeadline`): uma linha, peso normal, sem cor de destaque.
+                    let (rect, _) = ui.allocate_exact_size(vec2(lane, 40.0), Sense::hover());
+                    let t = shown(0.0);
+                    ui.painter().text(pos2(rect.center().x, rect.center().y + 6.0 * (1.0 - t)), Align2::CENTER_CENTER, "Em que vamos trabalhar?", font(26.0, "dm"), INK.gamma_multiply(t));
                     let project = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_else(|| self.project.clone());
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(format!("Thread nova no projeto {project}")).size(15.0).color(MUTED));
+                        ui.label(RichText::new(project.clone()).size(13.0).color(MUTED));
                     });
-                    ui.add_space(16.0);
+                    ui.add_space(14.0);
                     self.t3_composer(ui, None);
                     ui.add_space(8.0);
                     self.welcome_card(ui);
@@ -2258,7 +2265,7 @@ impl Desktop {
                     }
                 }
                 if !total.is_zero() {
-                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
+                    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| stat_text(ui, total.additions, total.deletions, 14.0));
                     });
                 }
@@ -2344,7 +2351,7 @@ impl Desktop {
         let Some(file) = files.iter().find(|f| f.path() == picked) else {
             return;
         };
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).show(ui, |ui| {
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             Frame::new().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -2631,8 +2638,8 @@ impl Desktop {
                 Frame::new()
                     .fill(CARD)
                     .stroke(Stroke::new(1.0_f32, LINE))
-                    .corner_radius(16)
-                    .shadow(Shadow { offset: [0, 18], blur: 48, spread: 0, color: INK.gamma_multiply(0.35) })
+                    .corner_radius(12)
+                    .shadow(Shadow { offset: [0, 14], blur: 36, spread: 0, color: INK.gamma_multiply(0.22) })
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(width - 20.0);

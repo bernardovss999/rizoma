@@ -167,7 +167,7 @@ impl Desktop {
         Frame::new()
             .fill(CARD)
             .stroke(Stroke::new(1.0_f32, TEAL.gamma_multiply(0.7)))
-            .corner_radius(16)
+            .corner_radius(CONTROL_RADIUS)
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());

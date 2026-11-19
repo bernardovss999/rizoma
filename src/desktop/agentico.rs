@@ -634,11 +634,11 @@ impl Desktop {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("Nome da conta").desired_width(150.0));
                     let ready = !self.ag.new_account.trim().is_empty();
-                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, INK)).fill(MINT).corner_radius(12)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
+                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, INK)).fill(MINT).corner_radius(CONTROL_RADIUS)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
                         self.add_account(false);
                         self.ag.adding = false;
                     }
-                    if ui.add_enabled(ready, egui::Button::new(bold("Console (API)", 13.0, INK)).fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
+                    if ui.add_enabled(ready, egui::Button::new(bold("Console (API)", 13.0, INK)).fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
                         self.add_account(true);
                         self.ag.adding = false;
                     }
@@ -936,7 +936,7 @@ impl Desktop {
         // Tabela: rotina, próxima execução, estado e ações.
         let routines: Vec<_> = fontes.routines_of(&bot.id).into_iter().cloned().collect();
         let now_stamp = crate::local::now_stamp();
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(14).inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             let width = ui.available_width();
             let button_w = |label: &str| ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 48.0;
@@ -1009,7 +1009,7 @@ impl Desktop {
         let chains: Vec<_> = fontes.chains.iter().filter(|c| c.from == bot.id || c.to == bot.id).take(6).cloned().collect();
         if !chains.is_empty() {
             ui.add_space(10.0);
-            Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(14).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+            Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(display("Esteiras", 19.0, INK));
                 ui.add_space(4.0);
@@ -1019,8 +1019,8 @@ impl Desktop {
                         let text = format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to));
                         let galley = ui.painter().layout_no_wrap(text, font(13.0, "dm-bold"), INK);
                         let (r, resp) = ui.allocate_exact_size(galley.size() + vec2(30.0, 14.0), Sense::hover());
-                        ui.painter().rect_filled(r, 14, Color32::WHITE);
-                        ui.painter().rect_stroke(r, 14, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+                        ui.painter().rect_filled(r, CONTROL_RADIUS, Color32::WHITE);
+                        ui.painter().rect_stroke(r, CONTROL_RADIUS, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
                         ui.painter().galley(r.center() - galley.size() / 2.0, galley, INK);
                         resp.on_hover_text(format!("{} mensagens em 30 dias", chain.count));
                     }
@@ -1316,7 +1316,7 @@ impl Desktop {
             Frame::new()
                 .fill(CARD)
                 .stroke(Stroke::new(1.0_f32, LINE))
-                .corner_radius(14)
+                .corner_radius(CONTROL_RADIUS)
                 .shadow(Shadow { offset: [0, 6], blur: 22, spread: 0, color: INK.gamma_multiply(0.14) })
                 .inner_margin(Margin::same(7))
                 .show(ui, |ui| {
@@ -1452,7 +1452,7 @@ impl Desktop {
         let mut action = None;
         for (i, queued) in thread.queue.iter().enumerate() {
             let edit = self.ag.queue_edits.get_mut(&id).filter(|(row, _)| *row == i);
-            Frame::new().fill(MINT_LIGHT.gamma_multiply(0.35)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+            Frame::new().fill(MINT_LIGHT.gamma_multiply(0.35)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if let Some((_, draft)) = edit {
                     ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
@@ -1586,7 +1586,7 @@ impl Desktop {
             return;
         }
         let done = message.todos.iter().filter(|t| t.status == "completed").count();
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(bold("Plano", 14.0, INK));
@@ -1762,7 +1762,7 @@ fn limit_line(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
 
 /// Cartão com uma linha por janela de limite.
 fn limits_card(ui: &mut Ui, windows: &[Window], now: i64, tone: Color32) {
-    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).inner_margin(Margin::symmetric(14, 6)).show(ui, |ui| {
+    Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(14, 6)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         for w in windows {
             limit_line(ui, w, now, tone);
@@ -1841,8 +1841,9 @@ pub(super) fn divider(ui: &mut Ui) {
 /// Contorno de botão em pílula (desenho), com ícone e rótulo, ou só um ícone no centro.
 fn draw_outline(ui: &Ui, rect: Rect, hovered: bool, lead: Option<Icon>, label: &str, center: Option<Icon>) {
     let h = motion::toggle(ui.ctx(), ui.id().with(("contorno", rect.min.x as i32, rect.min.y as i32)), hovered, 0.12);
-    ui.painter().rect_filled(rect, rect.height() / 2.0, mix(Color32::WHITE, MINT_LIGHT, h * 0.5));
-    ui.painter().rect_stroke(rect, rect.height() / 2.0, Stroke::new(1.0_f32, mix(LINE, TEAL, h)), StrokeKind::Inside);
+    // `Button variant="outline"` do t3code: raio de 8 px, branco, borda neutra que escurece no hover.
+    ui.painter().rect_filled(rect, CONTROL_RADIUS as f32, mix(Color32::WHITE, mix(CARD, INK, 0.04), h));
+    ui.painter().rect_stroke(rect, CONTROL_RADIUS as f32, Stroke::new(1.0_f32, hover_line(h)), StrokeKind::Inside);
     if let Some(which) = center {
         icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), which, INK);
         return;
@@ -1857,54 +1858,55 @@ fn draw_outline(ui: &Ui, rect: Rect, hovered: bool, lead: Option<Icon>, label: &
 
 /// Botão em pílula branca com contorno (Atualizar agora, Adicionar conta, Abrir a aba inteira).
 pub(super) fn outline_button(ui: &mut Ui, lead: Option<Icon>, label: &str, active: bool) -> egui::Response {
-    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + if lead.is_some() { 48.0 } else { 28.0 };
-    let (rect, response) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + if lead.is_some() { 44.0 } else { 24.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
     draw_outline(ui, rect, response.hovered() || active, lead, label, None);
     labeled(response, label)
 }
 
 /// Botão menta em pílula (Nova rotina, Escolher imagem).
 pub(super) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> egui::Response {
-    let w = ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK).size().x + 50.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
+    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 46.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     let press = if response.is_pointer_button_down_on() { 0.97 } else { 1.0 };
     let r = Rect::from_center_size(rect.center(), rect.size() * press);
-    ui.painter().rect_filled(r, 18, mix(MINT, MINT_LIGHT, h));
+    ui.painter().rect_filled(r, CONTROL_RADIUS, mix(MINT, MINT_LIGHT, h));
     icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, INK);
-    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(14.0, "dm-bold"), INK);
+    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), INK);
     labeled(response, label)
 }
 
 /// Caixa de seleção com logo, rótulo e seta (abre um menu).
 fn select_box(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, label: &str, min_width: f32) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(14.5, "dm-bold"), INK);
-    let lead = if logo.is_some() { 34.0 } else { 0.0 };
-    let w = (galley.size().x + lead + 50.0).max(min_width);
-    let (rect, response) = ui.allocate_exact_size(vec2(w, 40.0), Sense::click());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK);
+    let lead = if logo.is_some() { 28.0 } else { 0.0 };
+    let w = (galley.size().x + lead + 44.0).max(min_width);
+    let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 12, Color32::WHITE);
-    ui.painter().rect_stroke(rect, 12, Stroke::new(1.0_f32 + 0.3 * h, mix(LINE, TEAL, h)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, Color32::WHITE);
+    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(h)), StrokeKind::Inside);
     if let Some(logo) = logo {
-        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(24.0)), 1.0);
+        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), 1.0);
     }
     ui.painter().galley(pos2(rect.left() + 14.0 + lead, rect.center().y - galley.size().y / 2.0), galley, INK);
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(13.0)), Icon::ChevronDown, INK);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(11.0)), Icon::ChevronDown, MUTED);
     labeled(response, label)
 }
 
 /// Linha de menu com logo opcional e o visto no item escolhido.
 fn menu_row(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, label: &str, selected: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(200.0), 34.0), Sense::click());
+    // Item de menu do t3code: 30 px, destaque neutro (`bg-accent`) no hover e no escolhido, que ainda leva o visto.
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(200.0), 30.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
-    let fill = if selected { MINT_LIGHT.gamma_multiply(0.85) } else { MINT_LIGHT.gamma_multiply(0.4 * h) };
-    ui.painter().rect_filled(rect, 8, fill);
+    let fill = INK.gamma_multiply(if selected { 0.07 } else { 0.05 * h });
+    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, fill);
     let mut x = rect.left() + 10.0;
     if let Some(logo) = logo {
         crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), 1.0);
         x += 26.0;
     }
-    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.0), INK);
+    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), INK);
     if selected {
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(13.0)), Icon::Check, INK);
     }
@@ -1951,7 +1953,8 @@ fn removable_chip(ui: &mut Ui, which: Icon, label: &str, hover: &str) -> bool {
     let galley = ui.painter().layout_no_wrap(text, font(12.5, "dm-bold"), INK);
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 52.0, 28.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, 14, mix(PALE.gamma_multiply(0.75), MINT_LIGHT, h));
+    // Ficha de contexto do t3code (`ContextChip`): superfície neutra, borda fina.
+    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, mix(mix(CARD, INK, 0.05), mix(CARD, INK, 0.09), h));
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(12.0)), which, INK);
     ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, INK);
     let x = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0));
