@@ -494,6 +494,25 @@ pub fn load(provider: Provider, exe: &Path) -> Catalog {
             let help = run_text(exe, &["chat", "--help"]);
             hermes_from(config.as_deref(), help.as_deref())
         }
+        Provider::Grok => grok_reserva(),
+    }
+}
+
+fn grok_reserva() -> Catalog {
+    let efforts = strings(&["low", "medium", "high"]);
+    Catalog {
+        provider: Provider::Grok,
+        models: vec![ModelOption {
+            id: "grok-4.7".into(),
+            label: "Grok 4.7".into(),
+            efforts: efforts.clone(),
+            default_effort: Some("low".into()),
+            model_provider: None,
+        }],
+        default_model: Some("grok-4.7".into()),
+        default_effort: Some("low".into()),
+        efforts,
+        source: "reserva".into(),
     }
 }
 

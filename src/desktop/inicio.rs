@@ -17,8 +17,40 @@ pub(super) fn provider_of(label: &str) -> Option<Provider> {
         "Codex CLI" => Some(Provider::Codex),
         "OpenCode CLI" => Some(Provider::OpenCode),
         "Hermes Agent" => Some(Provider::Hermes),
+        "Grok CLI" => Some(Provider::Grok),
         _ => None,
     }
+}
+
+pub(super) struct DestinoMenu {
+    pub texto: String,
+    pub enabled: bool,
+}
+
+/// CLIs com motor de sessão, mais Cursor e Gemini. Sem o programa, o item fica "não instalado".
+pub(super) fn destinos_do_seletor(harnesses: &[crate::harness::Harness]) -> Vec<DestinoMenu> {
+    const AVISO: &[&str] = &["Cursor CLI", "Gemini CLI"];
+    let mut itens: Vec<DestinoMenu> = harnesses
+        .iter()
+        .filter_map(|h| {
+            let motor = provider_of(&h.label).is_some();
+            match &h.delivery {
+                crate::harness::Delivery::Cli { .. } if motor => {
+                    Some(DestinoMenu { texto: h.label.clone(), enabled: true })
+                }
+                crate::harness::Delivery::Cli { .. } if AVISO.contains(&h.label.as_str()) => {
+                    Some(DestinoMenu { texto: h.label.clone(), enabled: false })
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    for nome in AVISO {
+        if !harnesses.iter().any(|h| h.label == *nome) {
+            itens.push(DestinoMenu { texto: format!("{nome} · não instalado"), enabled: false });
+        }
+    }
+    itens
 }
 
 /// Acompanha uma mensagem enviada a um bot do OpenBot até a resposta, como `openbot-cli run --wait`.
@@ -808,7 +840,23 @@ mod tests {
         assert!(provider_of("Codex CLI").is_some());
         assert!(provider_of("OpenCode CLI").is_some());
         assert!(provider_of("Hermes Agent").is_some());
+        assert!(provider_of("Grok CLI").is_some());
         assert!(provider_of("Grok Bot").is_none(), "app sem entrada externa");
+        let aviso = destinos_do_seletor(&[
+            harness::Harness { label: "Claude Code".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("claude.exe"), style: harness::Style::Claude } },
+            harness::Harness { label: "OpenCode CLI".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("opencode.exe"), style: harness::Style::OpenCode } },
+            harness::Harness { label: "Gemini CLI".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("gemini.cmd"), style: harness::Style::Gemini } },
+            harness::Harness { label: "Antigravity CLI".into(), delivery: harness::Delivery::Cli { exe: PathBuf::from("agy.exe"), style: harness::Style::Antigravity } },
+        ]);
+        assert_eq!(aviso[0].texto, "Claude Code");
+        assert!(aviso[0].enabled);
+        assert_eq!(aviso[1].texto, "OpenCode CLI");
+        assert!(aviso[1].enabled);
+        assert_eq!(aviso[2].texto, "Gemini CLI");
+        assert!(!aviso[2].enabled, "detectado, sem motor de sessão");
+        assert_eq!(aviso[3].texto, "Cursor CLI · não instalado");
+        assert!(!aviso[3].enabled);
+        assert_eq!(aviso.len(), 4, "Antigravity continua fora do seletor de conversa");
         assert_eq!(plan_name("plus"), "Plus");
         assert_eq!(plan_name(""), "sem dado");
     }
