@@ -326,7 +326,7 @@ impl Desktop {
         let index = self.cb.index.clone()?;
         let stamp = Arc::as_ptr(&index) as usize;
         if !self.cb.rel_cache.as_ref().is_some_and(|(q, at, _)| q == query && *at == stamp) {
-            self.cb.rel_cache = Some((query.to_owned(), stamp, index.search_located(query, 30)));
+            self.cb.rel_cache = Some((query.to_owned(), stamp, index.search_located(query, 300)));
         }
         Some(self.cb.rel_cache.as_ref().map(|(_, _, list)| list.clone()).unwrap_or_default())
     }
