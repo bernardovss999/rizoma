@@ -29,8 +29,8 @@ impl Desktop {
         }
         let mut cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
         ui.horizontal_wrapped(|ui| {
-            ui.label(bold(format!("Editando o pedido {}", at + 1), 13.0, INK));
-            ui.label(RichText::new("Ao enviar, a conversa volta para antes dele e os arquivos dos turnos seguintes são desfeitos.").size(12.5).color(MUTED));
+            ui.label(bold(format!("Editando o pedido {}", at + 1), 13.0, c_ink()));
+            ui.label(RichText::new("Ao enviar, a conversa volta para antes dele e os arquivos dos turnos seguintes são desfeitos.").size(12.5).color(c_muted()));
             if small_btn(ui, "Cancelar").clicked() {
                 cancel = true;
             }

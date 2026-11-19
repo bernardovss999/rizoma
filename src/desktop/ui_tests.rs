@@ -87,7 +87,9 @@ fn renomeia_thread_pelo_menu_e_projeto_com_duplo_clique() {
 
 /// Roda quadros até `done` valer, dando tempo às leituras em segundo plano.
 fn until(h: &mut Harness<'static, Desktop>, what: &str, mut done: impl FnMut(&mut Harness<'static, Desktop>) -> bool) {
-    for _ in 0..300 {
+    // Espera pelo estado, não por um número fixo de quadros: com a máquina carregada o git real passa de 10 s.
+    let limite = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < limite {
         h.run_steps(2);
         if done(h) {
             return;
@@ -748,4 +750,84 @@ fn editar_um_pedido_anterior_refaz_a_conversa_dali() {
     assert!(texts.iter().any(|t| t.contains("resposta um")), "o que vinha antes ficou: {texts:?}");
     assert!(texts.iter().any(|t| t.contains("segundo pedido, agora melhor")), "o pedido editado foi enviado: {texts:?}");
     assert!(h.state().t3.editing.is_none());
+}
+
+/// X4 (T3 `Sidebar.tsx`): F2 renomeia a thread aberta e Shift+F10 abre o menu dela, sem mouse.
+#[test]
+fn f2_renomeia_e_shift_f10_abre_o_menu_da_thread_aberta() {
+    fn tecla(h: &mut Harness<'static, Desktop>, key: egui::Key, modifiers: egui::Modifiers) {
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            h.run_steps(2);
+        }
+        h.run_steps(2);
+    }
+    let mut h = app(|app| {
+        app.threads.push(thread_in("", "Conversa do teclado"));
+        app.open_thread("t-ui");
+    });
+    assert!(h.state().t3.rename.is_none());
+    tecla(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+    assert!(h.state().t3.rename.is_some(), "F2 não abriu a edição do nome da thread aberta");
+    tecla(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().t3.rename.is_none());
+    assert!(h.query_by_label("Fixar no topo do projeto").is_none(), "o menu não estava aberto");
+    tecla(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
+    h.run_steps(3);
+    h.get_by_label("Fixar no topo do projeto");
+    h.get_by_label("Renomear");
+}
+
+#[test]
+fn f2_sem_thread_aberta_nao_faz_nada() {
+    let mut h = app(|app| app.threads.push(thread_in("", "Fechada")));
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::F2, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+        h.run_steps(2);
+    }
+    assert!(h.state().t3.rename.is_none());
+}
+
+/// P5 (t3code, timeline virtualizada): uma conversa longa desenhava todas as mensagens (e copiava a thread inteira)
+/// a cada quadro. Agora só as perto da área visível são desenhadas, e a última continua na tela.
+#[test]
+fn conversa_longa_so_desenha_o_que_esta_perto_da_tela() {
+    let messages: Vec<serde_json::Value> = (0..300)
+        .map(|i| {
+            let role = if i % 2 == 0 { "user" } else { "agent" };
+            serde_json::json!({"role": role, "text": format!("mensagem {i}: {}", "texto comprido ".repeat(20)), "ok": true})
+        })
+        .collect();
+    let raw = serde_json::json!({
+        "id": "t-longa", "title": "Longa", "project": "rizoma", "target": {"kind": "cli", "label": "Claude Code"}, "cwd": "",
+        "messages": messages,
+    });
+    let mut h = app(|app| {
+        app.threads.push(serde_json::from_value(raw).unwrap());
+        app.open_thread("t-longa");
+    });
+    h.run_steps(20);
+    let drawn = h.state().t3.drawn;
+    assert!(drawn < 60, "desenhou {drawn} de 300 mensagens num quadro");
+    assert!(h.query_by_label_contains("mensagem 299:").is_some(), "a última mensagem continua visível");
+}
+
+/// P6: o painel de diff lia o diff guardado (`parse_unified`), o total e a árvore na thread da janela a cada quadro.
+/// Agora lê em segundo plano, uma vez por versão; o painel mostra os arquivos e o total quando a leitura chega.
+#[test]
+fn painel_de_diff_le_o_diff_guardado_em_segundo_plano() {
+    let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,1 +1,2 @@\n linha\n+nova\n";
+    let raw = serde_json::json!({
+        "id": "t-diff", "title": "Diff", "project": "rizoma", "target": {"kind": "cli", "label": "Claude Code"}, "cwd": "",
+        "messages": [
+            {"role": "user", "text": "edite", "ok": true},
+            {"role": "agent", "text": "feito", "ok": true, "diff": diff},
+        ],
+    });
+    let mut h = app(|app| {
+        app.threads.push(serde_json::from_value(raw).unwrap());
+        app.open_thread("t-diff");
+        app.t3.diff_open = true;
+    });
+    until(&mut h, "o arquivo do diff no painel", |h| h.query_by_label_contains("a.rs").is_some() && h.state().t3.diff_total().additions == 1);
 }
