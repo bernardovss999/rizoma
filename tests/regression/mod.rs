@@ -11,3 +11,4 @@ mod interface_em_panico_com_texto_estranho;
 mod grok_saida_real;
 mod gravacao_de_threads_na_janela;
 mod heartbeat_consulta_disco_por_quadro;
+mod uso_rele_pasta_por_quadro;

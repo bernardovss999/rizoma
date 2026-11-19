@@ -21,6 +21,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
 };
 
 /// Dias guardados no resumo (o padrão do t3code é 92).
@@ -545,9 +546,12 @@ pub fn refresh(data_dir: &Path, share_dir: &Path, accounts: &[crate::contas::Acc
     Ok((all, read))
 }
 
-/// A pasta dos resumos por máquina: a escrita em `uso-pasta.txt` (ex.: uma pasta do Google Drive, para juntar
-/// várias máquinas) ou `uso` dentro da pasta do Rizoma.
-pub fn share_dir(data_dir: &Path) -> PathBuf {
+fn share_cache() -> &'static Mutex<HashMap<PathBuf, PathBuf>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, PathBuf>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn read_share_dir(data_dir: &Path) -> PathBuf {
     fs::read_to_string(data_dir.join("uso-pasta.txt"))
         .ok()
         .map(|s| s.trim().to_owned())
@@ -556,8 +560,30 @@ pub fn share_dir(data_dir: &Path) -> PathBuf {
         .unwrap_or_else(|| data_dir.join("uso"))
 }
 
+/// A pasta dos resumos por máquina: a escrita em `uso-pasta.txt` (ex.: uma pasta do Google Drive, para juntar
+/// várias máquinas) ou `uso` dentro da pasta do Rizoma. O arquivo é lido uma vez e fica em memória; a tela de
+/// Uso chama isto a cada quadro. Só `set_share_dir` (a pessoa trocou a pasta) lê de novo.
+pub fn share_dir(data_dir: &Path) -> PathBuf {
+    let key = data_dir.to_path_buf();
+    if let Ok(cache) = share_cache().lock()
+        && let Some(hit) = cache.get(&key)
+    {
+        return hit.clone();
+    }
+    let value = read_share_dir(data_dir);
+    if let Ok(mut cache) = share_cache().lock() {
+        cache.insert(key, value.clone());
+    }
+    value
+}
+
 pub fn set_share_dir(data_dir: &Path, dir: &str) -> Result<(), String> {
-    fs::write(data_dir.join("uso-pasta.txt"), dir.trim()).map_err(|e| e.to_string())
+    let dir = dir.trim();
+    fs::write(data_dir.join("uso-pasta.txt"), dir).map_err(|e| e.to_string())?;
+    if let Ok(mut cache) = share_cache().lock() {
+        cache.insert(data_dir.to_path_buf(), read_share_dir(data_dir));
+    }
+    Ok(())
 }
 
 /// Preços do LiteLLM guardados em `precos-litellm.json`; baixa de novo (com o `curl` do Windows) quando têm mais de um
