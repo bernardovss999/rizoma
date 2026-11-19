@@ -1831,20 +1831,20 @@ impl Desktop {
                     ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(13.0));
                     if let Some(week) = &claude.week {
                         usage_bar(ui, week.pct, ui.available_width());
-                        ui.label(RichText::new(format!("{:.0}% da semana", week.pct)).size(11.5).color(MUTED));
+                        ui.label(RichText::new(crate::t3::limits::used_in(week.pct, "semana")).size(11.5).color(MUTED));
                     }
                 }
                 if let Some(desktop) = &fontes.subs.desktop {
                     ui.label(RichText::new("Claude Desktop").size(13.0));
                     if let Some(five) = &desktop.five {
-                        ui.label(RichText::new(format!("{:.0}% em 5 h · {:.0}% da semana", five.pct, desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0))).size(11.5).color(MUTED));
+                        ui.label(RichText::new(format!("{} · {}", crate::t3::limits::used_in(five.pct, "5 h"), crate::t3::limits::used_in(desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0), "semana"))).size(11.5).color(MUTED));
                     }
                 }
                 if let Some(codex) = &fontes.subs.codex {
                     ui.label(RichText::new(format!("ChatGPT · {}", plan_name(&codex.plan))).size(13.0));
                     if let Some(window) = &codex.primary {
                         usage_bar(ui, window.pct, ui.available_width());
-                        ui.label(RichText::new(format!("{:.0}% em {}", window.pct, fontes::window_name(window, "uso"))).size(11.5).color(MUTED));
+                        ui.label(RichText::new(crate::t3::limits::used_in(window.pct, &fontes::window_name(window, "uso"))).size(11.5).color(MUTED));
                     }
                 }
                 if small_btn(ui, "Abrir Uso").clicked() {

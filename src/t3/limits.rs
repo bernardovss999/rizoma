@@ -7,7 +7,7 @@
 //! - `apps/server/src/provider/claudeUsageLimits.ts` (`five_hour` é a sessão de 300 min, `seven_day` a semana de
 //!   10.080 min; a utilização do `rate_limit_event` vem de 0 a 1);
 //! - `packages/shared/src/usageLimits.ts` (`remainingPercent`, `elapsedShare`, `paceRemainingPercent`, `paceOf`: a
-//!   barra mostra o que resta, e o ritmo compara o usado com o tempo que passou, com folga de 5 pontos);
+//!   barra do T3 mostra o que resta; o Rizoma segue o Claude e mostra o usado; o ritmo compara o usado com o tempo que passou, com folga de 5 pontos);
 //! - `apps/web/src/lib/contextWindow.ts` (`formatContextWindowTokens`) e `chat/ThreadDetailsUsage.tsx` (contexto em
 //!   aviso a partir de 80% e em erro a partir de 90%).
 
@@ -59,6 +59,30 @@ pub fn remaining(window: &Window) -> u32 {
     (100.0 - window.used.clamp(0.0, 100.0)).round() as u32
 }
 
+/// O quanto foi usado, de 0 a 100, arredondado: é o que a interface mostra (padrão do Claude), nunca o que resta.
+pub fn used_percent(window: &Window) -> u32 {
+    window.used.clamp(0.0, 100.0).round() as u32
+}
+
+/// `81% usado`.
+pub fn used_label(window: &Window) -> String {
+    format!("{}% usado", used_percent(window))
+}
+
+/// `81% usado · semana` (resumos curtos: barra lateral, cartões do Início).
+pub fn used_in(pct: f64, what: &str) -> String {
+    format!("{}% usado · {what}", pct.clamp(0.0, 100.0).round() as u32)
+}
+
+/// Tom da barra de uso: 0 normal, 1 aviso a partir de 75%, 2 crítico a partir de 90%.
+pub fn used_tone(window: &Window) -> u8 {
+    match used_percent(window) {
+        90.. => 2,
+        75.. => 1,
+        _ => 0,
+    }
+}
+
 /// Quanto da janela já passou, de 0 a 1.
 pub fn elapsed_share(window: &Window, now: i64) -> Option<f64> {
     let resets = window.resets_at?;
@@ -69,9 +93,9 @@ pub fn elapsed_share(window: &Window, now: i64) -> Option<f64> {
     Some(((length - (resets - now) as f64) / length).clamp(0.0, 1.0))
 }
 
-/// Onde fica a marca de ritmo na barra do que resta (o tempo que ainda falta, em %).
+/// Onde fica a marca de ritmo na barra de uso (o tempo que já passou da janela, em %).
 pub fn pace_mark(window: &Window, now: i64) -> Option<u32> {
-    elapsed_share(window, now).map(|e| ((1.0 - e) * 100.0).round() as u32)
+    elapsed_share(window, now).map(|e| (e * 100.0).round() as u32)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,16 +125,16 @@ pub fn pace_label(pace: Pace) -> &'static str {
     }
 }
 
-/// `renova em 2d 4h`, `renova em 3h 20min`, `renova em 12min`.
+/// `Redefine em 2d 4h`, `Redefine em 3h 20min`, `Redefine em 12min`.
 pub fn resets_in(window: &Window, now: i64) -> Option<String> {
     let secs = (window.resets_at? - now).max(0);
     let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
     Some(if d > 0 {
-        format!("renova em {d}d {h}h")
+        format!("Redefine em {d}d {h}h")
     } else if h > 0 {
-        format!("renova em {h}h {m}min")
+        format!("Redefine em {h}h {m}min")
     } else {
-        format!("renova em {}min", m.max(1))
+        format!("Redefine em {}min", m.max(1))
     })
 }
 
@@ -177,6 +201,22 @@ mod tests {
         assert_eq!(remaining(&semana(-3.0, 0)), 100);
     }
 
+    // Padrão do Claude: a interface mostra o quanto foi usado e a barra enche conforme o uso.
+    #[test]
+    fn limite_mostra_o_usado_e_nao_o_que_resta() {
+        assert_eq!(used_label(&semana(81.0, 0)), "81% usado");
+        assert_eq!(used_label(&semana(80.6, 0)), "81% usado");
+        assert_eq!(used_label(&semana(130.0, 0)), "100% usado");
+        assert_eq!(used_label(&semana(-3.0, 0)), "0% usado");
+        assert_eq!(used_percent(&semana(19.0, 0)), 19, "19% usado, não 81% restante");
+        assert_eq!([10.0, 75.0, 90.0].map(|u| used_tone(&semana(u, 0))), [0, 1, 2]);
+    }
+
+    #[test]
+    fn resumo_curto_do_usado() {
+        assert_eq!(used_in(20.4, "semana"), "20% usado · semana");
+    }
+
     #[test]
     fn ritmo_compara_o_usado_com_o_tempo_que_passou() {
         let now = 1_000_000;
@@ -193,10 +233,10 @@ mod tests {
     #[test]
     fn renovacao_em_dias_horas_e_minutos() {
         let now = 0;
-        assert_eq!(resets_in(&semana(0.0, 2 * 86_400 + 4 * 3600 + 59), now).unwrap(), "renova em 2d 4h");
-        assert_eq!(resets_in(&semana(0.0, 3 * 3600 + 20 * 60), now).unwrap(), "renova em 3h 20min");
-        assert_eq!(resets_in(&semana(0.0, 5), now).unwrap(), "renova em 1min");
-        assert_eq!(resets_in(&semana(0.0, -50), now).unwrap(), "renova em 1min");
+        assert_eq!(resets_in(&semana(0.0, 2 * 86_400 + 4 * 3600 + 59), now).unwrap(), "Redefine em 2d 4h");
+        assert_eq!(resets_in(&semana(0.0, 3 * 3600 + 20 * 60), now).unwrap(), "Redefine em 3h 20min");
+        assert_eq!(resets_in(&semana(0.0, 5), now).unwrap(), "Redefine em 1min");
+        assert_eq!(resets_in(&semana(0.0, -50), now).unwrap(), "Redefine em 1min");
     }
 
     // contextWindow.test.ts: formatContextWindowTokens
