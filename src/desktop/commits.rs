@@ -8,10 +8,6 @@ use super::*;
 use crate::t3::diff::{self, CommitInfo, CommitLink, FileDiff, LineKind};
 use std::sync::Arc;
 
-const ADD_FG: Color32 = Color32::from_rgb(4, 120, 87);
-const DEL_FG: Color32 = Color32::from_rgb(185, 50, 36);
-const ADD_BG: Color32 = Color32::from_rgb(214, 245, 229);
-const DEL_BG: Color32 = Color32::from_rgb(252, 225, 219);
 
 #[derive(Default)]
 pub(super) struct Commits {
@@ -232,8 +228,8 @@ impl Desktop {
                         let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
                         let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 60.0).max(ui.available_width()), 20.0), Sense::hover());
                         let (bg, sign, color) = match line.kind {
-                            LineKind::Add => (ADD_BG, "+", ADD_FG),
-                            LineKind::Del => (DEL_BG, "−", DEL_FG),
+                            LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
+                            LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
                             LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                         };
                         if bg != Color32::TRANSPARENT {

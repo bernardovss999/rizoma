@@ -531,7 +531,7 @@ impl Desktop {
                                 icon(ui.painter(), r, Icon::Refresh, c_muted());
                                 ui.label(RichText::new(text).size(13.0).color(c_muted()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(13.0).color(LINK).underline()).sense(Sense::click())).clicked() {
+                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(13.0).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
                                         self.page = Page::Apps;
                                         close = true;
                                     }
@@ -1112,7 +1112,7 @@ impl Desktop {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("{} arquivos em {}", files.len(), short_path(&cwd))).size(11.5).color(c_muted()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(LINK).underline()).sense(Sense::click())).clicked() {
+                                if ui.add(egui::Label::new(RichText::new("Outro arquivo do computador…").size(12.5).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
                                     self.pick_file_as_context(&ctx);
                                 }
                             });
@@ -1732,7 +1732,6 @@ impl Desktop {
 // Peças de desenho
 // ----------------------------------------------------------------------------------------------------------------
 
-const LINK: Color32 = Color32::from_rgb(30, 110, 130);
 
 pub(super) fn section_title(ui: &mut Ui, text: &str) {
     ui.label(display(text, 18.0, c_ink()));

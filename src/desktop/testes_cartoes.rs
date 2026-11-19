@@ -31,6 +31,7 @@ fn fontes_reais() -> Fontes {
 }
 
 pub(crate) fn cartoes_de_bots_com_texto_longo() {
+    let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
     use egui_kittest::kittest::Queryable;
     for (w, h) in [(1920.0_f32, 1000.0_f32), (1600.0, 900.0), (1280.0, 850.0), (1024.0, 700.0), (860.0, 620.0)] {
         for dark in [false, true] {
@@ -63,6 +64,7 @@ mod tests {
     /// A página Uso mostra tokens, mensagens e sessões do Grok lidos de `~/.grok`, junto do plano.
     #[test]
     fn uso_mostra_os_tokens_do_grok() {
+        let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
         use egui_kittest::kittest::Queryable;
         crate::tema::definir_escuro(false);
         let mut harness = egui_kittest::Harness::builder().with_size(vec2(1280.0, 900.0)).build_eframe(|cc| {

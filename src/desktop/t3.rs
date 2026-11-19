@@ -22,14 +22,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
-const BUBBLE: Color32 = Color32::from_rgb(200, 244, 233);
-const ADD_FG: Color32 = Color32::from_rgb(4, 120, 87);
-const DEL_FG: Color32 = Color32::from_rgb(185, 50, 36);
-const ADD_BG: Color32 = Color32::from_rgb(214, 245, 229);
-const DEL_BG: Color32 = Color32::from_rgb(252, 225, 219);
 const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
 const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
-const LINK: Color32 = Color32::from_rgb(30, 110, 130);
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px).
 const LANE: f32 = 780.0;
 /// Largura do cabeçalho da conversa a partir da qual os botões ficam ao lado do título.
@@ -484,8 +478,8 @@ pub(super) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Respo
 /// `+N −N` em verde e vermelho.
 fn stat_text(ui: &mut Ui, adds: u32, dels: u32, size: f32) {
     ui.spacing_mut().item_spacing.x = 6.0;
-    ui.label(RichText::new(format!("+{adds}")).monospace().size(size).color(ADD_FG));
-    ui.label(RichText::new(format!("−{dels}")).monospace().size(size).color(DEL_FG));
+    ui.label(RichText::new(format!("+{adds}")).monospace().size(size).color(crate::tema::c_add_fg()));
+    ui.label(RichText::new(format!("−{dels}")).monospace().size(size).color(crate::tema::c_del_fg()));
 }
 
 impl Desktop {
@@ -1225,7 +1219,7 @@ impl Desktop {
                             }
                             Target::Bot { .. } => parts.push("bot do OpenBot".into()),
                         }
-                        ui.add(egui::Label::new(RichText::new(parts.join("  •  ")).size(14.0).color(LINK)).truncate());
+                        ui.add(egui::Label::new(RichText::new(parts.join("  •  ")).size(14.0).color(crate::tema::c_link())).truncate());
                     });
                 });
             });
@@ -1312,12 +1306,12 @@ impl Desktop {
     /// A mensagem de quem pede: bolha à direita, com no máximo 80% da coluna.
     fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32) {
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            Frame::new().fill(BUBBLE).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_max_width(lane * 0.8 - 28.0);
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(c_ink())).wrap().selectable(true));
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        ui.label(RichText::new(clock(&message.at)).size(11.5).color(LINK));
+                        ui.label(RichText::new(clock(&message.at)).size(11.5).color(crate::tema::c_link()));
                     });
                 });
             });
@@ -1449,8 +1443,8 @@ impl Desktop {
                             icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(14.0)), Icon::File, c_muted());
                             ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(13.0), c_ink());
                             if let Some((adds, dels)) = stat {
-                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(12.5), DEL_FG);
-                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(12.5), ADD_FG);
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(12.5), crate::tema::c_del_fg());
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(12.5), crate::tema::c_add_fg());
                             }
                             if response.clicked() && stat.is_some() {
                                 self.t3.diff_open = true;
@@ -2336,8 +2330,8 @@ impl Desktop {
                 }
                 ui.painter().text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &row.name, if row.is_dir { FontId::monospace(12.0) } else { FontId::monospace(13.0) }, c_ink());
                 if let Some(stat) = &row.stat {
-                    let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", stat.deletions), FontId::monospace(11.5), DEL_FG);
-                    ui.painter().text(pos2(del.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", stat.additions), FontId::monospace(11.5), ADD_FG);
+                    let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", stat.deletions), FontId::monospace(11.5), crate::tema::c_del_fg());
+                    ui.painter().text(pos2(del.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", stat.additions), FontId::monospace(11.5), crate::tema::c_add_fg());
                 }
             }
         });
@@ -2374,8 +2368,8 @@ impl Desktop {
                         let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
                         let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::hover());
                         let (bg, sign, color) = match line.kind {
-                            LineKind::Add => (ADD_BG, "+", ADD_FG),
-                            LineKind::Del => (DEL_BG, "−", DEL_FG),
+                            LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
+                            LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
                             LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                         };
                         if bg != Color32::TRANSPARENT {

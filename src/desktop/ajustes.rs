@@ -201,6 +201,7 @@ mod tests {
     #[test]
     fn configuracoes_mostram_tema_e_padroes_e_trocam_o_tema() {
         use egui_kittest::kittest::Queryable;
+        let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
         crate::tema::definir_escuro(false);
         let mut h = app_in_settings(1280.0, 900.0);
         for label in ["Claro", "Escuro", "Sistema", "Conversar", "Planejar", "Criar", "Só leitura", "Acesso total", "Médio"] {
