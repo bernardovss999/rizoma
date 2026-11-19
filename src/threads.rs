@@ -507,6 +507,18 @@ pub fn archived_list(threads: &[Thread]) -> Vec<usize> {
     list
 }
 
+/// Como `load`, mas `None` quando o arquivo não existe ou está corrompido (a abertura usa o log de eventos nesse caso).
+pub fn load_opt(path: &Path) -> Option<Vec<Thread>> {
+    fs::read_to_string(path).ok().and_then(|raw| serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok())
+}
+
+/// Registra um erro de gravação em segundo plano para a janela mostrar.
+pub(crate) fn report_save_error(texto: String) {
+    if let Ok(mut slot) = save_error_slot().lock() {
+        *slot = Some(texto);
+    }
+}
+
 pub fn load(path: &Path) -> Vec<Thread> {
     fs::read_to_string(path)
         .ok()
@@ -537,6 +549,8 @@ enum DiskMsg {
     /// A lista de threads; quem serializa é a thread de gravação, não a da janela. Várias mensagens seguidas
     /// viram uma só gravação: a última vence.
     Write { path: PathBuf, body: Vec<Thread> },
+    /// Um comando da orquestração (`orquestracao`), executado em ordem pela thread de gravação.
+    Comando { path: PathBuf, envelope: crate::orquestracao::Envelope },
     /// Espera a gravação que já está na fila (o `on_exit` não pode sair antes disso).
     Flush(mpsc::Sender<()>),
 }
@@ -551,6 +565,17 @@ fn writer_slot() -> &'static Mutex<Option<thread::ThreadId>> {
     SLOT.get_or_init(|| Mutex::new(None))
 }
 
+/// Grava o JSON (cópia legível) e depois alinha o log de eventos com a mesma lista. O JSON vai primeiro: se o app
+/// cair entre os dois, o JSON está à frente do log e a abertura o prefere.
+fn gravar_e_registrar(path: &Path, mut body: Vec<Thread>) {
+    if let Err(error) = write_list(path, &body)
+        && let Ok(mut slot) = save_error_slot().lock()
+    {
+        *slot = Some(error.to_string());
+    }
+    crate::orquestracao::ponte::sincronizar(path, &mut body);
+}
+
 fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
     if let Ok(mut id) = writer_slot().lock() {
         *id = Some(thread::current().id());
@@ -560,17 +585,16 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
             DiskMsg::Flush(done) => {
                 let _ = done.send(());
             }
+            DiskMsg::Comando { path, envelope } => crate::orquestracao::ponte::despachar(&path, envelope),
             DiskMsg::Write { mut path, mut body } => {
                 let mut flush = None;
+                let mut comando = None;
                 loop {
                     match rx.try_recv() {
                         Ok(DiskMsg::Write { path: next, body: next_body }) => {
                             // Só a gravação do mesmo arquivo é substituída; outro arquivo grava o atual antes.
-                            if next != path
-                                && let Err(error) = write_list(&path, &body)
-                                && let Ok(mut slot) = save_error_slot().lock()
-                            {
-                                *slot = Some(error.to_string());
+                            if next != path {
+                                gravar_e_registrar(&path, std::mem::take(&mut body));
                             }
                             path = next;
                             body = next_body;
@@ -579,13 +603,16 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
                             flush = Some(done);
                             break;
                         }
+                        Ok(DiskMsg::Comando { path: alvo, envelope }) => {
+                            comando = Some((alvo, envelope));
+                            break;
+                        }
                         Err(_) => break,
                     }
                 }
-                if let Err(error) = write_list(&path, &body)
-                    && let Ok(mut slot) = save_error_slot().lock()
-                {
-                    *slot = Some(error.to_string());
+                gravar_e_registrar(&path, body);
+                if let Some((alvo, envelope)) = comando {
+                    crate::orquestracao::ponte::despachar(&alvo, envelope);
                 }
                 if let Some(done) = flush {
                     let _ = done.send(());
@@ -593,6 +620,14 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
             }
         }
     }
+}
+
+/// Envia um comando da orquestração para a thread de gravação (a janela não toca o disco).
+pub fn enviar_comando(path: &Path, id: String, comando: crate::orquestracao::Comando) -> crate::local::Result<()> {
+    disk_sender()
+        .send(DiskMsg::Comando { path: path.to_path_buf(), envelope: crate::orquestracao::Envelope { id, comando } })
+        .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.to_string().into() })?;
+    Ok(())
 }
 
 /// Entrega uma cópia da lista à thread de gravação, que serializa e grava (a janela só copia).

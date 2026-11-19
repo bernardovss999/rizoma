@@ -180,28 +180,28 @@ impl Desktop {
         }
         ui.add_space(8.0);
         card(ui, |ui| {
-            ui.label(bold("Alterações enviadas", 16.0, INK));
+            ui.label(bold("Alterações enviadas", 16.0, c_ink()));
             for change in &self.changes {
                 ui.horizontal_wrapped(|ui| {
                     match change.ok {
                         None => {
                             ui.spinner();
-                            tag(ui, &change.status, AMBER.gamma_multiply(0.3), INK);
+                            tag(ui, &change.status, AMBER.gamma_multiply(0.3), DEEP);
                         }
-                        Some(true) => tag(ui, &change.status, MINT.gamma_multiply(0.6), INK),
-                        Some(false) => tag(ui, &change.status, CORAL.gamma_multiply(0.3), INK),
+                        Some(true) => tag(ui, &change.status, MINT.gamma_multiply(0.6), DEEP),
+                        Some(false) => tag(ui, &change.status, CORAL.gamma_multiply(0.3), DEEP),
                     }
-                    ui.label(bold(&change.label, 14.0, INK));
-                    ui.label(RichText::new(format!("via {}", change.via)).size(12.5).color(MUTED));
+                    ui.label(bold(&change.label, 14.0, c_ink()));
+                    ui.label(RichText::new(format!("via {}", change.via)).size(12.5).color(c_muted()));
                 });
                 if !change.answer.trim().is_empty() {
-                    ui.label(RichText::new(change.answer.trim()).size(12.5).color(MUTED));
+                    ui.label(RichText::new(change.answer.trim()).size(12.5).color(c_muted()));
                 }
             }
             ui.label(
                 RichText::new("O bot aplica com as ferramentas oficiais do OpenBot; a lista abaixo se atualiza sozinha quando o banco muda.")
                     .size(12.0)
-                    .color(MUTED),
+                    .color(c_muted()),
             );
         });
     }
@@ -230,7 +230,7 @@ impl Desktop {
                         .strong(),
                 );
                 if !link.instruction.is_empty() {
-                    ui.label(RichText::new(&link.instruction).size(12.0).color(MUTED));
+                    ui.label(RichText::new(&link.instruction).size(12.0).color(c_muted()));
                 }
                 if small_btn(ui, "Desligar").clicked() {
                     self.confirm = Some(Confirm::Unlink(routine.clone(), link.clone()));
@@ -278,13 +278,13 @@ impl Desktop {
             .collapsible(false)
             .show(ctx, |ui| {
                 if let Some(edit) = editor.review.clone() {
-                    ui.label(bold("Confira antes de enviar", 17.0, INK));
+                    ui.label(bold("Confira antes de enviar", 17.0, c_ink()));
                     for line in edit.summary(&editor.routine) {
                         ui.label(RichText::new(format!("•  {line}")).size(14.0));
                     }
                     if let Some(instruction) = &edit.instruction {
                         egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                            ui.label(RichText::new(instruction).size(13.0).color(MUTED));
+                            ui.label(RichText::new(instruction).size(13.0).color(c_muted()));
                         });
                     }
                     ui.label(
@@ -292,7 +292,7 @@ impl Desktop {
                             "{coordinator} recebe o pedido pela API local e aplica com openbot.update_routine. Nada mais muda."
                         ))
                         .size(12.5)
-                        .color(MUTED),
+                        .color(c_muted()),
                     );
                     ui.horizontal(|ui| {
                         if primary(ui, "Enviar alteração").clicked() {
@@ -307,7 +307,7 @@ impl Desktop {
                 ui.label("Nome");
                 ui.add(egui::TextEdit::singleline(&mut editor.name).margin(Margin::symmetric(10, 7)).desired_width(f32::INFINITY));
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("Agenda atual: {}", describe_schedule(&editor.routine.schedule))).size(13.0).color(MUTED));
+                ui.label(RichText::new(format!("Agenda atual: {}", describe_schedule(&editor.routine.schedule))).size(13.0).color(c_muted()));
                 ui.horizontal_wrapped(|ui| schedule_fields(ui, &mut editor.form, true));
                 ui.checkbox(&mut editor.active, "Rotina ativa");
                 ui.add_space(4.0);
@@ -400,7 +400,7 @@ impl Desktop {
         let now = crate::local::now_stamp();
         let mut out = WizardOut::Nothing;
         card(ui, |ui| {
-            ui.label(display("Nova rotina", 22.0, INK));
+            ui.label(display("Nova rotina", 22.0, c_ink()));
             ui.add_space(4.0);
             out = wizard_ui(ui, &mut creator, &fontes.bots, &coordinator, &now);
         });
@@ -444,7 +444,7 @@ impl Desktop {
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 );
-                ui.label(RichText::new("Vale para as próximas execuções. As ligações que já existem continuam.").size(12.5).color(MUTED));
+                ui.label(RichText::new("Vale para as próximas execuções. As ligações que já existem continuam.").size(12.5).color(c_muted()));
                 send = ui.add_enabled_ui(linker.to.is_some(), |ui| primary(ui, "Enviar ligação")).inner.clicked();
             });
         if send && let Some(to) = linker.to.clone() {
@@ -799,7 +799,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
     ui.add_space(8.0);
     match creator.step {
         0 => {
-            ui.label(bold("Qual bot cuida disso?", 14.0, INK));
+            ui.label(bold("Qual bot cuida disso?", 14.0, c_ink()));
             egui::ComboBox::from_id_salt("wiz-bot").selected_text(creator.bot.name.clone()).width(260.0).show_ui(ui, |ui| {
                 for bot in bots {
                     if ui.selectable_label(bot.id == creator.bot.id, &bot.name).clicked() {
@@ -808,10 +808,10 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
                 }
             });
             ui.add_space(4.0);
-            ui.label(bold("Nome da rotina", 14.0, INK));
+            ui.label(bold("Nome da rotina", 14.0, c_ink()));
             ui.add(egui::TextEdit::singleline(&mut creator.name).margin(Margin::symmetric(10, 7)).hint_text("Ex.: Resumo diário de leads").desired_width(f32::INFINITY));
             ui.add_space(4.0);
-            ui.label(bold("O que fazer em cada execução", 14.0, INK));
+            ui.label(bold("O que fazer em cada execução", 14.0, c_ink()));
             ui.add(
                 egui::TextEdit::multiline(&mut creator.instruction)
                     .hint_text("Escreva para alguém que não viu a conversa: o serviço, a conta, os passos, o que relatar e quando não relatar nada.")
@@ -829,7 +829,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             }
         }
         1 => {
-            ui.label(bold("Em quais dias?", 14.0, INK));
+            ui.label(bold("Em quais dias?", 14.0, c_ink()));
             let kind = creator.form.kind;
             let mut labels = vec![("Todo dia".to_owned(), kind == Kind::Daily), ("Dias úteis".to_owned(), kind == Kind::Weekdays)];
             labels.extend(DAY_CHIPS.iter().map(|(name, day)| ((*name).to_owned(), kind == Kind::Weekly && creator.form.weekday == *day)));
@@ -854,7 +854,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             }
             if creator.form.kind != Kind::Interval {
                 ui.add_space(6.0);
-                ui.label(bold("A que horas?", 14.0, INK));
+                ui.label(bold("A que horas?", 14.0, c_ink()));
                 let labels: Vec<(String, bool)> = TIME_CHIPS.iter().map(|t| ((*t).to_owned(), creator.form.time == *t)).collect();
                 if let Some(index) = chip_row(ui, &labels) {
                     creator.form.time = TIME_CHIPS[index].to_owned();
@@ -870,7 +870,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
                 Some(at) => format!("Próxima execução: {}", describe_next_run(at, now)),
                 None => "Próxima execução: complete a data e a hora (HH:MM).".to_owned(),
             };
-            ui.label(RichText::new(preview).size(13.5).color(if next.is_some() { INK } else { MUTED }));
+            ui.label(RichText::new(preview).size(13.5).color(if next.is_some() { c_ink() } else { c_muted() }));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if secondary(ui, "Voltar").clicked() {
@@ -882,15 +882,15 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             });
         }
         _ => {
-            ui.label(bold(creator.name.trim(), 17.0, INK));
+            ui.label(bold(creator.name.trim(), 17.0, c_ink()));
             ui.label(RichText::new(format!("Bot: {}", creator.bot.name)).size(13.5));
             ui.label(RichText::new(format!("Quando: {}", describe_form(&creator.form))).size(13.5));
             if let Some(at) = next_run_minutes(&creator.form, now) {
                 ui.label(RichText::new(format!("Próxima execução: {}", describe_next_run(at, now))).size(13.5));
             }
-            ui.label(RichText::new(creator.instruction.trim()).size(12.5).color(MUTED));
+            ui.label(RichText::new(creator.instruction.trim()).size(12.5).color(c_muted()));
             ui.add_space(4.0);
-            ui.label(RichText::new(format!("{coordinator} recebe o pedido e cria a rotina com openbot.create_routine. Ela nasce ativa.")).size(12.5).color(MUTED));
+            ui.label(RichText::new(format!("{coordinator} recebe o pedido e cria a rotina com openbot.create_routine. Ela nasce ativa.")).size(12.5).color(c_muted()));
             if !creator.error.is_empty() {
                 ui.label(RichText::new(&creator.error).color(CORAL));
             }
