@@ -1,0 +1,21 @@
+[package]
+name = "rizoma"
+version = "0.0.12"
+edition = "2024"
+
+[features]
+preview = []
+
+[dependencies]
+eframe = { version = "0.32.3", default-features = false, features = ["default_fonts", "glow"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# Testes de interface com cliques de verdade no app (AccessKit). Só entra na compilação dos testes.
+egui_kittest = { version = "0.32.3", features = ["eframe"] }
+
+[profile.release]
+strip = true
+lto = "thin"

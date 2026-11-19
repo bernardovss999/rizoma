@@ -1,0 +1,12 @@
+//! Lógica do Início no estilo do t3code (https://github.com/pingdotgg/t3code), portada para Rust sem interface.
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT. Cada arquivo lista as origens.
+#![allow(dead_code)]
+
+pub mod checkpoint;
+pub mod composer;
+pub mod diff;
+pub mod keys;
+pub mod limits;
+pub mod markdown;
+pub mod models;
+pub mod timeline;

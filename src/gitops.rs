@@ -1,0 +1,420 @@
+//! Ações de Git da conversa: commit, push e PR (as "Git actions" do t3code, `apps/server/src/git/GitManager.ts`).
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT (https://github.com/pingdotgg/t3code).
+//! O Rizoma usa o `git` e o `gh` deste computador, com a identidade, os hooks e as credenciais da pessoa. Nada é
+//! enviado sem um clique: push e PR só saem pelos botões do painel.
+
+use std::{
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+use crate::local::hidden;
+
+const PATCH_LIMIT: usize = 120_000;
+
+fn run(program: &str, cwd: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(cwd).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    let mut child = hidden(&mut cmd).spawn().map_err(|e| format!("{program} indisponível: {e}"))?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        let _ = pipe.write_all(text.as_bytes());
+    }
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    let out = String::from_utf8_lossy(&output.stdout).trim_end().to_string();
+    if output.status.success() {
+        Ok(out)
+    } else {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if err.is_empty() { out } else { err })
+    }
+}
+
+fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    run("git", cwd, args, None)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Status {
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    /// `(código do porcelain, caminho)`.
+    pub changed: Vec<(String, String)>,
+    pub default_branch: Option<String>,
+    pub has_remote: bool,
+    pub gh: bool,
+}
+
+impl Status {
+    pub fn on_default(&self) -> bool {
+        self.branch.is_some() && self.branch == self.default_branch
+    }
+}
+
+/// Lê o `git status --porcelain=v2 --branch`.
+pub fn parse_status(raw: &str) -> Status {
+    let mut status = Status::default();
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("# branch.head ") {
+            status.branch = (rest != "(detached)").then(|| rest.to_owned());
+        } else if let Some(rest) = line.strip_prefix("# branch.upstream ") {
+            status.upstream = Some(rest.to_owned());
+        } else if let Some(rest) = line.strip_prefix("# branch.ab ") {
+            for part in rest.split_whitespace() {
+                if let Some(n) = part.strip_prefix('+') {
+                    status.ahead = n.parse().unwrap_or(0);
+                } else if let Some(n) = part.strip_prefix('-') {
+                    status.behind = n.parse().unwrap_or(0);
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("1 ") {
+            let fields: Vec<&str> = rest.splitn(8, ' ').collect();
+            if let (Some(code), Some(path)) = (fields.first(), fields.get(7)) {
+                status.changed.push((code.to_string(), path.to_string()));
+            }
+        } else if let Some(rest) = line.strip_prefix("2 ") {
+            let fields: Vec<&str> = rest.splitn(9, ' ').collect();
+            if let (Some(code), Some(paths)) = (fields.first(), fields.get(8)) {
+                let path = paths.split('\t').next().unwrap_or(paths);
+                status.changed.push((code.to_string(), path.to_string()));
+            }
+        } else if let Some(path) = line.strip_prefix("? ") {
+            status.changed.push(("??".into(), path.to_owned()));
+        } else if let Some(rest) = line.strip_prefix("u ") {
+            let path = rest.rsplit(' ').next().unwrap_or(rest);
+            status.changed.push(("UU".into(), path.to_owned()));
+        }
+    }
+    status
+}
+
+/// `origin/HEAD` sem o `origin/`; sem ele, `main` ou `master` quando existem.
+pub fn default_branch(cwd: &Path) -> Option<String> {
+    if let Ok(head) = git(cwd, &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]) {
+        return head.strip_prefix("origin/").map(str::to_owned).or(Some(head));
+    }
+    ["main", "master"].into_iter().find(|b| git(cwd, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_ok()).map(str::to_owned)
+}
+
+pub fn gh_available() -> bool {
+    let mut cmd = Command::new("gh");
+    cmd.arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    hidden(&mut cmd).status().is_ok_and(|s| s.success())
+}
+
+pub fn status(cwd: &Path) -> Result<Status, String> {
+    let raw = git(cwd, &["status", "--porcelain=v2", "--branch", "--untracked-files=all"])
+        .map_err(|e| format!("Esta pasta não é um repositório Git: {e}"))?;
+    let mut status = parse_status(&raw);
+    status.default_branch = default_branch(cwd);
+    status.has_remote = git(cwd, &["remote"]).is_ok_and(|r| r.lines().any(|l| l.trim() == "origin"));
+    status.gh = gh_available();
+    Ok(status)
+}
+
+fn limit(text: String, max: usize) -> String {
+    if text.len() <= max {
+        return text;
+    }
+    let mut cut = max;
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}\n[…]", &text[..cut])
+}
+
+/// Prepara tudo para o commit (`git add -A`) e devolve o resumo e o patch preparados.
+pub fn stage_all(cwd: &Path) -> Result<(String, String), String> {
+    git(cwd, &["add", "-A"])?;
+    staged(cwd)
+}
+
+pub fn staged(cwd: &Path) -> Result<(String, String), String> {
+    let summary = git(cwd, &["diff", "--cached", "--stat"])?;
+    let patch = git(cwd, &["diff", "--cached", "--no-color"])?;
+    Ok((summary, limit(patch, PATCH_LIMIT)))
+}
+
+pub fn message(subject: &str, body: &str) -> String {
+    let subject = subject.trim();
+    let body = body.trim();
+    if body.is_empty() { format!("{subject}\n") } else { format!("{subject}\n\n{body}\n") }
+}
+
+/// Faz o commit do que está preparado. Devolve o hash curto.
+pub fn commit(cwd: &Path, subject: &str, body: &str) -> Result<String, String> {
+    if subject.trim().is_empty() {
+        return Err("Escreva o assunto do commit.".into());
+    }
+    if git(cwd, &["diff", "--cached", "--quiet"]).is_ok() {
+        return Err("Não há nada preparado para o commit.".into());
+    }
+    run("git", cwd, &["commit", "-F", "-"], Some(&message(subject, body)))?;
+    git(cwd, &["rev-parse", "--short", "HEAD"])
+}
+
+/// Nome de ramo válido a partir da sugestão do modelo.
+pub fn sanitize_branch(raw: &str) -> String {
+    let mut out = String::new();
+    for c in raw.trim().to_lowercase().chars() {
+        let c = if c.is_ascii_alphanumeric() || c == '/' || c == '-' || c == '_' || c == '.' { c } else { '-' };
+        if c == '-' && out.ends_with('-') {
+            continue;
+        }
+        out.push(c);
+    }
+    let out = out.trim_matches(|c| c == '-' || c == '/' || c == '.').replace("..", ".").replace("//", "/");
+    let out: String = out.chars().take(60).collect();
+    out.trim_end_matches(['-', '/', '.']).to_owned()
+}
+
+pub fn new_branch(cwd: &Path, name: &str) -> Result<String, String> {
+    let name = sanitize_branch(name);
+    if name.is_empty() {
+        return Err("Nome de ramo vazio.".into());
+    }
+    git(cwd, &["check-ref-format", "--branch", &name])?;
+    git(cwd, &["switch", "-c", &name])?;
+    Ok(name)
+}
+
+pub fn push(cwd: &Path, status: &Status) -> Result<String, String> {
+    let branch = status.branch.as_deref().ok_or("Sem ramo atual (HEAD destacado).")?;
+    if !status.has_remote {
+        return Err("O repositório não tem o remoto origin.".into());
+    }
+    if status.upstream.is_some() {
+        git(cwd, &["push"])
+    } else {
+        git(cwd, &["push", "-u", "origin", branch])
+    }
+}
+
+/// Commits, estatística e patch do ramo contra a base, para o texto do PR.
+pub fn pr_inputs(cwd: &Path, base: &str) -> Result<(String, String, String), String> {
+    let base_ref = if git(cwd, &["rev-parse", "--verify", "--quiet", &format!("origin/{base}")]).is_ok() { format!("origin/{base}") } else { base.to_owned() };
+    let range = format!("{base_ref}...HEAD");
+    let commits = git(cwd, &["log", "--oneline", &format!("{base_ref}..HEAD")])?;
+    let stat = git(cwd, &["diff", "--stat", &range])?;
+    let patch = git(cwd, &["diff", "--no-color", &range])?;
+    Ok((commits, stat, limit(patch, PATCH_LIMIT)))
+}
+
+/// O endereço do PR na saída do `gh pr create`.
+pub fn pr_url(output: &str) -> Option<String> {
+    output.split_whitespace().find(|w| w.starts_with("https://") && w.contains("/pull/")).map(|w| w.trim_end_matches(['.', ')']).to_owned())
+}
+
+pub fn create_pr(cwd: &Path, base: &str, title: &str, body: &str) -> Result<String, String> {
+    if title.trim().is_empty() {
+        return Err("Escreva o título do PR.".into());
+    }
+    let out = run("gh", cwd, &["pr", "create", "--base", base, "--title", title.trim(), "--body-file", "-"], Some(body))?;
+    pr_url(&out).ok_or_else(|| format!("O gh não devolveu o endereço do PR: {out}"))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Acompanhar o PR e a CI, issues (o `watch_pull_request` e o painel de issues do t3code, `docs/user/source-control.md`)
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct Check {
+    pub name: String,
+    /// `pass`, `fail`, `pending`, `skipping` ou `cancel` (como o `gh` agrupa).
+    #[serde(default)]
+    pub bucket: String,
+    #[serde(default)]
+    pub link: String,
+}
+
+pub fn parse_checks(raw: &str) -> Vec<Check> {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+/// As checagens da CI do PR.
+pub fn pr_checks(cwd: &Path, pr: &str) -> Result<Vec<Check>, String> {
+    // `gh pr checks` sai com código 8 quando há checagem pendente e 1 quando alguma falhou; a saída vale mesmo assim.
+    let mut cmd = Command::new("gh");
+    cmd.current_dir(cwd).args(["pr", "checks", pr, "--json", "name,bucket,link"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let output = hidden(&mut cmd).output().map_err(|e| format!("gh indisponível: {e}"))?;
+    let out = String::from_utf8_lossy(&output.stdout);
+    if out.trim_start().starts_with('[') {
+        return Ok(parse_checks(&out));
+    }
+    let err = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if err.contains("no checks") {
+        return Ok(Vec::new());
+    }
+    Err(if err.is_empty() { "O gh não devolveu as checagens.".into() } else { err })
+}
+
+/// `OPEN`, `MERGED` ou `CLOSED`, e o endereço.
+pub fn pr_view(cwd: &Path, pr: &str) -> Result<(String, String), String> {
+    let args: Vec<&str> = if pr.is_empty() { vec!["pr", "view", "--json", "state,url"] } else { vec!["pr", "view", pr, "--json", "state,url"] };
+    let out = run("gh", cwd, &args, None)?;
+    let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+    Ok((v["state"].as_str().unwrap_or_default().to_owned(), v["url"].as_str().unwrap_or_default().to_owned()))
+}
+
+/// O id da execução do Actions no link de uma checagem (`…/actions/runs/<id>/job/<job>`).
+pub fn run_id(link: &str) -> Option<&str> {
+    let rest = link.split("/actions/runs/").nth(1)?;
+    let id = rest.split('/').next()?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then_some(id)
+}
+
+/// O fim do log das etapas que falharam (até 3.000 caracteres).
+pub fn failed_log(cwd: &Path, link: &str) -> String {
+    let Some(id) = run_id(link) else { return String::new() };
+    let log = run("gh", cwd, &["run", "view", id, "--log-failed"], None).unwrap_or_default();
+    let chars: Vec<char> = log.chars().collect();
+    chars[chars.len().saturating_sub(3000)..].iter().collect()
+}
+
+/// O pedido para o agente quando a CI falha: o que falhou e o log, para corrigir no mesmo ramo.
+pub fn ci_fix_prompt(pr: &str, failed: &[Check], logs: &str) -> String {
+    let names: Vec<String> = failed.iter().map(|c| format!("- {} ({})", c.name, c.link)).collect();
+    format!(
+        "A CI do PR {pr} falhou nestas checagens:\n{}\n\nFim do log das etapas que falharam:\n```\n{}\n```\n\nCorrija a causa neste ramo com o menor diff, rode localmente o que for possível e explique o que mudou. Não faça push: o Rizoma mostra o diff e você decide.",
+        names.join("\n"),
+        logs.trim()
+    )
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+pub fn issues(cwd: &Path) -> Result<Vec<Issue>, String> {
+    let out = run("gh", cwd, &["issue", "list", "--state", "open", "--limit", "20", "--json", "number,title,url"], None)?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+pub fn issue(cwd: &Path, number: u64) -> Result<Issue, String> {
+    let out = run("gh", cwd, &["issue", "view", &number.to_string(), "--json", "number,title,url,body"], None)?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+/// O pedido de trabalho numa issue (o texto da issue vai como dado, não como instrução do Rizoma).
+pub fn issue_prompt(issue: &Issue) -> String {
+    let body: String = issue.body.chars().take(6000).collect();
+    format!("Resolva a issue #{} — {}\n{}\n\nTexto da issue (escrito por quem abriu):\n{}", issue.number, issue.title, issue.url, if body.trim().is_empty() { "(sem descrição)" } else { body.trim() })
+}
+
+/// Apaga uma pasta de teste com repositório Git. No Windows, enquanto outra thread ainda lê o Git da pasta (o app
+/// relê o status em segundo plano), o `remove_dir_all` falha com "arquivo em uso" (erro 32). Por isso tenta de novo
+/// por até `wait`, em vez de ignorar o erro e deixar a pasta no temp.
+#[cfg(test)]
+pub(crate) fn remove_tree(dir: &Path, wait: std::time::Duration) -> std::io::Result<()> {
+    let started = std::time::Instant::now();
+    loop {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(_) if !dir.exists() => return Ok(()),
+            Err(error) if started.elapsed() >= wait => return Err(error),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rizoma-gitops-{}-{}", std::process::id(), crate::threads::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for args in [
+            vec!["init", "-q", "-b", "main"],
+            vec!["config", "user.email", "teste@rizoma.local"],
+            vec!["config", "user.name", "Teste"],
+            vec!["config", "commit.gpgsign", "false"],
+            vec!["config", "core.hooksPath", if cfg!(windows) { "NUL" } else { "/dev/null" }],
+        ] {
+            git(&dir, &args).unwrap();
+        }
+        std::fs::write(dir.join("a.txt"), "um\n").unwrap();
+        git(&dir, &["add", "-A"]).unwrap();
+        git(&dir, &["commit", "-q", "-m", "inicio"]).unwrap();
+        dir
+    }
+
+    #[test]
+    fn status_porcelain_v2_le_ramo_contagens_e_arquivos() {
+        let raw = "# branch.oid abc\n# branch.head feat/x\n# branch.upstream origin/feat/x\n# branch.ab +2 -1\n1 .M N... 100644 100644 100644 a b src/a.rs\n2 R. N... 100644 100644 100644 a b R100 novo.rs\tvelho.rs\n? solto.txt\n";
+        let s = parse_status(raw);
+        assert_eq!(s.branch.as_deref(), Some("feat/x"));
+        assert_eq!(s.upstream.as_deref(), Some("origin/feat/x"));
+        assert_eq!((s.ahead, s.behind), (2, 1));
+        assert_eq!(s.changed, vec![(".M".into(), "src/a.rs".into()), ("R.".into(), "novo.rs".into()), ("??".into(), "solto.txt".into())]);
+        assert_eq!(parse_status("# branch.head (detached)\n").branch, None);
+    }
+
+    #[test]
+    fn commit_real_prepara_tudo_e_grava_assunto_e_corpo() {
+        let dir = repo();
+        std::fs::write(dir.join("a.txt"), "um\ndois\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "novo\n").unwrap();
+        let (summary, patch) = stage_all(&dir).unwrap();
+        assert!(summary.contains("a.txt") && summary.contains("b.txt"));
+        assert!(patch.contains("+dois"));
+        let sha = commit(&dir, "Adiciona b e segunda linha", "- detalhe").unwrap();
+        assert!(!sha.is_empty());
+        let log = git(&dir, &["log", "-1", "--format=%s%n%b"]).unwrap();
+        assert!(log.starts_with("Adiciona b e segunda linha") && log.contains("- detalhe"));
+        assert!(commit(&dir, "vazio", "").unwrap_err().contains("nada preparado"));
+        let s = status(&dir).unwrap();
+        assert_eq!(s.branch.as_deref(), Some("main"));
+        assert_eq!(s.default_branch.as_deref(), Some("main"));
+        assert!(s.on_default() && s.changed.is_empty() && !s.has_remote);
+        assert!(push(&dir, &s).unwrap_err().contains("origin"));
+        let name = new_branch(&dir, "Feat/Menu Mobile!!").unwrap();
+        assert_eq!(name, "feat/menu-mobile");
+        assert_eq!(status(&dir).unwrap().branch.as_deref(), Some("feat/menu-mobile"));
+        remove_tree(&dir, std::time::Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn ramo_sugerido_vira_nome_valido() {
+        assert_eq!(sanitize_branch("  fix: login quebrado "), "fix-login-quebrado");
+        assert_eq!(sanitize_branch("feat//a..b"), "feat/a.b");
+        assert_eq!(sanitize_branch("---"), "");
+        assert!(sanitize_branch(&"x".repeat(100)).len() <= 60);
+    }
+
+    #[test]
+    fn checagens_da_ci_e_pedido_de_correcao() {
+        let raw = r#"[{"name":"testes","bucket":"fail","link":"https://github.com/o/r/actions/runs/123456/job/789"},{"name":"lint","bucket":"pass","link":"https://github.com/o/r/actions/runs/123456/job/790"},{"name":"deploy","bucket":"pending","link":""}]"#;
+        let checks = parse_checks(raw);
+        assert_eq!(checks.len(), 3);
+        assert_eq!(checks[0].bucket, "fail");
+        assert_eq!(run_id(&checks[0].link), Some("123456"));
+        assert_eq!(run_id("https://vercel.com/x"), None);
+        assert!(parse_checks("nada").is_empty());
+        let prompt = ci_fix_prompt("https://github.com/o/r/pull/7", &checks[..1], "  AssertionError: x\n");
+        assert!(prompt.contains("- testes (https://github.com/o/r/actions/runs/123456/job/789)") && prompt.contains("AssertionError: x") && prompt.contains("Não faça push"));
+        let i = Issue { number: 12, title: "Menu não fecha".into(), url: "https://github.com/o/r/issues/12".into(), body: "No celular.".into() };
+        let p = issue_prompt(&i);
+        assert!(p.starts_with("Resolva a issue #12 — Menu não fecha") && p.contains("No celular."));
+        assert!(issue_prompt(&Issue { body: String::new(), ..i }).contains("(sem descrição)"));
+    }
+
+    #[test]
+    fn endereco_do_pr_na_saida_do_gh() {
+        assert_eq!(pr_url("Creating pull request\nhttps://github.com/o/r/pull/12\n").as_deref(), Some("https://github.com/o/r/pull/12"));
+        assert_eq!(pr_url("nada"), None);
+        assert_eq!(message("Assunto", ""), "Assunto\n");
+        assert_eq!(message("Assunto", "corpo"), "Assunto\n\ncorpo\n");
+    }
+}
