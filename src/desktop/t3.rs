@@ -1128,7 +1128,22 @@ impl Desktop {
                         ui.label(RichText::new("Esperando a primeira resposta…").size(14.0).color(c_muted()));
                     }
                 } else {
-                    markdown(ui, &message.text);
+                    let context = ui.ctx().clone();
+                    let cwd = thread.cwd.clone();
+                    let mut open_link = |href: &str| {
+                        let Some(target) = crate::t3::markdown::resolve_link_target(href, &cwd) else { return };
+                        let context = context.clone();
+                        self.background(
+                            &context,
+                            move || super::inicio::open_markdown_target(target),
+                            |desktop, result| {
+                                if let Err(error) = result {
+                                    desktop.notice(format!("Não consegui abrir o link: {error}"), true);
+                                }
+                            },
+                        );
+                    };
+                    markdown(ui, &message.text, &mut open_link);
                 }
                 // Arquivos alterados, com +/− quando há diff.
                 let (files, diff_total) = self.parsed_diff_total(&key, &message.diff);
