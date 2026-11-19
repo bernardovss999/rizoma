@@ -541,7 +541,8 @@ impl Desktop {
                 names.push(describe_path(&text));
             }
             if install {
-                self.harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+                // A busca dos executáveis varre o PATH (pode ter pasta de rede ou do Drive): fora da thread da janela.
+                self.background(ctx, || harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some()), |d, list| d.harnesses = list);
             }
             names.dedup();
             self.live_note = format!("{} mudou", names.join(", "));
