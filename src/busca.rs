@@ -19,6 +19,8 @@ const K1: f64 = 1.2;
 const B: f64 = 0.75;
 /// Uma nota enorme não domina o índice: só os primeiros 200 KB contam.
 const MAX_BYTES: usize = 200_000;
+/// Quanto do começo de cada nota vai para o Ollama.
+const HEAD_CHARS: usize = 700;
 
 const STOP: &[&str] = &[
     "que", "com", "para", "por", "uma", "uns", "umas", "dos", "das", "nos", "nas", "não", "nao", "sim", "mais", "mas", "como", "isso", "isto",
@@ -96,6 +98,9 @@ struct Doc {
     z: u64,
     n: u32,
     k: Vec<(u32, u16)>,
+    /// O começo do corpo, para embutir a nota no Ollama (notas de caches antigos ficam sem, e usam o título).
+    #[serde(default)]
+    s: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -110,6 +115,9 @@ pub struct Index {
     avgdl: f64,
     #[serde(skip)]
     roots: Vec<(Origin, PathBuf)>,
+    /// Pasta do projeto no wiki do AI Memory (`workspace/projeto`) -> identificador do projeto (do `_meta.md`).
+    #[serde(skip)]
+    mem_projects: HashMap<String, String>,
 }
 
 /// Uma nota a indexar. Sem `text`, o texto vem de `file` (só lido quando a nota mudou).
@@ -121,6 +129,16 @@ pub struct Entry {
     pub title: Option<String>,
     pub text: Option<String>,
     pub file: Option<PathBuf>,
+}
+
+/// Um achado com a fonte detalhada: o projeto do AI Memory e o caminho da nota dentro da fonte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Located {
+    pub found: Found,
+    /// No AI Memory, o identificador do projeto; `None` no Obsidian ou se a pasta não diz.
+    pub project: Option<String>,
+    /// No vault, o caminho da nota; no AI Memory, o caminho dentro do projeto (`notes/x.md`).
+    pub note_path: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +175,26 @@ fn title_of(text: &str, rel: &str) -> String {
         }
     }
     Path::new(rel).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| rel.to_owned())
+}
+
+/// As pastas do wiki do AI Memory são identificadores opacos (`workspace/projeto`); o `_meta.md` de cada projeto diz o
+/// nome (`project: rizoma`). Lê só esses arquivos pequenos, no disco local.
+fn memory_projects(roots: &[(Origin, PathBuf)]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for (_, root) in roots.iter().filter(|(o, _)| *o == Origin::Memory) {
+        let Ok(workspaces) = fs::read_dir(root) else { continue };
+        for workspace in workspaces.flatten() {
+            let Ok(projects) = fs::read_dir(workspace.path()) else { continue };
+            for project in projects.flatten() {
+                let Ok(meta) = fs::read_to_string(project.path().join("_meta.md")) else { continue };
+                let name = meta.lines().find_map(|l| l.trim().strip_prefix("project:")).map(|n| n.trim().trim_matches(['"', '\'']).to_owned());
+                if let Some(name) = name.filter(|n| !n.is_empty()) {
+                    out.insert(format!("{}/{}", workspace.file_name().to_string_lossy(), project.file_name().to_string_lossy()), name);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
@@ -226,7 +264,8 @@ impl Index {
         }
         let mut k: Vec<(u32, u16)> = counts.into_iter().collect();
         k.sort_unstable();
-        self.docs.push(Doc { p: rel, t: title, o: origin, m: mtime, z: size, n, k });
+        let head: String = body.chars().take(HEAD_CHARS).collect();
+        self.docs.push(Doc { p: rel, t: title, o: origin, m: mtime, z: size, n, k, s: head });
     }
 
     /// Monta ou atualiza o índice lendo os arquivos das pastas: relê só o que mudou desde o cache.
@@ -248,7 +287,7 @@ impl Index {
     pub fn build_entries(cache: Option<Index>, roots: &[(Origin, PathBuf)], entries: Vec<Entry>, progress: &mut dyn FnMut(usize, usize)) -> Index {
         let (old_vocab, old_docs) = cache.map(|c| (c.vocab, c.docs)).unwrap_or_default();
         let old: HashMap<(Origin, String), Doc> = old_docs.into_iter().map(|d| ((d.o, d.p.clone()), d)).collect();
-        let mut index = Index { roots: roots.to_vec(), ..Default::default() };
+        let mut index = Index { roots: roots.to_vec(), mem_projects: memory_projects(roots), ..Default::default() };
         let total = entries.len();
         for (i, entry) in entries.into_iter().enumerate() {
             if i % 200 == 0 {
@@ -257,6 +296,7 @@ impl Index {
             if let Some(doc) = old.get(&(entry.origin, entry.rel.clone()))
                 && doc.m == entry.mtime
                 && doc.z == entry.size
+                && (!doc.s.is_empty() || entry.text.is_none() && entry.file.is_none() || doc.n == 0)
             {
                 // Reaproveita: os ids antigos viram texto pelo vocabulário do cache e ganham ids novos.
                 index.reuse(doc, &old_vocab);
@@ -294,8 +334,67 @@ impl Index {
         fs::rename(&staging, path).map_err(|e| e.to_string())
     }
 
+    /// O projeto do AI Memory e o caminho dentro dele; no Obsidian, sem projeto e o caminho do vault.
+    fn project_of(&self, doc: &Doc) -> (Option<String>, String) {
+        if doc.o != Origin::Memory {
+            return (None, doc.p.clone());
+        }
+        let mut parts = doc.p.splitn(3, '/');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(workspace), Some(project), Some(rest)) => match self.mem_projects.get(&format!("{workspace}/{project}")) {
+                Some(name) => (Some(name.clone()), rest.to_owned()),
+                None => (None, doc.p.clone()),
+            },
+            _ => (None, doc.p.clone()),
+        }
+    }
+
+    /// A chave, a data, o tamanho e o texto de cada nota, para a busca por significado embuti-las.
+    pub fn embed_inputs(&self) -> Vec<crate::semantica::Input> {
+        self.docs
+            .iter()
+            .map(|d| {
+                let body = if d.s.is_empty() { d.p.replace(['/', '-', '_'], " ") } else { d.s.clone() };
+                crate::semantica::Input { key: Self::vector_key(d), mtime: d.m, size: d.z, text: format!("{}\n{body}", d.t) }
+            })
+            .collect()
+    }
+
+    fn vector_key(doc: &Doc) -> String {
+        crate::semantica::Vectors::key(if doc.o == Origin::Obsidian { 0 } else { 1 }, &doc.p)
+    }
+
+    /// Como `search`, dizendo de qual projeto e caminho cada nota é (para abri-la), e somando o ranking por
+    /// significado quando há o vetor da consulta e os das notas.
+    pub fn search_located(&self, query: &str, limit: usize, sem: Option<(&[f32], &crate::semantica::Vectors)>) -> Vec<Located> {
+        self.ranking(query, sem)
+            .into_iter()
+            .take(limit)
+            .map(|(d, score, matched)| {
+                let doc = &self.docs[d as usize];
+                let (project, note_path) = self.project_of(doc);
+                Located { found: self.found(doc, score, matched), project, note_path }
+            })
+            .collect()
+    }
+
+    fn found(&self, doc: &Doc, score: f64, matched: usize) -> Found {
+        let root = self.roots.iter().find(|(o, _)| *o == doc.o).map(|(_, r)| r.clone()).unwrap_or_default();
+        Found { origin: doc.o, rel: doc.p.clone(), path: root.join(&doc.p), title: doc.t.clone(), score, matched }
+    }
+
     /// As notas mais relevantes para o texto (BM25).
     pub fn search(&self, query: &str, limit: usize) -> Vec<Found> {
+        self.search_with(query, limit, None)
+    }
+
+    /// BM25 e, havendo vetores, a fusão por RRF com o ranking por significado (o BM25 puro quando `sem` é `None`).
+    pub fn search_with(&self, query: &str, limit: usize, sem: Option<(&[f32], &crate::semantica::Vectors)>) -> Vec<Found> {
+        self.ranking(query, sem).into_iter().take(limit).map(|(d, score, matched)| self.found(&self.docs[d as usize], score, matched)).collect()
+    }
+
+    /// O ranking completo: (documento, pontuação, termos casados), melhor primeiro.
+    fn ranking(&self, query: &str, sem: Option<(&[f32], &crate::semantica::Vectors)>) -> Vec<(u32, f64, usize)> {
         let mut wanted: Vec<u32> = terms(query).iter().filter_map(|t| self.ids.get(t).copied()).collect();
         wanted.sort_unstable();
         wanted.dedup();
@@ -316,12 +415,19 @@ impl Index {
         }
         let mut list: Vec<(u32, f64, usize)> = scores.into_iter().map(|(d, (s, m))| (d, s, m)).collect();
         list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        list.into_iter()
-            .take(limit)
-            .map(|(d, score, matched)| {
-                let doc = &self.docs[d as usize];
-                let root = self.roots.iter().find(|(o, _)| *o == doc.o).map(|(_, r)| r.clone()).unwrap_or_default();
-                Found { origin: doc.o, rel: doc.p.clone(), path: root.join(&doc.p), title: doc.t.clone(), score, matched }
+        let Some((qvec, vectors)) = sem else { return list };
+        let keys: Vec<String> = self.docs.iter().map(Self::vector_key).collect();
+        let semantic = vectors.rank(qvec, &keys, 100);
+        if semantic.is_empty() {
+            return list;
+        }
+        let bm25: Vec<usize> = list.iter().map(|(d, _, _)| *d as usize).collect();
+        let by_doc: HashMap<u32, (f64, usize)> = list.iter().map(|(d, s, m)| (*d, (*s, *m))).collect();
+        crate::semantica::fuse(&bm25, &semantic)
+            .into_iter()
+            .map(|d| {
+                let (score, matched) = by_doc.get(&(d as u32)).copied().unwrap_or((0.0, 0));
+                (d as u32, score, matched)
             })
             .collect()
     }
@@ -388,7 +494,7 @@ struct Exported {
 
 fn vault_entries(python: &Path, db: &Path, cache: Option<&Index>, work: &Path) -> Result<Vec<Entry>, String> {
     let known: String = cache
-        .map(|c| c.docs.iter().filter(|d| d.o == Origin::Obsidian).map(|d| format!("{}\t{}\t{}\n", d.p, d.m, d.z)).collect())
+        .map(|c| c.docs.iter().filter(|d| d.o == Origin::Obsidian && !d.s.is_empty()).map(|d| format!("{}\t{}\t{}\n", d.p, d.m, d.z)).collect())
         .unwrap_or_default();
     let known_path = work.join("busca-conhecidas.tsv");
     let script = work.join("busca-exportar.py");
@@ -506,6 +612,26 @@ mod tests {
         assert_eq!(again.len(), 4);
         assert_eq!(again.search("funilaria pintura", 3)[0].title, "Oficina do Zé", "a nota mudada foi relida");
         assert_eq!(again.search("integração whatsapp padaria", 3)[0].title, "Padaria Sabor", "as iguais vieram do cache com os termos certos");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nota_do_ai_memory_diz_o_projeto_e_o_caminho_dentro_dele() {
+        let root = std::env::temp_dir().join(format!("rizoma-busca-proj-{}-{}", std::process::id(), crate::threads::now_ms()));
+        let project = root.join("mem/ws-1/proj-9");
+        fs::create_dir_all(project.join("notes")).unwrap();
+        fs::write(project.join("_meta.md"), "---
+project: sabor-na-brasa
+type: Scope Manifest
+---
+").unwrap();
+        fs::write(project.join("notes/decisao.md"), "# Decisão do cardápio
+Usar brasa de carvão.").unwrap();
+        let roots = vec![(Origin::Memory, root.join("mem"))];
+        let index = Index::build(None, &roots, &mut |_, _| {});
+        let found = index.search_located("cardápio carvão", 3, None);
+        assert_eq!(found[0].project.as_deref(), Some("sabor-na-brasa"));
+        assert_eq!(found[0].note_path, "notes/decisao.md");
         let _ = fs::remove_dir_all(&root);
     }
 }
