@@ -192,7 +192,7 @@ pub(crate) fn serve_with(
 
 /// Aviso do Windows (notificação na central de ações), pelo PowerShell do sistema. O texto vai por variável de
 /// ambiente: aspas e acentos não quebram o comando.
-fn notify(text: &str) {
+pub(crate) fn notify(text: &str) {
     #[cfg(windows)]
     {
         let script = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
