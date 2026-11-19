@@ -628,6 +628,7 @@ impl Desktop {
                     archived: false,
                     forked_from: String::new(),
                     group: String::new(),
+                    import_metadata: None,
                 });
                 self.current = Some(id);
                 let index = self.threads.len() - 1;

@@ -25,3 +25,4 @@ pub mod triage;
 pub mod varias_ias;
 pub mod timeline;
 pub mod voz;
+pub mod migracao;
