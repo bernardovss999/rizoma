@@ -639,17 +639,8 @@ pub fn load_hosts(dir: &Path) -> Vec<Row> {
     out
 }
 
-/// Gasto fora das transcrições (títulos, commits e PRs gerados pelo Rizoma, que não gravam sessão).
-pub fn append_extra(path: &Path, row: &Row) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        use std::io::Write;
-        let _ = writeln!(file, "{}", serde_json::to_string(row).unwrap_or_default());
-    }
-}
-
+/// Gasto antigo fora das transcrições (títulos e commits que o Rizoma gerava com o Haiku antes de virarem código).
+/// Só leitura: nada novo é gravado aqui.
 pub fn load_extra(path: &Path) -> Vec<Row> {
     fs::read_to_string(path)
         .map(|raw| raw.lines().filter_map(|l| serde_json::from_str::<Row>(l).ok()).collect())
