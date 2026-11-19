@@ -67,6 +67,40 @@ pub fn parse(text: &str) -> Vec<Block> {
     parse_lines(&lines)
 }
 
+thread_local! {
+    static PARSED: std::cell::RefCell<(std::collections::HashMap<(u64, usize), std::sync::Arc<Vec<Block>>>, u64)> = Default::default();
+}
+
+/// Quantas entradas o cache guarda antes de recomeçar (cada resposta na tela é uma entrada).
+const CACHE_MAX: usize = 512;
+
+/// `parse` com memória: a janela desenha a conversa a cada quadro e só deve reler o markdown quando o texto muda
+/// (no streaming, o texto cresce e a chave muda; as respostas antigas ficam no cache).
+pub fn parse_cached(text: &str) -> std::sync::Arc<Vec<Block>> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    let key = (hasher.finish(), text.len());
+    if let Some(hit) = PARSED.with(|c| c.borrow().0.get(&key).cloned()) {
+        return hit;
+    }
+    let blocks = std::sync::Arc::new(parse(text));
+    PARSED.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.0.len() >= CACHE_MAX {
+            c.0.clear();
+        }
+        c.0.insert(key, blocks.clone());
+        c.1 += 1;
+    });
+    blocks
+}
+
+/// Quantas vezes `parse_cached` precisou reler um texto nesta thread (para os testes).
+pub fn parse_misses() -> u64 {
+    PARSED.with(|c| c.borrow().1)
+}
+
 /// O texto sem marcação (para copiar, buscar ou medir).
 pub fn to_plain(inlines: &[Inline]) -> String {
     let mut out = String::new();

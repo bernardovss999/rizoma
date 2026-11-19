@@ -174,7 +174,7 @@ fn inline_label(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool) {
 /// código com a linguagem e o botão de copiar, citações, tabelas e régua. A leitura do texto é de
 /// `crate::t3::markdown`, que aceita Markdown pela metade enquanto a resposta chega.
 pub(super) fn markdown(ui: &mut Ui, text: &str) {
-    blocks_ui(ui, &md::parse(text));
+    blocks_ui(ui, &md::parse_cached(text));
 }
 
 fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {

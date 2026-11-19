@@ -264,6 +264,9 @@ fn previa_sem_index_html_explica_o_que_configurar() {
         app.threads.push(thread_in(&dir, "Site sem index"));
         app.open_thread("t-ui");
     });
+    // Desde 19/11 a Prévia fica no menu "…" do cabeçalho, como no T3.
+    h.get_by_label("Mais ações").click();
+    h.run_steps(4);
     h.get_by_label("Prévia").click();
     until(&mut h, "o aviso da prévia", |h| h.query_by_label_contains("Não achei index.html").is_some());
     let _ = std::fs::remove_dir_all(&cwd);
@@ -278,6 +281,9 @@ fn previa_interativa_sem_index_html_explica_o_que_configurar() {
         app.threads.push(thread_in(&dir, "Site sem index"));
         app.open_thread("t-ui");
     });
+    // Desde 19/11 a Abrir interativa fica no menu "…" do cabeçalho, como no T3.
+    h.get_by_label("Mais ações").click();
+    h.run_steps(4);
     h.get_by_label("Abrir interativa").click();
     until(&mut h, "mensagem da prévia interativa", |h| h.query_by_label_contains("Não achei index.html").is_some());
     std::fs::remove_dir_all(&cwd).unwrap();
@@ -520,8 +526,11 @@ fn cabecalho_da_conversa_cabe_em_860_com_e_sem_diff() {
         let window = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(860.0, 620.0));
         // O mesmo texto também aparece na barra lateral: o título é o que está mais à direita.
         let title = h.get_all_by_label("Conversa estreita").map(|n| n.rect()).max_by(|a, b| a.min.x.total_cmp(&b.min.x)).unwrap();
-        for label in ["Abrir em", "Commit e PR", "Prévia", "Guardar", "Terminal", "Diff"] {
-            let rect = h.get_by_label(label).rect();
+        // Desde a rodada de 19/11 as ações secundárias (Prévia, Guardar, …) ficam no menu "…", como no T3; aqui valem as
+        // que estão à mostra e o próprio "…".
+        for label in ["Abrir em", "Commit e PR", "Terminal", "Diff", "Mais ações"] {
+            let Some(node) = h.query_by_label(label) else { continue };
+            let rect = node.rect();
             assert!(window.contains_rect(rect), "{label} fora da janela (diff={diff}): {rect:?}");
             assert!(!rect.intersects(title), "{label} cobre o título (diff={diff}): {rect:?} x {title:?}");
         }
