@@ -12,6 +12,10 @@ pub const MODOS: [&str; 3] = ["light", "dark", "system"];
 
 static ESCURO: AtomicBool = AtomicBool::new(false);
 
+/// Testes que trocam o tema global (processo único) pegam esta trava para não pisar uns nos outros.
+#[cfg(test)]
+pub static TRAVA_DE_TESTE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paleta {
     pub paper: Color32,
@@ -94,6 +98,49 @@ pub fn c_muted() -> Color32 {
     ativa().muted
 }
 
+/// Cores de apoio que também trocam com o tema (balão do pedido, diff, links, selo do Obsidian).
+#[derive(Clone, Copy)]
+pub struct Apoio {
+    pub bubble: Color32,
+    pub add_fg: Color32,
+    pub del_fg: Color32,
+    pub add_bg: Color32,
+    pub del_bg: Color32,
+    pub link: Color32,
+    pub obsidian: Color32,
+}
+
+pub fn apoio(escuro: bool) -> Apoio {
+    let rgb = Color32::from_rgb;
+    if escuro {
+        Apoio { bubble: rgb(22, 62, 58), add_fg: rgb(92, 230, 160), del_fg: rgb(255, 150, 130), add_bg: rgb(14, 54, 42), del_bg: rgb(70, 30, 26), link: rgb(120, 205, 220), obsidian: rgb(58, 46, 92) }
+    } else {
+        Apoio { bubble: rgb(200, 244, 233), add_fg: rgb(4, 120, 87), del_fg: rgb(185, 50, 36), add_bg: rgb(214, 245, 229), del_bg: rgb(252, 225, 219), link: rgb(30, 110, 130), obsidian: rgb(226, 214, 245) }
+    }
+}
+
+pub fn c_bubble() -> Color32 {
+    apoio(escuro()).bubble
+}
+pub fn c_add_fg() -> Color32 {
+    apoio(escuro()).add_fg
+}
+pub fn c_del_fg() -> Color32 {
+    apoio(escuro()).del_fg
+}
+pub fn c_add_bg() -> Color32 {
+    apoio(escuro()).add_bg
+}
+pub fn c_del_bg() -> Color32 {
+    apoio(escuro()).del_bg
+}
+pub fn c_link() -> Color32 {
+    apoio(escuro()).link
+}
+pub fn c_obsidian() -> Color32 {
+    apoio(escuro()).obsidian
+}
+
 /// Luminância relativa (WCAG), para provar contraste nos testes.
 pub fn luminancia(c: Color32) -> f32 {
     let f = |v: u8| {
@@ -128,6 +175,18 @@ mod tests {
         assert!(!escuro_para("system", false));
         assert!(escuro_para("dark", false));
         assert_eq!((rotulo("light"), rotulo("dark"), rotulo("system"), rotulo("x")), ("Claro", "Escuro", "Sistema", "Claro"));
+    }
+
+    #[test]
+    fn cores_de_apoio_leem_nos_dois_temas() {
+        for (escuro, p) in [(false, CLARA), (true, ESCURA)] {
+            let a = apoio(escuro);
+            assert!(contraste(p.ink, a.bubble) >= 7.0, "balão");
+            assert!(contraste(p.ink, a.add_bg) >= 7.0 && contraste(a.add_fg, a.add_bg) >= 3.0, "diff adicionado");
+            assert!(contraste(p.ink, a.del_bg) >= 7.0 && contraste(a.del_fg, a.del_bg) >= 3.0, "diff removido");
+            assert!(contraste(a.link, p.paper) >= 3.0, "link");
+            assert!(contraste(p.ink, a.obsidian) >= 7.0, "selo");
+        }
     }
 
     #[test]

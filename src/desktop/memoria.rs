@@ -117,7 +117,6 @@ fn ficha() -> Hit {
 /// Quantas notas de cada fonte a lista mostra no máximo.
 const PER_SOURCE: usize = 15;
 
-const OBSIDIAN_BG: Color32 = Color32::from_rgb(226, 214, 245);
 
 /// Com largura de sobra a nota lida fica ao lado da lista; na janela estreita ocupa o lugar dela (com "Voltar").
 pub(super) fn preview_beside(content_width: f32) -> bool {
@@ -668,7 +667,7 @@ fn step(ui: &mut Ui, n: &str, title: &str, text: &str) {
 /// De qual memória veio: Obsidian ou AI Memory.
 fn origin_tag(ui: &mut Ui, source: &Source) {
     match source {
-        Source::Vault => tag(ui, "Obsidian", OBSIDIAN_BG, DEEP),
+        Source::Vault => tag(ui, "Obsidian", crate::tema::c_obsidian(), DEEP),
         Source::Memory(_) => tag(ui, "AI Memory", MINT.gamma_multiply(0.55), DEEP),
     }
 }
