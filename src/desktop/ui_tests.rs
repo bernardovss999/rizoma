@@ -309,3 +309,39 @@ fn arquivar_tira_da_lista_e_a_secao_arquivadas_devolve_por_clique() {
     h.run_steps(3);
     assert!(!h.state().threads[0].archived);
 }
+
+#[test]
+fn trocar_atalho_pela_janela_vale_na_hora_e_recusa_conflito() {
+    let mut h = app(|_| {});
+    h.state_mut().t3.keys_open = true;
+    h.run_steps(3);
+    assert!(h.state().t3.keys_open, "a janela abre");
+    h.get_all_by_label("Mudar").next().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(h.state().t3.keys_capture.as_deref(), Some("commandPalette.toggle"));
+    let key = |key: egui::Key, shift: bool| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers { ctrl: true, command: true, shift, ..Default::default() },
+    };
+    // Ctrl+N é da "Nova thread": recusa e continua esperando.
+    h.input_mut().events.push(key(egui::Key::N, false));
+    h.run_steps(3);
+    assert!(h.state().t3.keys_note.contains("Nova thread"), "{}", h.state().t3.keys_note);
+    assert!(h.state().t3.keys_capture.is_some());
+    h.input_mut().events.push(key(egui::Key::Y, true));
+    h.run_steps(3);
+    assert!(h.state().t3.keys_capture.is_none());
+    assert_eq!(h.state().t3.keys.key_for("commandPalette.toggle"), "mod+shift+y");
+    // A tecla nova abre a paleta; a antiga (Ctrl+K) já não.
+    h.state_mut().t3.keys_open = false;
+    h.run_steps(2);
+    h.input_mut().events.push(key(egui::Key::K, false));
+    h.run_steps(3);
+    assert!(!h.state().test_palette_open(), "o atalho antigo deixou de valer");
+    h.input_mut().events.push(key(egui::Key::Y, true));
+    h.run_steps(3);
+    assert!(h.state().test_palette_open(), "o novo atalho abre a paleta");
+}
