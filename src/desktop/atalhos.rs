@@ -123,11 +123,11 @@ impl Desktop {
         }
         let mut open = true;
         egui::Window::new("Atalhos de teclado").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-            ui.label(RichText::new("Clique em Mudar e aperte a nova combinação. Use Ctrl ou Alt junto com a tecla; Esc cancela.").size(13.0).color(MUTED));
+            ui.label(RichText::new("Clique em Mudar e aperte a nova combinação. Use Ctrl ou Alt junto com a tecla; Esc cancela.").size(13.0).color(c_muted()));
             ui.add_space(6.0);
             for (command, label) in CONFIGURABLE {
                 ui.horizontal(|ui| {
-                    ui.add_sized([280.0, 24.0], egui::Label::new(RichText::new(*label).size(14.0).color(INK)).halign(Align::LEFT));
+                    ui.add_sized([280.0, 24.0], egui::Label::new(RichText::new(*label).size(14.0).color(c_ink())).halign(Align::LEFT));
                     let waiting = self.t3.keys_capture.as_deref() == Some(*command);
                     let shown = if waiting { "Aperte as teclas…".to_owned() } else { self.t3.keys.label_for(command) };
                     ui.add_sized([150.0, 24.0], egui::Label::new(RichText::new(shown).monospace().size(13.5).color(if waiting { AMBER } else { TEAL })));
