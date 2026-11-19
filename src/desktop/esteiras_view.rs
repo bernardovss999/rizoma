@@ -45,6 +45,24 @@ pub(super) struct Creator {
     pub form: ScheduleForm,
     pub instruction: String,
     pub error: String,
+    /// Passo do assistente: 0 o que fazer, 1 quando, 2 conferir.
+    pub step: u8,
+    /// Desenhado dentro da janela Automações do Início, e não numa janela solta.
+    pub inline: bool,
+}
+
+impl Creator {
+    pub(super) fn new(bot: BotInfo, inline: bool) -> Self {
+        Self {
+            bot,
+            name: String::new(),
+            form: ScheduleForm::from_value(&serde_json::json!({"kind": "weekdays", "time": "09:00"})),
+            instruction: String::new(),
+            error: String::new(),
+            step: 0,
+            inline,
+        }
+    }
 }
 
 /// Uma alteração enviada, acompanhada até a resposta do bot.
@@ -340,60 +358,61 @@ impl Desktop {
         let Some(mut creator) = self.creator.take() else {
             return;
         };
+        if creator.inline {
+            // Desenhado no Início; se a janela Automações fechou, o assistente some junto.
+            if self.ag.overlay == Some(super::agentico::Overlay::Automacao) {
+                self.creator = Some(creator);
+            }
+            return;
+        }
         let mut open = true;
-        let mut send = None;
+        let mut out = WizardOut::Nothing;
         let coordinator = self.coordinator(fontes, &creator.bot.id).map(|c| c.1).unwrap_or_default();
+        let now = crate::local::now_stamp();
         egui::Window::new(format!("Nova rotina · {}", creator.bot.name))
             .open(&mut open)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .default_width(620.0)
             .collapsible(false)
-            .show(ctx, |ui| {
-                ui.label("Nome");
-                ui.add(egui::TextEdit::singleline(&mut creator.name).margin(Margin::symmetric(10, 7)).hint_text("Ex.: Resumo diário de leads").desired_width(f32::INFINITY));
-                ui.add_space(4.0);
-                ui.label("Quando roda");
-                ui.horizontal_wrapped(|ui| schedule_fields(ui, &mut creator.form, false));
-                ui.add_space(4.0);
-                ui.label("Instrução de cada execução");
-                ui.add(
-                    egui::TextEdit::multiline(&mut creator.instruction)
-                        .hint_text("Escreva para alguém que não viu a conversa: o serviço, a conta, os passos, o que relatar e quando não relatar nada.")
-                        .desired_rows(8)
-                        .desired_width(f32::INFINITY),
-                );
-                if !creator.error.is_empty() {
-                    ui.label(RichText::new(&creator.error).color(CORAL));
-                }
-                ui.label(
-                    RichText::new(format!("{coordinator} recebe o pedido e cria a rotina com openbot.create_routine. Ela nasce ativa."))
-                        .size(12.5)
-                        .color(MUTED),
-                );
-                if primary(ui, "Criar rotina").clicked() {
-                    let anchor = crate::local::now_stamp().replace(' ', "T") + "-03:00";
-                    if creator.name.trim().is_empty() || creator.instruction.trim().is_empty() {
-                        creator.error = "Preencha o nome e a instrução.".into();
-                    } else {
-                        match creator.form.to_value(&anchor) {
-                            Err(error) => creator.error = error,
-                            Ok(None) => creator.error = "Escolha quando a rotina roda.".into(),
-                            Ok(Some(schedule)) => {
-                                send = Some(create_request((&creator.bot.id, &creator.bot.name), &creator.name, &schedule, &creator.instruction));
-                            }
-                        }
-                    }
-                }
-            });
-        if let Some(text) = send {
-            let label = format!("Criar “{}” em {}", creator.name.trim(), creator.bot.name);
-            let owner = creator.bot.id.clone();
-            self.dispatch(ctx, label, text, &owner);
-            return;
+            .show(ctx, |ui| out = wizard_ui(ui, &mut creator, &fontes.bots, &coordinator, &now));
+        match out {
+            WizardOut::Create { label, text, owner } => {
+                self.dispatch(ctx, label, text, &owner);
+                return;
+            }
+            WizardOut::Cancel => return,
+            WizardOut::Nothing => {}
         }
         if open {
             self.creator = Some(creator);
         }
+    }
+
+    /// O assistente "Nova rotina" dentro da janela Automações do Início. Devolve verdadeiro quando ele está aberto.
+    pub(super) fn wizard_inline(&mut self, ui: &mut Ui, fontes: &Fontes) -> bool {
+        if !self.creator.as_ref().is_some_and(|c| c.inline) {
+            return false;
+        }
+        let Some(mut creator) = self.creator.take() else {
+            return false;
+        };
+        let coordinator = self.coordinator(fontes, &creator.bot.id).map(|c| c.1).unwrap_or_default();
+        let now = crate::local::now_stamp();
+        let mut out = WizardOut::Nothing;
+        card(ui, |ui| {
+            ui.label(display("Nova rotina", 22.0, INK));
+            ui.add_space(4.0);
+            out = wizard_ui(ui, &mut creator, &fontes.bots, &coordinator, &now);
+        });
+        match out {
+            WizardOut::Create { label, text, owner } => {
+                let ctx = ui.ctx().clone();
+                self.dispatch(&ctx, label, text, &owner);
+            }
+            WizardOut::Cancel => {}
+            WizardOut::Nothing => self.creator = Some(creator),
+        }
+        true
     }
 
     fn linker_window(&mut self, ctx: &egui::Context, fontes: &Fontes) {
@@ -636,3 +655,276 @@ fn schedule_fields(ui: &mut Ui, form: &mut ScheduleForm, keep: bool) {
 }
 
 const WEEKDAY_NAMES: [&str; 7] = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Assistente "Nova rotina": bot e instrução, quando roda (chips de dia e de hora), prévia e criar.
+// ---------------------------------------------------------------------------------------------------------------
+
+const WIZARD_STEPS: [&str; 3] = ["O que fazer", "Quando", "Conferir"];
+const DAY_CHIPS: [(&str, u8); 7] = [("Seg", 1), ("Ter", 2), ("Qua", 3), ("Qui", 4), ("Sex", 5), ("Sáb", 6), ("Dom", 0)];
+const TIME_CHIPS: [&str; 6] = ["07:00", "08:00", "09:00", "12:00", "15:00", "18:00"];
+const DAY_NAMES_SHORT: [&str; 7] = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+/// O que o assistente pede à tela depois de um quadro.
+pub(super) enum WizardOut {
+    Nothing,
+    Cancel,
+    /// Rótulo do painel de alterações, pedido ao coordenador e dono da rotina.
+    Create { label: String, text: String, owner: String },
+}
+
+/// Dias desde 1970 de uma data civil (algoritmo de Howard Hinnant).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Minutos desde 1970 de `aaaa-mm-dd hh:mm[:ss]`.
+fn stamp_minutes(stamp: &str) -> Option<i64> {
+    let num = |range: std::ops::Range<usize>| stamp.get(range).and_then(|t| t.parse::<i64>().ok());
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some(days_from_civil(y, m, d) * 1440 + num(11..13)? * 60 + num(14..16)?)
+}
+
+fn parse_hhmm(time: &str) -> Option<i64> {
+    let (h, m) = time.split_once(':')?;
+    let (h, m) = (h.trim().parse::<i64>().ok()?, m.trim().parse::<i64>().ok()?);
+    ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+}
+
+/// A próxima execução de uma agenda a partir de `now` (`aaaa-mm-dd hh:mm:ss`, hora local), em minutos desde 1970.
+/// `None` quando a agenda ainda não é válida (hora ou data mal escrita) ou nunca acontece.
+pub(super) fn next_run_minutes(form: &ScheduleForm, now: &str) -> Option<i64> {
+    let now_min = stamp_minutes(now)?;
+    let today = now_min.div_euclid(1440);
+    match form.kind {
+        Kind::Keep => None,
+        Kind::Interval => (form.hours > 0).then(|| now_min + i64::from(form.hours) * 60),
+        Kind::Once => {
+            let at = stamp_minutes(&format!("{} {}", form.date, form.time))?;
+            (at > now_min).then_some(at)
+        }
+        Kind::Daily | Kind::Weekdays | Kind::Weekly | Kind::Monthly => {
+            let time = parse_hhmm(&form.time)?;
+            (0..400).map(|offset| today + offset).find_map(|day| {
+                let weekday = (day + 4).rem_euclid(7) as u8; // 1/1/1970 foi quinta-feira; 0 = domingo
+                let matches = match form.kind {
+                    Kind::Daily => true,
+                    Kind::Weekdays => (1..=5).contains(&weekday),
+                    Kind::Weekly => weekday == form.weekday,
+                    _ => civil_from_days(day).2 == i64::from(form.day),
+                };
+                let at = day * 1440 + time;
+                (matches && at > now_min).then_some(at)
+            })
+        }
+    }
+}
+
+/// "hoje, 09:00", "amanhã, 09:00", "segunda, 09:30" ou "25/11, 09:00".
+pub(super) fn describe_next_run(at: i64, now: &str) -> String {
+    let today = stamp_minutes(now).unwrap_or(0).div_euclid(1440);
+    let (day, minute) = (at.div_euclid(1440), at.rem_euclid(1440));
+    let time = format!("{:02}:{:02}", minute / 60, minute % 60);
+    match day - today {
+        0 => format!("hoje, {time}"),
+        1 => format!("amanhã, {time}"),
+        2..=6 => format!("{}, {time}", DAY_NAMES_SHORT[(day + 4).rem_euclid(7) as usize]),
+        _ => {
+            let (_, m, d) = civil_from_days(day);
+            format!("{d:02}/{m:02}, {time}")
+        }
+    }
+}
+
+/// O pedido que o modal "Nova rotina" já enviava: valida o nome, a instrução e a agenda e monta o texto para o bot
+/// coordenador. Não envia nada.
+pub(super) fn wizard_request(creator: &Creator, anchor: &str) -> std::result::Result<String, String> {
+    if creator.name.trim().is_empty() || creator.instruction.trim().is_empty() {
+        return Err("Preencha o nome e a instrução.".into());
+    }
+    match creator.form.to_value(anchor)? {
+        None => Err("Escolha quando a rotina roda.".into()),
+        Some(schedule) => Ok(create_request((&creator.bot.id, &creator.bot.name), &creator.name, &schedule, &creator.instruction)),
+    }
+}
+
+/// Uma linha de chips que quebra; devolve o índice clicado.
+fn chip_row(ui: &mut Ui, labels: &[(String, bool)]) -> Option<usize> {
+    let mut clicked = None;
+    ui.horizontal_wrapped(|ui| {
+        for (index, (label, on)) in labels.iter().enumerate() {
+            if chip(ui, label, *on).clicked() {
+                clicked = Some(index);
+            }
+        }
+    });
+    clicked
+}
+
+/// O corpo do assistente, no Início e na janela. Só mexe no `creator`; quem chama envia o pedido.
+pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], coordinator: &str, now: &str) -> WizardOut {
+    let mut out = WizardOut::Nothing;
+    ui.horizontal_wrapped(|ui| {
+        for (index, name) in WIZARD_STEPS.iter().enumerate() {
+            let label = format!("{}  {name}", index + 1);
+            if chip(ui, &label, creator.step as usize == index).clicked() && (index <= creator.step as usize || !creator.name.trim().is_empty()) {
+                creator.step = index as u8;
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if small_btn(ui, "Cancelar").clicked() {
+                out = WizardOut::Cancel;
+            }
+        });
+    });
+    ui.add_space(8.0);
+    match creator.step {
+        0 => {
+            ui.label(bold("Qual bot cuida disso?", 14.0, INK));
+            egui::ComboBox::from_id_salt("wiz-bot").selected_text(creator.bot.name.clone()).width(260.0).show_ui(ui, |ui| {
+                for bot in bots {
+                    if ui.selectable_label(bot.id == creator.bot.id, &bot.name).clicked() {
+                        creator.bot = bot.clone();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(bold("Nome da rotina", 14.0, INK));
+            ui.add(egui::TextEdit::singleline(&mut creator.name).margin(Margin::symmetric(10, 7)).hint_text("Ex.: Resumo diário de leads").desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            ui.label(bold("O que fazer em cada execução", 14.0, INK));
+            ui.add(
+                egui::TextEdit::multiline(&mut creator.instruction)
+                    .hint_text("Escreva para alguém que não viu a conversa: o serviço, a conta, os passos, o que relatar e quando não relatar nada.")
+                    .desired_rows(5)
+                    .desired_width(f32::INFINITY),
+            );
+            let ready = !creator.name.trim().is_empty() && !creator.instruction.trim().is_empty();
+            if !creator.error.is_empty() {
+                ui.label(RichText::new(&creator.error).color(CORAL));
+            }
+            ui.add_space(6.0);
+            if ui.add_enabled_ui(ready, |ui| primary(ui, "Próximo")).inner.clicked() {
+                creator.error.clear();
+                creator.step = 1;
+            }
+        }
+        1 => {
+            ui.label(bold("Em quais dias?", 14.0, INK));
+            let kind = creator.form.kind;
+            let mut labels = vec![("Todo dia".to_owned(), kind == Kind::Daily), ("Dias úteis".to_owned(), kind == Kind::Weekdays)];
+            labels.extend(DAY_CHIPS.iter().map(|(name, day)| ((*name).to_owned(), kind == Kind::Weekly && creator.form.weekday == *day)));
+            labels.push(("Outro…".to_owned(), matches!(kind, Kind::Monthly | Kind::Interval | Kind::Once)));
+            match chip_row(ui, &labels) {
+                Some(0) => creator.form.kind = Kind::Daily,
+                Some(1) => creator.form.kind = Kind::Weekdays,
+                Some(index @ 2..=8) => {
+                    creator.form.kind = Kind::Weekly;
+                    creator.form.weekday = DAY_CHIPS[index - 2].1;
+                }
+                Some(_) => {
+                    if !matches!(kind, Kind::Monthly | Kind::Interval | Kind::Once) {
+                        creator.form.kind = Kind::Monthly;
+                    }
+                }
+                None => {}
+            }
+            if matches!(creator.form.kind, Kind::Monthly | Kind::Interval | Kind::Once) {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| schedule_fields(ui, &mut creator.form, false));
+            }
+            if creator.form.kind != Kind::Interval {
+                ui.add_space(6.0);
+                ui.label(bold("A que horas?", 14.0, INK));
+                let labels: Vec<(String, bool)> = TIME_CHIPS.iter().map(|t| ((*t).to_owned(), creator.form.time == *t)).collect();
+                if let Some(index) = chip_row(ui, &labels) {
+                    creator.form.time = TIME_CHIPS[index].to_owned();
+                }
+                ui.horizontal(|ui| {
+                    ui.label("ou digite");
+                    ui.add(egui::TextEdit::singleline(&mut creator.form.time).margin(Margin::symmetric(10, 7)).hint_text("HH:MM").desired_width(70.0));
+                });
+            }
+            ui.add_space(8.0);
+            let next = next_run_minutes(&creator.form, now);
+            let preview = match next {
+                Some(at) => format!("Próxima execução: {}", describe_next_run(at, now)),
+                None => "Próxima execução: complete a data e a hora (HH:MM).".to_owned(),
+            };
+            ui.label(RichText::new(preview).size(13.5).color(if next.is_some() { INK } else { MUTED }));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if secondary(ui, "Voltar").clicked() {
+                    creator.step = 0;
+                }
+                if ui.add_enabled_ui(next.is_some(), |ui| primary(ui, "Próximo")).inner.clicked() {
+                    creator.step = 2;
+                }
+            });
+        }
+        _ => {
+            ui.label(bold(creator.name.trim(), 17.0, INK));
+            ui.label(RichText::new(format!("Bot: {}", creator.bot.name)).size(13.5));
+            ui.label(RichText::new(format!("Quando: {}", describe_form(&creator.form))).size(13.5));
+            if let Some(at) = next_run_minutes(&creator.form, now) {
+                ui.label(RichText::new(format!("Próxima execução: {}", describe_next_run(at, now))).size(13.5));
+            }
+            ui.label(RichText::new(creator.instruction.trim()).size(12.5).color(MUTED));
+            ui.add_space(4.0);
+            ui.label(RichText::new(format!("{coordinator} recebe o pedido e cria a rotina com openbot.create_routine. Ela nasce ativa.")).size(12.5).color(MUTED));
+            if !creator.error.is_empty() {
+                ui.label(RichText::new(&creator.error).color(CORAL));
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if secondary(ui, "Voltar").clicked() {
+                    creator.step = 1;
+                }
+                if primary(ui, "Criar rotina").clicked() {
+                    let anchor = format!("{}-03:00", now.replace(' ', "T"));
+                    match wizard_request(creator, &anchor) {
+                        Err(error) => creator.error = error,
+                        Ok(text) => {
+                            let label = format!("Criar “{}” em {}", creator.name.trim(), creator.bot.name);
+                            out = WizardOut::Create { label, text, owner: creator.bot.id.clone() };
+                        }
+                    }
+                }
+            });
+        }
+    }
+    out
+}
+
+/// A agenda do formulário em palavras: "Dias úteis às 09:00".
+fn describe_form(form: &ScheduleForm) -> String {
+    let at = format!("às {}", form.time);
+    match form.kind {
+        Kind::Daily => format!("Todo dia {at}"),
+        Kind::Weekdays => format!("Dias úteis {at}"),
+        Kind::Weekly => format!("Toda {} {at}", DAY_NAMES_SHORT[form.weekday as usize % 7]),
+        Kind::Monthly => format!("Todo dia {} do mês {at}", form.day),
+        Kind::Interval => format!("A cada {} horas", form.hours),
+        Kind::Once => format!("Uma vez, em {} {at}", form.date),
+        Kind::Keep => "Agenda atual".into(),
+    }
+}
