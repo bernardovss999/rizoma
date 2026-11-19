@@ -517,9 +517,16 @@ fn write_snapshot(path: &Path, body: &str) -> crate::local::Result<()> {
     Ok(())
 }
 
+/// Serializa e grava; se a serialização falhar, o arquivo atual fica como está.
+fn write_list(path: &Path, list: &[Thread]) -> crate::local::Result<()> {
+    let body = serde_json::to_string_pretty(list)?;
+    write_snapshot(path, &body)
+}
+
 enum DiskMsg {
-    /// Corpo já serializado. Várias mensagens seguidas viram uma só gravação: a última vence.
-    Write { path: PathBuf, body: String },
+    /// A lista de threads; quem serializa é a thread de gravação, não a da janela. Várias mensagens seguidas
+    /// viram uma só gravação: a última vence.
+    Write { path: PathBuf, body: Vec<Thread> },
     /// Espera a gravação que já está na fila (o `on_exit` não pode sair antes disso).
     Flush(mpsc::Sender<()>),
 }
@@ -550,7 +557,7 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
                         Ok(DiskMsg::Write { path: next, body: next_body }) => {
                             // Só a gravação do mesmo arquivo é substituída; outro arquivo grava o atual antes.
                             if next != path
-                                && let Err(error) = write_snapshot(&path, &body)
+                                && let Err(error) = write_list(&path, &body)
                                 && let Ok(mut slot) = save_error_slot().lock()
                             {
                                 *slot = Some(error.to_string());
@@ -565,7 +572,7 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
                         Err(_) => break,
                     }
                 }
-                if let Err(error) = write_snapshot(&path, &body)
+                if let Err(error) = write_list(&path, &body)
                     && let Ok(mut slot) = save_error_slot().lock()
                 {
                     *slot = Some(error.to_string());
@@ -578,10 +585,9 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
     }
 }
 
-/// Serializa na thread atual e entrega o arquivo a uma thread própria.
+/// Entrega uma cópia da lista à thread de gravação, que serializa e grava (a janela só copia).
 pub fn queue_save(path: &Path, threads: &[Thread]) -> crate::local::Result<()> {
-    let body = serde_json::to_string_pretty(threads)?;
-    disk_sender().send(DiskMsg::Write { path: path.to_path_buf(), body }).map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.to_string().into() })?;
+    disk_sender().send(DiskMsg::Write { path: path.to_path_buf(), body: threads.to_vec() }).map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.to_string().into() })?;
     Ok(())
 }
 
@@ -613,7 +619,9 @@ static DISK_TX: OnceLock<mpsc::Sender<DiskMsg>> = OnceLock::new();
 fn disk_sender() -> &'static mpsc::Sender<DiskMsg> {
     DISK_TX.get_or_init(|| {
         let (tx, rx) = mpsc::channel();
-        thread::Builder::new().name("rizoma-grava-threads".into()).spawn(move || disk_loop(rx)).expect("thread de gravação");
+        // Sem a thread de gravação (sistema sem recursos), as mensagens ficam sem leitor e o envio devolve erro,
+        // que a janela mostra como "Não gravei as threads"; nunca derruba o app.
+        let _ = thread::Builder::new().name("rizoma-grava-threads".into()).spawn(move || disk_loop(rx));
         tx
     })
 }
