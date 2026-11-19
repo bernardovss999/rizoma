@@ -28,6 +28,11 @@ pub enum Style {
     Antigravity,
     /// `opencode --prompt "<pedido>" <pasta>`
     OpenCode,
+    /// `grok "<pedido>"` na sessão interativa. O turno do Rizoma usa o headless em `sessions.rs`.
+    Grok,
+    /// Pedido posicional. O Rizoma ainda não conduz o turno; o seletor só mostra se o CLI existe.
+    Cursor,
+    Gemini,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +67,7 @@ impl Harness {
 pub struct Roots {
     pub local: PathBuf,
     pub roaming: PathBuf,
+    pub home: PathBuf,
     pub path: Vec<PathBuf>,
 }
 
@@ -71,6 +77,10 @@ impl Roots {
         Self {
             local: var("LOCALAPPDATA"),
             roaming: var("APPDATA"),
+            home: std::env::var_os("USERPROFILE")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(PathBuf::from)
+                .unwrap_or_default(),
             path: std::env::var_os("PATH")
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
@@ -137,8 +147,41 @@ pub fn catalog(roots: &Roots, openbot: bool) -> Vec<Harness> {
             first_file([local.join("Programs/@opencodedesktop/resources/opencode-cli.exe")])
                 .or_else(|| roots.on_path("opencode.exe")),
         ),
+        (
+            "Grok CLI",
+            Style::Grok,
+            first_file([roots.home.join(".grok/bin/grok.exe")]).or_else(|| roots.on_path("grok.exe")),
+        ),
     ];
     for (label, style, exe) in clis {
+        if let Some(exe) = exe {
+            found.push(Harness {
+                label: label.into(),
+                delivery: Delivery::Cli { exe, style },
+            });
+        }
+    }
+    let opcionais = [
+        (
+            "Cursor CLI",
+            Style::Cursor,
+            first_file([
+                roots.home.join(".local/bin/cursor-agent.exe"),
+                roots.home.join(".local/bin/cursor-agent.cmd"),
+                local.join("cursor-agent/cursor-agent.exe"),
+            ])
+            .or_else(|| roots.on_path("cursor-agent.exe"))
+            .or_else(|| roots.on_path("cursor-agent.cmd")),
+        ),
+        (
+            "Gemini CLI",
+            Style::Gemini,
+            first_file([roaming.join("npm/gemini.cmd"), roaming.join("npm/gemini.exe")])
+                .or_else(|| roots.on_path("gemini.exe"))
+                .or_else(|| roots.on_path("gemini.cmd")),
+        ),
+    ];
+    for (label, style, exe) in opcionais {
         if let Some(exe) = exe {
             found.push(Harness {
                 label: label.into(),
@@ -214,6 +257,7 @@ pub fn cli_args(style: Style, prompt: &str, dir: &Path) -> Vec<OsString> {
         }
         Style::Antigravity => vec!["--prompt-interactive".into(), prompt],
         Style::OpenCode => vec!["--prompt".into(), prompt, dir.into()],
+        Style::Grok | Style::Cursor | Style::Gemini => vec![prompt],
     }
 }
 
@@ -342,6 +386,7 @@ mod tests {
         let roots = Roots {
             local: local.clone(),
             roaming,
+            home: root.0.join("Home"),
             path: vec![],
         };
         let found = catalog(&roots, true);
@@ -373,11 +418,35 @@ mod tests {
         let roots = Roots {
             local: root.0.join("vazio"),
             roaming: root.0.join("vazio"),
+            home: root.0.join("Home"),
             path: vec![root.0.join("bin")],
         };
         let found = catalog(&roots, false);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].label, "Hermes Agent");
+        assert!(catalog(&roots, false).iter().all(|h| h.label != "Cursor CLI" && h.label != "Gemini CLI"));
+    }
+
+    #[test]
+    fn grok_cursor_e_gemini_aparecem_quando_o_executavel_existe() {
+        let root = scratch("opcionais");
+        touch(root.0.join("Home/.grok/bin/grok.exe"));
+        touch(root.0.join("bin/cursor-agent.cmd"));
+        touch(root.0.join("Roaming/npm/gemini.cmd"));
+        let roots = Roots {
+            local: root.0.join("Local"),
+            roaming: root.0.join("Roaming"),
+            home: root.0.join("Home"),
+            path: vec![root.0.join("bin")],
+        };
+        let found = catalog(&roots, false);
+        let grok = found.iter().find(|h| h.label == "Grok CLI").unwrap();
+        assert_eq!(
+            grok.delivery,
+            Delivery::Cli { exe: root.0.join("Home/.grok/bin/grok.exe"), style: Style::Grok }
+        );
+        assert!(matches!(found.iter().find(|h| h.label == "Cursor CLI").unwrap().delivery, Delivery::Cli { style: Style::Cursor, .. }));
+        assert!(matches!(found.iter().find(|h| h.label == "Gemini CLI").unwrap().delivery, Delivery::Cli { style: Style::Gemini, .. }));
     }
 
     #[test]

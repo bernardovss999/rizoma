@@ -12,7 +12,7 @@
 //! as da Sett.
 
 use super::icones::{Icon, icon};
-use super::inicio::{markdown, plan_name, provider_of, target_logo};
+use super::inicio::{destinos_do_seletor, markdown, plan_name, provider_of, target_logo};
 use super::*;
 use crate::t3::diff::{self, FileDiff, LineKind};
 use crate::t3::timeline::{StepKind, duration_label, elapsed_label, relative_time, step_title};
@@ -1192,11 +1192,10 @@ impl Desktop {
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(270.0);
                             ui.label(bold("Agentes de código", 12.0, MUTED));
-                            let clis: Vec<String> = self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
-                            for cli in clis {
-                                let on = matches!(&self.target, Some(Target::Cli { label }) if *label == cli);
-                                if ui.selectable_label(on, &cli).clicked() {
-                                    self.target = Some(Target::Cli { label: cli });
+                            for destino in destinos_do_seletor(&self.harnesses) {
+                                let on = matches!(&self.target, Some(Target::Cli { label }) if *label == destino.texto);
+                                if ui.add_enabled(destino.enabled, egui::Button::selectable(on, &destino.texto)).clicked() {
+                                    self.target = Some(Target::Cli { label: destino.texto });
                                     self.t3.model.clear();
                                     self.t3.effort.clear();
                                     ui.close();
@@ -1239,12 +1238,11 @@ impl Desktop {
                             ui.set_min_width(300.0);
                             ui.label(bold("Passar a conversa para…", 12.0, MUTED));
                             ui.label(RichText::new("A próxima mensagem leva o pedido original e as mensagens recentes (até 16 mil bytes).").size(11.5).color(MUTED));
-                            let clis: Vec<String> = self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
                             let mut pick = None;
-                            for cli in clis {
-                                let on = matches!(&self.threads[index].target, Target::Cli { label } if *label == cli);
-                                if ui.add_enabled(!on, egui::Button::selectable(on, &cli)).clicked() {
-                                    pick = Some(Target::Cli { label: cli });
+                            for destino in destinos_do_seletor(&self.harnesses) {
+                                let on = matches!(&self.threads[index].target, Target::Cli { label } if *label == destino.texto);
+                                if ui.add_enabled(destino.enabled && !on, egui::Button::selectable(on, &destino.texto)).clicked() {
+                                    pick = Some(Target::Cli { label: destino.texto });
                                 }
                             }
                             if !self.agents.is_empty() {
