@@ -36,6 +36,9 @@ pub enum Icon {
     Calendar,
     Play,
     More,
+    Pin,
+    Archive,
+    Sort,
 }
 
 impl Icon {
@@ -53,6 +56,9 @@ impl Icon {
             Icon::Sidebar => "Barra lateral",
             Icon::More => "Mais opções",
             Icon::Play => "Rodar",
+            Icon::Pin => "Fixar",
+            Icon::Archive => "Arquivar",
+            Icon::Sort => "Ordenar",
             _ => "Botão",
         }
     }
@@ -183,6 +189,21 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for x in [4.0, 8.0, 12.0] {
                 painter.circle_filled(at(x, 8.0), 1.1 * s, color);
             }
+        }
+        Icon::Pin => {
+            line(&[(5.5, 2.5), (10.5, 2.5), (10.0, 7.0), (12.0, 9.0), (4.0, 9.0), (6.0, 7.0), (5.5, 2.5)]);
+            line(&[(8.0, 9.0), (8.0, 14.0)]);
+        }
+        Icon::Archive => {
+            boxed(2.0, 3.0, 14.0, 6.0, 1.0);
+            line(&[(3.0, 6.0), (3.0, 13.0), (13.0, 13.0), (13.0, 6.0)]);
+            line(&[(6.5, 9.0), (9.5, 9.0)]);
+        }
+        Icon::Sort => {
+            line(&[(4.5, 3.0), (4.5, 13.0)]);
+            line(&[(2.5, 11.0), (4.5, 13.0), (6.5, 11.0)]);
+            line(&[(11.5, 13.0), (11.5, 3.0)]);
+            line(&[(9.5, 5.0), (11.5, 3.0), (13.5, 5.0)]);
         }
     }
 }

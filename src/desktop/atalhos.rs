@@ -75,7 +75,7 @@ impl Desktop {
         let Some(thread) = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)) else { return };
         let id = thread.id.clone();
         if command == "thread.rename" {
-            self.t3.rename = Some(super::t3::Rename::start(super::t3::RenameTarget::Thread(id), &thread.title));
+            self.t3.rename = Some(super::barra_lateral::Rename::start(super::barra_lateral::RenameTarget::Thread(id), &thread.title));
         } else {
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("menu_da_thread_pedido"), id));
         }
