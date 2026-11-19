@@ -21,6 +21,7 @@ mod motion;
 mod openbot;
 mod pick;
 mod previa;
+mod padroes;
 mod projetos;
 mod runner;
 mod semantica;
@@ -34,11 +35,21 @@ mod verify;
 mod vigia;
 mod worktree;
 
+/// Escreve uma linha na saída padrão sem entrar em pânico quando ela está fechada (o `println!` derrubava o app).
+pub(crate) fn say_to(out: &mut impl std::io::Write, text: impl std::fmt::Display) {
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
+}
+
+fn say(text: impl std::fmt::Display) {
+    say_to(&mut std::io::stdout(), text);
+}
+
 fn main() -> local::Result<()> {
     let mut args = std::env::args().skip(1);
     let command = args.next();
     if command.as_deref() == Some("--version") {
-        println!("Rizoma {}", env!("CARGO_PKG_VERSION"));
+        say(format!("Rizoma {}", env!("CARGO_PKG_VERSION")));
         return Ok(());
     }
     if command.as_deref() == Some("--turno-iniciar") {
@@ -78,7 +89,7 @@ fn main() -> local::Result<()> {
         let index = busca::refresh(&local.data_path(""), &local.python(), local.vault(), &local.data_path("ai-memory").join("wiki"));
         let built = started.elapsed().as_secs_f64();
         let found: Vec<_> = index.search(&query, 8).into_iter().map(|f| serde_json::json!({"titulo": f.title, "onde": format!("{:?} / {}", f.origin, f.rel), "termos": f.matched, "pontos": (f.score * 10.0).round() / 10.0})).collect();
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({"notas": index.len(), "segundos": built, "resultados": found}))?);
+        say(serde_json::to_string_pretty(&serde_json::json!({"notas": index.len(), "segundos": built, "resultados": found}))?);
         return Ok(());
     }
     if command.as_deref() == Some("--uso") {
@@ -97,7 +108,7 @@ fn main() -> local::Result<()> {
             "output": t.output, "cache_hit": (t.cache_hit() * 1000.0).round() / 10.0,
             "usd": model.and_then(|m| prices.cost(m, t)).map(|c| (c * 100.0).round() / 100.0),
         });
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+        say(serde_json::to_string_pretty(&serde_json::json!({
             "dias": days, "lidos_mb": read / 1_000_000, "segundos": started.elapsed().as_secs_f64(),
             "maquinas": m.hosts, "contas": m.accounts, "custo_usd": (cost * 100.0).round() / 100.0, "sem_preco": unpriced,
             "por_modelo": m.models.iter().map(|k| (k.clone(), cell(&m.by_model[k], Some(k)))).collect::<serde_json::Map<_, _>>(),
@@ -114,15 +125,12 @@ fn main() -> local::Result<()> {
         Some("--status") => {
             let local = local?;
             let status = local.memory_status()?;
-            println!(
-                "{}",
-                serde_json::json!({
-                    "rizoma":env!("CARGO_PKG_VERSION"),
-                    "ai_memory":status["version"],
-                    "vault":local.vault_status()?,
-                    "inventory":local.inventory()?.apps.len()
-                })
-            );
+            say(serde_json::json!({
+                "rizoma":env!("CARGO_PKG_VERSION"),
+                "ai_memory":status["version"],
+                "vault":local.vault_status()?,
+                "inventory":local.inventory()?.apps.len()
+            }));
             Ok(())
         }
         Some("--pass-note") => {
