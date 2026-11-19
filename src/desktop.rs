@@ -1665,6 +1665,11 @@ fn reveal(ui: &mut Ui, index: usize, since: f64, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// Na janela estreita o título grande ocuparia o lugar do pictograma e da onda: sem espaço, eles não são desenhados.
+pub(super) fn masthead_has_decor(content_width: f32) -> bool {
+    content_width >= 900.0
+}
+
 fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, icon: usize) {
     let width = ui.available_width();
     let m = motion::get(ui.ctx());
@@ -1674,7 +1679,8 @@ fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, icon: usize)
         let p = ui.painter();
         let start = rect.left() + rect.width() * 0.57;
         let ambient = if m.ambient { 1.0 } else { 0.0 };
-        for index in 0..41 {
+        let decor = masthead_has_decor(rect.width());
+        for index in 0..if decor { 41 } else { 0 } {
             let step = index as f32 / 40.0;
             let glow = ((step * 9.0 - m.phase * 1.8).sin() * 0.5 + 0.5).powi(4) * ambient;
             p.circle_filled(
@@ -1685,7 +1691,9 @@ fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, icon: usize)
         }
         let float = (m.phase * 1.1).sin() * 3.0 * ambient;
         let tile = Rect::from_center_size(pos2(rect.right() - 105.0, rect.top() + 70.0 + float), Vec2::splat(61.0));
-        draw_pictogram(p, tile, icon);
+        if decor {
+            draw_pictogram(p, tile, icon);
+        }
         ui.multiply_opacity(0.3 + 0.7 * m.enter);
         ui.label(display(title, 56.0, PAPER));
         ui.add_space(-16.0);
@@ -1885,5 +1893,12 @@ mod tests {
         }
         assert!(!t3::sidebar_yields_to_diff(860.0, false), "sem diff a barra fica");
         assert!(!t3::sidebar_yields_to_diff(1280.0, true), "em janela larga a barra fica");
+    }
+
+    /// Defeito: em 860 px o pictograma e a onda do topo ficavam por cima do título ("contas, bots e ferramentas").
+    #[test]
+    fn topo_das_paginas_so_desenha_enfeite_quando_cabe() {
+        assert!(!masthead_has_decor(780.0), "janela de 860 px");
+        assert!(masthead_has_decor(1200.0), "janela de 1280 px");
     }
 }
