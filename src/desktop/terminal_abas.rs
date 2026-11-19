@@ -1,7 +1,6 @@
 //! D2: o terminal interativo com abas, como o do T3 Code (docs/user/terminal.md). Cada aba é um shell que continua
 //! aberto: `cd`, variáveis e programas que pedem resposta (prompts) funcionam entre um comando e outro. A saída
-//! guarda até 5.000 linhas por aba. Não é um emulador de tela cheia (sem ConPTY): programas que redesenham a tela
-//! (vim, htop) não aparecem direito. A lógica do shell está em `crate::term`; aqui fica só a janela.
+//! guarda até 5.000 linhas por aba e apresenta o buffer ANSI do PTY em uma tela de células.
 
 use super::icones::{Icon, icon};
 use super::*;
@@ -12,13 +11,10 @@ const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
 pub(super) struct Aba {
     pub id: u64,
     pub title: String,
-    /// 0 saída, 1 erro, 2 comando digitado, 3 aviso do terminal.
-    pub lines: Vec<(u8, String)>,
-    pub partial: String,
-    pub input: String,
-    pub history: Vec<String>,
-    pub cursor: usize,
     pub session: Option<crate::term::Session>,
+    pub shell: crate::term::ShellChoice,
+    pub size: Option<(u16, u16)>,
+    pub error: Option<String>,
     /// O shell está sendo aberto (em segundo plano).
     pub starting: bool,
     pub ended: bool,
@@ -31,6 +27,7 @@ pub(super) struct Abas {
     pub active: usize,
     next_id: u64,
     pub focus: bool,
+    pub default_shell: crate::term::ShellChoice,
 }
 
 impl Abas {
@@ -42,12 +39,10 @@ impl Abas {
         self.tabs.push(Aba {
             id,
             title: format!("Terminal {number}"),
-            lines: Vec::new(),
-            partial: String::new(),
-            input: String::new(),
-            history: Vec::new(),
-            cursor: 0,
             session: None,
+            shell: self.default_shell.clone(),
+            size: None,
+            error: None,
             starting: false,
             ended: false,
             cwd: cwd.to_owned(),
@@ -75,34 +70,19 @@ impl Abas {
         let mut changed = false;
         for tab in &mut self.tabs {
             let Some(session) = &tab.session else { continue };
+            changed |= session.take_changed();
             while let Ok(event) = session.events.try_recv() {
-                changed = true;
-                match event {
-                    crate::term::Event::Out(text) => {
-                        tab.partial.clear();
-                        tab.lines.push((0, text));
-                    }
-                    crate::term::Event::Err(text) => tab.lines.push((1, text)),
-                    crate::term::Event::Partial(text) => tab.partial = text,
-                    crate::term::Event::Exit(code) => {
-                        tab.partial.clear();
-                        tab.lines.push((
-                            3,
-                            match code {
-                                Some(0) | None => "sessão encerrada".to_owned(),
-                                Some(code) => format!("sessão encerrada com código {code}"),
-                            },
-                        ));
-                        tab.ended = true;
-                    }
+                if let crate::term::Event::Err(error) = event {
+                    tab.error = Some(error);
                 }
             }
-            if tab.ended {
-                tab.session = None;
-            }
-            if tab.lines.len() > crate::term::MAX_LINES {
-                let cut = tab.lines.len() - crate::term::MAX_LINES;
-                tab.lines.drain(..cut);
+            if let Some(code) = session.exit_status() {
+                tab.error = Some(match code {
+                    Some(0) => "sessão encerrada".to_owned(),
+                    Some(code) => format!("sessão encerrada com código {code}"),
+                    None => "sessão encerrada".to_owned(),
+                });
+                tab.ended = true;
             }
         }
         changed
@@ -115,35 +95,31 @@ impl Desktop {
         let Some(tab) = self.t3.abas.tabs.iter_mut().find(|t| t.id == id) else { return };
         tab.starting = true;
         tab.ended = false;
-        let (dir, wake) = (PathBuf::from(&tab.cwd), ctx.clone());
-        self.background(ctx, move || crate::term::start_session(&dir, move || wake.request_repaint()).map_err(|e| e.to_string()), move |d, result| {
+        let (dir, shell, wake) = (PathBuf::from(&tab.cwd), tab.shell.program().to_owned(), ctx.clone());
+        self.background(ctx, move || crate::term::start_session_with(Some(shell), &dir, move || wake.request_repaint()).map_err(|e| e.to_string()), move |d, result| {
             let Some(tab) = d.t3.abas.tabs.iter_mut().find(|t| t.id == id) else { return };
             tab.starting = false;
             match result {
                 Ok(session) => tab.session = Some(session),
                 Err(error) => {
-                    tab.lines.push((1, error));
+                    tab.error = Some(error);
                     tab.ended = true;
                 }
             }
         });
     }
 
-    /// A gaveta do terminal com abas. Chamada no lugar de `t3_terminal`.
+    /// Gaveta com abas e um emulador ANSI ligado a um PTY/ConPTY real.
     pub(super) fn t3_terminal_abas(&mut self, ui: &mut Ui, cwd: &str) {
         self.t3.abas.poll();
-        if self.t3.abas.tabs.is_empty() {
-            self.t3.abas.add(cwd);
-        }
-        // Uma aba ainda sem shell abre (a que terminou só reabre pelo botão ou com Enter).
-        let to_start: Vec<u64> = self.t3.abas.tabs.iter().filter(|t| t.session.is_none() && !t.starting && !t.ended).map(|t| t.id).collect();
-        for id in to_start {
-            self.abas_start(ui.ctx(), id);
-        }
+        if self.t3.abas.tabs.is_empty() { self.t3.abas.add(cwd); }
+        let to_start: Vec<u64> = self.t3.abas.tabs.iter()
+            .filter(|tab| tab.session.is_none() && !tab.starting && !tab.ended)
+            .map(|tab| tab.id).collect();
+        for id in to_start { self.abas_start(ui.ctx(), id); }
         let active = self.t3.abas.active.min(self.t3.abas.tabs.len() - 1);
         self.t3.abas.active = active;
 
-        // Alça no topo: arrastar muda a altura da gaveta.
         let top = ui.max_rect().top() - 10.0;
         let handle = Rect::from_min_max(pos2(ui.max_rect().left(), top), pos2(ui.max_rect().right(), top + 8.0));
         let drag = ui.interact(handle, Id::new("t3-terminal-alca"), Sense::drag());
@@ -151,26 +127,24 @@ impl Desktop {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
             ui.painter().rect_filled(Rect::from_center_size(handle.center(), vec2(46.0, 3.0)), 2, PALE.gamma_multiply(0.6));
         }
-        if drag.dragged() {
-            self.t3.term_height -= drag.drag_delta().y;
-        }
+        if drag.dragged() { self.t3.term_height -= drag.drag_delta().y; }
 
-        let mut close_tab: Option<usize> = None;
-        let mut select: Option<usize> = None;
+        let mut close_tab = None;
+        let mut select = None;
         let mut new_tab = false;
         let mut restart = false;
-        let mut stop = false;
         let mut clear = false;
         let mut close_all = false;
-        let running = self.t3.abas.tabs[active].session.is_some();
+        let mut interrupt = false;
+        let mut chosen_shell = None;
+        let running = self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended;
+        let active_shell = self.t3.abas.tabs[active].shell.clone();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let (r, title) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
             icon(ui.painter(), r, Icon::Terminal, PAPER);
-            // Rótulo de acessibilidade: a gaveta e as abas eram só desenho, invisíveis aos testes de clique.
             title.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Terminal"));
-            // Os controles da direita têm largura fixa; as abas ficam com o que sobra.
-            let tabs_width = (ui.available_width() - 250.0).max(120.0);
+            let tabs_width = (ui.available_width() - 330.0).max(120.0);
             ui.allocate_ui_with_layout(vec2(tabs_width, 26.0), Layout::left_to_right(Align::Center), |ui| {
                 egui::ScrollArea::horizontal().id_salt("t3-abas").auto_shrink([true, false]).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -182,30 +156,30 @@ impl Desktop {
                             response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &tab.title));
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                             ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(if selected { 0.16 } else { 0.04 + 0.06 * hover }));
-                            let dot = if tab.ended { Color32::from_rgb(255, 170, 150) } else if tab.session.is_some() { MINT } else { SIDE_MUTED };
+            let dot = if tab.ended { Color32::from_rgb(255, 170, 150) } else if tab.session.is_some() { MINT } else { SIDE_MUTED };
                             ui.painter().circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.0, dot);
                             ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, if selected { PAPER } else { SIDE_MUTED });
                             let close = Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), Vec2::splat(16.0));
                             let close_response = ui.interact(close, response.id.with("x"), Sense::click());
                             icon(ui.painter(), close.shrink(4.0), Icon::Close, if close_response.hovered() { PAPER } else { SIDE_MUTED });
-                            if close_response.on_hover_text("Fechar esta aba").clicked() {
-                                close_tab = Some(index);
-                            } else if response.clicked() {
-                                select = Some(index);
-                            }
+                            if close_response.on_hover_text("Fechar esta aba").clicked() { close_tab = Some(index); }
+                            else if response.clicked() { select = Some(index); }
                         }
                         let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Nova aba de terminal"));
                         ui.painter().text(rect.center(), Align2::CENTER_CENTER, "+", font(16.0, "dm-bold"), if response.hovered() { PAPER } else { SIDE_MUTED });
-                        if response.on_hover_text("Nova aba de terminal").clicked() {
-                            new_tab = true;
-                        }
+                        if response.on_hover_text("Nova aba de terminal").clicked() { new_tab = true; }
                     });
                 });
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                for (label, id) in [("Fechar", 0), ("Limpar", 1), (if running { "Parar" } else { "Reiniciar" }, 2)] {
+                ui.menu_button(format!("{} ▾", active_shell.label()), |ui| {
+                    for shell in [crate::term::ShellChoice::PowerShell, crate::term::ShellChoice::Cmd, crate::term::ShellChoice::Bash] {
+                        if ui.selectable_label(active_shell == shell, shell.label()).clicked() { chosen_shell = Some(shell); }
+                    }
+                });
+                for (label, id) in [("Fechar", 0), ("Limpar", 1), (if running { "Ctrl+C" } else { "Reiniciar" }, 2)] {
                     let galley = ui.painter().layout_no_wrap(label.to_owned(), font(12.5, "dm-bold"), PAPER);
                     let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(22.0, 10.0), Sense::click());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
@@ -214,153 +188,202 @@ impl Desktop {
                     let tint = if id == 2 && running { Color32::from_rgb(255, 170, 150) } else { PAPER };
                     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, tint);
                     if response.clicked() {
-                        match id {
-                            0 => close_all = true,
-                            1 => clear = true,
-                            _ if running => stop = true,
-                            _ => restart = true,
-                        }
+                        match id { 0 => close_all = true, 1 => clear = true, _ if running => interrupt = true, _ => restart = true }
                     }
                 }
             });
         });
         ui.add_space(4.0);
 
-        let input_height = 28.0;
-        let tab = &self.t3.abas.tabs[active];
-        egui::ScrollArea::vertical()
-            .id_salt(("t3-terminal-saida", tab.id))
-            .stick_to_bottom(true)
-            .auto_shrink([false, false])
-            .max_height((ui.available_height() - input_height - 6.0).max(40.0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                if tab.lines.is_empty() && tab.partial.is_empty() {
-                    let hint = if tab.starting { "Abrindo o shell…" } else { "Shell aberto na pasta da thread. O estado (cd, variáveis) continua entre os comandos." };
-                    ui.label(RichText::new(hint).monospace().size(12.5).color(SIDE_MUTED));
-                }
-                for (kind, text) in &tab.lines {
-                    let color = match kind {
-                        1 => Color32::from_rgb(255, 170, 150),
-                        2 => MINT,
-                        3 => SIDE_MUTED,
-                        _ => PAPER,
-                    };
-                    ui.add(egui::Label::new(RichText::new(text).monospace().size(13.0).color(color)).wrap().selectable(true));
-                }
-                if !tab.partial.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(&tab.partial).monospace().size(13.0).color(PAPER)).wrap());
-                }
-            });
+        let output_height = (ui.available_height() - 34.0).max(50.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), output_height), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Tela do terminal"));
+        ui.painter().rect_filled(rect, 4, Color32::from_rgb(11, 13, 16));
+        if response.clicked() { response.request_focus(); }
+        if self.t3.abas.focus && self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended {
+            response.request_focus();
+            self.t3.abas.focus = false;
+        }
 
-        let mut send: Option<String> = None;
-        ui.horizontal(|ui| {
-            let tab = &mut self.t3.abas.tabs[active];
-            ui.label(RichText::new(">").monospace().size(13.5).color(SIDE_MUTED));
-            ui.visuals_mut().override_text_color = Some(PAPER);
-            ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
-            let enabled = !tab.starting;
-            let hint = if tab.starting {
-                "abrindo…"
-            } else if tab.ended {
-                "Enter reinicia o shell"
-            } else {
-                "comando (Ctrl+C para parar, Ctrl+L para limpar)"
-            };
-            let edit = ui.add_enabled(
-                enabled,
-                egui::TextEdit::singleline(&mut tab.input)
-                    .id(Id::new(("t3-terminal-entrada", tab.id)))
-                    .margin(Margin::symmetric(10, 7))
-                    .frame(false)
-                    .font(FontId::monospace(13.5))
-                    .text_color(MINT)
-                    .hint_text(RichText::new(hint).color(SIDE_MUTED))
-                    .desired_width(f32::INFINITY)
-                    .lock_focus(true),
-            );
-            if self.t3.abas.focus && enabled {
-                edit.request_focus();
-                self.t3.abas.focus = false;
+        let font_size = 13.0;
+        let font_id = FontId::monospace(font_size);
+        let char_width = ui.painter().layout_no_wrap("M".to_owned(), font_id.clone(), PAPER).size().x.max(1.0);
+        let line_height = font_size * 1.3;
+        let cols = ((rect.width() - 14.0) / char_width).floor().clamp(2.0, 300.0) as u16;
+        let rows = ((rect.height() - 12.0) / line_height).floor().clamp(2.0, 150.0) as u16;
+        let mut paste = None;
+        let tab = &mut self.t3.abas.tabs[active];
+        if let Some(session) = &tab.session {
+            if tab.size != Some((cols, rows)) { session.resize(cols, rows); tab.size = Some((cols, rows)); }
+            let frame = session.screen_frame();
+            let focused = response.has_focus();
+            draw_terminal(ui.painter(), rect, &frame, font_id, font_size, char_width, line_height, focused);
+            let scroll = if response.hovered() { ui.input(|input| input.smooth_scroll_delta.y) } else { 0.0 };
+            if scroll.abs() >= line_height {
+                let amount = (scroll / line_height).round() as isize;
+                session.scroll(amount);
             }
-            let tab = &mut self.t3.abas.tabs[active];
-            if edit.has_focus() {
-                let (up, down, copy, ctrl_l) = ui.input(|i| {
-                    (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.events.iter().any(|e| matches!(e, egui::Event::Copy)), i.modifiers.command && i.key_pressed(Key::L))
-                });
-                if up && tab.cursor > 0 {
-                    tab.cursor -= 1;
-                    tab.input = tab.history[tab.cursor].clone();
-                } else if down && tab.cursor < tab.history.len() {
-                    tab.cursor += 1;
-                    tab.input = tab.history.get(tab.cursor).cloned().unwrap_or_default();
-                }
-                if ctrl_l {
-                    clear = true;
-                }
-                // Ctrl+C sem nada selecionado no campo interrompe, como num terminal.
-                if copy && tab.input.is_empty() {
-                    stop = true;
+            if focused && !tab.ended {
+                for event in ui.input(|input| input.events.clone()) {
+                    match event {
+                        egui::Event::Text(text) => { session.send_bytes(&terminal_text_input(&text, frame.bracketed_paste)); }
+                        egui::Event::Paste(text) => paste = Some(text),
+                        egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                            if (modifiers.ctrl || modifiers.command) && key == Key::C { interrupt = true; }
+                            else if (modifiers.ctrl || modifiers.command) && key == Key::L { session.clear(); }
+                            else if let Some(bytes) = terminal_key_bytes(key, modifiers, frame.application_cursor) { session.send_bytes(&bytes); }
+                        }
+                        _ => {}
+                    }
                 }
             }
-            if edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                if tab.ended {
-                    restart = true;
-                } else if !tab.input.trim().is_empty() {
-                    send = Some(tab.input.trim_end().to_owned());
-                }
-            }
-        });
+            if let Some(text) = paste { session.send_bytes(&terminal_text_input(&text, frame.bracketed_paste)); }
+            if interrupt { session.interrupt(); }
+        } else {
+            let hint = if tab.starting { "Abrindo o shell…" } else if tab.ended { "Shell encerrado. Use Reiniciar ou escolha outro shell." } else { "Shell aberto na pasta da thread. Clique na tela para digitar." };
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, hint, font(12.5, "dm"), SIDE_MUTED);
+        }
+        if let Some(error) = &self.t3.abas.tabs[active].error {
+            ui.label(RichText::new(error).size(11.5).color(Color32::from_rgb(255, 170, 150)));
+        }
 
-        // Ações pedidas na interface (depois de soltar os empréstimos das abas).
-        if let Some(line) = send {
-            let tab = &mut self.t3.abas.tabs[active];
-            tab.input.clear();
-            tab.lines.push((2, format!("> {line}")));
-            tab.history.push(line.clone());
-            tab.cursor = tab.history.len();
-            let ok = tab.session.as_ref().is_some_and(|s| s.send_line(&line));
-            if !ok {
-                tab.lines.push((3, "o shell não está aberto: use Reiniciar".into()));
-            }
-            self.t3.abas.focus = true;
+        if let Some(shell) = chosen_shell {
+            self.t3.abas.default_shell = shell.clone();
+            self.t3.abas.tabs[active].shell = shell;
+            restart = true;
         }
-        if clear {
-            let tab = &mut self.t3.abas.tabs[active];
-            tab.lines.clear();
-            tab.partial.clear();
-        }
-        if stop {
-            let tab = &mut self.t3.abas.tabs[active];
-            if let Some(session) = tab.session.take() {
-                session.kill();
-                tab.lines.push((3, "interrompido".into()));
-                tab.ended = true;
-                self.t3.abas.focus = true;
-            }
-        }
+        if clear { if let Some(session) = &self.t3.abas.tabs[active].session { session.clear(); } }
         if restart {
-            let id = self.t3.abas.tabs[active].id;
+            let tab = &mut self.t3.abas.tabs[active];
+            if let Some(session) = tab.session.take() { session.kill(); }
+            tab.error = None;
+            tab.size = None;
+            let id = tab.id;
             self.abas_start(ui.ctx(), id);
             self.t3.abas.focus = true;
         }
-        if let Some(index) = select {
-            self.t3.abas.active = index;
-            self.t3.abas.focus = true;
-        }
-        if new_tab {
-            self.t3.abas.add(cwd);
-        }
+        if let Some(index) = select { self.t3.abas.active = index; self.t3.abas.focus = true; }
+        if new_tab { self.t3.abas.add(cwd); }
         if let Some(index) = close_tab {
             self.t3.abas.close(index);
-            if self.t3.abas.tabs.is_empty() {
-                self.t3.term_open = false;
-            }
+            if self.t3.abas.tabs.is_empty() { self.t3.term_open = false; }
         }
-        if close_all {
-            self.t3.term_open = false;
+        if close_all { self.t3.term_open = false; }
+    }
+
+}
+
+fn terminal_text_input(text: &str, bracketed: bool) -> Vec<u8> {
+    let line_ending = if cfg!(windows) { "\r\n" } else { "\r" };
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n").replace('\n', line_ending);
+    let payload = normalized.as_bytes();
+    if bracketed {
+        let mut bytes = b"\x1b[200~".to_vec();
+        bytes.extend_from_slice(payload);
+        bytes.extend_from_slice(b"\x1b[201~");
+        bytes
+    } else {
+        payload.to_vec()
+    }
+}
+
+fn terminal_key_bytes(key: Key, modifiers: egui::Modifiers, application_cursor: bool) -> Option<Vec<u8>> {
+    let control = modifiers.ctrl || modifiers.command;
+    if control {
+        let byte = match key {
+            Key::A => 1, Key::B => 2, Key::C => 3, Key::D => 4, Key::E => 5, Key::F => 6,
+            Key::G => 7, Key::H => 8, Key::I => 9, Key::J => 10, Key::K => 11, Key::L => 12,
+            Key::M => 13, Key::N => 14, Key::O => 15, Key::P => 16, Key::Q => 17, Key::R => 18,
+            Key::S => 19, Key::T => 20, Key::U => 21, Key::V => 22, Key::W => 23, Key::X => 24,
+            Key::Y => 25, Key::Z => 26, Key::Space => 0, _ => return None,
+        };
+        return Some(vec![byte]);
+    }
+    let sequence: &[u8] = match key {
+        Key::Enter => if cfg!(windows) { b"\r\n" } else { b"\r" },
+        Key::Tab if modifiers.shift => b"\x1b[Z",
+        Key::Tab => b"\t",
+        Key::Escape => b"\x1b",
+        Key::Backspace => b"\x7f",
+        Key::ArrowUp => if application_cursor { b"\x1bOA" } else { b"\x1b[A" },
+        Key::ArrowDown => if application_cursor { b"\x1bOB" } else { b"\x1b[B" },
+        Key::ArrowRight => if application_cursor { b"\x1bOC" } else { b"\x1b[C" },
+        Key::ArrowLeft => if application_cursor { b"\x1bOD" } else { b"\x1b[D" },
+        Key::Home => if application_cursor { b"\x1bOH" } else { b"\x1b[H" },
+        Key::End => if application_cursor { b"\x1bOF" } else { b"\x1b[F" },
+        Key::Insert => b"\x1b[2~",
+        Key::Delete => b"\x1b[3~",
+        Key::PageUp => b"\x1b[5~",
+        Key::PageDown => b"\x1b[6~",
+        Key::F1 => b"\x1bOP", Key::F2 => b"\x1bOQ", Key::F3 => b"\x1bOR", Key::F4 => b"\x1bOS",
+        Key::F5 => b"\x1b[15~", Key::F6 => b"\x1b[17~", Key::F7 => b"\x1b[18~", Key::F8 => b"\x1b[19~",
+        Key::F9 => b"\x1b[20~", Key::F10 => b"\x1b[21~", Key::F11 => b"\x1b[23~", Key::F12 => b"\x1b[24~",
+        _ => return None,
+    };
+    Some(sequence.to_vec())
+}
+
+fn terminal_color(color: vt100::Color, default: Color32) -> Color32 {
+    const BASIC: [(u8, u8, u8); 16] = [
+        (0, 0, 0), (205, 49, 49), (13, 188, 121), (229, 229, 16),
+        (36, 114, 200), (188, 63, 188), (17, 168, 205), (229, 229, 229),
+        (102, 102, 102), (241, 76, 76), (35, 209, 139), (245, 245, 67),
+        (59, 142, 234), (214, 112, 214), (41, 184, 219), (255, 255, 255),
+    ];
+    match color {
+        vt100::Color::Default => default,
+        vt100::Color::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
+        vt100::Color::Idx(index) if index < 16 => {
+            let (r, g, b) = BASIC[usize::from(index)];
+            Color32::from_rgb(r, g, b)
+        }
+        vt100::Color::Idx(index) if index < 232 => {
+            let value = usize::from(index - 16);
+            let channel = |component: usize| if component == 0 { 0 } else { (55 + component as u8 * 40).min(255) };
+            Color32::from_rgb(channel(value / 36), channel((value / 6) % 6), channel(value % 6))
+        }
+        vt100::Color::Idx(index) => {
+            let gray = 8 + (index - 232) * 10;
+            Color32::from_gray(gray)
         }
     }
+}
+
+fn draw_terminal(
+    painter: &egui::Painter,
+    rect: Rect,
+    frame: &crate::term::ScreenFrame,
+    font_id: FontId,
+    font_size: f32,
+    char_width: f32,
+    line_height: f32,
+    focused: bool,
+) {
+    let origin = pos2(rect.left() + 7.0, rect.top() + 5.0);
+    let default_fg = Color32::from_rgb(221, 224, 228);
+    let default_bg = Color32::from_rgb(11, 13, 16);
+    for row in 0..frame.rows {
+        for col in 0..frame.cols {
+            let Some(cell) = frame.cell(row, col) else { continue };
+            let cell_rect = Rect::from_min_size(pos2(origin.x + f32::from(col) * char_width, origin.y + f32::from(row) * line_height), vec2(char_width, line_height));
+            let mut fg = terminal_color(cell.fg, default_fg);
+            let mut bg = terminal_color(cell.bg, default_bg);
+            if cell.inverse { std::mem::swap(&mut fg, &mut bg); }
+            if bg != default_bg { painter.rect_filled(cell_rect, 0.0, bg); }
+            if !cell.continuation && !cell.text.is_empty() {
+                if cell.dim { fg = fg.gamma_multiply(0.65); }
+                painter.text(cell_rect.left_top(), Align2::LEFT_TOP, &cell.text, font_id.clone(), fg);
+            }
+            if cell.underline && !cell.continuation {
+                painter.line_segment([pos2(cell_rect.left(), cell_rect.bottom() - 2.0), pos2(cell_rect.right(), cell_rect.bottom() - 2.0)], Stroke::new(1.0_f32, fg));
+            }
+        }
+    }
+    if focused && let Some((row, col)) = frame.cursor && row < frame.rows && col < frame.cols {
+        let cursor = Rect::from_min_size(pos2(origin.x + f32::from(col) * char_width, origin.y + f32::from(row) * line_height), vec2(char_width, line_height));
+        painter.rect_stroke(cursor, 0.0, Stroke::new(1.0_f32, MINT.gamma_multiply(0.85)), StrokeKind::Inside);
+    }
+    let _ = font_size;
 }
 
 #[cfg(test)]
@@ -388,19 +411,48 @@ mod tests {
     }
 
     #[test]
+    fn novas_abas_herdam_o_shell_escolhido() {
+        let mut abas = Abas::default();
+        abas.default_shell = crate::term::ShellChoice::Bash;
+        abas.add("C:/repo");
+        assert_eq!(abas.tabs[0].shell, crate::term::ShellChoice::Bash);
+    }
+
+    #[test]
+    fn teclas_e_paste_seguem_os_modulos_do_terminal_t3() {
+        let plain = egui::Modifiers::default();
+        assert_eq!(terminal_key_bytes(Key::ArrowUp, plain, false), Some(b"\x1b[A".to_vec()));
+        assert_eq!(terminal_key_bytes(Key::ArrowUp, plain, true), Some(b"\x1bOA".to_vec()));
+        assert_eq!(terminal_key_bytes(Key::Backspace, plain, false), Some(vec![0x7f]));
+        let line_ending = if cfg!(windows) { b"\r\n".as_slice() } else { b"\r".as_slice() };
+        let mut multiline = b"a".to_vec();
+        multiline.extend_from_slice(line_ending);
+        multiline.push(b'b');
+        assert_eq!(terminal_text_input("a\r\nb", false), multiline);
+        assert_eq!(terminal_text_input("cole", true), b"\x1b[200~cole\x1b[201~".to_vec());
+    }
+
+    #[test]
     fn saida_da_sessao_chega_na_aba_certa() {
         let mut abas = Abas::default();
         abas.add(&std::env::temp_dir().to_string_lossy());
         abas.add(&std::env::temp_dir().to_string_lossy());
-        let Ok(session) = crate::term::start_session_with(Some("cmd".into()), &std::env::temp_dir(), || {}) else { return };
+        let session = crate::term::start_session_with(Some("cmd.exe".into()), &std::env::temp_dir(), || {}).unwrap();
         session.send_line("echo so na primeira");
         abas.tabs[0].session = Some(session);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while std::time::Instant::now() < deadline && !abas.tabs[0].lines.iter().any(|(_, t)| t.contains("so na primeira")) {
+        let contains_output = |index: usize, abas: &Abas| {
+            abas.tabs[index].session.as_ref().is_some_and(|session| {
+                let frame = session.screen_frame();
+                let text: String = frame.cells.iter().map(|cell| cell.text.as_str()).collect();
+                text.contains("so na primeira")
+            })
+        };
+        while std::time::Instant::now() < deadline && !contains_output(0, &abas) {
             abas.poll();
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        assert!(abas.tabs[0].lines.iter().any(|(_, t)| t.contains("so na primeira")), "{:?}", abas.tabs[0].lines);
-        assert!(abas.tabs[1].lines.is_empty());
+        assert!(contains_output(0, &abas), "a resposta deve chegar na tela da primeira aba");
+        assert!(abas.tabs[1].session.is_none());
     }
 }
