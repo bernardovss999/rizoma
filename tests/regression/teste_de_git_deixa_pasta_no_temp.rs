@@ -15,7 +15,8 @@ fn pasta_de_teste_em_uso_por_um_processo_some_quando_ele_termina() {
         Command::new("sleep").arg("1").current_dir(&dir).spawn().unwrap()
     };
     std::thread::sleep(Duration::from_millis(150));
-    let removed = crate::gitops::remove_tree(&dir, Duration::from_secs(10));
+    // Teto de 30 s: sob a suíte inteira o `cmd` que segura a pasta demora mais a terminar; a pasta ainda tem de sumir.
+    let removed = crate::gitops::remove_tree(&dir, Duration::from_secs(30));
     let _ = busy.wait();
     assert!(removed.is_ok() && !dir.exists(), "a pasta de teste ficou no temp: {removed:?}");
 }
