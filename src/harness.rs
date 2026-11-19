@@ -329,6 +329,66 @@ pub fn launch_app(open: &Open) -> crate::local::Result<()> {
     Ok(())
 }
 
+/// O estilo de cada CLI pelo rótulo (para aceitar um executável escolhido à mão que o Rizoma não tinha achado).
+pub fn style_of(label: &str) -> Option<Style> {
+    Some(match label {
+        "Claude Code" => Style::Claude,
+        "Codex CLI" => Style::Codex,
+        "Hermes Agent" => Style::Hermes,
+        "Antigravity CLI" => Style::Antigravity,
+        "OpenCode CLI" => Style::OpenCode,
+        "Grok CLI" => Style::Grok,
+        "Cursor CLI" => Style::Cursor,
+        "Gemini CLI" => Style::Gemini,
+        _ => return None,
+    })
+}
+
+/// Os sete CLIs das Configurações, na ordem da tela.
+pub const CLIS: [&str; 8] = ["Claude Code", "Codex CLI", "Grok CLI", "OpenCode CLI", "Hermes Agent", "Cursor CLI", "Gemini CLI", "Antigravity CLI"];
+
+/// Põe por cima do que foi achado os executáveis escolhidos à mão (só os que existem como arquivo). Um CLI que não
+/// foi achado mas tem caminho válido passa a existir. Faz `is_file`: chame fora da thread da janela.
+pub fn apply_overrides(list: &mut Vec<Harness>, overrides: &std::collections::BTreeMap<String, String>) {
+    for (label, path) in overrides {
+        let file = PathBuf::from(path.trim());
+        let Some(style) = style_of(label) else { continue };
+        if !file.is_file() {
+            continue;
+        }
+        match list.iter_mut().find(|h| &h.label == label) {
+            Some(h) => h.delivery = Delivery::Cli { exe: file, style },
+            None => list.push(Harness { label: label.clone(), delivery: Delivery::Cli { exe: file, style } }),
+        }
+    }
+}
+
+/// A primeira linha de `exe --version`, com limite de 6 s (mata o processo que não responde). Fora da thread da janela.
+pub fn version_of(exe: &Path) -> String {
+    let mut command = std::process::Command::new(exe);
+    command.arg("--version").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let Ok(mut child) = crate::local::hidden(&mut command).spawn() else { return String::new() };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() > std::time::Duration::from_secs(6) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return String::new();
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(40)),
+            Err(_) => return String::new(),
+        }
+    }
+    let mut text = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        use std::io::Read;
+        let _ = out.read_to_string(&mut text);
+    }
+    text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(80).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
