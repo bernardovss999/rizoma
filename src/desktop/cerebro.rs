@@ -14,6 +14,8 @@ const NOTE_CHARS: usize = 7_500;
 
 pub(super) enum Msg {
     Index(Arc<Index>, f64),
+    /// O que a busca por significado pode usar (Ollama local).
+    Semantic(crate::semantica::Status),
     Saved(String, std::result::Result<String, String>),
 }
 
@@ -37,6 +39,7 @@ pub(super) struct Cerebro {
     building: bool,
     built_at: Option<f64>,
     build_secs: f64,
+    semantic: Option<crate::semantica::Status>,
     related: Vec<Found>,
     related_for: String,
     last_text: String,
@@ -57,6 +60,7 @@ impl Default for Cerebro {
             building: false,
             built_at: None,
             build_secs: 0.0,
+            semantic: None,
             related: Vec::new(),
             related_for: String::new(),
             last_text: String::new(),
@@ -155,6 +159,7 @@ impl Desktop {
                     self.cb.build_secs = secs;
                     self.cb.related_for.clear();
                 }
+                Msg::Semantic(status) => self.cb.semantic = Some(status),
                 Msg::Saved(thread, result) => {
                     self.cb.capture.busy = None;
                     match result {
@@ -183,6 +188,11 @@ impl Desktop {
         {
             self.cb.building = true;
             let (tx, wake) = (self.cb.tx.clone(), ctx.clone());
+            let (tx_status, wake_status) = (tx.clone(), ctx.clone());
+            thread::spawn(move || {
+                let _ = tx_status.send(Msg::Semantic(crate::semantica::detect()));
+                wake_status.request_repaint();
+            });
             thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let index = crate::busca::refresh(&local.data_path(""), local.python(), local.vault(), &local.data_path("ai-memory").join("wiki"));
@@ -253,7 +263,8 @@ impl Desktop {
         let found = index.search(&query, 12);
         card(ui, |ui| {
             ui.label(bold(format!("Por relevância · {} notas no índice", index.len()), 16.0, INK));
-            ui.label(RichText::new("Ranqueadas pelas palavras da busca (BM25), sem exigir todas, acentos ignorados. Não é busca por significado: este computador não tem modelo de embeddings local.").size(12.0).color(MUTED));
+            let status = self.cb.semantic.as_ref().map(|s| s.label()).unwrap_or("Procurando o Ollama para a busca por significado…");
+            ui.label(RichText::new(format!("Ranqueadas pelas palavras da busca (BM25), sem exigir todas, acentos ignorados. {status}")).size(12.0).color(MUTED));
             if found.is_empty() {
                 ui.label(RichText::new("Nenhuma nota com essas palavras.").color(MUTED));
             }
