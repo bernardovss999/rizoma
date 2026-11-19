@@ -269,6 +269,8 @@ pub(super) struct T3State {
     pub model: String,
     /// Padrões de todo o Rizoma (`padroes.json`), lidos uma vez.
     pub padroes: Option<crate::padroes::Padroes>,
+    /// "Perguntar a várias IAs": os agentes escolhidos para a próxima conversa (vazio = um só).
+    pub(super) varias: Vec<String>,
     /// Modelos e esforços de cada CLI, lidos em segundo plano das fontes locais.
     catalogs: HashMap<String, crate::t3::models::Catalog>,
     catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
@@ -336,6 +338,7 @@ impl Default for T3State {
             agent_cli: "Claude Code".into(),
             model: String::new(),
             padroes: None,
+            varias: Vec::new(),
             catalogs: HashMap::new(),
             catalog_rx: None,
             diff: DiffView::default(),
@@ -1278,6 +1281,7 @@ impl Desktop {
                     ui.vertical(|ui| {
                         ui.set_width(lane);
                         ui.add_space(10.0);
+                        self.group_tabs(ui, index);
                         if thread.messages.is_empty() {
                             ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(MUTED));
                         }
@@ -1905,7 +1909,9 @@ impl Desktop {
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
                             let clicked = round_button(ui, Icon::Send, 40.0, MINT, INK, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
-                                self.send(ui.ctx());
+                                if !self.send_many(ui.ctx()) {
+                                    self.send(ui.ctx());
+                                }
                                 self.t3.focus_composer = true;
                             }
                         }
@@ -1915,6 +1921,9 @@ impl Desktop {
                                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
                         {
                             self.steer_turn(index);
+                        }
+                        if current.is_none() {
+                            self.many_button(ui);
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
                         let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { Color32::WHITE }, INK, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
