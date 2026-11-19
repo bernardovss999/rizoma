@@ -110,6 +110,9 @@ pub struct Index {
     avgdl: f64,
     #[serde(skip)]
     roots: Vec<(Origin, PathBuf)>,
+    /// Pasta do projeto no wiki do AI Memory (`workspace/projeto`) -> identificador do projeto (do `_meta.md`).
+    #[serde(skip)]
+    mem_projects: HashMap<String, String>,
 }
 
 /// Uma nota a indexar. Sem `text`, o texto vem de `file` (só lido quando a nota mudou).
@@ -121,6 +124,16 @@ pub struct Entry {
     pub title: Option<String>,
     pub text: Option<String>,
     pub file: Option<PathBuf>,
+}
+
+/// Um achado com a fonte detalhada: o projeto do AI Memory e o caminho da nota dentro da fonte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Located {
+    pub found: Found,
+    /// No AI Memory, o identificador do projeto; `None` no Obsidian ou se a pasta não diz.
+    pub project: Option<String>,
+    /// No vault, o caminho da nota; no AI Memory, o caminho dentro do projeto (`notes/x.md`).
+    pub note_path: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +170,26 @@ fn title_of(text: &str, rel: &str) -> String {
         }
     }
     Path::new(rel).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| rel.to_owned())
+}
+
+/// As pastas do wiki do AI Memory são identificadores opacos (`workspace/projeto`); o `_meta.md` de cada projeto diz o
+/// nome (`project: rizoma`). Lê só esses arquivos pequenos, no disco local.
+fn memory_projects(roots: &[(Origin, PathBuf)]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for (_, root) in roots.iter().filter(|(o, _)| *o == Origin::Memory) {
+        let Ok(workspaces) = fs::read_dir(root) else { continue };
+        for workspace in workspaces.flatten() {
+            let Ok(projects) = fs::read_dir(workspace.path()) else { continue };
+            for project in projects.flatten() {
+                let Ok(meta) = fs::read_to_string(project.path().join("_meta.md")) else { continue };
+                let name = meta.lines().find_map(|l| l.trim().strip_prefix("project:")).map(|n| n.trim().trim_matches(['"', '\'']).to_owned());
+                if let Some(name) = name.filter(|n| !n.is_empty()) {
+                    out.insert(format!("{}/{}", workspace.file_name().to_string_lossy(), project.file_name().to_string_lossy()), name);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
@@ -248,7 +281,7 @@ impl Index {
     pub fn build_entries(cache: Option<Index>, roots: &[(Origin, PathBuf)], entries: Vec<Entry>, progress: &mut dyn FnMut(usize, usize)) -> Index {
         let (old_vocab, old_docs) = cache.map(|c| (c.vocab, c.docs)).unwrap_or_default();
         let old: HashMap<(Origin, String), Doc> = old_docs.into_iter().map(|d| ((d.o, d.p.clone()), d)).collect();
-        let mut index = Index { roots: roots.to_vec(), ..Default::default() };
+        let mut index = Index { roots: roots.to_vec(), mem_projects: memory_projects(roots), ..Default::default() };
         let total = entries.len();
         for (i, entry) in entries.into_iter().enumerate() {
             if i % 200 == 0 {
@@ -292,6 +325,33 @@ impl Index {
         let staging = path.with_extension("tmp");
         fs::write(&staging, serde_json::to_vec(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         fs::rename(&staging, path).map_err(|e| e.to_string())
+    }
+
+    /// O projeto do AI Memory e o caminho dentro dele; no Obsidian, sem projeto e o caminho do vault.
+    fn project_of(&self, doc: &Doc) -> (Option<String>, String) {
+        if doc.o != Origin::Memory {
+            return (None, doc.p.clone());
+        }
+        let mut parts = doc.p.splitn(3, '/');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(workspace), Some(project), Some(rest)) => match self.mem_projects.get(&format!("{workspace}/{project}")) {
+                Some(name) => (Some(name.clone()), rest.to_owned()),
+                None => (None, doc.p.clone()),
+            },
+            _ => (None, doc.p.clone()),
+        }
+    }
+
+    /// Como `search`, dizendo de qual projeto e caminho cada nota é (para abri-la).
+    pub fn search_located(&self, query: &str, limit: usize) -> Vec<Located> {
+        self.search(query, limit)
+            .into_iter()
+            .map(|found| {
+                let doc = self.docs.iter().find(|d| d.o == found.origin && d.p == found.rel);
+                let (project, note_path) = doc.map(|d| self.project_of(d)).unwrap_or((None, found.rel.clone()));
+                Located { found, project, note_path }
+            })
+            .collect()
     }
 
     /// As notas mais relevantes para o texto (BM25).
@@ -506,6 +566,26 @@ mod tests {
         assert_eq!(again.len(), 4);
         assert_eq!(again.search("funilaria pintura", 3)[0].title, "Oficina do Zé", "a nota mudada foi relida");
         assert_eq!(again.search("integração whatsapp padaria", 3)[0].title, "Padaria Sabor", "as iguais vieram do cache com os termos certos");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nota_do_ai_memory_diz_o_projeto_e_o_caminho_dentro_dele() {
+        let root = std::env::temp_dir().join(format!("rizoma-busca-proj-{}-{}", std::process::id(), crate::threads::now_ms()));
+        let project = root.join("mem/ws-1/proj-9");
+        fs::create_dir_all(project.join("notes")).unwrap();
+        fs::write(project.join("_meta.md"), "---
+project: sabor-na-brasa
+type: Scope Manifest
+---
+").unwrap();
+        fs::write(project.join("notes/decisao.md"), "# Decisão do cardápio
+Usar brasa de carvão.").unwrap();
+        let roots = vec![(Origin::Memory, root.join("mem"))];
+        let index = Index::build(None, &roots, &mut |_, _| {});
+        let found = index.search_located("cardápio carvão", 3);
+        assert_eq!(found[0].project.as_deref(), Some("sabor-na-brasa"));
+        assert_eq!(found[0].note_path, "notes/decisao.md");
         let _ = fs::remove_dir_all(&root);
     }
 }
