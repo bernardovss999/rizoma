@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const MODOS: [&str; 3] = ["light", "dark", "system"];
 
+#[cfg_attr(test, allow(dead_code))]
 static ESCURO: AtomicBool = AtomicBool::new(false);
 
 /// Testes que trocam o tema global (processo único) pegam esta trava para não pisar uns nos outros.
@@ -70,11 +71,24 @@ pub fn escuro_para(modo: &str, sistema_escuro: bool) -> bool {
     }
 }
 
+// Nos testes, cada thread de teste tem o próprio tema: os testes de interface rodam em paralelo e um voltava o tema
+// global para claro no meio do teste que tinha escolhido Escuro. No app, o tema é um só.
+#[cfg(test)]
+thread_local! {
+    static ESCURO_DO_TESTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub fn definir_escuro(escuro: bool) {
+    #[cfg(test)]
+    ESCURO_DO_TESTE.with(|c| c.set(escuro));
+    #[cfg(not(test))]
     ESCURO.store(escuro, Ordering::Relaxed);
 }
 
 pub fn escuro() -> bool {
+    #[cfg(test)]
+    return ESCURO_DO_TESTE.with(|c| c.get());
+    #[cfg(not(test))]
     ESCURO.load(Ordering::Relaxed)
 }
 
