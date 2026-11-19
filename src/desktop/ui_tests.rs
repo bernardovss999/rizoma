@@ -8,7 +8,11 @@ use egui_kittest::{Harness, kittest::Queryable};
 use std::time::Duration;
 
 fn app(setup: impl FnOnce(&mut Desktop)) -> Harness<'static, Desktop> {
-    let mut harness = Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
+    app_sized(vec2(1280.0, 850.0), setup)
+}
+
+fn app_sized(size: Vec2, setup: impl FnOnce(&mut Desktop)) -> Harness<'static, Desktop> {
+    let mut harness = Harness::builder().with_size(size).build_eframe(|cc| {
         let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
         app.motion_on = false;
         app
@@ -263,4 +267,26 @@ fn previa_sem_index_html_explica_o_que_configurar() {
     h.run_steps(8);
     assert!(h.query_by_label_contains("Não achei index.html").is_some());
     let _ = std::fs::remove_dir_all(&cwd);
+}
+/// Defeito visto nas capturas: na janela de 860x620 (e com o diff aberto) os botões da conversa passavam por cima
+/// do título e saíam da janela. Agora descem para uma linha própria, todos dentro da janela e sem cobrir o título.
+#[test]
+fn cabecalho_da_conversa_cabe_em_860_com_e_sem_diff() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    for diff in [false, true] {
+        let mut h = app_sized(vec2(860.0, 620.0), |app| {
+            app.threads.push(thread_in(&cwd, "Conversa estreita"));
+            app.open_thread("t-ui");
+            app.t3.diff_open = diff;
+        });
+        h.run_steps(6);
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(860.0, 620.0));
+        // O mesmo texto também aparece na barra lateral: o título é o que está mais à direita.
+        let title = h.get_all_by_label("Conversa estreita").map(|n| n.rect()).max_by(|a, b| a.min.x.total_cmp(&b.min.x)).unwrap();
+        for label in ["Abrir em", "Commit e PR", "Prévia", "Guardar", "Terminal", "Diff"] {
+            let rect = h.get_by_label(label).rect();
+            assert!(window.contains_rect(rect), "{label} fora da janela (diff={diff}): {rect:?}");
+            assert!(!rect.intersects(title), "{label} cobre o título (diff={diff}): {rect:?} x {title:?}");
+        }
+    }
 }

@@ -611,7 +611,7 @@ impl Desktop {
         if status.as_ref().is_some_and(|s| !s.logged_in) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Esta conta ainda não tem login.").size(12.5).color(CORAL));
-                if ui.small_button("Entrar").clicked()
+                if small_btn(ui, "Entrar").clicked()
                     && let Some(exe) = self.claude_exe()
                 {
                     match contas::open_login(&exe, &selected, false) {
@@ -627,7 +627,7 @@ impl Desktop {
                 ui.multiply_opacity(open);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).hint_text("Nome da conta").desired_width(150.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("Nome da conta").desired_width(150.0));
                     let ready = !self.ag.new_account.trim().is_empty();
                     if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, INK)).fill(MINT).corner_radius(12)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
                         self.add_account(false);
@@ -1454,7 +1454,7 @@ impl Desktop {
                         if ui.add_enabled(valid, egui::Button::new("Salvar edição")).clicked() {
                             action = Some(QueueAction::SaveEdit);
                         }
-                        if ui.small_button("Cancelar").clicked() {
+                        if small_btn(ui, "Cancelar").clicked() {
                             action = Some(QueueAction::CancelEdit);
                         }
                     });

@@ -241,10 +241,17 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
         .unwrap_or(850.0);
     #[cfg(not(feature = "preview"))]
     let height = 850.0;
+    #[cfg(feature = "preview")]
+    let width: f32 = std::env::var("RIZOMA_PREVIEW_WIDTH")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1280.0);
+    #[cfg(not(feature = "preview"))]
+    let width = 1280.0;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(format!("Rizoma v{}", env!("CARGO_PKG_VERSION")))
-            .with_inner_size([1280.0, height])
+            .with_inner_size([width, height])
             .with_min_inner_size([860.0, 620.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
@@ -298,6 +305,14 @@ impl Desktop {
         visuals.extreme_bg_color = CARD;
         visuals.selection.bg_fill = MINT;
         visuals.window_fill = PAPER;
+        // Botões comuns do egui no mesmo desenho dos botões do app (fundo de cartão, borda fina, cantos redondos).
+        visuals.widgets.inactive.weak_bg_fill = CARD;
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE);
+        visuals.widgets.hovered.weak_bg_fill = Color32::WHITE;
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, TEAL);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(12);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(12);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(12);
         context.set_visuals(visuals);
         let mut style = (*context.style()).clone();
         style.spacing.interact_size.y = 33.0;
@@ -1440,6 +1455,27 @@ fn secondary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
     animated_button(ui, bold(label, 14.0, INK), (CARD, Color32::WHITE), Some((LINE, TEAL)), 14)
 }
 
+/// Botão pequeno no mesmo desenho do `secondary` (fundo de cartão, borda fina, cantos redondos), com 28 px de altura.
+/// Substitui o `small_button` do egui, que saía chapado, cinza e com 17 px, diferente dos demais botões da linha.
+pub(super) fn small_btn(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
+    // Sem `ui.scope`: dentro de uma linha que quebra, o escopo encolheria o botão para a largura que sobrou.
+    let id = ui.next_auto_id().with("botao-pequeno");
+    let ctx = ui.ctx().clone();
+    let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.15);
+    let response = ui.add(
+        egui::Button::new(bold(label, 13.0, INK))
+            .fill(mix(CARD, Color32::WHITE, hover))
+            .stroke(Stroke::new(1.0_f32, mix(LINE, TEAL, hover)))
+            .corner_radius(14)
+            .min_size(vec2(0.0, SMALL_BUTTON_HEIGHT)),
+    );
+    motion::remember_hover(&ctx, id, response.hovered());
+    response
+}
+
+/// Altura dos botões pequenos.
+pub(super) const SMALL_BUTTON_HEIGHT: f32 = 28.0;
+
 /// Opção: a seleção acende em menta e o hover clareia, os dois com transição.
 /// Trilho único de esforço, no estilo do seletor do Claude: o trecho escolhido inverte a cor.
 /// Devolve o id clicado. `""` é o padrão do CLI.
@@ -1545,6 +1581,34 @@ fn content(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    card_with(ui, None, add);
+}
+
+/// Cartão que acompanha a altura do maior cartão do mesmo `group` (colunas lado a lado ficam em esquadro).
+/// A altura vem do quadro anterior; se mudou, pede mais um quadro.
+fn card_equal(ui: &mut Ui, group: &str, add: impl FnOnce(&mut Ui)) {
+    card_with(ui, Some(group), add);
+}
+
+/// Memória por grupo: (passada, maior altura nesta passada, maior altura da passada anterior).
+fn equal_height(ctx: &egui::Context, group: &str, natural: f32) -> f32 {
+    let id = egui::Id::new(("card-igual", group));
+    let pass = ctx.cumulative_pass_nr();
+    let (mut at, mut now, mut before) = ctx.data(|d| d.get_temp::<(u64, f32, f32)>(id)).unwrap_or((pass, 0.0, 0.0));
+    if at != pass {
+        before = now;
+        now = 0.0;
+        at = pass;
+    }
+    now = now.max(natural);
+    ctx.data_mut(|d| d.insert_temp(id, (at, now, before)));
+    if (before - now).abs() > 0.5 && before > 0.0 {
+        ctx.request_repaint();
+    }
+    before.max(natural)
+}
+
+fn card_with(ui: &mut Ui, group: Option<&str>, add: impl FnOnce(&mut Ui)) {
     let id = ui.next_auto_id().with("card");
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.18);
@@ -1562,7 +1626,19 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             // Dentro de `ui.columns` o layout é justificado e o egui espaçaria as letras do texto quebrado.
-            ui.with_layout(Layout::top_down(Align::Min), add);
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                let top = ui.cursor().top();
+                add(ui);
+                if let Some(group) = group {
+                    let natural = (ui.cursor().top() - top - ui.spacing().item_spacing.y).max(0.0);
+                    let best = equal_height(ui.ctx(), group, natural);
+                    // O `add_space` também pede o espaçamento entre itens antes de si.
+                    let extra = best - natural - ui.spacing().item_spacing.y;
+                    if extra > 0.0 {
+                        ui.add_space(extra);
+                    }
+                }
+            });
         })
         .response;
     motion::remember_hover(&ctx, id, response.contains_pointer());
@@ -1743,5 +1819,71 @@ mod tests {
     fn navegacao_tem_automacoes_e_nao_tem_passagens() {
         let labels: Vec<_> = NAV.iter().map(|(_, label)| *label).collect();
         assert_eq!(labels, ["Início", "Memória", "Modelos", "Automações", "Uso"]);
+    }
+
+    /// Defeito de layout visto nas capturas: `small_button` saía cinza, chapado e com 17 px, e dentro de uma linha que
+    /// quebra o botão encolhia para a sobra da linha (letras empilhadas). Agora tem 28 px e a largura do texto.
+    #[test]
+    fn botoes_pequenos_tem_a_mesma_altura_e_nao_encolhem_na_linha_que_quebra() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut sizes = Vec::new();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.allocate_ui(vec2(280.0, 300.0), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for label in ["Ficha do projeto", "+ Memória", "+ Projeto", "+ Nota no Obsidian"] {
+                            sizes.push(small_btn(ui, label).rect.size());
+                        }
+                    });
+                });
+            });
+        });
+        assert_eq!(sizes.len(), 4);
+        assert!(sizes.iter().all(|s| (s.y - SMALL_BUTTON_HEIGHT).abs() < 1.0), "alturas {sizes:?}");
+        assert!(sizes.iter().all(|s| s.x > 60.0 && s.x <= 280.0), "larguras {sizes:?}");
+    }
+
+    /// Defeito: cartões lado a lado ficavam de alturas diferentes (Início e Automações). Depois de dois quadros, todos
+    /// os cartões do mesmo grupo têm a altura do maior.
+    #[test]
+    fn cartoes_do_mesmo_grupo_ficam_com_a_mesma_altura() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut heights = Vec::new();
+        for _ in 0..3 {
+            heights.clear();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.columns(3, |cols| {
+                        for (i, lines) in [1, 4, 2].into_iter().enumerate() {
+                            let before = cols[i].cursor().top();
+                            card_equal(&mut cols[i], "teste-altura", |ui| {
+                                for n in 0..lines {
+                                    ui.label(format!("linha {n}"));
+                                }
+                            });
+                            heights.push(cols[i].cursor().top() - before);
+                        }
+                    });
+                });
+            });
+        }
+        assert!(heights.iter().all(|h| (h - heights[0]).abs() < 0.5), "alturas {heights:?}");
+        assert!(heights[0] > 80.0, "pelo menos a altura do maior {heights:?}");
+    }
+
+    /// Defeito: com o diff aberto numa janela de 860 px a conversa ficava com ~100 px. A conversa nunca cai de
+    /// `CHAT_MIN_WIDTH` quando cabe, e a barra lateral recua nas janelas estreitas.
+    #[test]
+    fn diff_aberto_deixa_largura_para_a_conversa() {
+        for window in [860.0_f32, 1000.0, 1280.0, 1920.0] {
+            let side = if t3::sidebar_yields_to_diff(window, true) { 0.0 } else { 284.0 };
+            let (min, max) = t3::diff_width_range(window - side);
+            assert!(min <= max, "faixa invertida em {window}");
+            assert!(window - side - max >= t3::CHAT_MIN_WIDTH - 0.5, "conversa só com {} px em {window}", window - side - max);
+        }
+        assert!(!t3::sidebar_yields_to_diff(860.0, false), "sem diff a barra fica");
+        assert!(!t3::sidebar_yields_to_diff(1280.0, true), "em janela larga a barra fica");
     }
 }

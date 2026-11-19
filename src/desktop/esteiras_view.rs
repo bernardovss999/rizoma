@@ -214,22 +214,22 @@ impl Desktop {
                 if !link.instruction.is_empty() {
                     ui.label(RichText::new(&link.instruction).size(12.0).color(MUTED));
                 }
-                if ui.small_button("Desligar").clicked() {
+                if small_btn(ui, "Desligar").clicked() {
                     self.confirm = Some(Confirm::Unlink(routine.clone(), link.clone()));
                 }
             });
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.small_button("Editar").clicked() {
+            if small_btn(ui, "Editar").clicked() {
                 self.open_editor(fontes, routine);
             }
-            if ui.small_button(if routine.active { "Pausar" } else { "Retomar" }).clicked() {
+            if small_btn(ui, if routine.active { "Pausar" } else { "Retomar" }).clicked() {
                 self.confirm = Some(Confirm::Toggle(routine.clone()));
             }
-            if ui.small_button("Rodar agora").clicked() {
+            if small_btn(ui, "Rodar agora").clicked() {
                 self.confirm = Some(Confirm::Run(routine.clone()));
             }
-            if ui.small_button("Ligar a outro bot").clicked() {
+            if small_btn(ui, "Ligar a outro bot").clicked() {
                 self.linker = Some(Linker { routine: routine.clone(), to: None, instruction: String::new() });
             }
         });
@@ -287,7 +287,7 @@ impl Desktop {
                     return;
                 }
                 ui.label("Nome");
-                ui.add(egui::TextEdit::singleline(&mut editor.name).desired_width(f32::INFINITY));
+                ui.add(egui::TextEdit::singleline(&mut editor.name).margin(Margin::symmetric(10, 7)).desired_width(f32::INFINITY));
                 ui.add_space(4.0);
                 ui.label(RichText::new(format!("Agenda atual: {}", describe_schedule(&editor.routine.schedule))).size(13.0).color(MUTED));
                 ui.horizontal_wrapped(|ui| schedule_fields(ui, &mut editor.form, true));
@@ -350,7 +350,7 @@ impl Desktop {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.label("Nome");
-                ui.add(egui::TextEdit::singleline(&mut creator.name).hint_text("Ex.: Resumo diário de leads").desired_width(f32::INFINITY));
+                ui.add(egui::TextEdit::singleline(&mut creator.name).margin(Margin::symmetric(10, 7)).hint_text("Ex.: Resumo diário de leads").desired_width(f32::INFINITY));
                 ui.add_space(4.0);
                 ui.label("Quando roda");
                 ui.horizontal_wrapped(|ui| schedule_fields(ui, &mut creator.form, false));
@@ -625,13 +625,13 @@ fn schedule_fields(ui: &mut Ui, form: &mut ScheduleForm, keep: bool) {
         }
         Kind::Once => {
             ui.label("data");
-            ui.add(egui::TextEdit::singleline(&mut form.date).hint_text("AAAA-MM-DD").desired_width(110.0));
+            ui.add(egui::TextEdit::singleline(&mut form.date).margin(Margin::symmetric(10, 7)).hint_text("AAAA-MM-DD").desired_width(110.0));
         }
         _ => {}
     }
     if !matches!(form.kind, Kind::Keep | Kind::Interval) {
         ui.label("às");
-        ui.add(egui::TextEdit::singleline(&mut form.time).hint_text("HH:MM").desired_width(60.0));
+        ui.add(egui::TextEdit::singleline(&mut form.time).margin(Margin::symmetric(10, 7)).hint_text("HH:MM").desired_width(60.0));
     }
 }
 

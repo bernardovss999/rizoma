@@ -328,7 +328,7 @@ impl Desktop {
                                     ui.selectable_value(&mut cfg.model, model.clone(), crate::ecosystem::pretty(model));
                                 }
                             });
-                        ui.add(egui::TextEdit::singleline(&mut cfg.model).hint_text("id do modelo").desired_width(150.0))
+                        ui.add(egui::TextEdit::singleline(&mut cfg.model).margin(Margin::symmetric(10, 7)).hint_text("id do modelo").desired_width(150.0))
                             .on_hover_text("Ou escreva o identificador de outro modelo deste runtime.");
                     });
                     ui.horizontal_wrapped(|ui| {
@@ -365,7 +365,7 @@ impl Desktop {
                 let routines: Vec<_> = fontes.routines_of(&bot.id).into_iter().cloned().collect();
                 ui.horizontal(|ui| {
                     ui.label(bold(format!("Rotinas · {}", routines.len()), 16.0, INK));
-                    if ui.small_button("+ Nova rotina").clicked() {
+                    if small_btn(ui, "+ Nova rotina").clicked() {
                         self.creator = Some(Creator {
                             bot: bot.clone(),
                             name: String::new(),

@@ -32,6 +32,20 @@ const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
 const LINK: Color32 = Color32::from_rgb(30, 110, 130);
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px).
 const LANE: f32 = 780.0;
+/// Largura do cabeçalho da conversa a partir da qual os botões ficam ao lado do título.
+/// Com o diff aberto numa janela estreita, a barra lateral recua para a conversa não ficar espremida.
+pub(super) fn sidebar_yields_to_diff(window_width: f32, diff_open: bool) -> bool {
+    diff_open && window_width < 1100.0
+}
+
+/// Faixa de largura do painel do diff: a conversa nunca fica menor que `CHAT_MIN_WIDTH` (mas o painel não passa de 640 nem cai de 300).
+/// Largura mínima da conversa quando o diff está aberto.
+pub(super) const CHAT_MIN_WIDTH: f32 = 480.0;
+pub(super) fn diff_width_range(available: f32) -> (f32, f32) {
+    let max = (available - CHAT_MIN_WIDTH).clamp(300.0, 640.0);
+    (300.0_f32.min(max), max)
+}
+pub(super) const HEADER_WIDE: f32 = 900.0;
 
 pub(super) struct Palette {
     query: String,
@@ -456,7 +470,7 @@ impl Desktop {
             .default_width(284.0)
             .width_range(236.0..=380.0)
             .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 0 }).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
-            .show_animated_inside(ui, self.t3.side_open, |ui| self.t3_sidebar(ui));
+            .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
         let limit = (ui.available_height() * 0.7).max(180.0);
         self.t3.term_height = self.t3.term_height.clamp(170.0, limit);
         egui::TopBottomPanel::bottom("t3-terminal")
@@ -465,10 +479,11 @@ impl Desktop {
             .exact_height(self.t3.term_height)
             .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 18, ne: 0, sw: 0, se: 0 }).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
             .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal(ui, &cwd));
+        let (diff_min, diff_max) = diff_width_range(ui.available_width());
         egui::SidePanel::right("t3-diff")
             .resizable(true)
-            .default_width(470.0)
-            .width_range(340.0..=640.0)
+            .default_width(470.0f32.clamp(diff_min, diff_max))
+            .width_range(diff_min..=diff_max)
             .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }))
             .show_animated_inside(ui, self.t3.diff_open && current.is_some(), |ui| {
                 if let Some(index) = current {
@@ -667,6 +682,93 @@ impl Desktop {
         }
     }
 
+    /// Botões da barra de título da conversa (Abrir em, Commit e PR, Prévia, Guardar, Terminal, Diff).
+    fn chat_buttons(&mut self, ui: &mut Ui, index: usize, thread: &Thread) {
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+        let open = pill_button(ui, Icon::External, "Abrir em", false);
+        Popup::menu(&open).align(RectAlign::BOTTOM_END).gap(6.0).show(|ui| {
+            ui.set_min_width(250.0);
+            let opened = match &thread.target {
+                Target::Cli { label } | Target::Agent { cli: label, .. } => Some(label.clone()),
+                Target::Bot { .. } => None,
+            };
+            if let Some(label) = opened
+                && let Some(Harness { delivery: harness::Delivery::Cli { exe, style }, .. }) = self.harnesses.iter().find(|h| h.label == label).cloned()
+            {
+                // Com texto no compositor, o terminal abre a sessão interativa já com o pedido.
+                let request = self.composer.trim().to_owned();
+                let text = if request.is_empty() { format!("Terminal com {label}") } else { format!("Terminal com {label}, já com o pedido") };
+                if ui.button(text).clicked() {
+                    let dir = std::path::Path::new(&thread.cwd);
+                    let result = if request.is_empty() {
+                        harness::open_cli(&exe, dir)
+                    } else {
+                        harness::launch_cli(&exe, style, &crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project), dir)
+                    };
+                    match result {
+                        Ok(()) => self.notice(format!("{label} abriu num terminal novo."), false),
+                        Err(error) => self.notice(error.to_string(), true),
+                    }
+                    ui.close();
+                }
+            }
+            // A mesma conversa no Claude interativo: você digita no TUI de verdade, na mesma sessão.
+            if let (Target::Cli { label } | Target::Agent { cli: label, .. }, Some(session)) = (&thread.target, &thread.session)
+                && label == "Claude Code"
+                && let Some(exe) = self.claude_exe()
+                && ui.button("Continuar esta conversa no Claude interativo (TUI)")
+                    .on_hover_text("Abre o Claude Code num terminal com --resume desta sessão e a conta da thread. Em medições publicadas (futin/claude-agents-dashboard#143), o uso interativo consumiu menos da janela de 5 horas por token que o headless.")
+                    .clicked()
+            {
+                let env = self.account_env(&thread);
+                match harness::resume_cli(&exe, std::path::Path::new(&thread.cwd), session, &env) {
+                    Ok(()) => self.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
+                    Err(error) => self.notice(error.to_string(), true),
+                }
+                ui.close();
+            }
+            if ui.button("Explorador de arquivos").clicked() {
+                let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
+                ui.close();
+            }
+            if !thread.worktree_from.is_empty() {
+                ui.label(bold("Worktree Git", 12.5, TEAL)).on_hover_text(&thread.worktree_from);
+            }
+            if ui.button("Copiar o caminho da pasta").clicked() {
+                ui.ctx().copy_text(thread.cwd.clone());
+                ui.close();
+            }
+        });
+        if !matches!(thread.target, Target::Bot { .. })
+            && pill_button(ui, Icon::Check, "Commit e PR", self.ag.overlay == Some(super::agentico::Overlay::Git))
+                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição escritas pelo Haiku")
+                .clicked()
+        {
+            self.open_git(ui.ctx(), index);
+        }
+        if !matches!(thread.target, Target::Bot { .. })
+            && pill_button(ui, Icon::Eye, "Prévia", self.ag.overlay == Some(super::agentico::Overlay::Previa))
+                .on_hover_text("O site desta pasta em celular, tablet e desktop (Edge sem janela)")
+                .clicked()
+        {
+            self.open_preview(ui.ctx(), index);
+        }
+        if !matches!(thread.target, Target::Bot { .. })
+            && pill_button(ui, Icon::Memory, "Guardar", self.ag.overlay == Some(super::agentico::Overlay::Captura))
+                .on_hover_text("Resumir o resultado desta conversa e guardar no AI Memory do projeto, com sua revisão")
+                .clicked()
+        {
+            self.open_capture(ui.ctx(), index);
+        }
+        if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
+            self.run_action(Action::ToggleTerminal);
+        }
+        let label = if thread.adds + thread.dels > 0 { format!("Diff  +{} −{}", thread.adds, thread.dels) } else { "Diff".to_owned() };
+        if pill_button(ui, Icon::Branch, &label, self.t3.diff_open).on_hover_text("Ctrl+D").clicked() {
+            self.run_action(Action::ToggleDiff);
+        }
+    }
+
     fn t3_chat(&mut self, ui: &mut Ui, index: usize) {
         let thread = self.threads[index].clone();
         let git = self.t3.git.get(&thread.cwd).cloned().flatten();
@@ -674,11 +776,13 @@ impl Desktop {
             .show_separator_line(false)
             .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 26, right: 20, top: 14, bottom: 8 }))
             .show_inside(ui, |ui| {
+                // Largura curta (janela estreita ou painéis abertos): os botões descem para uma linha própria, sem cobrir o título.
+                let wide = ui.available_width() >= HEADER_WIDE;
                 ui.horizontal(|ui| {
                     self.sidebar_toggle(ui);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        let room = (ui.available_width() - 360.0).max(160.0);
+                        let room = if wide { (ui.available_width() - 360.0).max(160.0) } else { ui.available_width() };
                         ui.scope(|ui| {
                             ui.set_max_width(room);
                             ui.add(egui::Label::new(display(&thread.title, 25.0, INK)).truncate());
@@ -700,92 +804,14 @@ impl Desktop {
                         }
                         ui.label(RichText::new(parts.join("  •  ")).size(14.0).color(LINK));
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        let open = pill_button(ui, Icon::External, "Abrir em", false);
-                        Popup::menu(&open).align(RectAlign::BOTTOM_END).gap(6.0).show(|ui| {
-                            ui.set_min_width(250.0);
-                            let opened = match &thread.target {
-                                Target::Cli { label } | Target::Agent { cli: label, .. } => Some(label.clone()),
-                                Target::Bot { .. } => None,
-                            };
-                            if let Some(label) = opened
-                                && let Some(Harness { delivery: harness::Delivery::Cli { exe, style }, .. }) = self.harnesses.iter().find(|h| h.label == label).cloned()
-                            {
-                                // Com texto no compositor, o terminal abre a sessão interativa já com o pedido.
-                                let request = self.composer.trim().to_owned();
-                                let text = if request.is_empty() { format!("Terminal com {label}") } else { format!("Terminal com {label}, já com o pedido") };
-                                if ui.button(text).clicked() {
-                                    let dir = std::path::Path::new(&thread.cwd);
-                                    let result = if request.is_empty() {
-                                        harness::open_cli(&exe, dir)
-                                    } else {
-                                        harness::launch_cli(&exe, style, &crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project), dir)
-                                    };
-                                    match result {
-                                        Ok(()) => self.notice(format!("{label} abriu num terminal novo."), false),
-                                        Err(error) => self.notice(error.to_string(), true),
-                                    }
-                                    ui.close();
-                                }
-                            }
-                            // A mesma conversa no Claude interativo: você digita no TUI de verdade, na mesma sessão.
-                            if let (Target::Cli { label } | Target::Agent { cli: label, .. }, Some(session)) = (&thread.target, &thread.session)
-                                && label == "Claude Code"
-                                && let Some(exe) = self.claude_exe()
-                                && ui.button("Continuar esta conversa no Claude interativo (TUI)")
-                                    .on_hover_text("Abre o Claude Code num terminal com --resume desta sessão e a conta da thread. Em medições publicadas (futin/claude-agents-dashboard#143), o uso interativo consumiu menos da janela de 5 horas por token que o headless.")
-                                    .clicked()
-                            {
-                                let env = self.account_env(&thread);
-                                match harness::resume_cli(&exe, std::path::Path::new(&thread.cwd), session, &env) {
-                                    Ok(()) => self.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
-                                    Err(error) => self.notice(error.to_string(), true),
-                                }
-                                ui.close();
-                            }
-                            if ui.button("Explorador de arquivos").clicked() {
-                                let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
-                                ui.close();
-                            }
-                            if !thread.worktree_from.is_empty() {
-                                ui.label(bold("Worktree Git", 12.5, TEAL)).on_hover_text(&thread.worktree_from);
-                            }
-                            if ui.button("Copiar o caminho da pasta").clicked() {
-                                ui.ctx().copy_text(thread.cwd.clone());
-                                ui.close();
-                            }
-                        });
-                        if !matches!(thread.target, Target::Bot { .. })
-                            && pill_button(ui, Icon::Check, "Commit e PR", self.ag.overlay == Some(super::agentico::Overlay::Git))
-                                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição escritas pelo Haiku")
-                                .clicked()
-                        {
-                            self.open_git(ui.ctx(), index);
-                        }
-                        if !matches!(thread.target, Target::Bot { .. })
-                            && pill_button(ui, Icon::Eye, "Prévia", self.ag.overlay == Some(super::agentico::Overlay::Previa))
-                                .on_hover_text("O site desta pasta em celular, tablet e desktop (Edge sem janela)")
-                                .clicked()
-                        {
-                            self.open_preview(ui.ctx(), index);
-                        }
-                        if !matches!(thread.target, Target::Bot { .. })
-                            && pill_button(ui, Icon::Memory, "Guardar", self.ag.overlay == Some(super::agentico::Overlay::Captura))
-                                .on_hover_text("Resumir o resultado desta conversa e guardar no AI Memory do projeto, com sua revisão")
-                                .clicked()
-                        {
-                            self.open_capture(ui.ctx(), index);
-                        }
-                        if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
-                            self.run_action(Action::ToggleTerminal);
-                        }
-                        let label = if thread.adds + thread.dels > 0 { format!("Diff  +{} −{}", thread.adds, thread.dels) } else { "Diff".to_owned() };
-                        if pill_button(ui, Icon::Branch, &label, self.t3.diff_open).on_hover_text("Ctrl+D").clicked() {
-                            self.run_action(Action::ToggleDiff);
-                        }
-                    });
+                    if wide {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.chat_buttons(ui, index, &thread));
+                    }
                 });
+                if !wide {
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| self.chat_buttons(ui, index, &thread));
+                }
             });
         egui::TopBottomPanel::bottom("t3-compositor")
             .show_separator_line(false)
@@ -1108,7 +1134,7 @@ impl Desktop {
                 self.t3.verify_edit = Some((id, command));
             }
             let (_, draft) = self.t3.verify_edit.as_mut().expect("editor inicializado");
-            ui.add_enabled(!running, egui::TextEdit::singleline(draft).desired_width(330.0)
+            ui.add_enabled(!running, egui::TextEdit::singleline(draft).margin(Margin::symmetric(10, 7)).desired_width(330.0)
                 .hint_text("[\"cargo\",\"test\",\"--locked\"]"));
             let parsed = crate::verify::parse_command(draft);
             if let Err(error) = &parsed { ui.label(error); }
@@ -1309,7 +1335,7 @@ impl Desktop {
                                             self.set_account(ui.ctx(), &acc.id);
                                         }
                                     }
-                                    if ui.small_button("Gerenciar contas e uso…").clicked() {
+                                    if small_btn(ui, "Gerenciar contas e uso…").clicked() {
                                         self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
                                         ui.close();
                                     }
@@ -1462,7 +1488,7 @@ impl Desktop {
                         }
                         if let Some(index) = current
                             && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty()
-                            && (ui.small_button("Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
+                            && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
                                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
                         {
                             self.steer_turn(index);
@@ -1532,7 +1558,7 @@ impl Desktop {
             ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido. O bot do OpenBot continua no OpenBot.").size(12.5).color(MUTED));
             ui.horizontal(|ui| {
                 ui.label("Nome");
-                ui.add(egui::TextEdit::singleline(&mut self.t3.agent_name).desired_width(220.0).hint_text("Revisor"));
+                ui.add(egui::TextEdit::singleline(&mut self.t3.agent_name).margin(Margin::symmetric(10, 7)).desired_width(220.0).hint_text("Revisor"));
             });
             let clis: Vec<String> = self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
             ui.horizontal(|ui| {
@@ -1694,7 +1720,7 @@ impl Desktop {
             return;
         };
         ui.columns(3, |columns| {
-            card(&mut columns[0], |ui| {
+            card_equal(&mut columns[0], "pulso-inicio", |ui| {
                 ui.label(bold("Assinaturas", 15.0, INK));
                 if let Some(claude) = &fontes.subs.claude {
                     ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(13.0));
@@ -1716,11 +1742,11 @@ impl Desktop {
                         ui.label(RichText::new(format!("{:.0}% em {}", window.pct, fontes::window_name(window, "uso"))).size(11.5).color(MUTED));
                     }
                 }
-                if ui.small_button("Abrir Uso").clicked() {
+                if small_btn(ui, "Abrir Uso").clicked() {
                     self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
                 }
             });
-            card(&mut columns[1], |ui| {
+            card_equal(&mut columns[1], "pulso-inicio", |ui| {
                 ui.label(bold("Próximas rotinas", 15.0, INK));
                 let mut next: Vec<_> = fontes.routines.iter().filter(|r| r.active && !r.next_run.is_empty()).collect();
                 next.sort_by_key(|r| fontes::stamp_key(&r.next_run));
@@ -1731,11 +1757,11 @@ impl Desktop {
                     ui.add(egui::Label::new(RichText::new(&routine.name).size(13.0)).truncate());
                     ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(11.5).color(MUTED));
                 }
-                if ui.small_button("Abrir Automações").clicked() {
+                if small_btn(ui, "Abrir Automações").clicked() {
                     self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
                 }
             });
-            card(&mut columns[2], |ui| {
+            card_equal(&mut columns[2], "pulso-inicio", |ui| {
                 ui.label(bold("Esteiras · 30 dias", 15.0, INK));
                 if fontes.chains.is_empty() {
                     ui.label(RichText::new("Nenhuma mensagem entre bots.").size(13.0).color(MUTED));
@@ -2041,7 +2067,7 @@ impl Desktop {
             ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
             let edit = ui.add_enabled(
                 !running,
-                egui::TextEdit::singleline(&mut self.t3.term.input)
+                egui::TextEdit::singleline(&mut self.t3.term.input).margin(Margin::symmetric(10, 7))
                     .frame(false)
                     .font(FontId::monospace(13.5))
                     .text_color(MINT)
@@ -2169,7 +2195,7 @@ impl Desktop {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                             icon(ui.painter(), r.shrink(2.0), Icon::Search, MUTED);
                             let edit = ui.add(
-                                egui::TextEdit::singleline(&mut palette.query)
+                                egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(10, 7))
                                     .frame(false)
                                     .font(FontId::proportional(16.5))
                                     .hint_text("Buscar comandos, projetos e threads…")
