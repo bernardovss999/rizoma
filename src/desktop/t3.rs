@@ -271,6 +271,8 @@ pub(super) struct T3State {
     pub padroes: Option<crate::padroes::Padroes>,
     /// "Perguntar a várias IAs": os agentes escolhidos para a próxima conversa (vazio = um só).
     pub(super) varias: Vec<String>,
+    /// "Editar daqui": (conversa, mensagem) em edição no compositor.
+    pub(super) editing: Option<(String, usize)>,
     /// Modelos e esforços de cada CLI, lidos em segundo plano das fontes locais.
     catalogs: HashMap<String, crate::t3::models::Catalog>,
     catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
@@ -339,6 +341,7 @@ impl Default for T3State {
             model: String::new(),
             padroes: None,
             varias: Vec::new(),
+            editing: None,
             catalogs: HashMap::new(),
             catalog_rx: None,
             diff: DiffView::default(),
@@ -1293,7 +1296,7 @@ impl Desktop {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
-                                    Role::User => self.user_bubble(ui, message, lane),
+                                    Role::User => self.user_bubble(ui, message, lane, if run_started.is_none() { Some(at) } else { None }),
                                     Role::Note => {
                                         // Aviso do sistema (ex.: "Conversa passada de X para Y"): quebra a linha dentro da coluna.
                                         ui.horizontal_top(|ui| {
@@ -1314,7 +1317,8 @@ impl Desktop {
     }
 
     /// A mensagem de quem pede: bolha à direita, com no máximo 80% da coluna.
-    fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32) {
+    /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
+    fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, editable: Option<usize>) {
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             Frame::new().fill(BUBBLE).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_max_width(lane * 0.8 - 28.0);
@@ -1322,6 +1326,11 @@ impl Desktop {
                     ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(INK)).wrap().selectable(true));
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         ui.label(RichText::new(clock(&message.at)).size(11.5).color(LINK));
+                        if let Some(at) = editable
+                            && labeled(ui.add(egui::Button::new(RichText::new("Editar").size(11.5).color(LINK)).frame(false)), "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
+                        {
+                            self.start_edit(at);
+                        }
                     });
                 });
             });
@@ -1621,6 +1630,7 @@ impl Desktop {
                     Some(t) => format!("Escreva para {}… @ arquivo · / comando", t.label()),
                     None => "Escolha um destino abaixo…".into(),
                 };
+                self.edit_banner(ui);
                 let picked = self.menu_keys(ui);
                 let edit = ui.add(
                     egui::TextEdit::multiline(&mut self.composer)
@@ -1909,6 +1919,7 @@ impl Desktop {
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
                             let clicked = round_button(ui, Icon::Send, 40.0, MINT, INK, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
+                                self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {
                                     self.send(ui.ctx());
                                 }

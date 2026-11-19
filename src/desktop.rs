@@ -19,6 +19,7 @@ mod recursos;
 mod padroes_view;
 mod subagentes_view;
 mod varias_ias_view;
+mod editar_view;
 mod terminal_abas;
 mod commits;
 mod foco;

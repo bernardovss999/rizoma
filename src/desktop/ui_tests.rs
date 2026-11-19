@@ -705,3 +705,47 @@ fn perguntar_a_varias_ias_cria_uma_conversa_por_agente_no_mesmo_grupo() {
     h.run_steps(3);
     assert_eq!(h.state().current.as_deref(), Some(h.state().threads[1].id.as_str()), "a aba abre a outra resposta");
 }
+
+/// P3 (t3code): "Editar" num pedido anterior põe o texto no compositor; ao enviar, a conversa volta para antes dele
+/// (as respostas seguintes saem) e o pedido editado vai como mensagem nova. O agente é falso: nada roda de verdade.
+#[test]
+fn editar_um_pedido_anterior_refaz_a_conversa_dali() {
+    let raw = serde_json::json!({
+        "id": "t-edit", "title": "Editar", "project": "rizoma", "target": {"kind": "cli", "label": "Agente falso"}, "cwd": "",
+        "messages": [
+            {"role": "user", "text": "primeiro pedido", "ok": true},
+            {"role": "agent", "text": "resposta um", "ok": true},
+            {"role": "user", "text": "segundo pedido", "ok": true},
+            {"role": "agent", "text": "resposta dois", "ok": true},
+        ],
+    });
+    let mut h = app(|app| {
+        app.harnesses = vec![crate::harness::Harness {
+            label: "Agente falso".into(),
+            delivery: crate::harness::Delivery::Cli { exe: std::env::temp_dir().join("rizoma-nao-existe.exe"), style: crate::harness::Style::Claude },
+        }];
+        app.threads.push(serde_json::from_value(raw).unwrap());
+        app.open_thread("t-edit");
+    });
+    h.run_steps(2);
+    let edits: Vec<_> = h.get_all_by_label("Editar este pedido").map(|n| n.rect()).collect();
+    assert_eq!(edits.len(), 2, "um Editar por pedido");
+    let second = edits.iter().max_by(|a, b| a.top().total_cmp(&b.top())).unwrap().center();
+    h.input_mut().events.push(egui::Event::PointerMoved(second));
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos: second, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    assert_eq!(h.state().composer, "segundo pedido");
+    h.get_by_label_contains("Editando o pedido 3");
+    h.state_mut().composer = "segundo pedido, agora melhor".into();
+    h.run_steps(1);
+    h.get_by_label("Enviar").click();
+    h.run_steps(4);
+    let texts: Vec<String> = h.state().threads[0].messages.iter().map(|m| m.text.clone()).collect();
+    assert!(!texts.iter().any(|t| t == "resposta dois" || t == "segundo pedido"), "o que vinha depois saiu: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("resposta um")), "o que vinha antes ficou: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("segundo pedido, agora melhor")), "o pedido editado foi enviado: {texts:?}");
+    assert!(h.state().t3.editing.is_none());
+}
