@@ -45,7 +45,103 @@ pub(super) fn diff_width_range(available: f32) -> (f32, f32) {
     let max = (available - CHAT_MIN_WIDTH).clamp(300.0, 640.0);
     (300.0_f32.min(max), max)
 }
-pub(super) const HEADER_WIDE: f32 = 900.0;
+/// Largura mínima reservada ao título no cabeçalho da conversa; o que sobra é dos botões.
+pub(super) const HEADER_TITLE_MIN: f32 = 200.0;
+const HEADER_GAP: f32 = 8.0;
+/// Largura do botão "…" do cabeçalho.
+const HEADER_MORE: f32 = 36.0;
+
+/// As ações do cabeçalho da conversa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HeaderAction {
+    Diff,
+    Terminal,
+    Git,
+    OpenIn,
+    Preview,
+    Interactive,
+    Capture,
+}
+
+pub(super) struct HeaderActions {
+    /// Em pílula, por prioridade (a primeira é a última a ir para o menu).
+    pub pills: Vec<HeaderAction>,
+    /// Sempre no menu "…".
+    pub menu: Vec<HeaderAction>,
+}
+
+impl HeaderAction {
+    pub(super) fn for_thread(bot: bool) -> HeaderActions {
+        use HeaderAction::*;
+        if bot {
+            HeaderActions { pills: vec![Diff, Terminal, OpenIn], menu: vec![] }
+        } else {
+            HeaderActions { pills: vec![Diff, Terminal, Git, OpenIn], menu: vec![Preview, Interactive, Capture] }
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Diff => "Diff",
+            Self::Terminal => "Terminal",
+            Self::Git => "Commit e PR",
+            Self::OpenIn => "Abrir em",
+            Self::Preview => "Prévia",
+            Self::Interactive => "Abrir interativa",
+            Self::Capture => "Guardar",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Diff => Icon::Branch,
+            Self::Terminal => Icon::Terminal,
+            Self::Git => Icon::Check,
+            Self::OpenIn | Self::Interactive => Icon::External,
+            Self::Preview => Icon::Eye,
+            Self::Capture => Icon::Memory,
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Self::Diff => "Ctrl+D",
+            Self::Terminal => "Ctrl+J",
+            Self::Git => "Commit, push e PR desta pasta, com mensagem e descrição montadas por código, para você revisar",
+            Self::OpenIn => "Abrir a pasta no terminal, no Claude interativo ou no Explorador",
+            Self::Preview => "O site desta pasta em celular, tablet e desktop (Edge sem janela)",
+            Self::Interactive => "Abrir o site em três janelas do Edge: celular, tablet e desktop",
+            Self::Capture => "Resumir o resultado desta conversa e guardar no AI Memory do projeto, com sua revisão",
+        }
+    }
+}
+
+/// Quantas pílulas cabem em `room`, na ordem dada, deixando sempre lugar para o botão "…".
+pub(super) fn header_fit(room: f32, widths: &[f32]) -> usize {
+    let mut used = HEADER_MORE;
+    for (i, w) in widths.iter().enumerate() {
+        used += HEADER_GAP + w;
+        if used > room {
+            return i;
+        }
+    }
+    widths.len()
+}
+
+/// Largura de uma pílula do cabeçalho com este rótulo (a mesma conta de `pill_button`).
+fn pill_width(ui: &Ui, label: &str) -> f32 {
+    ui.painter().layout_no_wrap(label.to_owned(), font(14.0, "dm-bold"), INK).size().x + 46.0
+}
+
+/// O botão "…" do cabeçalho (mais ações).
+fn more_button(ui: &mut Ui) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(HEADER_MORE, 34.0), Sense::click());
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+    ui.painter().rect_filled(rect, 11, mix(CARD, Color32::WHITE, hover));
+    ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, mix(LINE, TEAL, hover)), StrokeKind::Inside);
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), Icon::More, INK);
+    labeled(response, "Mais ações").on_hover_text("Mais ações")
+}
 
 pub(super) struct Palette {
     query: String,
@@ -498,8 +594,9 @@ impl Desktop {
             .width_range(236.0..=380.0)
             .frame(Frame::new().fill(NAVY).corner_radius(CornerRadius { nw: 0, ne: 22, sw: 0, se: 0 }).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
             .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
-        let limit = (ui.available_height() * 0.7).max(180.0);
-        self.t3.term_height = self.t3.term_height.clamp(170.0, limit);
+        // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
+        let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
+        self.t3.term_height = self.t3.term_height.min(limit).max(120.0);
         egui::TopBottomPanel::bottom("t3-terminal")
             .resizable(false)
             .show_separator_line(false)
@@ -770,102 +867,122 @@ impl Desktop {
         }
     }
 
-    /// Botões da barra de título da conversa (Abrir em, Commit e PR, Prévia, Guardar, Terminal, Diff).
-    fn chat_buttons(&mut self, ui: &mut Ui, index: usize, thread: &Thread) {
-        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-        let open = pill_button(ui, Icon::External, "Abrir em", false);
-        Popup::menu(&open).align(RectAlign::BOTTOM_END).gap(6.0).show(|ui| {
-            ui.set_min_width(250.0);
-            let opened = match &thread.target {
-                Target::Cli { label } | Target::Agent { cli: label, .. } => Some(label.clone()),
-                Target::Bot { .. } => None,
-            };
-            if let Some(label) = opened
-                && let Some(Harness { delivery: harness::Delivery::Cli { exe, style }, .. }) = self.harnesses.iter().find(|h| h.label == label).cloned()
-            {
-                // Com texto no compositor, o terminal abre a sessão interativa já com o pedido.
-                let request = self.composer.trim().to_owned();
-                let text = if request.is_empty() { format!("Terminal com {label}") } else { format!("Terminal com {label}, já com o pedido") };
-                if ui.button(text).clicked() {
-                    let dir = std::path::PathBuf::from(&thread.cwd);
-                    let prompt = (!request.is_empty()).then(|| crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project));
-                    // Abrir processo com a pasta no Drive pode demorar: fora da thread da janela.
-                    let ok = format!("{label} abriu num terminal novo.");
-                    self.background(ui.ctx(), move || {
-                        match &prompt {
-                            None => harness::open_cli(&exe, &dir),
-                            Some(prompt) => harness::launch_cli(&exe, style, prompt, &dir),
-                        }
-                        .map_err(|e| e.to_string())
-                    }, move |d, result| match result {
-                        Ok(()) => d.notice(ok, false),
-                        Err(error) => d.notice(error, true),
-                    });
-                    ui.close();
-                }
-            }
-            // A mesma conversa no Claude interativo: você digita no TUI de verdade, na mesma sessão.
-            if let (Target::Cli { label } | Target::Agent { cli: label, .. }, Some(session)) = (&thread.target, &thread.session)
-                && label == "Claude Code"
-                && let Some(exe) = self.claude_exe()
-                && ui.button("Continuar esta conversa no Claude interativo (TUI)")
-                    .on_hover_text("Abre o Claude Code num terminal com --resume desta sessão e a conta da thread. Em medições publicadas (futin/claude-agents-dashboard#143), o uso interativo consumiu menos da janela de 5 horas por token que o headless.")
-                    .clicked()
-            {
-                let env = self.account_env(&thread);
-                let (dir, session) = (std::path::PathBuf::from(&thread.cwd), session.clone());
-                self.background(ui.ctx(), move || harness::resume_cli(&exe, &dir, &session, &env).map_err(|e| e.to_string()), |d, result| match result {
-                    Ok(()) => d.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
+    /// O conteúdo do menu "Abrir em" (terminal com o CLI, Claude interativo, Explorador, caminho da pasta).
+    fn open_in_menu(&mut self, ui: &mut Ui, thread: &Thread) {
+        ui.set_min_width(250.0);
+        let opened = match &thread.target {
+            Target::Cli { label } | Target::Agent { cli: label, .. } => Some(label.clone()),
+            Target::Bot { .. } => None,
+        };
+        if let Some(label) = opened
+            && let Some(Harness { delivery: harness::Delivery::Cli { exe, style }, .. }) = self.harnesses.iter().find(|h| h.label == label).cloned()
+        {
+            // Com texto no compositor, o terminal abre a sessão interativa já com o pedido.
+            let request = self.composer.trim().to_owned();
+            let text = if request.is_empty() { format!("Terminal com {label}") } else { format!("Terminal com {label}, já com o pedido") };
+            if ui.button(text).clicked() {
+                let dir = std::path::PathBuf::from(&thread.cwd);
+                let prompt = (!request.is_empty()).then(|| crate::threads::prompt_with(&request, &self.contexts, &crate::t3::composer::mentions(&request), &thread.project));
+                // Abrir processo com a pasta no Drive pode demorar: fora da thread da janela.
+                let ok = format!("{label} abriu num terminal novo.");
+                self.background(ui.ctx(), move || {
+                    match &prompt {
+                        None => harness::open_cli(&exe, &dir),
+                        Some(prompt) => harness::launch_cli(&exe, style, prompt, &dir),
+                    }
+                    .map_err(|e| e.to_string())
+                }, move |d, result| match result {
+                    Ok(()) => d.notice(ok, false),
                     Err(error) => d.notice(error, true),
                 });
                 ui.close();
             }
-            if ui.button("Explorador de arquivos").clicked() {
-                let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
-                ui.close();
+        }
+        // A mesma conversa no Claude interativo: você digita no TUI de verdade, na mesma sessão.
+        if let (Target::Cli { label } | Target::Agent { cli: label, .. }, Some(session)) = (&thread.target, &thread.session)
+            && label == "Claude Code"
+            && let Some(exe) = self.claude_exe()
+            && ui.button("Continuar esta conversa no Claude interativo (TUI)")
+                .on_hover_text("Abre o Claude Code num terminal com --resume desta sessão e a conta da thread. Em medições publicadas (futin/claude-agents-dashboard#143), o uso interativo consumiu menos da janela de 5 horas por token que o headless.")
+                .clicked()
+        {
+            let env = self.account_env(&thread);
+            let (dir, session) = (std::path::PathBuf::from(&thread.cwd), session.clone());
+            self.background(ui.ctx(), move || harness::resume_cli(&exe, &dir, &session, &env).map_err(|e| e.to_string()), |d, result| match result {
+                Ok(()) => d.notice("O Claude interativo abriu num terminal novo, na mesma sessão.", false),
+                Err(error) => d.notice(error, true),
+            });
+            ui.close();
+        }
+        if ui.button("Explorador de arquivos").clicked() {
+            let _ = std::process::Command::new("explorer.exe").arg(&thread.cwd).spawn();
+            ui.close();
+        }
+        if !thread.worktree_from.is_empty() {
+            ui.label(bold("Worktree Git", 12.5, TEAL)).on_hover_text(&thread.worktree_from);
+        }
+        if ui.button("Copiar o caminho da pasta").clicked() {
+            ui.ctx().copy_text(thread.cwd.clone());
+            ui.close();
+        }
+    }
+
+    /// Faz uma ação do cabeçalho da conversa (pílula ou item do menu "…").
+    fn header_action(&mut self, ctx: &egui::Context, index: usize, action: HeaderAction) {
+        match action {
+            HeaderAction::Diff => self.run_action(ctx, Action::ToggleDiff),
+            HeaderAction::Terminal => self.run_action(ctx, Action::ToggleTerminal),
+            HeaderAction::Git => self.open_git(ctx, index),
+            HeaderAction::Preview => self.open_preview(ctx, index),
+            HeaderAction::Interactive => self.open_interactive_preview(ctx, index),
+            HeaderAction::Capture => self.open_capture(ctx, index),
+            HeaderAction::OpenIn => {}
+        }
+    }
+
+    /// Botões do cabeçalho da conversa, como no `ChatHeader` do T3 Code: as ações principais em pílula (Diff, Terminal,
+    /// Commit e PR, Abrir em, nessa prioridade) e o resto no menu "…". Com pouca largura, as pílulas que não cabem
+    /// também vão para o menu, e o título nunca fica coberto. `room` é a largura que os botões podem ocupar.
+    fn chat_buttons(&mut self, ui: &mut Ui, index: usize, thread: &Thread, room: f32) {
+        ui.spacing_mut().item_spacing = vec2(HEADER_GAP, 6.0);
+        let bot = matches!(thread.target, Target::Bot { .. });
+        let diff_label = if thread.adds + thread.dels > 0 { format!("Diff  +{} −{}", thread.adds, thread.dels) } else { "Diff".to_owned() };
+        let actions = HeaderAction::for_thread(bot);
+        let widths: Vec<f32> = actions.pills.iter().map(|a| pill_width(ui, if *a == HeaderAction::Diff { &diff_label } else { a.label() })).collect();
+        let shown = header_fit(room, &widths);
+        let overflow: Vec<HeaderAction> = actions.pills[shown..].iter().rev().chain(actions.menu.iter()).copied().collect();
+        // Da direita para a esquerda: "…" na ponta, depois Diff, Terminal, Commit e PR, Abrir em.
+        if !overflow.is_empty() {
+            let more = more_button(ui);
+            Popup::menu(&more).align(RectAlign::BOTTOM_END).gap(6.0).show(|ui| {
+                ui.set_min_width(220.0);
+                for action in &overflow {
+                    if *action == HeaderAction::OpenIn {
+                        ui.menu_button("Abrir em", |ui| self.open_in_menu(ui, thread));
+                    } else if ui.button(action.label()).on_hover_text(action.hint()).clicked() {
+                        self.header_action(ui.ctx(), index, *action);
+                        ui.close();
+                    }
+                }
+            });
+        }
+        for action in &actions.pills[..shown] {
+            let active = match action {
+                HeaderAction::Diff => self.t3.diff_open,
+                HeaderAction::Terminal => self.t3.term_open,
+                HeaderAction::Git => self.ag.overlay == Some(super::agentico::Overlay::Git),
+                _ => false,
+            };
+            let label = if *action == HeaderAction::Diff { diff_label.as_str() } else { action.label() };
+            let response = pill_button(ui, action.icon(), label, active).on_hover_text(action.hint());
+            if *action == HeaderAction::OpenIn {
+                Popup::menu(&response).align(RectAlign::BOTTOM_END).gap(6.0).show(|ui| {
+                    ui.set_min_width(250.0);
+                    self.open_in_menu(ui, thread);
+                });
+            } else if response.clicked() {
+                self.header_action(ui.ctx(), index, *action);
             }
-            if !thread.worktree_from.is_empty() {
-                ui.label(bold("Worktree Git", 12.5, TEAL)).on_hover_text(&thread.worktree_from);
-            }
-            if ui.button("Copiar o caminho da pasta").clicked() {
-                ui.ctx().copy_text(thread.cwd.clone());
-                ui.close();
-            }
-        });
-        if !matches!(thread.target, Target::Bot { .. })
-            && pill_button(ui, Icon::Check, "Commit e PR", self.ag.overlay == Some(super::agentico::Overlay::Git))
-                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição montadas por código, para você revisar")
-                .clicked()
-        {
-            self.open_git(ui.ctx(), index);
-        }
-        if !matches!(thread.target, Target::Bot { .. })
-            && pill_button(ui, Icon::Eye, "Prévia", self.ag.overlay == Some(super::agentico::Overlay::Previa))
-                .on_hover_text("O site desta pasta em celular, tablet e desktop (Edge sem janela)")
-                .clicked()
-        {
-            self.open_preview(ui.ctx(), index);
-        }
-        if !matches!(thread.target, Target::Bot { .. })
-            && pill_button(ui, Icon::External, "Abrir interativa", false)
-                .on_hover_text("Abrir o site em três janelas do Edge: celular, tablet e desktop")
-                .clicked()
-        {
-            self.open_interactive_preview(ui.ctx(), index);
-        }
-        if !matches!(thread.target, Target::Bot { .. })
-            && pill_button(ui, Icon::Memory, "Guardar", self.ag.overlay == Some(super::agentico::Overlay::Captura))
-                .on_hover_text("Resumir o resultado desta conversa e guardar no AI Memory do projeto, com sua revisão")
-                .clicked()
-        {
-            self.open_capture(ui.ctx(), index);
-        }
-        if pill_button(ui, Icon::Terminal, "Terminal", self.t3.term_open).on_hover_text("Ctrl+J").clicked() {
-            self.run_action(ui.ctx(), Action::ToggleTerminal);
-        }
-        let label = if thread.adds + thread.dels > 0 { format!("Diff  +{} −{}", thread.adds, thread.dels) } else { "Diff".to_owned() };
-        if pill_button(ui, Icon::Branch, &label, self.t3.diff_open).on_hover_text("Ctrl+D").clicked() {
-            self.run_action(ui.ctx(), Action::ToggleDiff);
         }
     }
 
@@ -876,17 +993,24 @@ impl Desktop {
             .show_separator_line(false)
             .frame(Frame::new().fill(PAPER).inner_margin(Margin { left: 26, right: 20, top: 14, bottom: 8 }))
             .show_inside(ui, |ui| {
-                // Largura curta (janela estreita ou painéis abertos): os botões descem para uma linha própria, sem cobrir o título.
-                let wide = ui.available_width() >= HEADER_WIDE;
+                // Uma linha só, como no T3: o título fica com pelo menos `HEADER_TITLE_MIN` e os botões que não cabem
+                // vão para o menu "…".
                 ui.horizontal(|ui| {
                     self.sidebar_toggle(ui);
+                    let room = (ui.available_width() - HEADER_TITLE_MIN).max(0.0);
+                    let right = ui.max_rect().right();
+                    let top = ui.cursor().min.y;
+                    // Os botões primeiro (da direita para a esquerda), para o título saber quanto sobra.
+                    let row = Rect::from_min_max(pos2(right - room, top), pos2(right, top + 46.0));
+                    // Filho solto (não ocupa lugar na linha): o título continua começando à esquerda.
+                    let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(Layout::right_to_left(Align::Center)));
+                    self.chat_buttons(&mut strip, index, &thread, room);
+                    let buttons = strip.min_rect();
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        let room = if wide { (ui.available_width() - 360.0).max(160.0) } else { ui.available_width() };
-                        ui.scope(|ui| {
-                            ui.set_max_width(room);
-                            ui.add(egui::Label::new(display(&thread.title, 25.0, INK)).truncate());
-                        });
+                        let title_room = (buttons.left() - ui.cursor().min.x - 16.0).max(80.0);
+                        ui.set_max_width(title_room);
+                        ui.add(egui::Label::new(display(&thread.title, 25.0, INK)).truncate());
                         let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
                         let mut parts = vec![project];
                         match &thread.target {
@@ -902,16 +1026,9 @@ impl Desktop {
                             }
                             Target::Bot { .. } => parts.push("bot do OpenBot".into()),
                         }
-                        ui.label(RichText::new(parts.join("  •  ")).size(14.0).color(LINK));
+                        ui.add(egui::Label::new(RichText::new(parts.join("  •  ")).size(14.0).color(LINK)).truncate());
                     });
-                    if wide {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.chat_buttons(ui, index, &thread));
-                    }
                 });
-                if !wide {
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| self.chat_buttons(ui, index, &thread));
-                }
             });
         egui::TopBottomPanel::bottom("t3-compositor")
             .show_separator_line(false)
@@ -975,10 +1092,11 @@ impl Desktop {
                                 match message.role {
                                     Role::User => self.user_bubble(ui, message, lane),
                                     Role::Note => {
-                                        ui.horizontal(|ui| {
-                                            let (r, _) = ui.allocate_exact_size(vec2(lane * 0.18, 12.0), Sense::hover());
+                                        // Aviso do sistema (ex.: "Conversa passada de X para Y"): quebra a linha dentro da coluna.
+                                        ui.horizontal_top(|ui| {
+                                            let (r, _) = ui.allocate_exact_size(vec2((lane * 0.12).min(56.0), 18.0), Sense::hover());
                                             ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, LINE));
-                                            ui.label(RichText::new(&message.text).italics().size(13.0).color(MUTED));
+                                            ui.add(egui::Label::new(RichText::new(&message.text).italics().size(13.0).color(MUTED)).wrap());
                                         });
                                     }
                                     Role::Agent => self.agent_message(ui, &thread, at, message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
@@ -1319,9 +1437,14 @@ impl Desktop {
                 self.recursos_do_compositor(ui, &edit, menu_open);
                 let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
                 ui.add_space(4.0);
-                let compact = ui.available_width() < 600.0;
+                // Compacto (pílulas só com ícone) quando a linha inteira, medida no quadro anterior sem compactar, não
+                // cabe: assim o spinner e o clipe nunca cobrem o seletor de acesso (janela de 1024 px, diff aberto).
+                let need_id = Id::new("t3-compositor-precisa");
+                let need: f32 = ui.data(|d| d.get_temp(need_id)).unwrap_or(0.0);
+                let compact = ui.available_width() < need.max(600.0);
                 ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), compact));
                 ui.horizontal(|ui| {
+                    let row_left = ui.cursor().min.x;
                     ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 8.0 };
                     // Destino: CLI ou bot. Numa thread já aberta ele é fixo.
                     let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher".into());
@@ -1567,7 +1690,8 @@ impl Desktop {
                             }
                         });
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let left_used = ui.cursor().min.x - row_left;
+                    let right_used = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
                         if running && !has_text {
@@ -1602,7 +1726,15 @@ impl Desktop {
                         if !compact {
                             self.sent_badge(ui);
                         }
-                    });
+                        ui.min_rect().width()
+                    }).inner;
+                    if !compact {
+                        let measured = left_used + right_used + 16.0;
+                        if (measured - need).abs() > 1.0 {
+                            ui.data_mut(|d| d.insert_temp(need_id, measured));
+                            ui.ctx().request_discard("compositor mediu a linha");
+                        }
+                    }
                 });
                 ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), false));
                 if self.t3.agent_draft {
@@ -2412,3 +2544,7 @@ impl T3State {
         Self { keys, ..Default::default() }
     }
 }
+
+#[cfg(test)]
+#[path = "t3_regressao.rs"]
+mod regressao;
