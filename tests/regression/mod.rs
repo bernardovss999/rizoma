@@ -13,3 +13,5 @@ mod gravacao_de_threads_na_janela;
 mod heartbeat_consulta_disco_por_quadro;
 mod uso_rele_pasta_por_quadro;
 mod gravacao_em_fila_perde_outro_arquivo;
+mod saida_fechada_derruba_o_app;
+mod conta_e_modelo_aparecem_como_padrao;

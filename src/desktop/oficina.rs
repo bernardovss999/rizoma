@@ -154,6 +154,8 @@ impl Desktop {
         if self.current.is_some() {
             return;
         }
+        // Primeiro os padrões de todo o Rizoma; a configuração do projeto, se houver, vence.
+        self.apply_padroes();
         let cfg = self.project_config(&self.project);
         if !cfg.cwd.is_empty() && self.dir_exists(&cfg.cwd) == Some(true) {
             self.cwd = cfg.cwd.clone();

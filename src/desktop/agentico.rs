@@ -362,6 +362,11 @@ impl Desktop {
         self.ag.status.get(id).map(contas::plan_label).unwrap_or_default()
     }
 
+    /// "Claude Max", "Sett · Claude Max"… (ver `contas::account_title`).
+    pub(super) fn ag_title(&self, account: &Account) -> String {
+        contas::account_title(account, self.ag.status.get(&account.id))
+    }
+
     pub(super) fn set_account(&mut self, ctx: &egui::Context, id: &str) {
         self.ag.account = id.to_owned();
         if let Some(index) = self.current.as_ref().and_then(|c| self.threads.iter().position(|t| &t.id == c))
@@ -380,6 +385,7 @@ impl Desktop {
         if !self.ag.status.contains_key(&account.id) {
             self.refresh_claude(ctx, &account);
         }
+        self.remember_padroes();
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -583,8 +589,7 @@ impl Desktop {
         let selected = self.current_account();
         let status = self.ag.status.get(&selected.id).cloned();
         ui.horizontal(|ui| {
-            let plan = status.as_ref().map(contas::plan_label).unwrap_or_default();
-            let label = if plan.is_empty() { format!("Claude Code · {}", selected.name) } else if selected.is_default() { format!("Claude Code · {plan}") } else { format!("{} · {plan}", selected.name) };
+            let label = contas::account_title(&selected, status.as_ref());
             let pick = select_box(ui, &self.logos, Some(crate::ecosystem::Logo::Claude), &label, 0.0);
             Popup::menu(&pick).align(egui::RectAlign::BOTTOM_START).gap(4.0).show(|ui| {
                 ui.set_min_width(300.0);
@@ -648,6 +653,7 @@ impl Desktop {
         // --- Modelo desta thread e esforço, lado a lado.
         if let Some(cli) = &cli {
             self.ensure_catalog(&ctx, cli);
+            self.resolve_model(cli);
             let catalog = self.t3.catalog(cli).cloned();
             let running = current.is_some_and(|i| self.runs.contains_key(&self.threads[i].id));
             ui.horizontal_top(|ui| {
@@ -667,10 +673,6 @@ impl Desktop {
                     if let Some(catalog) = &catalog {
                         Popup::menu(&pick).align(egui::RectAlign::BOTTOM_START).gap(4.0).show(|ui| {
                             ui.set_min_width(230.0);
-                            if menu_row(ui, &self.logos, Some(crate::ecosystem::harness_logo(cli)), "Padrão do CLI", self.t3.model.is_empty()).clicked() {
-                                self.pick_model(String::new());
-                                ui.close();
-                            }
                             for model in &catalog.models {
                                 if menu_row(ui, &self.logos, Some(crate::ecosystem::harness_logo(cli)), &model.label, self.t3.model == model.id).on_hover_text(&model.id).clicked() {
                                     self.pick_model(model.id.clone());
@@ -848,6 +850,7 @@ impl Desktop {
             self.threads[i].effort = effort;
             self.save_threads();
         }
+        self.remember_padroes();
     }
 
     fn pick_model(&mut self, id: String) {
@@ -859,6 +862,7 @@ impl Desktop {
             self.threads[i].effort.clear();
             self.save_threads();
         }
+        self.remember_padroes();
     }
 
     fn add_account(&mut self, console: bool) {
