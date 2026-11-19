@@ -297,7 +297,7 @@ impl Desktop {
                     for (window, name) in [(&claude.five, "5 h"), (&claude.week, "semana")] {
                         if let Some(window) = window {
                             usage_bar(ui, window.pct, ui.available_width());
-                            ui.label(RichText::new(format!("{:.0}% usado na janela de {name} · renova {}", window.pct, window.resets)).size(12.5).color(MUTED));
+                            ui.label(RichText::new(format!("{:.0}% usado na janela de {name} · redefine em {}", window.pct, window.resets)).size(12.5).color(MUTED));
                         }
                     }
                     ui.label(RichText::new(format!("Fonte: cache de uso do Claude Code (~/.claude.json), de {}.", claude.fetched_at)).size(12.0).color(MUTED));
@@ -327,7 +327,7 @@ impl Desktop {
                     for window in [&codex.primary, &codex.secondary].into_iter().flatten() {
                         usage_bar(ui, window.pct, ui.available_width());
                         ui.label(
-                            RichText::new(format!("{:.0}% usado na janela de {} · renova {}", window.pct, fontes::window_name(window, "uso"), window.resets))
+                            RichText::new(format!("{:.0}% usado na janela de {} · redefine em {}", window.pct, fontes::window_name(window, "uso"), window.resets))
                                 .size(12.5)
                                 .color(MUTED),
                         );
