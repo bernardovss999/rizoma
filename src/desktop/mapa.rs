@@ -6,9 +6,8 @@
 
 use super::esteiras_view::{Confirm, Creator};
 use super::*;
-use crate::esteiras::{ScheduleForm, flow_map};
+use crate::esteiras::flow_map;
 use crate::fontes::{BotInfo, describe_schedule};
-use serde_json::json;
 
 /// O que está sendo editado no painel do bot.
 pub(super) struct BotCfg {
@@ -366,13 +365,7 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.label(bold(format!("Rotinas · {}", routines.len()), 16.0, INK));
                     if small_btn(ui, "+ Nova rotina").clicked() {
-                        self.creator = Some(Creator {
-                            bot: bot.clone(),
-                            name: String::new(),
-                            form: ScheduleForm::from_value(&json!({"kind": "weekdays", "time": "09:00"})),
-                            instruction: String::new(),
-                            error: String::new(),
-                        });
+                        self.creator = Some(Creator::new(bot.clone(), false));
                     }
                 });
                 if routines.is_empty() {

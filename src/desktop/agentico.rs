@@ -559,7 +559,7 @@ impl Desktop {
             self.close_overlay(ctx);
         }
         // Uma ação que abriu um formulário das esteiras fecha a janela, para o formulário ficar à frente.
-        if (self.editor.is_some() || self.confirm.is_some() || self.linker.is_some() || self.creator.is_some()) && self.ag.overlay == Some(Overlay::Automacao) {
+        if (self.editor.is_some() || self.confirm.is_some() || self.linker.is_some() || self.creator.as_ref().is_some_and(|c| !c.inline)) && self.ag.overlay == Some(Overlay::Automacao) {
             self.close_overlay(ctx);
         }
     }
@@ -888,7 +888,10 @@ impl Desktop {
             ui.label(RichText::new("Lendo o OpenBot…").color(MUTED));
             return;
         };
-        let mut bots: Vec<_> = fontes.bots.iter().filter(|b| !fontes.routines_of(&b.id).is_empty()).cloned().collect();
+        if self.wizard_inline(ui, &fontes) {
+            return;
+        }
+        let mut bots: Vec<_> = fontes.bots.to_vec();
         bots.sort_by_key(|b| std::cmp::Reverse(fontes.routines_of(&b.id).len()));
         if self.ag.auto_bot.is_none() {
             self.ag.auto_bot = bots.first().map(|b| b.id.clone());
@@ -915,16 +918,14 @@ impl Desktop {
             ui.painter().line_segment([sep.center_top(), sep.center_bottom()], Stroke::new(1.0_f32, LINE));
             ui.add_space(6.0);
             if mint_button(ui, Icon::Plus, "Nova rotina").clicked() {
-                self.creator = Some(esteiras_view::Creator {
-                    bot: bot.clone(),
-                    name: String::new(),
-                    form: crate::esteiras::ScheduleForm::from_value(&serde_json::json!({"kind": "weekdays", "time": "09:00"})),
-                    instruction: String::new(),
-                    error: String::new(),
-                });
+                self.creator = Some(esteiras_view::Creator::new(bot.clone(), true));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(format!("{} · {}", crate::ecosystem::pretty(&bot.model), if bot.effort.is_empty() { "esforço padrão".into() } else { crate::t3::models::effort_label(&bot.effort).to_lowercase() })).size(12.5).color(MUTED));
+                // Margem à direita para a barra de rolagem não cortar o rótulo no canto.
+                ui.add_space(14.0);
+                let text = format!("{} · {}", crate::ecosystem::pretty(&bot.model), if bot.effort.is_empty() { "esforço padrão".into() } else { crate::t3::models::effort_label(&bot.effort).to_lowercase() });
+                let room = ui.available_width().max(60.0);
+                ui.label(RichText::new(fit_text(ui, &text, FontId::proportional(12.5), room)).size(12.5).color(MUTED));
             });
         });
         ui.add_space(10.0);
@@ -934,7 +935,10 @@ impl Desktop {
         Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(14).inner_margin(Margin::symmetric(0, 4)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             let width = ui.available_width();
-            let cols = [16.0, width * 0.36, width * 0.555];
+            let button_w = |label: &str| ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 48.0;
+            let actions_w = button_w("Editar") + button_w("Rodar agora") + 30.0 + 18.0;
+            let (next_x, state_x, name_room, next_room) = routine_columns(width, actions_w);
+            let cols = [16.0, next_x, state_x];
             let (head, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
             for (x, text) in cols.iter().zip(["Rotina", "Próxima execução", "Estado"]) {
                 ui.painter().text(pos2(head.left() + x, head.center().y), Align2::LEFT_CENTER, text, font(13.0, "dm-bold"), MUTED);
@@ -944,12 +948,12 @@ impl Desktop {
                 ui.painter().line_segment([pos2(row.left() + 12.0, row.top()), pos2(row.right() - 12.0, row.top())], Stroke::new(1.0_f32, LINE.gamma_multiply(0.7)));
                 let left = row.left() + cols[0];
                 icon(ui.painter(), Rect::from_center_size(pos2(left + 8.0, row.center().y), Vec2::splat(17.0)), Icon::Calendar, INK);
-                let name_room = cols[1] - cols[0] - 44.0;
                 let name = fit_text(ui, &routine.name, font(14.5, "dm-bold"), name_room);
                 ui.painter().text(pos2(left + 26.0, row.center().y - 9.0), Align2::LEFT_CENTER, name, font(14.5, "dm-bold"), INK);
                 let agenda = fit_text(ui, &fontes::describe_schedule(&routine.schedule), FontId::proportional(12.5), name_room);
                 ui.painter().text(pos2(left + 26.0, row.center().y + 10.0), Align2::LEFT_CENTER, agenda, FontId::proportional(12.5), MUTED);
                 let next = if !routine.active { "Próxima: —".to_string() } else { format!("Próxima: {}", friendly_next(&routine.next_run, &now_stamp)) };
+                let next = fit_text(ui, &next, FontId::proportional(13.0), next_room);
                 ui.painter().text(pos2(row.left() + cols[1], row.center().y), Align2::LEFT_CENTER, next, FontId::proportional(13.0), INK);
                 // Chave Ativa/Pausada: pede confirmação, como Pausar/Retomar na aba Automações.
                 let switch = Rect::from_min_size(pos2(row.left() + cols[2], row.center().y - 10.0), vec2(36.0, 20.0));
@@ -981,11 +985,12 @@ impl Desktop {
                     }
                 });
                 for (label, which) in [("Editar", Icon::Pencil), ("Rodar agora", Icon::Play)] {
-                    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 38.0;
+                    let w = ui.painter().layout_no_wrap(label.to_owned(), font(13.0, "dm-bold"), INK).size().x + 48.0;
                     let r = Rect::from_min_max(pos2(x - w, row.center().y - 15.0), pos2(x, row.center().y + 15.0));
                     x = r.left() - 6.0;
                     let resp = ui.interact(r, ui.id().with((label, &routine.id)), Sense::click());
                     draw_outline(ui, r, resp.hovered(), Some(which), label, None);
+                    let resp = labeled(resp, label);
                     if resp.clicked() {
                         if label == "Editar" {
                             self.open_editor(&fontes, routine);
@@ -1830,6 +1835,18 @@ fn fit_text(ui: &Ui, text: &str, font_id: FontId, max: f32) -> String {
         out = format!("{}…", out.chars().take(keep).collect::<String>().trim_end_matches('…').trim_end());
     }
     out
+}
+
+/// Colunas da tabela de rotinas dado o espaço: (x da próxima execução, x do estado, largura do nome, largura da
+/// próxima execução). Nada passa para debaixo das ações da direita, que ocupam `actions_w`.
+pub(super) fn routine_columns(width: f32, actions_w: f32) -> (f32, f32, f32, f32) {
+    let state_w = 100.0;
+    let right = actions_w + 12.0;
+    let state_x = width - right - state_w - 8.0;
+    let next_room = ((state_x - 16.0) * 0.38).clamp(96.0, 156.0);
+    let next_x = state_x - 12.0 - next_room;
+    let name_room = (next_x - 16.0 - 26.0 - 12.0).max(40.0);
+    (next_x, state_x, name_room, next_room)
 }
 
 /// Separador fino entre as seções das janelas.
