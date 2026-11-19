@@ -246,7 +246,7 @@ pub(super) struct T3State {
     /// Altura da gaveta do terminal (280 px no t3code; aqui começa em 250).
     pub(super) term_height: f32,
     pub(super) collapsed: HashSet<String>,
-    open_groups: HashSet<String>,
+    pub(super) open_groups: HashSet<String>,
     closed_groups: HashSet<String>,
     /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
     pub keys: crate::t3::atalhos::Custom,
@@ -405,7 +405,7 @@ pub(super) fn palette_score(query: &str, candidate: &str) -> Option<u32> {
     crate::t3::keys::score(query, candidate).map(|(score, _)| score)
 }
 
-fn step_icon(kind: StepKind) -> Icon {
+pub(super) fn step_icon(kind: StepKind) -> Icon {
     match kind {
         StepKind::Command => Icon::Terminal,
         StepKind::Read => Icon::Eye,
@@ -1405,6 +1405,7 @@ impl Desktop {
                     }
                     ui.add_space(4.0);
                 }
+                self.subagents_ui(ui, &key, message, live);
                 self.todos_ui(ui, message);
                 if message.text.is_empty() && live {
                     if steps == 0 && message.thinking.is_empty() {

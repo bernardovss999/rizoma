@@ -17,6 +17,7 @@ mod agenda_view;
 mod atalhos;
 mod recursos;
 mod padroes_view;
+mod subagentes_view;
 mod terminal_abas;
 mod commits;
 mod foco;

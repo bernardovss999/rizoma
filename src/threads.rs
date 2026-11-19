@@ -86,6 +86,9 @@ pub struct Message {
     /// A lista de tarefas do agente, a última versão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<crate::sessions::TodoItem>,
+    /// Subagentes que o agente disparou neste turno (cartões na timeline, como no t3code).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<crate::t3::subagentes::Subagent>,
     /// O modelo que respondeu (como o CLI informa).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,

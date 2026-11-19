@@ -17,5 +17,6 @@ pub mod models;
 pub mod prompt_links;
 pub mod rascunho;
 pub mod scratch;
+pub mod subagentes;
 pub mod triage;
 pub mod timeline;
