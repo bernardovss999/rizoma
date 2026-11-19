@@ -548,6 +548,13 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
                 loop {
                     match rx.try_recv() {
                         Ok(DiskMsg::Write { path: next, body: next_body }) => {
+                            // Só a gravação do mesmo arquivo é substituída; outro arquivo grava o atual antes.
+                            if next != path
+                                && let Err(error) = write_snapshot(&path, &body)
+                                && let Ok(mut slot) = save_error_slot().lock()
+                            {
+                                *slot = Some(error.to_string());
+                            }
                             path = next;
                             body = next_body;
                         }
