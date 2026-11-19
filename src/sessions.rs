@@ -536,7 +536,8 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
             // por evento (`streaming-json`), no mesmo papel do `--json` do Codex e do `--format json` do OpenCode.
             args.extend(os(&["-p"]));
             args.push(OsString::from(req.effective_prompt()));
-            args.extend(os(&["--output-format", "streaming-json", "--cwd"]));
+            // Sem a checagem de atualização: ela segura o turno e, nesta máquina, pode abrir o PowerShell.
+            args.extend(os(&["--no-auto-update", "--output-format", "streaming-json", "--cwd"]));
             args.push(req.cwd.clone().into_os_string());
             let model = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or("grok-4.7");
             args.extend(os(&["-m", model]));
@@ -2069,7 +2070,7 @@ mod tests {
         let args = build_args(&req);
         let texto: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(contem_sequencia(&args, &["-p", "oi"]));
-        assert!(contem_sequencia(&args, &["--output-format", "streaming-json"]));
+        assert!(contem_sequencia(&args, &["--no-auto-update", "--output-format", "streaming-json"]));
         assert!(contem_sequencia(&args, &["-m", "grok-4.7"]));
         assert!(contem_sequencia(&args, &["--effort", "low"]));
         assert!(contem_sequencia(&args, &["--permission-mode", "acceptEdits"]));
