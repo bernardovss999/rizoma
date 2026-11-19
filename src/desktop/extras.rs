@@ -276,6 +276,43 @@ impl Desktop {
         self.t3.focus_composer = true;
     }
     // ------------------------------------------------------------------------------------------------------------
+    // Bifurcar, fixar e arquivar
+    // ------------------------------------------------------------------------------------------------------------
+
+    /// Bifurca a conversa `index` a partir da mensagem `at` e abre a nova (`Thread::fork_at`).
+    pub(super) fn fork_thread(&mut self, index: usize, at: usize) {
+        let id = format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id());
+        let Some(fork) = self.threads[index].fork_at(at, id.clone(), &crate::local::now_stamp()) else {
+            self.notice("Espere o turno terminar para bifurcar a conversa.", true);
+            return;
+        };
+        self.threads.push(fork);
+        self.current = Some(id);
+        self.save_threads();
+        self.t3.focus_composer = true;
+        self.notice("Conversa bifurcada. A original continua como estava.", false);
+    }
+
+    /// Fixa, desafixa, arquiva ou desarquiva a conversa `id` (`fixar`, `desafixar`, `arquivar`, `desarquivar`).
+    pub(super) fn mark_thread(&mut self, id: &str, what: &str) {
+        let Some(thread) = self.threads.iter_mut().find(|t| t.id == id) else { return };
+        match what {
+            "fixar" => thread.pinned = true,
+            "desafixar" => thread.pinned = false,
+            "arquivar" => {
+                thread.archived = true;
+                thread.pinned = false;
+            }
+            "desarquivar" => thread.archived = false,
+            _ => return,
+        }
+        if what == "arquivar" && self.current.as_deref() == Some(id) {
+            self.current = None;
+        }
+        self.save_threads();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
     // Título por código
     // ------------------------------------------------------------------------------------------------------------
 

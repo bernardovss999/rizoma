@@ -516,6 +516,8 @@ impl Desktop {
         let footer = 104.0;
         let mut action = None;
         let mut delete = None;
+        // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
+        let mut mark: Option<(String, &'static str)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let m = motion::get(ui.ctx());
         egui::ScrollArea::vertical()
@@ -576,6 +578,7 @@ impl Desktop {
                         }
                         ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), PAPER);
                         let rel = relative_time(now_ms, stamp_ms(&thread.updated));
+                        let rel = if thread.pinned { format!("Fixada · {rel}") } else { rel };
                         let mut x = text_x;
                         let small = FontId::proportional(12.0);
                         let rel_rect = ui.painter().text(pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, &rel, small.clone(), SIDE_MUTED);
@@ -603,12 +606,67 @@ impl Desktop {
                             action = Some(Action::OpenThread(thread.id.clone()));
                         }
                         let id = thread.id.clone();
+                        let (pinned, busy) = (thread.pinned, running);
                         response.context_menu(|ui| {
+                            if ui.button(if pinned { "Desafixar" } else { "Fixar no topo do projeto" }).clicked() {
+                                mark = Some((id.clone(), if pinned { "desafixar" } else { "fixar" }));
+                                ui.close();
+                            }
+                            if ui.add_enabled(!busy, egui::Button::new("Arquivar")).on_disabled_hover_text("Espere o turno terminar para arquivar.").clicked() {
+                                mark = Some((id.clone(), "arquivar"));
+                                ui.close();
+                            }
                             if ui.button("Apagar esta thread do Rizoma").clicked() {
                                 delete = Some(id.clone());
                                 ui.close();
                             }
                         });
+                    }
+                    ui.add_space(8.0);
+                }
+                let archived = crate::threads::archived_list(&self.threads);
+                if !archived.is_empty() {
+                    const KEY: &str = "__arquivadas_aberto__";
+                    let open = self.t3.collapsed.contains(KEY);
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 * hover));
+                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, format!("Arquivadas ({})", archived.len()), font(13.5, "dm-bold"), SIDE_MUTED);
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(13.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, PALE);
+                    if labeled(response, "Arquivadas").clicked() {
+                        if open {
+                            self.t3.collapsed.remove(KEY);
+                        } else {
+                            self.t3.collapsed.insert(KEY.to_owned());
+                        }
+                    }
+                    if open {
+                        for index in archived {
+                            let thread = &self.threads[index];
+                            let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, PAPER.gamma_multiply(0.06 * hover));
+                            let mut name = thread.title.clone();
+                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(13.5), SIDE_MUTED).size().x > rect.width() - 28.0 {
+                                name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
+                            }
+                            ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), SIDE_MUTED);
+                            let response = labeled(response, &thread.title);
+                            if response.clicked() {
+                                action = Some(Action::OpenThread(thread.id.clone()));
+                            }
+                            let id = thread.id.clone();
+                            response.context_menu(|ui| {
+                                if ui.button("Desarquivar").clicked() {
+                                    mark = Some((id.clone(), "desarquivar"));
+                                    ui.close();
+                                }
+                                if ui.button("Apagar esta thread do Rizoma").clicked() {
+                                    delete = Some(id.clone());
+                                    ui.close();
+                                }
+                            });
+                        }
                     }
                     ui.add_space(8.0);
                 }
@@ -636,6 +694,9 @@ impl Desktop {
             None => "lendo o ecossistema…".into(),
         };
         ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), SIDE_MUTED);
+        if let Some((id, what)) = mark {
+            self.mark_thread(&id, what);
+        }
         if let Some(id) = delete {
             if let Some(run) = self.runs.remove(&id)
                 && let Some(session) = &run.session
@@ -758,7 +819,7 @@ impl Desktop {
                         });
                         if !matches!(thread.target, Target::Bot { .. })
                             && pill_button(ui, Icon::Check, "Commit e PR", self.ag.overlay == Some(super::agentico::Overlay::Git))
-                                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição escritas pelo Haiku")
+                                .on_hover_text("Commit, push e PR desta pasta, com mensagem e descrição montadas por código, para você revisar")
                                 .clicked()
                         {
                             self.open_git(ui.ctx(), index);
@@ -1024,6 +1085,11 @@ impl Desktop {
                         if ghost_button(ui, Icon::Copy, "Copiar").clicked() {
                             ui.ctx().copy_text(message.text.clone());
                             self.notice("Resposta copiada.", false);
+                        }
+                        if ghost_button(ui, Icon::Branch, "Bifurcar").on_hover_text("Abre uma conversa nova com o histórico até esta mensagem; a original não muda.").clicked()
+                            && let Some(index) = self.threads.iter().position(|t| t.id == thread.id)
+                        {
+                            self.fork_thread(index, at);
                         }
                         if last && ghost_button(ui, Icon::Memory, "Guardar na memória").clicked() {
                             self.draft = Some(Draft {
