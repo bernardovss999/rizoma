@@ -6,6 +6,7 @@
 //! próximo pedido como imagens, para o agente ver o layout.
 
 use std::{
+    ffi::OsString,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -13,6 +14,8 @@ use std::{
 
 /// Os três tamanhos da prévia: nome, largura e altura da janela.
 pub const SIZES: [(&str, u32, u32); 3] = [("Celular", 390, 844), ("Tablet", 820, 1180), ("Desktop", 1440, 900)];
+pub const MISSING_TARGET: &str =
+    "Não achei index.html na pasta da conversa. Configure o endereço da prévia no projeto (ex.: http://localhost:3000).";
 
 /// O Edge instalado.
 pub fn edge() -> Option<PathBuf> {
@@ -45,6 +48,46 @@ pub fn target(cwd: &Path, configured: &str) -> Option<String> {
         .map(|rel| cwd.join(rel))
         .find(|p| p.is_file())
         .map(|p| file_url(&p))
+}
+
+fn interactive_args(url: &str, profile: &Path, max_width: u32) -> [Vec<OsString>; SIZES.len()] {
+    let total_width: u32 = SIZES.iter().map(|&(_, width, _)| width).sum();
+    let available = max_width.min(total_width);
+    let scale = |size: u32| u64::from(size) * u64::from(available) / u64::from(total_width);
+    let mut profile_arg = OsString::from("--user-data-dir=");
+    profile_arg.push(profile);
+    let mut x = 0;
+    SIZES.map(|(_, width, height)| {
+        let (width, height) = (scale(width), scale(height));
+        let args = vec![
+            format!("--app={url}").into(),
+            profile_arg.clone(),
+            format!("--window-size={width},{height}").into(),
+            format!("--window-position={x},0").into(),
+            "--new-window".into(),
+            "--no-first-run".into(),
+        ];
+        x += width;
+        args
+    })
+}
+
+/// Abre as três janelas interativas do Edge com o perfil do Rizoma.
+pub fn open_interactive(cwd: &Path, configured: &str) -> Result<(), String> {
+    let url = target(cwd, configured).ok_or(MISSING_TARGET)?;
+    let edge = edge().ok_or("Não encontrei o Microsoft Edge para abrir a prévia interativa.")?;
+    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA ausente.")?)
+        .join("Rizoma/desktop/previa-edge");
+    for (args, (name, _, _)) in interactive_args(&url, &profile, 3840).into_iter().zip(SIZES) {
+        Command::new(&edge)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Não consegui abrir a prévia interativa ({name}): {e}"))?;
+    }
+    Ok(())
 }
 
 pub fn args(url: &str, width: u32, height: u32, out: &Path, profile: &Path) -> Vec<String> {
@@ -106,6 +149,38 @@ pub fn capture(edge: &Path, url: &str, out_dir: &Path) -> Result<Vec<(String, Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn argumentos_interativos_com_tamanhos_e_posicoes_lado_a_lado() {
+        let args = interactive_args("file:///C:/Meu%20site/index.html", Path::new(r"C:\Meu perfil\previa-edge"), 3840);
+        for (args, (size, position)) in args.iter().zip([
+            ("--window-size=390,844", "--window-position=0,0"),
+            ("--window-size=820,1180", "--window-position=390,0"),
+            ("--window-size=1440,900", "--window-position=1210,0"),
+        ]) {
+            assert_eq!(args, &[
+                "--app=file:///C:/Meu%20site/index.html",
+                r"--user-data-dir=C:\Meu perfil\previa-edge",
+                size,
+                position,
+                "--new-window",
+                "--no-first-run",
+            ]);
+        }
+    }
+
+    #[test]
+    fn argumentos_interativos_reduzem_tamanhos_e_recalculam_posicoes() {
+        let args = interactive_args("http://localhost:3000", Path::new("perfil"), 1325);
+        for (args, (size, position)) in args.iter().zip([
+            ("--window-size=195,422", "--window-position=0,0"),
+            ("--window-size=410,590", "--window-position=195,0"),
+            ("--window-size=720,450", "--window-position=605,0"),
+        ]) {
+            assert_eq!(args[2], size);
+            assert_eq!(args[3], position);
+        }
+    }
 
     #[test]
     fn endereco_configurado_ou_index_da_pasta() {
