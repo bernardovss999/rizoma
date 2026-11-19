@@ -22,6 +22,7 @@ mod motion;
 mod openbot;
 mod pick;
 mod previa;
+mod provedores;
 mod padroes;
 mod projetos;
 mod runner;
