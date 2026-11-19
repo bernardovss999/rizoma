@@ -552,6 +552,8 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
                 (false, Access::Full) => "bypassPermissions",
             };
             args.extend(os(&["--permission-mode", mode]));
+            // Sem teto o CLI segue em outro turno depois da resposta e não manda `end` (visto em 19/11 com "ok").
+            args.extend(os(&["--max-turns", "24"]));
             if let Some(id) = &req.resume {
                 args.extend(os(&["--resume", id]));
             }
@@ -925,6 +927,8 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
             live.close();
         }
         let mut terminal = None;
+        // O Grok (e os outros headless) mandam `end` e às vezes não saem. Sem isso a leitura fica presa no processo.
+        let mut soltar = false;
         if let Some(stdout) = stdout {
             read_lines(stdout, |line| {
                 let events = match &mut driver {
@@ -932,7 +936,8 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
                     None => (plan.parse)(line),
                 };
                 for event in events {
-                    if matches!(event, Event::Done { .. }) && (driver.is_some() || plan.verification.is_some()) {
+                    let fim = matches!(event, Event::Done { .. });
+                    if fim && (driver.is_some() || plan.verification.is_some()) {
                         terminal = Some(event);
                         return false;
                     }
@@ -940,12 +945,24 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
                         thread_control.cancel();
                         return false;
                     }
+                    if fim && driver.is_none() {
+                        soltar = true;
+                        return false;
+                    }
                 }
                 true
             });
         }
+        if soltar {
+            kill_tree(child.id());
+            let _ = child.wait();
+            *thread_control.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         if let Some((live, _)) = &driver { live.close(); }
         if let Some(terminal) = terminal {
+            if driver.is_none() {
+                kill_tree(child.id());
+            }
             // Já temos o resultado autoritativo. Fechar o processo libera o canal antes da verificação.
             let _ = child.wait();
             *thread_control.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -2074,6 +2091,7 @@ mod tests {
         assert!(contem_sequencia(&args, &["-m", "grok-4.7"]));
         assert!(contem_sequencia(&args, &["--effort", "low"]));
         assert!(contem_sequencia(&args, &["--permission-mode", "acceptEdits"]));
+        assert!(contem_sequencia(&args, &["--max-turns", "24"]));
         assert!(texto.iter().any(|a| a == "--cwd"));
         req.plan = true;
         assert!(contem_sequencia(&build_args(&req), &["--permission-mode", "plan"]));
