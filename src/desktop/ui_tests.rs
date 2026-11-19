@@ -264,3 +264,48 @@ fn previa_sem_index_html_explica_o_que_configurar() {
     assert!(h.query_by_label_contains("Não achei index.html").is_some());
     let _ = std::fs::remove_dir_all(&cwd);
 }
+fn thread_with_steps(cwd: &str) -> Thread {
+    let raw = serde_json::json!({
+        "id": "t-ui", "title": "Conversa com passos", "project": "rizoma",
+        "target": {"kind": "cli", "label": "Claude Code"}, "cwd": cwd,
+        "messages": [
+            {"role": "user", "text": "pedido de teste", "ok": true},
+            {"role": "agent", "text": "Resposta final pronta.", "ok": true, "secs": 5.0, "tools": ["Read a.rs", "Edit b.rs"]},
+        ],
+    });
+    serde_json::from_value(raw).unwrap()
+}
+
+#[test]
+fn trocar_o_modo_das_chamadas_de_ferramenta_mantem_a_resposta() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        app.threads.push(thread_with_steps(&cwd));
+        app.open_thread("t-ui");
+    });
+    // O grupo é desenhado com o pincel (sem rótulo de acessibilidade): aqui se confere que cada modo desenha a
+    // conversa inteira sem quebrar e que a resposta final continua na tela; quem decide o grupo é `shows_group`.
+    for mode in crate::t3::atividade::ToolCalls::ALL {
+        h.state_mut().t3.rec.tools = mode;
+        h.run_steps(4);
+        assert!(h.query_by_label_contains("Resposta final pronta").is_some(), "a resposta continua no modo {mode:?}");
+    }
+}
+
+#[test]
+fn link_de_prompt_colado_no_compositor_vira_rascunho_sem_enviar() {
+    let mut h = app(|app| {
+        app.composer = "rizoma://novo?prompt=Corrija%20o%20bot%C3%A3o%20de%20envio".into();
+    });
+    h.run_steps(4);
+    assert_eq!(h.state().composer, "Corrija o botão de envio");
+    assert!(h.state().threads.is_empty(), "o link nunca envia");
+}
+
+#[test]
+fn passar_de_120_mil_caracteres_avisa_no_compositor() {
+    let mut h = app(|_| {});
+    h.state_mut().composer = "x".repeat(crate::t3::rascunho::MAX_MESSAGE_CHARS + 5);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("a mais que o limite").is_some());
+}
