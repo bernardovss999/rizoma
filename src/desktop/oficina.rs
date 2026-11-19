@@ -365,7 +365,7 @@ impl Desktop {
             return;
         };
         let title = self.projects.iter().find(|p| p.id == id).map(|p| p.title.clone()).unwrap_or_else(|| id.clone());
-        ui.label(RichText::new(format!("Vale para as conversas novas de “{title}”. As instruções valem em todo turno das conversas do projeto.")).size(12.5).color(MUTED));
+        ui.label(RichText::new(format!("Vale para as conversas novas de “{title}”. As instruções valem em todo turno das conversas do projeto.")).size(12.5).color(c_muted()));
         divider(ui);
         section_title(ui, "Instruções fixas para o agente");
         ui.add(egui::TextEdit::multiline(&mut cfg.instructions).hint_text("Ex.: Use Tailwind e HTML semântico. Textos em pt-BR. Não mexa em /legado.").desired_rows(5).desired_width(f32::INFINITY));
@@ -501,7 +501,7 @@ impl Desktop {
     pub(super) fn preview_body(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(&self.of.preview.url).size(12.5).color(MUTED));
+            ui.label(RichText::new(&self.of.preview.url).size(12.5).color(c_muted()));
             if !self.of.preview.busy && outline_button(ui, Some(Icon::Refresh), "Atualizar", false).clicked()
                 && let Some(index) = self.thread_index(&self.of.preview.thread)
             {
@@ -524,7 +524,7 @@ impl Desktop {
         if self.of.preview.busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("O Edge está desenhando a página em celular, tablet e desktop…").size(13.0).color(MUTED));
+                ui.label(RichText::new("O Edge está desenhando a página em celular, tablet e desktop…").size(13.0).color(c_muted()));
             });
         }
         if !self.of.preview.note.is_empty() {
@@ -541,7 +541,7 @@ impl Desktop {
             ui.spacing_mut().item_spacing.x = gap;
             for (texture, (name, _)) in self.of.preview.textures.iter().zip(&self.of.preview.shots) {
                 ui.vertical(|ui| {
-                    ui.label(bold(name, 13.0, INK));
+                    ui.label(bold(name, 13.0, c_ink()));
                     let size = texture.size_vec2() * scale;
                     ui.add(egui::Image::new(texture).fit_to_exact_size(size).corner_radius(6));
                 });
@@ -590,7 +590,7 @@ impl Desktop {
         ui.label(RichText::new(format!("#{} {} · {decision}{merge_note}", review.number, review.title)).size(13.0));
         egui::ScrollArea::vertical().id_salt("revisao-pr").max_height(180.0).show(ui, |ui| {
             if review.notes.is_empty() {
-                ui.label(RichText::new("Nenhum comentário de revisão.").size(12.5).color(MUTED));
+                ui.label(RichText::new("Nenhum comentário de revisão.").size(12.5).color(c_muted()));
             }
             for note in &review.notes {
                 let place = match (note.path.is_empty(), note.line) {
@@ -674,7 +674,7 @@ impl Desktop {
         } else {
             let pr = self.ex.git.pr_url.clone();
             ui.horizontal(|ui| {
-                ui.label(RichText::new(if pr.is_empty() { "Usa o PR do ramo atual." } else { "Usa o PR que você acabou de abrir." }).size(12.5).color(MUTED));
+                ui.label(RichText::new(if pr.is_empty() { "Usa o PR do ramo atual." } else { "Usa o PR que você acabou de abrir." }).size(12.5).color(c_muted()));
                 if outline_button(ui, Some(Icon::Eye), "Acompanhar o PR", false).on_hover_text("Confere a CI a cada 2 minutos e avisa na conversa quando falhar ou passar; para quando o PR fechar.").clicked() {
                     let pr = if pr.is_empty() { crate::gitops::pr_view(Path::new(&cwd), "").map(|(_, url)| url).unwrap_or_default() } else { pr };
                     if pr.is_empty() {
@@ -706,7 +706,7 @@ impl Desktop {
         });
         if let Some(list) = self.of.issues.clone() {
             if list.is_empty() {
-                ui.label(RichText::new("Nenhuma issue aberta.").size(12.5).color(MUTED));
+                ui.label(RichText::new("Nenhuma issue aberta.").size(12.5).color(c_muted()));
             }
             egui::ScrollArea::vertical().id_salt("issues").max_height(150.0).show(ui, |ui| {
                 for issue in list {
@@ -743,17 +743,17 @@ impl Desktop {
             }
             if self.of.guide_busy {
                 ui.spinner();
-                ui.label(RichText::new("Montando o guia…").size(12.5).color(MUTED));
+                ui.label(RichText::new("Montando o guia…").size(12.5).color(c_muted()));
             }
         });
         for (i, stop) in self.of.guide.iter().enumerate() {
-            ui.label(bold(format!("{}. {}", i + 1, stop.title), 14.0, INK));
+            ui.label(bold(format!("{}. {}", i + 1, stop.title), 14.0, c_ink()));
             ui.label(RichText::new(&stop.summary).size(13.0));
             if !stop.attention.trim().is_empty() {
                 ui.label(RichText::new(format!("Para você decidir: {}", stop.attention)).size(12.5).color(AMBER));
             }
             if !stop.files.is_empty() {
-                ui.label(RichText::new(stop.files.join(" · ")).size(11.5).color(MUTED));
+                ui.label(RichText::new(stop.files.join(" · ")).size(11.5).color(c_muted()));
             }
             ui.add_space(4.0);
         }

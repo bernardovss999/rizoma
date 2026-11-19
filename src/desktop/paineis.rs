@@ -7,29 +7,29 @@ use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, 
 
 fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
     card_equal(ui, "stat", |ui| {
-        ui.label(display(value, 30.0, INK));
-        ui.label(bold(label, 14.0, INK));
+        ui.label(display(value, 30.0, c_ink()));
+        ui.label(bold(label, 14.0, c_ink()));
         if !note.is_empty() {
-            ui.label(RichText::new(note).size(12.0).color(MUTED));
+            ui.label(RichText::new(note).size(12.0).color(c_muted()));
         }
     });
 }
 
-fn section_title(ui: &mut Ui, title: &str, note: &str) {
+pub(super) fn section_title(ui: &mut Ui, title: &str, note: &str) {
     ui.add_space(14.0);
-    ui.label(display(title, 25.0, INK));
+    ui.label(display(title, 25.0, c_ink()));
     if !note.is_empty() {
-        ui.label(RichText::new(note).size(13.0).color(MUTED));
+        ui.label(RichText::new(note).size(13.0).color(c_muted()));
     }
     ui.add_space(4.0);
 }
 
 fn status_tag(ui: &mut Ui, status: &str) {
     let (fill, text) = match status_ok(status) {
-        Some(true) => (MINT.gamma_multiply(0.55), INK),
-        Some(false) => (CORAL.gamma_multiply(0.28), INK),
-        None if status.is_empty() => (LINE.gamma_multiply(0.6), MUTED),
-        None => (AMBER.gamma_multiply(0.3), INK),
+        Some(true) => (MINT.gamma_multiply(0.55), DEEP),
+        Some(false) => (CORAL.gamma_multiply(0.28), DEEP),
+        None if status.is_empty() => (c_line().gamma_multiply(0.6), c_muted()),
+        None => (AMBER.gamma_multiply(0.3), DEEP),
     };
     tag(ui, status_pt(status), fill, text);
 }
@@ -55,17 +55,17 @@ fn totals_lines(ui: &mut Ui, totals: &Totals) {
             money(totals.cost)
         ))
         .size(13.0)
-        .color(MUTED),
+        .color(c_muted()),
     );
     if !totals.models.is_empty() {
         let names: Vec<String> = totals.models.iter().map(|m| crate::ecosystem::pretty(m)).collect();
-        ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(MUTED));
+        ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(c_muted()));
     }
     if !totals.providers.is_empty() {
-        ui.label(RichText::new(format!("Cobrança por: {}", totals.providers.join(", "))).size(12.5).color(MUTED));
+        ui.label(RichText::new(format!("Cobrança por: {}", totals.providers.join(", "))).size(12.5).color(c_muted()));
     }
     if !totals.last_at.is_empty() {
-        ui.label(RichText::new(format!("Último uso: {}", totals.last_at)).size(12.5).color(MUTED));
+        ui.label(RichText::new(format!("Último uso: {}", totals.last_at)).size(12.5).color(c_muted()));
     }
 }
 
@@ -117,7 +117,7 @@ impl Desktop {
                 let logo = crate::ecosystem::vendor(&bot.model).1;
                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, logo, tile, 1.0);
                 ui.vertical(|ui| {
-                    ui.label(bold(&bot.name, 15.0, INK));
+                    ui.label(bold(&bot.name, 15.0, c_ink()));
                     let mut line = vec![crate::ecosystem::pretty(&bot.model)];
                     if !bot.effort.is_empty() {
                         line.push(format!("esforço {}", bot.effort));
@@ -125,11 +125,11 @@ impl Desktop {
                     if !bot.provider.is_empty() {
                         line.push(format!("runtime {}", bot.provider));
                     }
-                    ui.label(RichText::new(line.join(" · ")).size(12.5).color(MUTED));
+                    ui.label(RichText::new(line.join(" · ")).size(12.5).color(c_muted()));
                 });
             });
             if !bot.title.is_empty() {
-                ui.label(RichText::new(&bot.title).size(12.5).color(MUTED));
+                ui.label(RichText::new(&bot.title).size(12.5).color(c_muted()));
             }
             let routines = fontes.routines_of(&bot.id);
             if !routines.is_empty() {
@@ -144,12 +144,12 @@ impl Desktop {
                             if routine.active { "" } else { " · pausada" }
                         ))
                         .size(12.0)
-                        .color(MUTED),
+                        .color(c_muted()),
                     );
                 }
             }
             if let Some((_, sum)) = fontes.usage_by_bot().into_iter().find(|(id, _)| *id == bot.id) {
-                ui.label(RichText::new(format!("30 dias: {}", usage_line(&sum))).size(12.0).color(MUTED));
+                ui.label(RichText::new(format!("30 dias: {}", usage_line(&sum))).size(12.0).color(c_muted()));
             }
             if small_btn(ui, "Conversar no Início").clicked() {
                 self.talk_to(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
@@ -165,7 +165,7 @@ impl Desktop {
         let fontes = self.fontes.clone().unwrap_or_default();
         let mut close = false;
         Frame::new()
-            .fill(CARD)
+            .fill(c_card())
             .stroke(Stroke::new(1.0_f32, TEAL.gamma_multiply(0.7)))
             .corner_radius(16)
             .inner_margin(Margin::same(16))
@@ -178,9 +178,9 @@ impl Desktop {
                             let (tile, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                             crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(label), tile, 1.0);
                             ui.vertical(|ui| {
-                                ui.label(display(label, 24.0, INK));
+                                ui.label(display(label, 24.0, c_ink()));
                                 if let Some(node) = &node {
-                                    ui.label(RichText::new(&node.note).size(13.0).color(MUTED));
+                                    ui.label(RichText::new(&node.note).size(13.0).color(c_muted()));
                                 }
                             });
                         });
@@ -203,13 +203,13 @@ impl Desktop {
                         });
                         ui.separator();
                         let runtime = harness::runtime_of(label);
-                        ui.label(bold("Conta e assinatura", 16.0, INK));
+                        ui.label(bold("Conta e assinatura", 16.0, c_ink()));
                         self.subscription_block(ui, &fontes, label, runtime);
                         ui.separator();
-                        ui.label(bold("Modelos", 16.0, INK));
+                        ui.label(bold("Modelos", 16.0, c_ink()));
                         let links: Vec<_> = eco.edges.iter().filter(|e| eco.harnesses.get(e.harness).is_some_and(|h| &h.label == label)).collect();
                         if links.is_empty() {
-                            ui.label(RichText::new("Sem modelo fixado: usa o padrão da conta ou escolhe dentro do app.").size(13.0).color(MUTED));
+                            ui.label(RichText::new("Sem modelo fixado: usa o padrão da conta ou escolhe dentro do app.").size(13.0).color(c_muted()));
                         }
                         for edge in links {
                             let model = &eco.models[edge.model];
@@ -226,9 +226,9 @@ impl Desktop {
                         } else {
                             format!("Bots do OpenBot neste runtime · {}", bots.len())
                         };
-                        ui.label(bold(title, 16.0, INK));
+                        ui.label(bold(title, 16.0, c_ink()));
                         if bots.is_empty() {
-                            ui.label(RichText::new("Nenhum bot do OpenBot roda neste runtime.").size(13.0).color(MUTED));
+                            ui.label(RichText::new("Nenhum bot do OpenBot roda neste runtime.").size(13.0).color(c_muted()));
                         }
                         for bot in &bots {
                             self.bot_row(ui, &fontes, bot);
@@ -245,32 +245,32 @@ impl Desktop {
                             let (tile, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                             crate::ecosystem::draw_logo(ui.painter(), &self.logos, model.logo, tile, 1.0);
                             ui.vertical(|ui| {
-                                ui.label(display(&model.name, 24.0, INK));
-                                ui.label(RichText::new(format!("{} · {}", model.vendor, model.id)).size(13.0).color(MUTED));
+                                ui.label(display(&model.name, 24.0, c_ink()));
+                                ui.label(RichText::new(format!("{} · {}", model.vendor, model.id)).size(13.0).color(c_muted()));
                             });
                         });
                         if secondary(ui, "Fechar").clicked() {
                             close = true;
                         }
                         ui.separator();
-                        ui.label(bold("Quem usa", 16.0, INK));
+                        ui.label(bold("Quem usa", 16.0, c_ink()));
                         for edge in eco.edges.iter().filter(|e| e.model == eco.models.iter().position(|m| m.id == model.id).unwrap_or(usize::MAX)) {
                             ui.label(RichText::new(format!("{} ({})", eco.harnesses[edge.harness].label, edge.label)).size(13.5));
                         }
                         ui.separator();
                         match fontes.usage_by_model().into_iter().find(|(m, _)| *m == model.id) {
                             Some((_, sum)) => {
-                                ui.label(bold("Uso pelos bots · 30 dias", 16.0, INK));
+                                ui.label(bold("Uso pelos bots · 30 dias", 16.0, c_ink()));
                                 ui.label(RichText::new(usage_line(&sum)).size(13.0));
-                                ui.label(RichText::new("Estimativa do OpenBot a preço de tabela. Com assinatura, não é o valor cobrado.").size(12.0).color(MUTED));
+                                ui.label(RichText::new("Estimativa do OpenBot a preço de tabela. Com assinatura, não é o valor cobrado.").size(12.0).color(c_muted()));
                             }
                             None => {
-                                ui.label(RichText::new("Nenhum uso deste modelo pelos bots nos últimos 30 dias.").size(13.0).color(MUTED));
+                                ui.label(RichText::new("Nenhum uso deste modelo pelos bots nos últimos 30 dias.").size(13.0).color(c_muted()));
                             }
                         }
                         ui.separator();
                         let bots: Vec<BotInfo> = fontes.bots.iter().filter(|b| b.model == model.id).cloned().collect();
-                        ui.label(bold(format!("Bots com este modelo · {}", bots.len()), 16.0, INK));
+                        ui.label(bold(format!("Bots com este modelo · {}", bots.len()), 16.0, c_ink()));
                         for bot in &bots {
                             self.bot_row(ui, &fontes, bot);
                             ui.add_space(4.0);
@@ -292,31 +292,31 @@ impl Desktop {
                     shown = true;
                     ui.label(RichText::new(format!("Plano {}", fontes::claude_plan(claude))).size(14.0).strong());
                     if !claude.account.is_empty() {
-                        ui.label(RichText::new(format!("Conta {} · {}", claude.account, billing_name(&claude.billing))).size(13.0).color(MUTED));
+                        ui.label(RichText::new(format!("Conta {} · {}", claude.account, billing_name(&claude.billing))).size(13.0).color(c_muted()));
                     }
                     for (window, name) in [(&claude.five, "5 h"), (&claude.week, "semana")] {
                         if let Some(window) = window {
                             usage_bar(ui, window.pct, ui.available_width());
-                            ui.label(RichText::new(format!("{:.0}% usado na janela de {name} · redefine em {}", window.pct, window.resets)).size(12.5).color(MUTED));
+                            ui.label(RichText::new(format!("{:.0}% usado na janela de {name} · redefine em {}", window.pct, window.resets)).size(12.5).color(c_muted()));
                         }
                     }
-                    ui.label(RichText::new(format!("Fonte: cache de uso do Claude Code (~/.claude.json), de {}.", claude.fetched_at)).size(12.0).color(MUTED));
+                    ui.label(RichText::new(format!("Fonte: cache de uso do Claude Code (~/.claude.json), de {}.", claude.fetched_at)).size(12.0).color(c_muted()));
                     if let Some(desktop) = &fontes.subs.desktop {
                         ui.add_space(8.0);
                         ui.label(RichText::new("Claude Desktop").size(14.0).strong());
-                        ui.label(RichText::new("Aplicativo instalado neste computador. O arquivo de uso não traz o nome do plano nem o preço.").size(12.5).color(MUTED));
+                        ui.label(RichText::new("Aplicativo instalado neste computador. O arquivo de uso não traz o nome do plano nem o preço.").size(12.5).color(c_muted()));
                         for (window, name) in [(&desktop.five, "5 h"), (&desktop.week, "semana")] {
                             if let Some(window) = window {
                                 usage_bar(ui, window.pct, ui.available_width());
-                                ui.label(RichText::new(format!("{:.0}% usado na janela de {name}", window.pct)).size(12.5).color(MUTED));
+                                ui.label(RichText::new(format!("{:.0}% usado na janela de {name}", window.pct)).size(12.5).color(c_muted()));
                             }
                         }
-                        ui.label(RichText::new("Fonte: plan-usage-history.json do Claude Desktop. Sem token e sem preço.").size(12.0).color(MUTED));
+                        ui.label(RichText::new("Fonte: plan-usage-history.json do Claude Desktop. Sem token e sem preço.").size(12.0).color(c_muted()));
                     }
                     ui.label(
                         RichText::new("O Claude Code renova este número sozinho enquanto está em uso; não há comando que force sem abrir sessão. Para atualizar na hora, use /usage dentro do Claude Code.")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(c_muted()),
                     );
                 }
             }
@@ -329,18 +329,18 @@ impl Desktop {
                         ui.label(
                             RichText::new(format!("{:.0}% usado na janela de {} · redefine em {}", window.pct, fontes::window_name(window, "uso"), window.resets))
                                 .size(12.5)
-                                .color(MUTED),
+                                .color(c_muted()),
                         );
                     }
                     if !codex.credits.is_empty() {
-                        ui.label(RichText::new(format!("Créditos: {}", codex.credits)).size(12.5).color(MUTED));
+                        ui.label(RichText::new(format!("Créditos: {}", codex.credits)).size(12.5).color(c_muted()));
                     }
                     let source = if codex.live {
                         format!("Fonte: a conta, pelo codex app-server (account/rateLimits/read), lida às {}. Não abre conversa nem gasta cota.", codex.at.rsplit(' ').next().unwrap_or(""))
                     } else {
                         format!("Fonte: último turno gravado do Codex (~/.codex/sessions), de {}. Clique em Atualizar agora para ler da conta.", codex.at)
                     };
-                    ui.label(RichText::new(source).size(12.0).color(MUTED));
+                    ui.label(RichText::new(source).size(12.0).color(c_muted()));
                     if !self.codex_note.is_empty() {
                         ui.label(RichText::new(format!("Não li da conta agora: {}", self.codex_note)).size(12.0).color(CORAL));
                     }
@@ -350,7 +350,7 @@ impl Desktop {
                 if let Some(totals) = &fontes.subs.opencode {
                     shown = true;
                     totals_lines(ui, totals);
-                    ui.label(RichText::new("Fonte: opencode.db, só leitura.").size(12.0).color(MUTED));
+                    ui.label(RichText::new("Fonte: opencode.db, só leitura.").size(12.0).color(c_muted()));
                 }
             }
             Some("grok") => {
@@ -364,15 +364,15 @@ impl Desktop {
                     );
                     if !grok.models.is_empty() {
                         let names: Vec<String> = grok.models.iter().map(|m| crate::ecosystem::pretty(m)).collect();
-                        ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(MUTED));
+                        ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(c_muted()));
                     }
                     if !grok.last_at.is_empty() {
-                        ui.label(RichText::new(format!("Último uso: {}", grok.last_at)).size(12.5).color(MUTED));
+                        ui.label(RichText::new(format!("Último uso: {}", grok.last_at)).size(12.5).color(c_muted()));
                     }
                     ui.label(
                         RichText::new(format!("Fonte: cache da conta do Grok (~/.grok), atualizado em {}.", grok.fetched_at))
                             .size(12.0)
-                            .color(MUTED),
+                            .color(c_muted()),
                     );
                 }
             }
@@ -380,7 +380,7 @@ impl Desktop {
                 if let Some(totals) = &fontes.subs.hermes {
                     shown = true;
                     totals_lines(ui, totals);
-                    ui.label(RichText::new("Fonte: state.db do Hermes, só leitura.").size(12.0).color(MUTED));
+                    ui.label(RichText::new("Fonte: state.db do Hermes, só leitura.").size(12.0).color(c_muted()));
                 }
             }
             _ => {}
@@ -399,19 +399,19 @@ impl Desktop {
             ui.label(RichText::new(format!("{} bots · uso dos últimos 30 dias", fontes.bots.len())).size(14.0).strong());
             ui.label(RichText::new(usage_line(&total)).size(13.0));
             for (runtime, sum) in by_runtime {
-                ui.label(RichText::new(format!("{runtime}: {} turnos · {}", sum.turns, money(sum.cost))).size(12.5).color(MUTED));
+                ui.label(RichText::new(format!("{runtime}: {} turnos · {}", sum.turns, money(sum.cost))).size(12.5).color(c_muted()));
             }
-            ui.label(RichText::new("Os bots usam as contas dos runtimes (Claude, Codex, Grok…). O custo é a estimativa do OpenBot a preço de tabela.").size(12.0).color(MUTED));
+            ui.label(RichText::new("Os bots usam as contas dos runtimes (Claude, Codex, Grok…). O custo é a estimativa do OpenBot a preço de tabela.").size(12.0).color(c_muted()));
         } else if let Some(runtime) = runtime
             && let Some((_, sum)) = fontes.usage_by_provider().into_iter().find(|(p, _)| p == runtime)
         {
             shown = true;
             ui.add_space(4.0);
-            ui.label(RichText::new(format!("Bots do OpenBot neste runtime, 30 dias: {}", usage_line(&sum))).size(12.5).color(MUTED));
+            ui.label(RichText::new(format!("Bots do OpenBot neste runtime, 30 dias: {}", usage_line(&sum))).size(12.5).color(c_muted()));
         }
         if !shown {
             ui.label(RichText::new("sem dado").strong());
-            ui.label(RichText::new(no_data_hint(label)).size(12.5).color(MUTED));
+            ui.label(RichText::new(no_data_hint(label)).size(12.5).color(c_muted()));
         }
     }
 
@@ -432,8 +432,8 @@ impl Desktop {
                 self.atividade_pronta = true;
             }
             if !self.atividade_cache.is_empty() {
-                ui.label(display("O que o Rizoma fez", 25.0, INK));
-                ui.label(RichText::new(&self.atividade_cache).size(13.5).color(INK));
+                ui.label(display("O que o Rizoma fez", 25.0, c_ink()));
+                ui.label(RichText::new(&self.atividade_cache).size(13.5).color(c_ink()));
                 ui.add_space(14.0);
             }
             ui.horizontal_wrapped(|ui| live_badge(ui, self));
@@ -441,8 +441,8 @@ impl Desktop {
             let cli = self.cli_models.clone();
             ui.add_space(6.0);
             // Conta do Claude, modelo da thread e limites ao vivo: o mesmo painel que abre dentro do Início.
-            ui.label(display("Conta, modelo e limites ao vivo", 25.0, INK));
-            ui.label(RichText::new("A conta e o modelo valem para a thread aberta no Início (ou para a próxima thread nova). Os limites do Claude vêm do próprio CLI (/usage, sem gastar cota) e de cada turno.").size(13.0).color(MUTED));
+            ui.label(display("Conta, modelo e limites ao vivo", 25.0, c_ink()));
+            ui.label(RichText::new("A conta e o modelo valem para a thread aberta no Início (ou para a próxima thread nova). Os limites do Claude vêm do próprio CLI (/usage, sem gastar cota) e de cada turno.").size(13.0).color(c_muted()));
             ui.add_space(4.0);
             let width = ui.available_width().min(760.0);
             ui.allocate_ui(vec2(width, 0.0), |ui| card(ui, |ui| self.usage_body(ui, false)));
@@ -450,7 +450,7 @@ impl Desktop {
             self.history_ui(ui);
             ui.add_space(14.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(display("Assinaturas e uso", 25.0, INK));
+                ui.label(display("Assinaturas e uso", 25.0, c_ink()));
                 if secondary(ui, "Atualizar agora").on_hover_text("Relê agora as contas, os limites e o uso.").clicked() {
                     self.fontes_wanted = true;
                     self.fontes_last = -100.0;
@@ -468,7 +468,7 @@ impl Desktop {
                     fontes.read_at.rsplit(' ').next().unwrap_or("")
                 ))
                 .size(13.0)
-                .color(MUTED),
+                .color(c_muted()),
             );
             ui.add_space(4.0);
             let subs = real_accounts(&fontes);
@@ -479,7 +479,7 @@ impl Desktop {
                             ui.horizontal(|ui| {
                                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, *logo, tile, 1.0);
-                                ui.label(bold(*title, 17.0, INK));
+                                ui.label(bold(*title, 17.0, c_ink()));
                             });
                             let label = if runtime.is_none() { "OpenBot" } else { title };
                             self.subscription_block(ui, &fontes, label, *runtime);
@@ -500,7 +500,7 @@ impl Desktop {
                 ui.add_space(6.0);
             }
             if bots.is_empty() {
-                ui.label(RichText::new("Não li os bots do OpenBot agora.").color(MUTED));
+                ui.label(RichText::new("Não li os bots do OpenBot agora.").color(c_muted()));
             }
             let runtimes: Vec<_> = self.inventory.apps.iter().filter(|a| a.kind == "Runtime OpenBot").cloned().collect();
             if !runtimes.is_empty() {
@@ -514,10 +514,10 @@ impl Desktop {
                             ui.horizontal(|ui| {
                                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
                                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&runtime.name), tile, 1.0);
-                                ui.label(bold(&runtime.name, 15.0, INK));
+                                ui.label(bold(&runtime.name, 15.0, c_ink()));
                             });
-                            ui.label(RichText::new(format!("versão {version}")).size(12.5).color(MUTED));
-                            ui.label(RichText::new(format!("{bots} bot(s)")).size(12.5).color(MUTED));
+                            ui.label(RichText::new(format!("versão {version}")).size(12.5).color(c_muted()));
+                            ui.label(RichText::new(format!("{bots} bot(s)")).size(12.5).color(c_muted()));
                         });
                     }
                 });
@@ -536,13 +536,13 @@ impl Desktop {
                                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&harness.label), tile, 1.0);
                                 ui.vertical(|ui| {
-                                    ui.label(bold(&harness.label, 16.0, INK));
+                                    ui.label(bold(&harness.label, 16.0, c_ink()));
                                     let kind = match &harness.delivery {
                                         harness::Delivery::OpenBot => "App · times de bots",
                                         harness::Delivery::Cli { .. } => "CLI de agente",
                                         harness::Delivery::App(_) => "App de desktop",
                                     };
-                                    ui.label(RichText::new(kind).size(12.5).color(MUTED));
+                                    ui.label(RichText::new(kind).size(12.5).color(c_muted()));
                                 });
                             });
                             let version = self
@@ -552,7 +552,7 @@ impl Desktop {
                                 .find(|a| a.name == harness.label || a.name.starts_with(&harness.label))
                                 .map(|a| a.detail.clone());
                             if let Some(version) = version {
-                                ui.label(RichText::new(version).size(12.0).color(MUTED));
+                                ui.label(RichText::new(version).size(12.0).color(c_muted()));
                             }
                             let model = match (&harness.delivery, cli.get(&harness.label)) {
                                 (harness::Delivery::Cli { .. }, Some(model)) => format!("Modelo fixado: {}", crate::ecosystem::pretty(model)),
@@ -584,7 +584,7 @@ impl Desktop {
                     ui.label(RichText::new(&self.fontes_error).size(12.5).color(CORAL));
                 }
                 for error in &fontes.errors {
-                    ui.label(RichText::new(error).size(12.5).color(MUTED));
+                    ui.label(RichText::new(error).size(12.5).color(c_muted()));
                 }
             }
         });
@@ -614,11 +614,11 @@ impl Desktop {
                 }
             });
             card(ui, |ui| {
-                ui.label(bold("Criar aqui", 16.0, INK));
+                ui.label(bold("Criar aqui", 16.0, c_ink()));
                 ui.label(
                     RichText::new("Aqui a gente cria agentes do Rizoma, rotinas e esteiras. Os bots do OpenBot continuam lá e são operados daqui: modelo, esforço, chat novo, rotina e ligação. Nada é copiado para fora do OpenBot.")
                         .size(13.0)
-                        .color(MUTED),
+                        .color(c_muted()),
                 );
                 if !self.t3.agent_draft && ui.button("Novo agente do Rizoma").clicked() {
                     self.t3.agent_draft = true;
@@ -660,9 +660,9 @@ impl Desktop {
             ui.add_space(6.0);
             for chain in fontes.chains.iter().take(12) {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to)), 14.0, INK));
-                    tag(ui, &format!("{} mensagens", chain.count), PALE.gamma_multiply(0.7), INK);
-                    ui.label(RichText::new(format!("última {}", chain.last_at)).size(12.5).color(MUTED));
+                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to)), 14.0, c_ink()));
+                    tag(ui, &format!("{} mensagens", chain.count), PALE.gamma_multiply(0.7), DEEP);
+                    ui.label(RichText::new(format!("última {}", chain.last_at)).size(12.5).color(c_muted()));
                 })
                 .response
                 .on_hover_text(&chain.sample);
@@ -675,17 +675,17 @@ impl Desktop {
                         fontes.destinations
                     ))
                     .size(13.0)
-                    .color(MUTED),
+                    .color(c_muted()),
                 );
             }
             for link in &fontes.flow_links {
                 let routine = fontes.routines.iter().find(|r| r.id == link.routine_id).map(|r| r.name.clone()).unwrap_or_default();
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&link.from), fontes.bot_label(&link.to)), 14.0, INK));
+                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&link.from), fontes.bot_label(&link.to)), 14.0, c_ink()));
                     if !routine.is_empty() {
-                        tag(ui, &routine, PALE.gamma_multiply(0.7), INK);
+                        tag(ui, &routine, PALE.gamma_multiply(0.7), DEEP);
                     }
-                    ui.label(RichText::new(&link.instruction).size(12.5).color(MUTED));
+                    ui.label(RichText::new(&link.instruction).size(12.5).color(c_muted()));
                 });
             }
             section_title(ui, "Rotinas por bot", "Agenda, próxima execução, último resultado e saldo de 7 dias. Editar, pausar, retomar e ligar a outro bot passam pelo Sett, que aplica com as ferramentas oficiais do OpenBot; Rodar agora usa a API local. Tudo pede confirmação.");
@@ -715,8 +715,8 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     let (tile, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                     crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::vendor(&bot.model).1, tile, 1.0);
-                    ui.label(bold(&bot.name, 17.0, INK));
-                    ui.label(RichText::new(format!("{} · {} rotinas", crate::ecosystem::pretty(&bot.model), routines.len())).size(13.0).color(MUTED));
+                    ui.label(bold(&bot.name, 17.0, c_ink()));
+                    ui.label(RichText::new(format!("{} · {} rotinas", crate::ecosystem::pretty(&bot.model), routines.len())).size(13.0).color(c_muted()));
                     if small_btn(ui, "Conversar").clicked() {
                         self.talk_to(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
                     }
@@ -725,32 +725,32 @@ impl Desktop {
                     card(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             if routine.active {
-                                tag(ui, "ativa", TEAL.gamma_multiply(0.3), INK);
+                                tag(ui, "ativa", TEAL.gamma_multiply(0.3), DEEP);
                             } else {
-                                tag(ui, "pausada", LINE.gamma_multiply(0.7), MUTED);
+                                tag(ui, "pausada", c_line().gamma_multiply(0.7), c_muted());
                             }
-                            ui.label(bold(&routine.name, 15.0, INK));
+                            ui.label(bold(&routine.name, 15.0, c_ink()));
                         });
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(describe_schedule(&routine.schedule)).size(13.0));
                             if !routine.next_run.is_empty() {
-                                ui.label(RichText::new(format!("· próxima {}", routine.next_run)).size(13.0).color(MUTED));
+                                ui.label(RichText::new(format!("· próxima {}", routine.next_run)).size(13.0).color(c_muted()));
                             }
-                            ui.label(RichText::new("· última:").size(13.0).color(MUTED));
+                            ui.label(RichText::new("· última:").size(13.0).color(c_muted()));
                             status_tag(ui, &routine.last_status);
                             if !routine.last_at.is_empty() {
-                                ui.label(RichText::new(&routine.last_at).size(12.5).color(MUTED));
+                                ui.label(RichText::new(&routine.last_at).size(12.5).color(c_muted()));
                             }
-                            ui.label(RichText::new(format!("· 7 dias: {} ok, {} com falha", routine.ok7, routine.failed7)).size(12.5).color(MUTED));
+                            ui.label(RichText::new(format!("· 7 dias: {} ok, {} com falha", routine.ok7, routine.failed7)).size(12.5).color(c_muted()));
                         });
                         if !routine.last_error.is_empty() {
                             ui.label(RichText::new(format!("Erro: {}", routine.last_error)).size(12.5).color(CORAL));
                         }
                         if !routine.last_output.is_empty() {
-                            ui.add(egui::Label::new(RichText::new(format!("Último resultado: {}", routine.last_output)).size(12.5).color(MUTED)).truncate())
+                            ui.add(egui::Label::new(RichText::new(format!("Último resultado: {}", routine.last_output)).size(12.5).color(c_muted())).truncate())
                                 .on_hover_text(&routine.last_output);
                         }
-                        ui.add(egui::Label::new(RichText::new(&routine.instruction).size(12.0).color(MUTED)).truncate()).on_hover_text(&routine.instruction);
+                        ui.add(egui::Label::new(RichText::new(&routine.instruction).size(12.0).color(c_muted())).truncate()).on_hover_text(&routine.instruction);
                         self.routine_actions(ui, &fontes, routine);
                     });
                     ui.add_space(3.0);
@@ -758,13 +758,13 @@ impl Desktop {
             }
             section_title(ui, "Workflows", "Os fluxos visuais do OpenBot, com o gatilho e a última execução.");
             if fontes.workflows.is_empty() {
-                ui.label(RichText::new("Nenhum workflow criado.").color(MUTED));
+                ui.label(RichText::new("Nenhum workflow criado.").color(c_muted()));
             }
             for flow in &fontes.workflows {
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(bold(&flow.title, 15.0, INK));
-                        tag(ui, &format!("{} nós", flow.nodes), PALE.gamma_multiply(0.7), INK);
+                        ui.label(bold(&flow.title, 15.0, c_ink()));
+                        tag(ui, &format!("{} nós", flow.nodes), PALE.gamma_multiply(0.7), DEEP);
                         status_tag(ui, &flow.last_status);
                     });
                     let mut line = vec![describe_schedule(&flow.schedule), format!("{} execuções", flow.runs)];
@@ -774,12 +774,12 @@ impl Desktop {
                     if !flow.next_run.is_empty() {
                         line.push(format!("próxima {}", flow.next_run));
                     }
-                    ui.label(RichText::new(line.join(" · ")).size(13.0).color(MUTED));
+                    ui.label(RichText::new(line.join(" · ")).size(13.0).color(c_muted()));
                     let agents: Vec<&str> = flow.agents.iter().map(|a| fontes.bot_name(a)).collect();
                     ui.label(
                         RichText::new(if agents.is_empty() { "Sem bot ligado: só o gatilho.".to_owned() } else { format!("Bots: {}", agents.join(", ")) })
                             .size(12.5)
-                            .color(MUTED),
+                            .color(c_muted()),
                     );
                 });
             }
@@ -788,14 +788,14 @@ impl Desktop {
                 for routine in &fontes.channel_routines {
                     ui.horizontal_wrapped(|ui| {
                         if routine.archived {
-                            tag(ui, "canal arquivado", LINE.gamma_multiply(0.7), MUTED);
+                            tag(ui, "canal arquivado", c_line().gamma_multiply(0.7), c_muted());
                         } else if routine.active {
-                            tag(ui, "ativa", TEAL.gamma_multiply(0.3), INK);
+                            tag(ui, "ativa", TEAL.gamma_multiply(0.3), DEEP);
                         } else {
-                            tag(ui, "pausada", LINE.gamma_multiply(0.7), MUTED);
+                            tag(ui, "pausada", c_line().gamma_multiply(0.7), c_muted());
                         }
-                        ui.label(bold(&routine.name, 14.0, INK));
-                        ui.label(RichText::new(format!("{} · {}", routine.channel, describe_schedule(&routine.schedule))).size(12.5).color(MUTED));
+                        ui.label(bold(&routine.name, 14.0, c_ink()));
+                        ui.label(RichText::new(format!("{} · {}", routine.channel, describe_schedule(&routine.schedule))).size(12.5).color(c_muted()));
                     });
                 }
             }

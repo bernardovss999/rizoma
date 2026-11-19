@@ -24,11 +24,13 @@ pub struct Padroes {
     pub account: String,
     /// Modelo escolhido por CLI ("Claude Code" → "opus").
     pub models: BTreeMap<String, String>,
+    /// Aparência: `light` (padrão), `dark` ou `system`.
+    pub theme: String,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new() }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: "light".into() }
     }
 }
 
@@ -46,6 +48,7 @@ impl Padroes {
             self.effort = base.effort;
         }
         self.models.retain(|cli, model| !cli.trim().is_empty() && !model.trim().is_empty());
+        self.theme = crate::tema::normalizar(&self.theme).to_owned();
         self
     }
 }

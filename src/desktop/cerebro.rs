@@ -336,7 +336,7 @@ impl Desktop {
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(RichText::new("Relacionadas:").size(12.0).color(MUTED));
+            ui.label(RichText::new("Relacionadas:").size(12.0).color(c_muted()));
             for found in shown {
                 let tag = if found.origin == Origin::Memory { "AI Memory" } else { "Obsidian" };
                 let label = format!("+ {}", found.title.chars().take(48).collect::<String>());
@@ -413,7 +413,7 @@ impl Desktop {
             return;
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Guardar o resultado desta conversa na memória do projeto?").size(12.5).color(MUTED));
+            ui.label(RichText::new("Guardar o resultado desta conversa na memória do projeto?").size(12.5).color(c_muted()));
             if ui.small_button("Resumir e guardar").clicked() {
                 self.open_capture(ui.ctx(), index);
             }
@@ -481,7 +481,7 @@ impl Desktop {
         ui.horizontal(|ui| {
             if let Some(what) = self.cb.capture.busy {
                 ui.spinner();
-                ui.label(RichText::new(what).size(13.0).color(MUTED));
+                ui.label(RichText::new(what).size(13.0).color(c_muted()));
             } else if !self.cb.capture.note.is_empty() {
                 ui.label(RichText::new(&self.cb.capture.note).size(13.0).color(if self.cb.capture.error { CORAL } else { TEAL }));
             }

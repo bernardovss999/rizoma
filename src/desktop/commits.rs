@@ -157,11 +157,11 @@ impl Desktop {
         if self.t3.commits.loading {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Lendo os commits…").size(13.0).color(MUTED));
+                ui.label(RichText::new("Lendo os commits…").size(13.0).color(c_muted()));
             });
         }
         if !self.t3.commits.note.is_empty() {
-            ui.add(egui::Label::new(RichText::new(&self.t3.commits.note).size(13.0).color(MUTED)).wrap());
+            ui.add(egui::Label::new(RichText::new(&self.t3.commits.note).size(13.0).color(c_muted())).wrap());
         }
         let list = std::mem::take(&mut self.t3.commits.list);
         let picked = self.t3.commits.picked.clone();
@@ -173,19 +173,19 @@ impl Desktop {
                 if selected {
                     ui.painter().rect_filled(rect, 8, MINT.gamma_multiply(0.45));
                 } else if response.hovered() {
-                    ui.painter().rect_filled(rect, 8, INK.gamma_multiply(0.05));
+                    ui.painter().rect_filled(rect, 8, c_ink().gamma_multiply(0.05));
                 }
                 let sha = ui.painter().text(pos2(rect.left() + 8.0, rect.top() + 11.0), Align2::LEFT_CENTER, &commit.short, FontId::monospace(11.5), TEAL);
-                ui.painter().text(pos2(sha.right() + 8.0, rect.top() + 11.0), Align2::LEFT_CENTER, &commit.date, FontId::monospace(11.0), MUTED);
+                ui.painter().text(pos2(sha.right() + 8.0, rect.top() + 11.0), Align2::LEFT_CENTER, &commit.date, FontId::monospace(11.0), c_muted());
                 let subject: String = if commit.subject.chars().count() > 70 { commit.subject.chars().take(69).collect::<String>() + "…" } else { commit.subject.clone() };
                 let clip = ui.painter().with_clip_rect(rect.shrink2(vec2(8.0, 0.0)));
-                clip.text(pos2(rect.left() + 8.0, rect.bottom() - 11.0), Align2::LEFT_CENTER, subject, FontId::proportional(13.0), INK);
+                clip.text(pos2(rect.left() + 8.0, rect.bottom() - 11.0), Align2::LEFT_CENTER, subject, FontId::proportional(13.0), c_ink());
                 if response.on_hover_text(format!("{} · {}", commit.author, commit.sha)).clicked() {
                     choose = Some(commit.sha.clone());
                 }
             }
             if list.is_empty() && !self.t3.commits.loading && self.t3.commits.note.is_empty() {
-                ui.label(RichText::new("Nenhum commit nesta pasta.").size(13.0).color(MUTED));
+                ui.label(RichText::new("Nenhum commit nesta pasta.").size(13.0).color(c_muted()));
             }
         });
         self.t3.commits.list = list;
@@ -196,7 +196,7 @@ impl Desktop {
         let files = self.t3.commits.files.clone();
         if self.t3.commits.picked.is_some() && files.is_empty() {
             let text = if self.t3.commits.diff_rx.is_some() { "Lendo o commit…" } else { "Este commit não mudou nenhum arquivo." };
-            ui.label(RichText::new(text).size(13.0).color(MUTED));
+            ui.label(RichText::new(text).size(13.0).color(c_muted()));
             return true;
         }
         if files.is_empty() {
@@ -213,38 +213,38 @@ impl Desktop {
             }
         });
         let Some(file) = files.iter().find(|f| f.path() == file_path) else { return true };
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).show(ui, |ui| {
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             if file.binary {
-                ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(MUTED));
+                ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(c_muted()));
             }
             egui::ScrollArea::both().id_salt(("t3-commit-linhas", &file_path)).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let mono = FontId::monospace(12.5);
                 let mut shown = 0;
                 for hunk in &file.hunks {
-                    ui.label(RichText::new(&hunk.header).monospace().size(11.5).color(MUTED));
+                    ui.label(RichText::new(&hunk.header).monospace().size(11.5).color(c_muted()));
                     for line in &hunk.lines {
                         shown += 1;
                         if shown > 2000 {
                             break;
                         }
-                        let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), INK);
+                        let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
                         let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 60.0).max(ui.available_width()), 20.0), Sense::hover());
                         let (bg, sign, color) = match line.kind {
                             LineKind::Add => (ADD_BG, "+", ADD_FG),
                             LineKind::Del => (DEL_BG, "−", DEL_FG),
-                            LineKind::Context => (Color32::TRANSPARENT, "", MUTED),
+                            LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                         };
                         if bg != Color32::TRANSPARENT {
                             ui.painter().rect_filled(rect, 0, bg);
                         }
                         ui.painter().text(pos2(rect.left() + 14.0, rect.center().y), Align2::CENTER_CENTER, sign, mono.clone(), color);
-                        ui.painter().galley(pos2(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+                        ui.painter().galley(pos2(rect.left() + 28.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
                     }
                 }
                 if shown > 2000 {
-                    ui.label(RichText::new("   Diff longo: mostrando as primeiras 2.000 linhas.").size(12.5).color(MUTED));
+                    ui.label(RichText::new("   Diff longo: mostrando as primeiras 2.000 linhas.").size(12.5).color(c_muted()));
                 }
             });
         });
