@@ -9,6 +9,7 @@ mod resposta_longa_passa_do_limite_de_palavras;
 mod grok_streaming_json;
 mod grok_seletor_preso_na_reserva;
 mod grok_modelo_oculto_entra_no_seletor;
+mod grok_nao_solta_o_turno_depois_do_fim;
 mod interface_em_panico_com_texto_estranho;
 mod grok_saida_real;
 mod gravacao_de_threads_na_janela;
