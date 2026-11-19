@@ -14,7 +14,7 @@ use crate::local::hidden;
 
 const PATCH_LIMIT: usize = 120_000;
 
-fn run(program: &str, cwd: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+pub(crate) fn run_program(program: &str, cwd: &Path, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
     let mut cmd = Command::new(program);
     cmd.current_dir(cwd).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
@@ -33,8 +33,12 @@ fn run(program: &str, cwd: &Path, args: &[&str], stdin: Option<&str>) -> Result<
     }
 }
 
+pub(crate) fn git_output(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    run_program("git", cwd, args, None)
+}
+
 fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    run("git", cwd, args, None)
+    git_output(cwd, args)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -159,7 +163,7 @@ pub fn commit(cwd: &Path, subject: &str, body: &str) -> Result<String, String> {
     if git(cwd, &["diff", "--cached", "--quiet"]).is_ok() {
         return Err("Não há nada preparado para o commit.".into());
     }
-    run("git", cwd, &["commit", "-F", "-"], Some(&message(subject, body)))?;
+    run_program("git", cwd, &["commit", "-F", "-"], Some(&message(subject, body)))?;
     git(cwd, &["rev-parse", "--short", "HEAD"])
 }
 
@@ -224,14 +228,22 @@ pub fn pr_numstat(cwd: &Path, base: &str) -> Result<Vec<crate::textgen::Change>,
 
 /// O endereço do PR na saída do `gh pr create`.
 pub fn pr_url(output: &str) -> Option<String> {
-    output.split_whitespace().find(|w| w.starts_with("https://") && w.contains("/pull/")).map(|w| w.trim_end_matches(['.', ')']).to_owned())
+    output.split_whitespace().find(|w| {
+        w.starts_with("https://")
+            && (w.contains("/pull/") || w.contains("/pulls/") || w.contains("/merge_requests/") || w.contains("/pull-requests/") || w.contains("/pullrequest/"))
+    }).map(|w| w.trim_end_matches(['.', ')']).to_owned())
 }
 
 pub fn create_pr(cwd: &Path, base: &str, title: &str, body: &str) -> Result<String, String> {
     if title.trim().is_empty() {
         return Err("Escreva o título do PR.".into());
     }
-    let out = run("gh", cwd, &["pr", "create", "--base", base, "--title", title.trim(), "--body-file", "-"], Some(body))?;
+    if let Ok(remoto) = git(cwd, &["remote", "get-url", "origin"]) {
+        if crate::controle_codigo::reconhecer_remoto(remoto.trim()).is_some() {
+            return crate::controle_codigo::abrir_pedido(cwd, base, title, body);
+        }
+    }
+    let out = run_program("gh", cwd, &["pr", "create", "--base", base, "--title", title.trim(), "--body-file", "-"], Some(body))?;
     pr_url(&out).ok_or_else(|| format!("O gh não devolveu o endereço do PR: {out}"))
 }
 
@@ -273,7 +285,7 @@ pub fn pr_checks(cwd: &Path, pr: &str) -> Result<Vec<Check>, String> {
 /// `OPEN`, `MERGED` ou `CLOSED`, e o endereço.
 pub fn pr_view(cwd: &Path, pr: &str) -> Result<(String, String), String> {
     let args: Vec<&str> = if pr.is_empty() { vec!["pr", "view", "--json", "state,url"] } else { vec!["pr", "view", pr, "--json", "state,url"] };
-    let out = run("gh", cwd, &args, None)?;
+    let out = run_program("gh", cwd, &args, None)?;
     let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
     Ok((v["state"].as_str().unwrap_or_default().to_owned(), v["url"].as_str().unwrap_or_default().to_owned()))
 }
@@ -288,7 +300,7 @@ pub fn run_id(link: &str) -> Option<&str> {
 /// O fim do log das etapas que falharam (até 3.000 caracteres).
 pub fn failed_log(cwd: &Path, link: &str) -> String {
     let Some(id) = run_id(link) else { return String::new() };
-    let log = run("gh", cwd, &["run", "view", id, "--log-failed"], None).unwrap_or_default();
+    let log = run_program("gh", cwd, &["run", "view", id, "--log-failed"], None).unwrap_or_default();
     let chars: Vec<char> = log.chars().collect();
     chars[chars.len().saturating_sub(3000)..].iter().collect()
 }
@@ -314,12 +326,12 @@ pub struct Issue {
 }
 
 pub fn issues(cwd: &Path) -> Result<Vec<Issue>, String> {
-    let out = run("gh", cwd, &["issue", "list", "--state", "open", "--limit", "20", "--json", "number,title,url"], None)?;
+    let out = run_program("gh", cwd, &["issue", "list", "--state", "open", "--limit", "20", "--json", "number,title,url"], None)?;
     serde_json::from_str(&out).map_err(|e| e.to_string())
 }
 
 pub fn issue(cwd: &Path, number: u64) -> Result<Issue, String> {
-    let out = run("gh", cwd, &["issue", "view", &number.to_string(), "--json", "number,title,url,body"], None)?;
+    let out = run_program("gh", cwd, &["issue", "view", &number.to_string(), "--json", "number,title,url,body"], None)?;
     serde_json::from_str(&out).map_err(|e| e.to_string())
 }
 
@@ -412,9 +424,9 @@ pub fn parse_pr_review(view: &str, inline: &str) -> Result<PrReview, String> {
 pub fn pr_review(cwd: &Path, pr: &str) -> Result<PrReview, String> {
     let fields = "number,title,url,state,reviewDecision,mergeable,reviews,comments";
     let args: Vec<&str> = if pr.is_empty() { vec!["pr", "view", "--json", fields] } else { vec!["pr", "view", pr, "--json", fields] };
-    let view = run("gh", cwd, &args, None)?;
+    let view = run_program("gh", cwd, &args, None)?;
     let number = serde_json::from_str::<serde_json::Value>(&view).ok().and_then(|v| v["number"].as_u64()).unwrap_or_default();
-    let inline = if number > 0 { run("gh", cwd, &["api", &format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments")], None).unwrap_or_default() } else { String::new() };
+    let inline = if number > 0 { run_program("gh", cwd, &["api", &format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments")], None).unwrap_or_default() } else { String::new() };
     parse_pr_review(&view, &inline)
 }
 
@@ -423,7 +435,7 @@ pub fn approve_pr(cwd: &Path, pr: &str, body: &str) -> Result<String, String> {
     if !body.trim().is_empty() {
         args.extend(["--body", body.trim()]);
     }
-    run("gh", cwd, &args, None).map(|_| "PR aprovado.".into())
+    run_program("gh", cwd, &args, None).map(|_| "PR aprovado.".into())
 }
 
 /// Como integrar: `squash` (padrão do t3code), `merge` ou `rebase`.
@@ -439,7 +451,7 @@ pub fn merge_args(pr: &str, method: &str) -> Vec<String> {
 pub fn merge_pr(cwd: &Path, pr: &str, method: &str) -> Result<String, String> {
     let args = merge_args(pr, method);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    run("gh", cwd, &args, None).map(|_| "PR integrado.".into())
+    run_program("gh", cwd, &args, None).map(|_| "PR integrado.".into())
 }
 
 /// O pedido ao agente para resolver os comentários da revisão, montado por código (sem modelo). Os comentários vão
