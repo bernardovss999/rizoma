@@ -186,7 +186,7 @@ pub(super) struct Rename {
 }
 
 impl Rename {
-    fn start(target: RenameTarget, title: &str) -> Self {
+    pub(super) fn start(target: RenameTarget, title: &str) -> Self {
         Self { target, draft: title.to_owned(), focus: true }
     }
 }
@@ -564,6 +564,7 @@ impl Desktop {
         let mut action = None;
         let mut palette = false;
         let mut thread_step: Option<bool> = None;
+        let mut thread_key: Option<&str> = None;
         let keys = self.t3.keys.clone();
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::COMMAND, Key::U) {
@@ -583,11 +584,15 @@ impl Desktop {
                     "sidebar.toggle" => action = Some(Action::ToggleSidebar),
                     "thread.previous" => thread_step = Some(false),
                     "thread.next" => thread_step = Some(true),
+                    "thread.rename" | "thread.menu" => thread_key = Some(*command),
                     _ => {}
                 }
                 break;
             }
         });
+        if let Some(command) = thread_key {
+            self.thread_key_command(ctx, command);
+        }
         if let Some(next) = thread_step {
             let order: Vec<String> = crate::threads::by_project(&self.threads)
                 .into_iter()
@@ -928,6 +933,7 @@ impl Desktop {
                         }
                         let id = thread.id.clone();
                         let (pinned, busy) = (thread.pinned, running);
+                        super::atalhos::abrir_menu_pedido(ui.ctx(), &response, &id);
                         response.context_menu(|ui| {
                             if ui.button("Renomear").clicked() {
                                 self.t3.rename = Some(Rename::start(target, &thread.title));
