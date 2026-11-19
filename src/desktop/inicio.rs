@@ -467,6 +467,9 @@ impl Desktop {
             let restart_queue = run.as_ref().is_some_and(|run| run.restart_queue);
             let pause_queue = run.is_some_and(|run| run.pause_queue);
             if let Some(index) = self.thread_index(&id) {
+                let titulo = self.threads[index].title.clone();
+                let destino = self.threads[index].target.label().to_string();
+                self.registrar_atividade(succeeded, &titulo, &destino);
                 if self.current.as_deref() != Some(id.as_str()) {
                     self.notice(format!("“{}” terminou.", self.threads[index].title), false);
                 }
@@ -749,6 +752,17 @@ impl Desktop {
 }
 
 impl Desktop {
+    fn registrar_atividade(&mut self, ok: bool, titulo: &str, destino: &str) {
+        let Some(path) = self.local.as_ref().map(|l| l.data_path("atividades.jsonl")) else { return };
+        let carimbo = crate::local::now_stamp();
+        let (dia, hora) = carimbo.split_once(' ').map(|(d, h)| (d.to_string(), h.chars().take(5).collect())).unwrap_or((carimbo, String::new()));
+        let texto = crate::atividades::fato_turno(ok, titulo, destino);
+        std::thread::spawn(move || {
+            let _ = crate::atividades::registrar(&path, &dia, &hora, &texto);
+        });
+        self.atividade_pronta = false;
+    }
+
     /// O pedido ao CLI de uma thread, com tudo o que muda os argumentos do processo. O envio e o pré-aquecimento usam
     /// esta mesma função: assim o processo aberto antes serve exatamente para o turno.
     pub(super) fn cli_request(&self, thread: &Thread, label: &str, prompt: String, model: String, effort: String, instructions: String) -> Option<Request> {

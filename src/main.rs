@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod acervo;
+mod atividades;
 mod agentes;
 mod bench_turn;
 mod busca;
