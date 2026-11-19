@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize, de::Error as _};
 
 use super::{
     ChatAttachment,
-    base::{EventId, MessageId, ProjectId, ProviderInstanceId, ThreadId, TrimmedNonEmptyString},
+    base::{EventId, MessageId, NodeId, ProjectId, ProviderInstanceId, RunId, ThreadId, TrimmedNonEmptyString},
+    execucao::{ExecutionNode, Run, RuntimeRequest, Subagent},
     comandos::{InteractionMode, ModelSelection, RuntimeMode},
 };
 
@@ -109,6 +110,314 @@ pub enum OrchestrationEvent {
         occurred_at: String,
         payload: ProviderSessionDetachedPayload,
     },
+    #[serde(rename = "run.created")]
+    RunCreated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: Run,
+    },
+    #[serde(rename = "run.updated")]
+    RunUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: Run,
+    },
+    #[serde(rename = "node.updated")]
+    NodeUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: ExecutionNode,
+    },
+    #[serde(rename = "subagent.updated")]
+    SubagentUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: Subagent,
+    },
+    #[serde(rename = "runtime-request.updated")]
+    RuntimeRequestUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: RuntimeRequest,
+    },
+    #[serde(rename = "run-attempt.created")]
+    RunAttemptCreated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "run-attempt.updated")]
+    RunAttemptUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "provider-thread.updated")]
+    ProviderThreadUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "provider-turn.updated")]
+    ProviderTurnUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "plan.updated")]
+    PlanUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "checkpoint-scope.created")]
+    CheckpointScopeCreated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "checkpoint.captured")]
+    CheckpointCaptured {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "checkpoint.rollback-requested")]
+    CheckpointRollbackRequested {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.archived")]
+    ThreadArchived {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.unarchived")]
+    ThreadUnarchived {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.deleted")]
+    ThreadDeleted {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.settled")]
+    ThreadSettled {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.unsettled")]
+    ThreadUnsettled {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.snoozed")]
+    ThreadSnoozed {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.unsnoozed")]
+    ThreadUnsnoozed {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.pinned")]
+    ThreadPinned {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.unpinned")]
+    ThreadUnpinned {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.visited")]
+    ThreadVisited {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.marked-unread")]
+    ThreadMarkedUnread {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.runtime-mode-updated")]
+    ThreadRuntimeModeUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.interaction-mode-updated")]
+    ThreadInteractionModeUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.model-selection-updated")]
+    ThreadModelSelectionUpdated {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
+    #[serde(rename = "thread.provider-switched")]
+    ThreadProviderSwitched {
+        id: EventId,
+        thread_id: ThreadId,
+        occurred_at: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node_id: Option<NodeId>,
+        payload: serde_json::Value,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -196,6 +505,34 @@ fn known_event_type(value: &str) -> bool {
             | "message.updated"
             | "turn-item.updated"
             | "provider-session.detached"
+            | "run.created"
+            | "run.updated"
+            | "node.updated"
+            | "subagent.updated"
+            | "runtime-request.updated"
+            | "run-attempt.created"
+            | "run-attempt.updated"
+            | "provider-thread.updated"
+            | "provider-turn.updated"
+            | "plan.updated"
+            | "checkpoint-scope.created"
+            | "checkpoint.captured"
+            | "checkpoint.rollback-requested"
+            | "thread.archived"
+            | "thread.unarchived"
+            | "thread.deleted"
+            | "thread.settled"
+            | "thread.unsettled"
+            | "thread.snoozed"
+            | "thread.unsnoozed"
+            | "thread.pinned"
+            | "thread.unpinned"
+            | "thread.visited"
+            | "thread.marked-unread"
+            | "thread.runtime-mode-updated"
+            | "thread.interaction-mode-updated"
+            | "thread.model-selection-updated"
+            | "thread.provider-switched"
     )
 }
 
