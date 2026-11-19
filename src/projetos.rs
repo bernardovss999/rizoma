@@ -6,6 +6,23 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 
+pub(crate) type Titles = BTreeMap<String, String>;
+
+pub(crate) fn load_titles(path: &Path) -> Result<Titles, String> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Titles::new()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+pub(crate) fn save_titles(path: &Path, titles: &Titles) -> Result<(), String> {
+    let staging = path.with_extension("tmp");
+    let bytes = serde_json::to_vec_pretty(titles).map_err(|error| error.to_string())?;
+    fs::write(&staging, bytes).map_err(|error| error.to_string())?;
+    fs::rename(&staging, path).map_err(|error| error.to_string())
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -66,6 +83,23 @@ pub fn merge_instructions(agent: &str, project: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nomes_dos_projetos_sao_gravados_pelo_id() {
+        let dir = std::env::temp_dir().join(format!("rizoma-nomes-{}-{}", std::process::id(), crate::threads::now_ms()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("projetos-nomes.json");
+        let mut titles = load_titles(&path).unwrap();
+        assert!(titles.is_empty());
+        titles.insert("rizoma".into(), "Estúdio".into());
+        save_titles(&path, &titles).unwrap();
+        titles.insert("rizoma".into(), "Estúdio novo".into());
+        titles.insert("outro".into(), "Outro projeto".into());
+        save_titles(&path, &titles).unwrap();
+        let reloaded = load_titles(&path).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(reloaded, titles);
+    }
 
     #[test]
     fn grava_e_le_so_os_projetos_com_algo_configurado() {
