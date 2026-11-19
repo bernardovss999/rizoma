@@ -74,6 +74,16 @@ fn main() -> local::Result<()> {
     if let Ok(local) = &local {
         vigia::install(&local.data_path(""));
     }
+    if command.as_deref() == Some("--importar-t3") {
+        let local = local?;
+        let origem = args.next().ok_or("Informe o caminho do banco SQLite do T3.")?;
+        let resumo = t3::migracao::importar(
+            std::path::Path::new(&origem),
+            &local.data_path("harness-threads.json"),
+        )?;
+        say(serde_json::to_string_pretty(&resumo)?);
+        return Ok(());
+    }
     if command.as_deref() == Some("--agendado") {
         // Chamado pelo Agendador do Windows: marca o pendente; com o app fechado, abre o Rizoma minimizado.
         let local = local?;

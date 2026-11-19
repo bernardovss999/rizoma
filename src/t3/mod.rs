@@ -19,3 +19,4 @@ pub mod rascunho;
 pub mod scratch;
 pub mod triage;
 pub mod timeline;
+pub mod migracao;
