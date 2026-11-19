@@ -213,7 +213,7 @@ impl Desktop {
             }
         });
         let Some(file) = files.iter().find(|f| f.path() == file_path) else { return true };
-        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(12).show(ui, |ui| {
+        Frame::new().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CONTROL_RADIUS).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             if file.binary {
                 ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(MUTED));
