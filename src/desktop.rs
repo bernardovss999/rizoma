@@ -308,8 +308,17 @@ impl Desktop {
         style.animation_time = if std::env::var_os("RIZOMA_SEM_ANIMACAO").is_some() { 0.0 } else { 0.2 };
         context.set_style(style);
         let feedback = local.as_ref().err().map(ToString::to_string).unwrap_or_default();
-        let failed = local.is_err();
+        let mut failed = local.is_err();
         let local = local.ok();
+        // v0.1.0: se a janela travou ou caiu desde a última abertura, avisa onde (registro do vigia).
+        let mut feedback = feedback;
+        if feedback.is_empty()
+            && let Some(l) = &local
+            && let Some(text) = crate::vigia::unseen_incident(&l.data_path(""))
+        {
+            feedback = text;
+            failed = true;
+        }
         let inventory = local.as_ref().and_then(|l| l.inventory().ok()).unwrap_or_default();
         let projects = local.as_ref().map(Local::projects).unwrap_or_default();
         let logos = ecosystem::load_logos(context);
@@ -1214,6 +1223,22 @@ fn describe_path(path: &str) -> String {
 
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // v0.1.0: o vigia registra em `travamentos.log` a etapa em que a janela ficar parada mais de 2 s.
+        crate::vigia::frame_begin();
+        self.frame(ctx);
+        crate::vigia::frame_end();
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.threads_dirty_at.is_some() {
+            self.save_threads();
+        }
+    }
+}
+
+impl Desktop {
+    fn frame(&mut self, ctx: &egui::Context) {
+        use crate::vigia::stage;
         let now = ctx.input(|input| input.time);
         let focused = ctx.input(|input| input.focused);
         if self.page != self.shown_page {
@@ -1254,13 +1279,21 @@ impl eframe::App for Desktop {
         }
         // Sem foco e sem animação, ainda acorda a cada 5 s para os relógios e as sessões.
         ctx.request_repaint_after(Duration::from_secs(5));
+        stage("poll");
         self.poll(ctx);
+        stage("poll_live");
         self.poll_live(ctx, now);
+        stage("poll_runs");
         self.poll_runs(ctx, now);
+        stage("poll_agentic");
         self.poll_agentic(ctx, now);
+        stage("poll_extras");
         self.poll_extras(ctx, now);
+        stage("poll_cerebro");
         self.poll_cerebro(ctx, now);
+        stage("poll_oficina");
         self.poll_oficina(ctx, now);
+        stage("poll_changes");
         self.poll_changes();
         #[cfg(feature = "preview")]
         if self.fontes.is_some()
@@ -1292,7 +1325,9 @@ impl eframe::App for Desktop {
             unsafe { std::env::remove_var("RIZOMA_PREVIEW_EDIT") };
             self.open_editor(&fontes, routine);
         }
+        stage("cabecalho");
         egui::TopBottomPanel::top("header").show_separator_line(false).frame(Frame::new().fill(PAPER)).show(ctx, |ui| self.header(ui));
+        stage("rodape");
         egui::TopBottomPanel::bottom("footer")
             .frame(Frame::new().fill(NAVY).inner_margin(Margin::symmetric(25, 9)))
             .show(ctx, |ui| {
@@ -1323,6 +1358,7 @@ impl eframe::App for Desktop {
                     });
                 });
             });
+        stage("pagina");
         egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show(ctx, |ui| {
             let scroll = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink([false, false]);
             #[cfg(feature = "preview")]
@@ -1332,17 +1368,19 @@ impl eframe::App for Desktop {
             };
             if self.page == Page::Home {
                 // O Início ocupa a tela inteira, com painéis próprios, sem a rolagem da página.
+                stage("inicio");
                 self.home(ui);
                 return;
             }
             scroll.show(ui, |ui| match self.page {
                 Page::Home => {}
-                Page::Graph => self.graph_page(ui),
-                Page::Memory => self.memoria_page(ui),
-                Page::Auto => self.automations(ui),
-                Page::Apps => self.apps(ui),
+                Page::Graph => { stage("grafo"); self.graph_page(ui) }
+                Page::Memory => { stage("memoria"); self.memoria_page(ui) }
+                Page::Auto => { stage("automacoes"); self.automations(ui) }
+                Page::Apps => { stage("apps"); self.apps(ui) }
             });
         });
+        stage("dialogos");
         self.write_dialog(ctx);
         self.project_dialog(ctx);
         self.esteira_dialogs(ctx);
@@ -1373,12 +1411,6 @@ impl eframe::App for Desktop {
                     ctx.request_repaint();
                 }
             }
-        }
-    }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if self.threads_dirty_at.is_some() {
-            self.save_threads();
         }
     }
 }
