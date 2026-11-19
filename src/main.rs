@@ -82,9 +82,13 @@ fn main() -> local::Result<()> {
     if command.as_deref() == Some("--importar-t3") {
         let local = local?;
         let origem = args.next().ok_or("Informe o caminho do banco SQLite do T3.")?;
-        let resumo = t3::migracao::importar(
-            std::path::Path::new(&origem),
+        let origem = std::path::PathBuf::from(origem);
+        let pasta_t3 = t3::migracao::pasta_de_anexos_do_t3(&origem);
+        let pasta_rizoma = local.data_path("anexos").join("t3");
+        let resumo = t3::migracao::importar_com_anexos(
+            &origem,
             &local.data_path("harness-threads.json"),
+            Some((pasta_t3.as_path(), pasta_rizoma.as_path())),
         )?;
         say(serde_json::to_string_pretty(&resumo)?);
         return Ok(());
