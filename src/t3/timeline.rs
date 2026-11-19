@@ -378,8 +378,10 @@ pub fn build_turn(sent_ms: u64, events: &[(u64, Event)]) -> Turn {
                 turn.session_id.get_or_insert_with(|| session_id.clone());
             }
             // Raciocínio, limites, contexto e plano não viram passo: a tela mostra cada um no seu bloco.
-            Event::Thinking(_) | Event::RateLimit { .. } | Event::Context { .. } | Event::Models(_) | Event::Todo(_) | Event::Wake | Event::FirstText(_) | Event::ToolFailure
+            Event::Thinking(_) | Event::RateLimit { .. } | Event::Context { .. } | Event::Models(_) | Event::Todo(_) | Event::Question(_) | Event::Wake | Event::FirstText(_) | Event::ToolFailure
             | Event::Verifying | Event::Verified(_) | Event::TurnDiff(_) | Event::SteerAccepted(_) | Event::SteerRejected(_) | Event::Notice(_) => {}
+            // Subagentes têm cartão próprio (`subagentes.rs`); os passos deles não entram no grupo do agente principal.
+            Event::Subagent { .. } | Event::SubagentStep { .. } | Event::SubagentDone { .. } => {}
             Event::Text(text) => {
                 if pending_text.is_empty() {
                     pending_at = *at;

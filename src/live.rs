@@ -493,6 +493,28 @@ impl Driver {
                     events.push(Event::Thinking(delta.into()));
                 }
             }
+            "item/started" | "item/completed" if kind == "collabAgentToolCall" => {
+                // Subagente do Codex, como o t3code (`collabAgentToolCall` com `spawnAgent`): um cartão por chamada.
+                if str_of(item, "tool") == Some("spawnAgent") {
+                    if method == "item/started" {
+                        events.push(Event::Subagent {
+                            id: item_id.into(),
+                            name: "Subagente do Codex".into(),
+                            model: str_of(item, "model").unwrap_or_default().into(),
+                            task: super::shorten(str_of(item, "prompt").unwrap_or_default(), 300),
+                        });
+                    } else {
+                        let status = str_of(item, "status").unwrap_or_default();
+                        let summary = item["agentsStates"]
+                            .as_object()
+                            .into_iter()
+                            .flat_map(|states| states.values())
+                            .find_map(|s| str_of(s, "message"))
+                            .unwrap_or_default();
+                        events.push(Event::SubagentDone { id: item_id.into(), ok: status == "completed", summary: summary.into() });
+                    }
+                }
+            }
             "item/started" => {
                 let detail = match kind {
                     "commandExecution" => str_of(item, "command"),

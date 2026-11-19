@@ -677,6 +677,81 @@ fn uso_nao_recalcula_a_matriz_do_historico_por_quadro() {
     assert!(runs <= 1, "a matriz foi recalculada {runs} vezes em 15 quadros");
 }
 
+/// P2 (t3code): "Perguntar a várias IAs" manda o mesmo pedido para dois agentes, uma conversa para cada, no mesmo grupo,
+/// e as abas no topo trocam entre elas. Os executáveis não existem: o turno falha sem rodar nada de verdade.
+#[test]
+fn perguntar_a_varias_ias_cria_uma_conversa_por_agente_no_mesmo_grupo() {
+    let fake = |label: &str| crate::harness::Harness {
+        label: label.into(),
+        delivery: crate::harness::Delivery::Cli { exe: std::env::temp_dir().join("rizoma-nao-existe.exe"), style: crate::harness::Style::Claude },
+    };
+    let mut h = app(|app| {
+        app.harnesses = vec![fake("Agente A"), fake("Agente B")];
+        app.target = Some(Target::Cli { label: "Agente A".into() });
+        app.t3.varias = vec!["Agente A".into(), "Agente B".into()];
+        app.composer = "Explique o projeto".into();
+    });
+    h.run_steps(2);
+    let names: Vec<String> = h.state().harnesses.iter().map(|x| x.label.clone()).collect();
+    assert!(h.query_by_label("2 IAs").is_some(), "botão não achado; harnesses={names:?} current={:?}", h.state().current);
+    h.get_by_label("Enviar").click();
+    h.run_steps(6);
+    let threads = &h.state().threads;
+    assert_eq!(threads.len(), 2, "uma conversa por agente");
+    assert!(!threads[0].group.is_empty() && threads[0].group == threads[1].group, "as duas no mesmo grupo");
+    let labels: Vec<String> = threads.iter().map(|t| t.target.label().to_string()).collect();
+    assert_eq!(labels, ["Agente A", "Agente B"]);
+    assert!(threads.iter().all(|t| t.messages.first().is_some_and(|m| m.text.contains("Explique o projeto"))));
+    assert!(h.state().t3.varias.is_empty(), "a escolha vale só para este pedido");
+    h.get_by_label_contains("Agente B ·").click();
+    h.run_steps(3);
+    assert_eq!(h.state().current.as_deref(), Some(h.state().threads[1].id.as_str()), "a aba abre a outra resposta");
+}
+
+/// P3 (t3code): "Editar" num pedido anterior põe o texto no compositor; ao enviar, a conversa volta para antes dele
+/// (as respostas seguintes saem) e o pedido editado vai como mensagem nova. O agente é falso: nada roda de verdade.
+#[test]
+fn editar_um_pedido_anterior_refaz_a_conversa_dali() {
+    let raw = serde_json::json!({
+        "id": "t-edit", "title": "Editar", "project": "rizoma", "target": {"kind": "cli", "label": "Agente falso"}, "cwd": "",
+        "messages": [
+            {"role": "user", "text": "primeiro pedido", "ok": true},
+            {"role": "agent", "text": "resposta um", "ok": true},
+            {"role": "user", "text": "segundo pedido", "ok": true},
+            {"role": "agent", "text": "resposta dois", "ok": true},
+        ],
+    });
+    let mut h = app(|app| {
+        app.harnesses = vec![crate::harness::Harness {
+            label: "Agente falso".into(),
+            delivery: crate::harness::Delivery::Cli { exe: std::env::temp_dir().join("rizoma-nao-existe.exe"), style: crate::harness::Style::Claude },
+        }];
+        app.threads.push(serde_json::from_value(raw).unwrap());
+        app.open_thread("t-edit");
+    });
+    h.run_steps(2);
+    let edits: Vec<_> = h.get_all_by_label("Editar este pedido").map(|n| n.rect()).collect();
+    assert_eq!(edits.len(), 2, "um Editar por pedido");
+    let second = edits.iter().max_by(|a, b| a.top().total_cmp(&b.top())).unwrap().center();
+    h.input_mut().events.push(egui::Event::PointerMoved(second));
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton { pos: second, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    assert_eq!(h.state().composer, "segundo pedido");
+    h.get_by_label_contains("Editando o pedido 3");
+    h.state_mut().composer = "segundo pedido, agora melhor".into();
+    h.run_steps(1);
+    h.get_by_label("Enviar").click();
+    h.run_steps(4);
+    let texts: Vec<String> = h.state().threads[0].messages.iter().map(|m| m.text.clone()).collect();
+    assert!(!texts.iter().any(|t| t == "resposta dois" || t == "segundo pedido"), "o que vinha depois saiu: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("resposta um")), "o que vinha antes ficou: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("segundo pedido, agora melhor")), "o pedido editado foi enviado: {texts:?}");
+    assert!(h.state().t3.editing.is_none());
+}
+
 /// X4 (T3 `Sidebar.tsx`): F2 renomeia a thread aberta e Shift+F10 abre o menu dela, sem mouse.
 #[test]
 fn f2_renomeia_e_shift_f10_abre_o_menu_da_thread_aberta() {
@@ -711,4 +786,73 @@ fn f2_sem_thread_aberta_nao_faz_nada() {
         h.run_steps(2);
     }
     assert!(h.state().t3.rename.is_none());
+}
+
+/// X3 (T3 question-attachments): a pergunta do agente aparece com as opções, só pergunta de resposta livre oferece
+/// anexos, e a resposta só pode ser enviada depois de respondida.
+#[test]
+fn pergunta_do_agente_oferece_anexos_so_quando_aceita_resposta_livre() {
+    let mut h = app(|app| {
+        let mut t = thread_in("", "Conversa com pergunta");
+        let perguntas = serde_json::json!([
+            {"id": "q1", "header": "Banco", "question": "Qual banco usar?", "options": [{"label": "SQLite", "description": "local"}]},
+            {"id": "q2", "header": "Modo", "question": "Qual modo?", "options": [{"label": "Rápido"}], "allow_custom_answer": false}
+        ]);
+        t.messages.push(crate::threads::Message { role: crate::threads::Role::Agent, text: "Preciso saber:".into(), ok: Some(true), questions: serde_json::from_value(perguntas).unwrap(), ..Default::default() });
+        app.threads.push(t);
+        app.open_thread("t-ui");
+    });
+    h.get_by_label("Qual banco usar?");
+    assert!(h.query_by_label("Anexar arquivos").is_some(), "pergunta de resposta livre oferece anexos");
+    assert!(h.query_by_label_contains("Enviar respostas").is_some());
+    h.get_by_label_contains("SQLite").click();
+    h.run_steps(3);
+    h.get_by_label("Próxima").click();
+    h.run_steps(3);
+    h.get_by_label("Qual modo?");
+    assert!(h.query_by_label("Anexar arquivos").is_none(), "pergunta só de opções não oferece anexos");
+}
+
+/// P5 (t3code, timeline virtualizada): uma conversa longa desenhava todas as mensagens (e copiava a thread inteira)
+/// a cada quadro. Agora só as perto da área visível são desenhadas, e a última continua na tela.
+#[test]
+fn conversa_longa_so_desenha_o_que_esta_perto_da_tela() {
+    let messages: Vec<serde_json::Value> = (0..300)
+        .map(|i| {
+            let role = if i % 2 == 0 { "user" } else { "agent" };
+            serde_json::json!({"role": role, "text": format!("mensagem {i}: {}", "texto comprido ".repeat(20)), "ok": true})
+        })
+        .collect();
+    let raw = serde_json::json!({
+        "id": "t-longa", "title": "Longa", "project": "rizoma", "target": {"kind": "cli", "label": "Claude Code"}, "cwd": "",
+        "messages": messages,
+    });
+    let mut h = app(|app| {
+        app.threads.push(serde_json::from_value(raw).unwrap());
+        app.open_thread("t-longa");
+    });
+    h.run_steps(20);
+    let drawn = h.state().t3.drawn;
+    assert!(drawn < 60, "desenhou {drawn} de 300 mensagens num quadro");
+    assert!(h.query_by_label_contains("mensagem 299:").is_some(), "a última mensagem continua visível");
+}
+
+/// P6: o painel de diff lia o diff guardado (`parse_unified`), o total e a árvore na thread da janela a cada quadro.
+/// Agora lê em segundo plano, uma vez por versão; o painel mostra os arquivos e o total quando a leitura chega.
+#[test]
+fn painel_de_diff_le_o_diff_guardado_em_segundo_plano() {
+    let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,1 +1,2 @@\n linha\n+nova\n";
+    let raw = serde_json::json!({
+        "id": "t-diff", "title": "Diff", "project": "rizoma", "target": {"kind": "cli", "label": "Claude Code"}, "cwd": "",
+        "messages": [
+            {"role": "user", "text": "edite", "ok": true},
+            {"role": "agent", "text": "feito", "ok": true, "diff": diff},
+        ],
+    });
+    let mut h = app(|app| {
+        app.threads.push(serde_json::from_value(raw).unwrap());
+        app.open_thread("t-diff");
+        app.t3.diff_open = true;
+    });
+    until(&mut h, "o arquivo do diff no painel", |h| h.query_by_label_contains("a.rs").is_some() && h.state().t3.diff_total().additions == 1);
 }

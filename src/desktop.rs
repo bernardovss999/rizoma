@@ -15,8 +15,13 @@ mod segundo_plano;
 mod oficina;
 mod agenda_view;
 mod atalhos;
+mod pergunta_view;
+mod ditado;
 mod recursos;
 mod padroes_view;
+mod subagentes_view;
+mod varias_ias_view;
+mod editar_view;
 mod ajustes;
 #[cfg(test)]
 pub(crate) mod testes_cartoes;
@@ -168,6 +173,11 @@ struct Desktop {
     cli_models: std::collections::HashMap<String, String>,
     /// Uso do Grok dos últimos 30 dias lido de `~/.grok` (em segundo plano); `None` até a primeira leitura.
     grok_uso: Option<crate::grok::Uso>,
+    /// Pedidos de aprovação já avisados (`conversa/pedido`), para avisar uma vez só.
+    avisos_vistos: std::collections::HashSet<String>,
+    /// Versão (`--version`) de cada CLI, lida em segundo plano ao abrir as Configurações; `None` = ainda não leu.
+    provedores_versao: Option<std::collections::HashMap<String, String>>,
+    provedores_lendo: bool,
     // Dados vivos.
     fontes: Option<Fontes>,
     fontes_rx: Option<mpsc::Receiver<Result<Fontes>>>,
@@ -351,7 +361,13 @@ impl Desktop {
         let inventory = local.as_ref().and_then(|l| l.inventory().ok()).unwrap_or_default();
         let projects = local.as_ref().map(Local::projects).unwrap_or_default();
         let logos = ecosystem::load_logos(context);
-        let harnesses = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+        let harnesses = {
+            let mut list = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+            if let Some(l) = &local {
+                harness::apply_overrides(&mut list, &crate::padroes::load(&l.data_path("padroes.json")).exe_paths);
+            }
+            list
+        };
         let mut threads = local
             .as_ref()
             .map(|l| crate::orquestracao::ponte::carregar(&l.data_path("harness-threads.json")))
@@ -387,6 +403,9 @@ impl Desktop {
             harnesses,
             cli_models: Default::default(),
             grok_uso: None,
+            avisos_vistos: Default::default(),
+            provedores_versao: None,
+            provedores_lendo: false,
             fontes: None,
             fontes_rx: None,
             fontes_wanted: true,
@@ -587,7 +606,12 @@ impl Desktop {
             }
             if install {
                 // A busca dos executáveis varre o PATH (pode ter pasta de rede ou do Drive): fora da thread da janela.
-                self.background(ctx, || harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some()), |d, list| d.harnesses = list);
+                let overrides = self.t3.padroes.as_ref().map(|p| p.exe_paths.clone()).unwrap_or_default();
+                self.background(ctx, move || {
+                    let mut list = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+                    harness::apply_overrides(&mut list, &overrides);
+                    list
+                }, |d, list| d.harnesses = list);
             }
             names.dedup();
             self.live_note = format!("{} mudou", names.join(", "));
@@ -1296,6 +1320,7 @@ impl Desktop {
         let now = ctx.input(|input| input.time);
         let focused = ctx.input(|input| input.focused);
         self.apply_theme(ctx);
+        self.poll_avisos(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
             self.page = Page::Settings;
         }
