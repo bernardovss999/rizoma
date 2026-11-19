@@ -16,6 +16,7 @@ mod oficina;
 mod agenda_view;
 mod atalhos;
 mod pergunta_view;
+mod ditado;
 mod recursos;
 mod padroes_view;
 mod terminal_abas;

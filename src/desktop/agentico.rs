@@ -87,6 +87,7 @@ pub(super) struct Agentic {
     janelas: Option<Vec<crate::t3::captura_janela::Janela>>,
     janela_ocupada: bool,
     /// Respostas em andamento às perguntas do agente, por conversa (`pergunta_view`).
+    pub(super) ditado: super::ditado::Ditado,
     pub(super) perguntas_ui: HashMap<String, super::pergunta_view::Estado>,
     new_account: String,
     /// O formulário de conta nova está aberto.
