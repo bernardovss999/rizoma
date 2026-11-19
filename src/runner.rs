@@ -216,6 +216,15 @@ $x.Item(1).AppendChild($t.CreateTextNode($env:RIZOMA_AVISO)) > $null; \
 pub struct Remote {
     dir: PathBuf,
     state: Mutex<State>,
+    /// Última conferência do carimbo `app`. O quadro não chama `metadata` de novo antes de 2 s.
+    checked: Mutex<Option<Instant>>,
+}
+
+#[cfg(test)]
+impl Remote {
+    pub(crate) fn for_test(dir: PathBuf) -> Self {
+        Self { dir, state: Mutex::new(State::default()), checked: Mutex::new(None) }
+    }
 }
 
 impl Remote {
@@ -250,8 +259,15 @@ impl Remote {
         Ok(())
     }
     pub fn heartbeat(&self) {
-        if !fresh(&self.dir.join("app"), Duration::from_secs(2)) {
-            touch(&self.dir.join("app"));
+        let Ok(mut checked) = self.checked.lock() else { return };
+        if checked.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+            return;
+        }
+        *checked = Some(Instant::now());
+        drop(checked);
+        let path = self.dir.join("app");
+        if !fresh(&path, Duration::from_secs(2)) {
+            touch(&path);
         }
     }
 }
@@ -259,7 +275,7 @@ impl Remote {
 /// Acompanha a pasta de um turno: reproduz os eventos desde o começo e segue o arquivo até o `Done`.
 pub fn attach(dir: &Path, wake: impl Fn() + Send + 'static) -> Session {
     let (tx, rx) = mpsc::channel();
-    let remote = Arc::new(Remote { dir: dir.to_path_buf(), state: Mutex::new(State::default()) });
+    let remote = Arc::new(Remote { dir: dir.to_path_buf(), state: Mutex::new(State::default()), checked: Mutex::new(None) });
     remote.heartbeat();
     let follow = Arc::clone(&remote);
     let dir = dir.to_path_buf();
@@ -418,7 +434,7 @@ mod tests {
                         let _ = tx.send(event);
                     }
                 });
-                Ok(Session::remote(rx, Arc::new(Remote { dir: d.join("sessao"), state: Mutex::new(State::default()) })))
+                Ok(Session::remote(rx, Arc::new(Remote { dir: d.join("sessao"), state: Mutex::new(State::default()), checked: Mutex::new(None) })))
             }, move |text| a.lock().unwrap().push(text.to_owned()))
             .unwrap();
         });
@@ -464,7 +480,7 @@ mod tests {
                     }
                     thread::sleep(Duration::from_millis(40));
                 });
-                Ok(Session::remote(rx, Arc::new(Remote { dir: i, state: Mutex::new(State::default()) })))
+                Ok(Session::remote(rx, Arc::new(Remote { dir: i, state: Mutex::new(State::default()), checked: Mutex::new(None) })))
             }, move |text| a.lock().unwrap().push(text.to_owned()))
             .unwrap();
         });
