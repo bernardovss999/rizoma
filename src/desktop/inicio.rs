@@ -553,7 +553,7 @@ impl Desktop {
                     None => format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id()),
                 };
                 let mode = self.work_mode();
-                let mut cwd = self.cwd.clone();
+                let mut cwd = self.cwd_da_thread_nova(&request, &id);
                 let mut worktree_from = String::new();
                 if self.t3.new_worktree && !matches!(target, Target::Bot { .. }) {
                     match ready {
