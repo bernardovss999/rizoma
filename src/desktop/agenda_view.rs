@@ -18,12 +18,31 @@ pub(super) struct AgendaUi {
     form: Agendado,
     time: String,
     note: String,
+    /// A lista lida e a data do arquivo: o painel aberto não relê o arquivo a cada quadro.
+    cache: Option<(Option<std::time::SystemTime>, Vec<Agendado>)>,
+    pub loads: usize,
+}
+
+impl AgendaUi {
+    /// A lista do arquivo; só relê (e reanalisa) quando a data do arquivo mudou.
+    pub(super) fn list(&mut self, path: &std::path::Path) -> Vec<Agendado> {
+        let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if let Some((seen, list)) = &self.cache
+            && *seen == stamp
+        {
+            return list.clone();
+        }
+        let list = agenda::load(path);
+        self.loads += 1;
+        self.cache = Some((stamp, list.clone()));
+        list
+    }
 }
 
 impl Default for AgendaUi {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { tx, rx, started: false, form: Agendado { hour: 7, minute: 0, enabled: true, ..Default::default() }, time: "07:00".into(), note: String::new() }
+        Self { tx, rx, started: false, form: Agendado { hour: 7, minute: 0, enabled: true, ..Default::default() }, time: "07:00".into(), note: String::new(), cache: None, loads: 0 }
     }
 }
 
@@ -102,7 +121,7 @@ impl Desktop {
         let ctx = ui.ctx().clone();
         section_title(ui, "Pedidos agendados desta conversa");
         // Arquivo pequeno e local (AppData): lido só com o painel aberto.
-        let mut list = agenda::load(&path);
+        let mut list = self.agenda.list(&path);
         let mut changed = false;
         let mut remove: Option<usize> = None;
         for (i, item) in list.iter_mut().enumerate().filter(|(_, a)| a.thread == thread) {
@@ -171,8 +190,11 @@ impl Desktop {
             self.agenda.form.prompt.clear();
             self.notice("Pedido agendado.", false);
         }
-        if changed && let Err(error) = agenda::save(&path, &list) {
-            self.agenda.note = format!("Não consegui gravar a agenda: {error}");
+        if changed {
+            self.agenda.cache = None;
+            if let Err(error) = agenda::save(&path, &list) {
+                self.agenda.note = format!("Não consegui gravar a agenda: {error}");
+            }
         }
         if !self.agenda.note.is_empty() {
             ui.label(RichText::new(&self.agenda.note).size(12.0).color(CORAL));
@@ -183,7 +205,26 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_time;
+    use super::{AgendaUi, parse_time};
+
+    /// Defeito: o painel de pedidos agendados relia e reanalisava o arquivo a cada quadro.
+    #[test]
+    fn agenda_so_rele_o_arquivo_quando_ele_muda() {
+        let dir = std::env::temp_dir().join(format!("rizoma-agenda-cache-{}-{}", std::process::id(), crate::threads::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("agenda.json");
+        std::fs::write(&path, "[]").unwrap();
+        let mut ui = AgendaUi::default();
+        for _ in 0..20 {
+            ui.list(&path);
+        }
+        assert_eq!(ui.loads, 1, "releu o arquivo a cada chamada");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::write(&path, "[ ]").unwrap();
+        ui.list(&path);
+        assert_eq!(ui.loads, 2, "não percebeu a mudança do arquivo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn horario_aceita_formatos_comuns_e_recusa_invalidos() {

@@ -169,8 +169,9 @@ pub fn last_incident(dir: &Path, since_ms: u128) -> Option<String> {
     best.map(|(_, l)| l)
 }
 
-/// Na abertura: o incidente que a pessoa ainda não viu, já em frase para o rodapé. Marca como visto.
-pub fn unseen_incident(dir: &Path) -> Option<String> {
+/// Na abertura: o incidente que a pessoa ainda não viu, em frase curta e com o arquivo de registro à parte
+/// (o rodapé mostra a frase elidida e um botão que abre o arquivo). Marca como visto.
+pub fn unseen_incident_parts(dir: &Path) -> Option<(String, PathBuf)> {
     let seen = dir.join("vigia-visto");
     let since = std::fs::metadata(&seen)
         .and_then(|m| m.modified())
@@ -182,7 +183,12 @@ pub fn unseen_incident(dir: &Path) -> Option<String> {
     let _ = std::fs::write(&seen, line.as_bytes());
     let kind = if line.contains("PÂNICO") { "caiu por um erro interno" } else { "travou" };
     let file = if line.contains("PÂNICO") { PANIC_LOG } else { HANG_LOG };
-    Some(format!("Da última vez o Rizoma {kind}. Detalhes em {}", dir.join(file).display()))
+    Some((format!("Da última vez o Rizoma {kind}."), dir.join(file)))
+}
+
+/// Como `unseen_incident_parts`, numa frase só (com o caminho do registro).
+pub fn unseen_incident(dir: &Path) -> Option<String> {
+    unseen_incident_parts(dir).map(|(text, log)| format!("{text} Detalhes em {}", log.display()))
 }
 
 fn stamp() -> String {

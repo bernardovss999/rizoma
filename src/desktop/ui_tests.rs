@@ -527,3 +527,77 @@ fn cabecalho_da_conversa_cabe_em_860_com_e_sem_diff() {
         }
     }
 }
+
+/// Defeito da captura 05: o aviso "Da última vez o Rizoma caiu…" passava por cima de "ao vivo" e da versão no rodapé.
+/// Agora é elidido, fica à esquerda da versão, tem "Abrir log" e "Dispensar" (que o remove).
+#[test]
+fn aviso_de_queda_no_rodape_nao_cobre_a_versao_e_pode_ser_dispensado() {
+    for size in [vec2(860.0, 620.0), vec2(1280.0, 850.0)] {
+        let mut h = app_sized(size, |app| {
+            app.incident = Some(("Da última vez o Rizoma caiu por um erro interno.".into(), std::path::PathBuf::from(r"C:\Users\berrr\AppData\Local\Rizoma\desktop\falhas.log")));
+            app.feedback = "Pasta um/caminho/muito/comprido/que/ocupa/o/rodape/inteiro/e/passa/da/largura/da/janela/estreita/de/oitocentos/e/sessenta".into();
+        });
+        h.run_steps(4);
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let version = h.get_by_label_contains("Rizoma v").rect();
+        let warn = h.get_by_label_contains("Da última vez").rect();
+        assert!(window.contains_rect(version), "versão fora da janela {size:?}: {version:?}");
+        assert!(warn.max.x <= version.min.x + 0.5, "aviso cobre a versão em {size:?}: {warn:?} x {version:?}");
+        for label in ["Abrir log", "Dispensar"] {
+            let r = h.get_by_label(label).rect();
+            assert!(r.max.x <= version.min.x + 0.5 && window.contains_rect(r), "{label} mal posto em {size:?}: {r:?}");
+        }
+        h.get_by_label("Dispensar").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("Dispensar").is_none(), "Dispensar não removeu o aviso");
+        assert!(h.state().incident.is_none());
+    }
+}
+
+/// Defeito do `travamentos.log` (19/11, etapa "apps"): a página Uso lia os arquivos de configuração das CLIs
+/// a cada quadro, na thread da janela. Agora a leitura é em segundo plano e a janela só usa a cópia.
+#[test]
+fn pagina_uso_nao_le_configuracao_das_clis_por_quadro() {
+    let mut h = app(|app| app.page = Page::Apps);
+    let before = crate::ecosystem::CLI_MODELS_CALLS.with(|c| c.get());
+    h.run_steps(12);
+    let after = crate::ecosystem::CLI_MODELS_CALLS.with(|c| c.get());
+    assert_eq!(after, before, "a janela leu a configuração das CLIs {} vez(es) em 12 quadros", after - before);
+}
+
+/// Adaptação de tamanho: em 860x620 e 1024x700 nenhuma página passa da borda direita da janela e o rodapé fica dentro.
+#[test]
+fn nenhuma_pagina_passa_da_largura_da_janela_pequena() {
+    let mut falhas = Vec::new();
+    for size in [vec2(860.0, 620.0), vec2(1024.0, 700.0)] {
+        for page in [Page::Home, Page::Graph, Page::Memory, Page::Auto, Page::Apps] {
+            let mut h = app_sized(size, |app| app.page = page);
+            h.run_steps(4);
+            let used = h.ctx.used_rect();
+            if used.max.x > size.x + 1.0 {
+                falhas.push(format!("página {} em {size:?}: conteúdo vai até x={:.0}", page as u8, used.max.x));
+            }
+            let footer = h.get_by_label("Vault a verificar").rect();
+            if footer.max.y > size.y || footer.min.y < 0.0 {
+                falhas.push(format!("página {} em {size:?}: rodapé fora da janela {footer:?}", page as u8));
+            }
+        }
+    }
+    assert!(falhas.is_empty(), "{}", falhas.join("\n"));
+}
+
+/// Defeito: com o Uso aberto, `ledger::matrix` varria todo o histórico a cada quadro. Agora fica memorizada.
+#[test]
+fn uso_nao_recalcula_a_matriz_do_historico_por_quadro() {
+    let today = crate::ledger::local_day(crate::threads::now_ms() as i64, crate::ledger::local_offset_secs());
+    let t = Tokens { uncached: 1_000, cache_read: 90_000, cache_write: 9_000, output: 500, requests: 3, ..Default::default() };
+    let rows = vec![Row { day: today, host: "PC".into(), account: "Padrão".into(), provider: "claude".into(), model: "claude-sonnet-5-5".into(), surface: "sdk-cli".into(), tokens: t }];
+    let mut h = app(|app| {
+        app.test_history(rows, Prices::default());
+        app.page = Page::Apps;
+    });
+    let before = h.state().ex.matrix_runs.get();
+    h.run_steps(15);
+    let runs = h.state().ex.matrix_runs.get() - before;
+    assert!(runs <= 1, "a matriz foi recalculada {runs} vezes em 15 quadros");
+}
