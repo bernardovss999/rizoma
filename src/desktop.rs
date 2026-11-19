@@ -8,6 +8,8 @@ mod inicio;
 mod mapa;
 mod paineis;
 mod t3;
+mod barra_lateral;
+pub(crate) mod barra_logica;
 mod agentico;
 mod extras;
 mod cerebro;
