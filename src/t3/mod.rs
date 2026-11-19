@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod boas_vindas;
+pub mod captura_janela;
 pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;

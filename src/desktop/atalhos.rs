@@ -24,6 +24,17 @@ fn key_name(key: Key) -> Option<String> {
     })
 }
 
+/// Se o atalho pediu o menu desta thread, abre o menu de contexto da linha logo abaixo dela (a linha chama isto antes
+/// de `response.context_menu`).
+pub(super) fn abrir_menu_pedido(ctx: &egui::Context, response: &egui::Response, thread_id: &str) {
+    let key = egui::Id::new("menu_da_thread_pedido");
+    if ctx.data(|d| d.get_temp::<String>(key)).as_deref() == Some(thread_id) {
+        ctx.data_mut(|d| d.remove::<String>(key));
+        let at = egui::pos2(response.rect.left() + 24.0, response.rect.bottom());
+        ctx.memory_mut(|m| m.open_popup_at(egui::Popup::default_response_id(response), Some(at)));
+    }
+}
+
 /// O atalho (`keys::Shortcut`) como as teclas do egui, para `consume_key`.
 pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
@@ -55,6 +66,18 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
 }
 
 impl Desktop {
+    /// F2 renomeia a thread aberta e Shift+F10 abre o menu dela (como a barra lateral do T3: `Sidebar.tsx`).
+    pub(super) fn thread_key_command(&mut self, ctx: &egui::Context, command: &str) {
+        let Some(thread) = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)) else { return };
+        let id = thread.id.clone();
+        if command == "thread.rename" {
+            self.t3.rename = Some(super::t3::Rename::start(super::t3::RenameTarget::Thread(id), &thread.title));
+        } else {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("menu_da_thread_pedido"), id));
+        }
+        ctx.request_repaint();
+    }
+
     /// Grava as trocas em `atalhos.json`, em segundo plano (a pasta de dados pode ficar no Drive).
     fn save_keys(&self) {
         let Some(local) = &self.local else { return };

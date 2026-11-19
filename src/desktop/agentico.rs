@@ -83,6 +83,9 @@ pub(super) struct Agentic {
     attach_tab: u8,
     attach_query: String,
     pub images: Vec<String>,
+    /// Janelas do Windows que dá para capturar (`t3::captura_janela`), lidas em segundo plano ao pedir.
+    janelas: Option<Vec<crate::t3::captura_janela::Janela>>,
+    janela_ocupada: bool,
     new_account: String,
     /// O formulário de conta nova está aberto.
     adding: bool,
@@ -1167,6 +1170,46 @@ impl Desktop {
                     self.pick_in_background(&ctx, super::segundo_plano::Dialog::Image, |d, path| {
                         if !d.ag.images.contains(&path) {
                             d.ag.images.push(path);
+                        }
+                    });
+                }
+                ui.add_space(6.0);
+                if mint_button(ui, Icon::Eye, "Capturar uma janela").clicked() && !self.ag.janela_ocupada {
+                    self.ag.janela_ocupada = true;
+                    self.background(&ctx, crate::t3::captura_janela::listar, |d, result| {
+                        d.ag.janela_ocupada = false;
+                        match result {
+                            Ok(lista) => d.ag.janelas = Some(lista),
+                            Err(erro) => d.notice(erro, true),
+                        }
+                    });
+                }
+                let mut escolhida = None;
+                if let Some(lista) = &self.ag.janelas {
+                    if lista.is_empty() {
+                        ui.label(RichText::new("Nenhuma janela com título aberta.").size(13.0).color(MUTED));
+                    }
+                    for janela in lista.iter().take(12) {
+                        if result_row(ui, Icon::Eye, &janela.titulo, &janela.processo).clicked() {
+                            escolhida = Some(janela.clone());
+                        }
+                    }
+                }
+                if let Some(janela) = escolhida {
+                    self.ag.janela_ocupada = true;
+                    let pasta = std::env::temp_dir().join("rizoma-capturas");
+                    let carimbo = crate::local::now_stamp();
+                    self.background(&ctx, move || crate::t3::captura_janela::capturar(&janela, &pasta, &carimbo), |d, result| {
+                        d.ag.janela_ocupada = false;
+                        match result {
+                            Ok(path) => {
+                                d.ag.janelas = None;
+                                if !d.ag.images.contains(&path) {
+                                    d.ag.images.push(path);
+                                }
+                                d.notice("Janela capturada: vai com a próxima mensagem.", false);
+                            }
+                            Err(erro) => d.notice(erro, true),
                         }
                     });
                 }
