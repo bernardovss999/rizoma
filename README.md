@@ -6,6 +6,24 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.2 — 19/11/2026
+
+Rodada de porte do T3 Code (16:35–20:00), adaptado à estrutura do Rizoma e **self-host** (o que no T3 é servidor roda dentro do app, sem HTTP nem porta). Equipe em ramos próprios: Opus (coordenação), Opus 5.5 médio (bifurcação da conversa), Opus 5.5 médio de design, quatro Sonnet médios, dois Grok 4.7 baixos e três GPT-6 Luna no máximo. Fila e mapa de paridade em `rizoma-loop3/` (`BACKLOG.md`, `PARIDADE.md`). Paridade funcional estimada com o T3: **9,9% → 18,3%** das ~666 mil linhas relevantes.
+
+1. **Orquestração por eventos** (`src/orquestracao/`): comando → evento → projeção, log local `harness-threads.eventos.jsonl`, migração automática do JSON da v0.1.1.
+2. **Várias IAs:** subagentes do Claude e do Codex como cartões na timeline (com os passos de cada um); "Várias IAs" manda o mesmo pedido a 2–3 agentes, com abas e "Continuar com esta".
+3. **Editar daqui:** editar um pedido anterior e refazer dali (a pasta volta pelo ponto de restauração).
+4. **Timeline virtualizada** e **diff** lido fora da janela, com totais memorizados.
+5. **Barra lateral do T3** (`barra_lateral.rs`): estados da thread, filtro, ordenação, fixar/arquivar no hover; duplo clique renomeia; sem idades absurdas.
+6. **Configurações:** tema claro/escuro/sistema, padrões, preços personalizados, modelos escondidos, notificações do Windows, provedores (versão, login, caminho) e destino padrão.
+7. **Visual no estilo do T3:** sem heróis com ondas, títulos de marketing e pílulas; interface densa e neutra.
+8. **Markdown:** fórmulas, links clicáveis, lista compacta e cores legíveis no tema escuro.
+9. **Terminal de verdade:** ConPTY, cores ANSI, redimensionar, Ctrl+C, abas e escolha de shell.
+10. **Perguntas do agente com anexos**, **ditado por voz local** (ffmpeg + faster-whisper, Ctrl+Shift+D), **captura de janela**, **F2** e **Shift+F10**.
+11. **Provedores e controle de código do T3:** tradução de eventos do OpenCode e do Cursor; GitLab, Bitbucket, Azure DevOps e Forgejo (remotos, links, PR pelos CLIs).
+12. **Contratos do T3** (`src/contratos/`) e **importação de conversas do T3** (SQLite, com anexos e aviso de sessões ativas; `--importar-t3`).
+13. **Uso do Grok** na página Uso.
+
 ### v0.1.1 — 19/11/2026
 
 Rodada de 1h30 pedida pelo Bernardo, com nove agentes em ramos próprios: Opus (coordenação e integração), Opus 5.5 médio, cinco Sonnet médios, dois Haiku altos (auditorias só de leitura), Grok 4.7 baixo e GPT-6.2 Sol baixo. Fila em `rizoma-loop2/BACKLOG.md`. Às 10:51 o antivírus do Windows (MsMpEng) caiu e todo PowerShell novo passou a travar ao abrir, até o Windows reiniciar às 11:21; os agentes passaram a compilar pelo Git Bash.
