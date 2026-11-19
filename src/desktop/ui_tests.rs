@@ -43,6 +43,16 @@ fn renomeia_thread_pelo_menu_e_projeto_com_duplo_clique() {
         }
         h.run_steps(2);
     }
+    // Dois cliques no mesmo quadro: cada `run_steps` avança o relógio do kittest (1/4 s), mais que o intervalo de duplo clique do egui.
+    fn double_click(h: &mut Harness<'static, Desktop>, pos: egui::Pos2) {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        for pressed in [true, false, true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            });
+        }
+        h.run_steps(3);
+    }
     fn edit(h: &mut Harness<'static, Desktop>, text: &str, key: egui::Key) {
         h.input_mut().events.push(egui::Event::Text(text.into()));
         h.run_steps(1);
@@ -73,16 +83,21 @@ fn renomeia_thread_pelo_menu_e_projeto_com_duplo_clique() {
 
     // "rizoma" aparece no grupo da barra lateral e no cabeçalho da conversa: o projeto é o da barra (mais à esquerda).
     let rect = h.get_all_by_label("rizoma").map(|n| n.rect()).min_by(|a, b| a.left().total_cmp(&b.left())).expect("projeto na barra lateral");
-    // O duplo clique simulado não chega como duplo clique no kittest; o projeto é renomeado pelo menu, como a thread.
     let name = pos2(rect.left() + 50.0, rect.center().y);
-    click(&mut h, name, egui::PointerButton::Secondary);
-    h.get_by_label("Renomear").click();
-    h.run_steps(3);
-    assert!(h.state().t3.rename.is_some(), "Renomear no menu do projeto não abriu a edição do nome");
+    double_click(&mut h, name);
+    assert!(h.state().t3.rename.is_some(), "o duplo clique no projeto não abriu a edição do nome");
     edit(&mut h, "Projeto renovado", egui::Key::Enter);
     assert_eq!(h.state().t3.project_titles.get("rizoma").map(String::as_str), Some("Projeto renovado"), "Enter não gravou o nome do projeto");
     h.get_by_label("Projeto renovado");
     assert_eq!(h.state().threads[0].project, "rizoma");
+    assert!(h.state().t3.collapsed.is_empty(), "o duplo clique no projeto não pode recolher o grupo");
+
+    // Duplo clique na thread: abre a edição do título e Enter grava.
+    let row = h.get_all_by_label("Conversa renomeada").map(|n| n.rect()).min_by(|a, b| a.left().total_cmp(&b.left())).expect("thread na barra lateral");
+    double_click(&mut h, pos2(row.left() + 40.0, row.center().y));
+    assert!(h.state().t3.rename.is_some(), "o duplo clique na thread não abriu a edição do título");
+    edit(&mut h, "Thread por duplo clique", egui::Key::Enter);
+    assert_eq!(h.state().threads[0].title, "Thread por duplo clique");
 }
 
 /// Roda quadros até `done` valer, dando tempo às leituras em segundo plano.
