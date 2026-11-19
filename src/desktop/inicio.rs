@@ -224,7 +224,7 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(11.5).color(MUTED));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Copiar").clicked() {
+                            if small_btn(ui, "Copiar").clicked() {
                                 ui.ctx().copy_text(code.clone());
                             }
                             super::recursos::html_button(ui, lang, code);
