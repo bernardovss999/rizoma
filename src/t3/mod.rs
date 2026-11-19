@@ -15,5 +15,6 @@ pub mod html_render;
 pub mod models;
 pub mod prompt_links;
 pub mod rascunho;
+pub mod scratch;
 pub mod triage;
 pub mod timeline;

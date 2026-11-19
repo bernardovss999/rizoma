@@ -12,6 +12,8 @@ pub(super) struct Foco {
     pub area: Option<Area>,
     /// A thread marcada na barra lateral (ainda não aberta).
     pub thread: Option<String>,
+    /// D4: "Sem projeto" vale enquanto a pasta escolhida continuar sendo esta (a que estava quando a pessoa escolheu).
+    pub sem_projeto: Option<String>,
 }
 
 impl Foco {
@@ -22,6 +24,26 @@ impl Foco {
 }
 
 impl Desktop {
+    /// D4: o próximo pedido novo trabalha numa pasta própria (`scratch`), sem projeto.
+    pub(super) fn sem_projeto_ativo(&self) -> bool {
+        self.t3.foco.sem_projeto.as_deref() == Some(self.cwd.as_str())
+    }
+
+    pub(super) fn escolher_sem_projeto(&mut self) {
+        self.t3.foco.sem_projeto = Some(self.cwd.clone());
+    }
+
+    /// A pasta de trabalho de uma thread nova: a pasta escolhida, ou uma pasta própria se a pessoa escolheu "Sem projeto".
+    pub(super) fn cwd_da_thread_nova(&self, request: &str, id: &str) -> String {
+        if self.sem_projeto_ativo()
+            && let Some(local) = &self.local
+            && let Ok(path) = crate::t3::scratch::create(&local.data_path(""), &crate::local::now_stamp(), request, id)
+        {
+            return path.to_string_lossy().into_owned();
+        }
+        self.cwd.clone()
+    }
+
     fn foco_visible(&self) -> Vec<Area> {
         let mut areas = Vec::new();
         if self.t3.side_open {
@@ -52,6 +74,12 @@ impl Desktop {
 
     pub(super) fn foco_keys(&mut self, ctx: &egui::Context) {
         if self.t3.keys_capture.is_some() || self.t3.palette.is_some() {
+            return;
+        }
+        // Ctrl+Alt+N (`mod+alt+n` do T3): thread nova sem projeto.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::N)) {
+            self.new_thread();
+            self.escolher_sem_projeto();
             return;
         }
         let typing = ctx.wants_keyboard_input();

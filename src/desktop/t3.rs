@@ -1788,13 +1788,17 @@ impl Desktop {
                                     }
                                 }
                             }
+                            if ui.selectable_label(self.sem_projeto_ativo(), "Sem projeto (pasta própria)").on_hover_text("Cada thread sem projeto trabalha numa pasta nova, sem git. Ctrl+Alt+N").clicked() {
+                                self.escolher_sem_projeto();
+                                ui.close();
+                            }
                             if ui.button("Escolher pasta do computador").clicked() {
                                 self.pick_in_background(ui.ctx(), super::segundo_plano::Dialog::Folder, |d, path| d.cwd = path);
                                 ui.close();
                             }
                         });
                         if matches!(self.target, Some(Target::Cli { .. } | Target::Agent { .. })) {
-                            let name = std::path::Path::new(&self.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.clone());
+                            let name = if self.sem_projeto_ativo() { "Sem projeto".to_owned() } else { std::path::Path::new(&self.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.clone()) };
                             let pill = dropdown_pill(ui, &self.logos, None, Some(Icon::Folder), &name, true);
                             Popup::menu(&pill).align(RectAlign::BOTTOM_START).gap(6.0).show(|ui| {
                                 ui.set_min_width(420.0);
