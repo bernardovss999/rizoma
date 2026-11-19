@@ -310,7 +310,15 @@ fn unquote(value: &str) -> Option<String> {
 }
 
 /// O modelo fixado em cada CLI, lendo só o campo de modelo do arquivo de configuração.
+#[cfg(test)]
+thread_local! {
+    /// Quantas vezes esta thread leu as configurações das CLIs (os testes provam que a janela não lê por quadro).
+    pub static CLI_MODELS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub fn cli_models(home: &Path, local: &Path) -> HashMap<String, String> {
+    #[cfg(test)]
+    CLI_MODELS_CALLS.with(|c| c.set(c.get() + 1));
     let read = |path: &Path| fs::read_to_string(path).ok();
     let mut found = HashMap::new();
     let mut put = |label: &str, model: Option<String>| {

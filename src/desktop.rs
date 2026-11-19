@@ -153,6 +153,8 @@ struct Desktop {
     mem_scope: u8,
     selected: Option<Selected>,
     harnesses: Vec<Harness>,
+    /// Modelo padrão de cada CLI, lido em segundo plano (a janela nunca lê os arquivos de configuração por quadro).
+    cli_models: std::collections::HashMap<String, String>,
     // Dados vivos.
     fontes: Option<Fontes>,
     fontes_rx: Option<mpsc::Receiver<Result<Fontes>>>,
@@ -231,6 +233,8 @@ struct Desktop {
     draft: Option<Draft>,
     saving: bool,
     feedback: String,
+    /// Aviso de queda ou travamento da última vez: frase curta e o registro a abrir. Fica até "Dispensar".
+    incident: Option<(String, std::path::PathBuf)>,
     failed: bool,
     vault_ready: bool,
     engine_version: Option<String>,
@@ -335,17 +339,10 @@ impl Desktop {
         style.animation_time = if std::env::var_os("RIZOMA_SEM_ANIMACAO").is_some() { 0.0 } else { 0.2 };
         context.set_style(style);
         let feedback = local.as_ref().err().map(ToString::to_string).unwrap_or_default();
-        let mut failed = local.is_err();
+        let failed = local.is_err();
         let local = local.ok();
         // v0.1.0: se a janela travou ou caiu desde a última abertura, avisa onde (registro do vigia).
-        let mut feedback = feedback;
-        if feedback.is_empty()
-            && let Some(l) = &local
-            && let Some(text) = crate::vigia::unseen_incident(&l.data_path(""))
-        {
-            feedback = text;
-            failed = true;
-        }
+        let incident = local.as_ref().and_then(|l| crate::vigia::unseen_incident_parts(&l.data_path("")));
         let inventory = local.as_ref().and_then(|l| l.inventory().ok()).unwrap_or_default();
         let projects = local.as_ref().map(Local::projects).unwrap_or_default();
         let logos = ecosystem::load_logos(context);
@@ -383,6 +380,7 @@ impl Desktop {
             mem_scope: 0,
             selected: None,
             harnesses,
+            cli_models: Default::default(),
             fontes: None,
             fontes_rx: None,
             fontes_wanted: true,
@@ -443,6 +441,7 @@ impl Desktop {
             last_frame: 0.0,
             draft: None,
             feedback,
+            incident,
             failed,
             vault_ready: false,
             engine_version: None,
@@ -457,6 +456,7 @@ impl Desktop {
                 .map(|text| (text, std::env::var("RIZOMA_PREVIEW_CWD").unwrap_or_default())),
         };
         app.start_watch(context);
+        app.refresh_cli_models(context);
         app.reattach_runs(context);
         #[cfg(feature = "preview")]
         app.preview_setup();
@@ -615,6 +615,7 @@ impl Desktop {
                     }
                     self.fontes = Some(fontes);
                     self.fontes_error.clear();
+                    self.refresh_cli_models(ctx);
                     let first = self.eco.is_none();
                     self.eco = Some(self.build_eco());
                     if first {
@@ -707,8 +708,7 @@ impl Desktop {
                 })
                 .collect(),
         };
-        let cli = ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA"));
-        let mut eco = ecosystem::build(&self.harnesses, &bots, &cli);
+        let mut eco = ecosystem::build(&self.harnesses, &bots, &self.cli_models);
         if self.fontes.as_ref().is_none_or(|f| f.bots.is_empty()) {
             eco.warning = Some(format!(
                 "Não li os bots do OpenBot agora. Eles vêm do inventário de {}.",
@@ -1371,34 +1371,7 @@ impl Desktop {
         stage("rodape");
         egui::TopBottomPanel::bottom("footer")
             .frame(Frame::new().fill(NAVY).inner_margin(Margin::symmetric(25, 9)))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 4.1, if self.vault_ready { MINT } else { PALE });
-                    ui.label(RichText::new(if self.vault_ready { "Vault conectado" } else { "Vault a verificar" }).color(PAPER));
-                    if self.pending.is_some() {
-                        ui.spinner();
-                    } else if !self.feedback.is_empty() {
-                        let m = motion::get(ui.ctx());
-                        let shown = if m.on { ease_out_cubic(progress(m.now, self.feedback_at, 0.4)) } else { 1.0 };
-                        ui.add_space(12.0 * (1.0 - shown));
-                        let color = if self.failed { Color32::from_rgb(255, 177, 159) } else { PALE };
-                        ui.add(egui::Label::new(RichText::new(&self.feedback).size(13.5).color(color.gamma_multiply(shown))).truncate());
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let text = self
-                            .engine_version
-                            .as_ref()
-                            .map(|version| format!("AI Memory {version}  ·  local"))
-                            .unwrap_or_else(|| "AI Memory · local".into());
-                        let text = format!("Rizoma v{}  ·  {text}", env!("CARGO_PKG_VERSION"));
-                        ui.label(RichText::new(text).color(PALE));
-                        if let Some(fontes) = &self.fontes {
-                            ui.label(RichText::new(format!("ao vivo · {}", fontes.read_at)).size(13.0).color(MINT));
-                        }
-                    });
-                });
-            });
+            .show(ctx, |ui| self.footer(ui));
         stage("pagina");
         egui::CentralPanel::default().frame(Frame::new().fill(PAPER)).show(ctx, |ui| {
             let scroll = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink([false, false]);
@@ -1453,6 +1426,67 @@ impl Desktop {
                 }
             }
         }
+    }
+}
+
+impl Desktop {
+    /// Rodapé: à direita ficam versão e hora (largura fixa); o que sobra à esquerda é do Vault, do aviso de queda e
+    /// do retorno da última ação, sempre elidido com reticências, nunca por cima da direita.
+    /// Relê em segundo plano o modelo padrão de cada CLI; a Uso e o grafo usam a cópia em memória.
+    fn refresh_cli_models(&self, ctx: &egui::Context) {
+        self.background(ctx, || ecosystem::cli_models(&env_path("USERPROFILE"), &env_path("LOCALAPPDATA")), |d, found| {
+            d.cli_models = found;
+            if d.fontes.is_some() {
+                d.eco = Some(d.build_eco());
+            }
+        });
+    }
+
+    fn footer(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let text = self
+                    .engine_version
+                    .as_ref()
+                    .map(|version| format!("AI Memory {version}  ·  local"))
+                    .unwrap_or_else(|| "AI Memory · local".into());
+                let text = format!("Rizoma v{}  ·  {text}", env!("CARGO_PKG_VERSION"));
+                ui.label(RichText::new(text).color(PALE));
+                if let Some(fontes) = &self.fontes {
+                    ui.label(RichText::new(format!("ao vivo · {}", fontes.read_at)).size(13.0).color(MINT));
+                }
+                ui.add_space(8.0);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 4.1, if self.vault_ready { MINT } else { PALE });
+                    ui.add(egui::Label::new(RichText::new(if self.vault_ready { "Vault conectado" } else { "Vault a verificar" }).color(PAPER)).truncate());
+                    let mut dismiss = false;
+                    if let Some((text, log)) = &self.incident {
+                        // Botões primeiro (largura certa), depois a frase ocupa só o que sobrou.
+                        let open = ui.add(egui::Button::new(RichText::new("Abrir log").size(12.5).color(PAPER)).small().fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0_f32, PALE)));
+                        if open.on_hover_text(log.display().to_string()).clicked() {
+                            let log = log.clone();
+                            std::thread::spawn(move || {
+                                let _ = std::process::Command::new("explorer.exe").arg(&log).spawn();
+                            });
+                        }
+                        dismiss = ui.add(egui::Button::new(RichText::new("Dispensar").size(12.5).color(PAPER)).small().fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0_f32, PALE))).clicked();
+                        ui.add(egui::Label::new(RichText::new(text).size(13.5).color(Color32::from_rgb(255, 177, 159))).truncate());
+                    } else if self.pending.is_some() {
+                        ui.spinner();
+                    } else if !self.feedback.is_empty() {
+                        let m = motion::get(ui.ctx());
+                        let shown = if m.on { ease_out_cubic(progress(m.now, self.feedback_at, 0.4)) } else { 1.0 };
+                        ui.add_space(12.0 * (1.0 - shown));
+                        let color = if self.failed { Color32::from_rgb(255, 177, 159) } else { PALE };
+                        ui.add(egui::Label::new(RichText::new(&self.feedback).size(13.5).color(color.gamma_multiply(shown))).truncate());
+                    }
+                    if dismiss {
+                        self.incident = None;
+                    }
+                });
+            });
+        });
     }
 }
 

@@ -56,6 +56,12 @@ pub(super) struct Extras {
     pub host: String,
     picked: Option<String>,
     share_edit: Option<String>,
+    /// Versão dos dados (linhas e preços): sobe a cada leitura nova; chave da memória da matriz.
+    data_gen: u64,
+    /// Matrizes já calculadas por (período, máquina, versão dos dados, dia): o Uso não varre o histórico por quadro.
+    matrices: std::cell::RefCell<Vec<((usize, String, u64, String), ledger::Matrix)>>,
+    /// Quantas vezes a matriz foi mesmo calculada (os testes conferem).
+    pub matrix_runs: std::cell::Cell<usize>,
 }
 
 impl Default for Extras {
@@ -76,6 +82,9 @@ impl Default for Extras {
             host: String::new(),
             picked: None,
             share_edit: None,
+            data_gen: 0,
+            matrices: Default::default(),
+            matrix_runs: Default::default(),
         }
     }
 }
@@ -194,6 +203,7 @@ impl Desktop {
                     self.ex.loading = false;
                     self.ex.loaded_at = Some(now);
                     self.ex.scan_secs = secs;
+                    self.ex.data_gen += 1;
                     if !prices.is_empty() {
                         self.ex.prices = prices;
                     }
@@ -548,7 +558,18 @@ impl Desktop {
     fn history_matrix(&self) -> ledger::Matrix {
         let days = PERIODS[self.ex.period.min(PERIODS.len() - 1)].0;
         let today = ledger::local_day(threads::now_ms() as i64, ledger::local_offset_secs());
-        ledger::matrix(&self.ex.rows, &ledger::day_minus(&today, days - 1), &self.ex.host, &self.ex.prices)
+        let key = (self.ex.period, self.ex.host.clone(), self.ex.data_gen, today.clone());
+        if let Some((_, m)) = self.ex.matrices.borrow().iter().find(|(k, _)| *k == key) {
+            return m.clone();
+        }
+        self.ex.matrix_runs.set(self.ex.matrix_runs.get() + 1);
+        let m = ledger::matrix(&self.ex.rows, &ledger::day_minus(&today, days - 1), &self.ex.host, &self.ex.prices);
+        let mut cache = self.ex.matrices.borrow_mut();
+        if cache.len() >= 6 {
+            cache.remove(0);
+        }
+        cache.push((key, m.clone()));
+        m
     }
 
     /// O resumo curto no Uso do Início: custo, tokens, cache e a divisão headless × interativo dos últimos 7 dias.
@@ -801,6 +822,7 @@ impl Desktop {
     pub(super) fn test_history(&mut self, rows: Vec<Row>, prices: Prices) {
         self.ex.rows = rows;
         self.ex.prices = prices;
+        self.ex.data_gen += 1;
         self.ex.loaded_at = Some(1e12);
     }
     pub(super) fn test_git_subject(&mut self, subject: &str) {
