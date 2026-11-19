@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod acervo;
+mod agenda;
 mod agentes;
 mod bench_turn;
 mod busca;
@@ -57,6 +58,16 @@ fn main() -> local::Result<()> {
     // O vigia e o gancho de pânico valem para a janela e para o executor de turnos.
     if let Ok(local) = &local {
         vigia::install(&local.data_path(""));
+    }
+    if command.as_deref() == Some("--agendado") {
+        // Chamado pelo Agendador do Windows: marca o pendente; com o app fechado, abre o Rizoma minimizado.
+        let local = local?;
+        let id = args.next().ok_or("Informe o agendamento.")?;
+        agenda::mark_pending(&local.data_path(""), &id)?;
+        if agenda::app_alive(&local.data_path("")) {
+            return Ok(());
+        }
+        return desktop::launch(Ok(local), None, "agendado").map_err(|error| error.to_string().into());
     }
     if command.as_deref() == Some("--busca") {
         let local = local?;

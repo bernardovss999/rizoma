@@ -12,6 +12,7 @@ mod agentico;
 mod extras;
 mod cerebro;
 mod oficina;
+mod agenda_view;
 #[cfg(test)]
 mod ui_tests;
 
@@ -188,6 +189,8 @@ struct Desktop {
     cb: cerebro::Cerebro,
     /// Configuração por projeto, prévia do site e GitHub depois do PR (`oficina.rs`).
     of: oficina::Oficina,
+    /// v0.1.0: pedidos agendados nas conversas (`agenda_view.rs`).
+    agenda: agenda_view::AgendaUi,
     target: Option<Target>,
     edit: bool,
     /// `read`, `edit` ou `full`.
@@ -258,6 +261,8 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
             match start.as_str() {
                 "graph" => app.page = Page::Graph,
                 "projects" => app.page = Page::Memory,
+                // Aberto pelo Agendador do Windows: dispara o pendente sem tomar a tela.
+                "agendado" => cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
                 _ => {}
             }
             Ok(Box::new(app))
@@ -391,6 +396,7 @@ impl Desktop {
             ex: Default::default(),
             cb: Default::default(),
             of: Default::default(),
+            agenda: Default::default(),
             sent_at: None,
             auto_filter: 0,
             editor: None,
@@ -1293,6 +1299,8 @@ impl Desktop {
         self.poll_cerebro(ctx, now);
         stage("poll_oficina");
         self.poll_oficina(ctx, now);
+        stage("poll_agenda");
+        self.poll_agenda(ctx);
         stage("poll_changes");
         self.poll_changes();
         #[cfg(feature = "preview")]
