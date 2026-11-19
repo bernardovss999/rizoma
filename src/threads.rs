@@ -5,7 +5,13 @@
 //! vault e do AI Memory.
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock, mpsc},
+    thread,
+    time::Duration,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -500,10 +506,109 @@ pub fn load(path: &Path) -> Vec<Thread> {
 
 /// Grava num arquivo temporário e troca, para nunca deixar o arquivo pela metade.
 pub fn save(path: &Path, threads: &[Thread]) -> crate::local::Result<()> {
+    write_snapshot(path, &serde_json::to_string_pretty(threads)?)?;
+    Ok(())
+}
+
+fn write_snapshot(path: &Path, body: &str) -> crate::local::Result<()> {
     let staging = path.with_extension("tmp");
-    fs::write(&staging, serde_json::to_string_pretty(threads)?)?;
+    fs::write(&staging, body)?;
     fs::rename(&staging, path)?;
     Ok(())
+}
+
+enum DiskMsg {
+    /// Corpo já serializado. Várias mensagens seguidas viram uma só gravação: a última vence.
+    Write { path: PathBuf, body: String },
+    /// Espera a gravação que já está na fila (o `on_exit` não pode sair antes disso).
+    Flush(mpsc::Sender<()>),
+}
+
+fn save_error_slot() -> &'static Mutex<Option<String>> {
+    static SLOT: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn writer_slot() -> &'static Mutex<Option<thread::ThreadId>> {
+    static SLOT: OnceLock<Mutex<Option<thread::ThreadId>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
+    if let Ok(mut id) = writer_slot().lock() {
+        *id = Some(thread::current().id());
+    }
+    while let Ok(message) = rx.recv() {
+        match message {
+            DiskMsg::Flush(done) => {
+                let _ = done.send(());
+            }
+            DiskMsg::Write { mut path, mut body } => {
+                let mut flush = None;
+                loop {
+                    match rx.try_recv() {
+                        Ok(DiskMsg::Write { path: next, body: next_body }) => {
+                            path = next;
+                            body = next_body;
+                        }
+                        Ok(DiskMsg::Flush(done)) => {
+                            flush = Some(done);
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                if let Err(error) = write_snapshot(&path, &body)
+                    && let Ok(mut slot) = save_error_slot().lock()
+                {
+                    *slot = Some(error.to_string());
+                }
+                if let Some(done) = flush {
+                    let _ = done.send(());
+                }
+            }
+        }
+    }
+}
+
+/// Serializa na thread atual e entrega o arquivo a uma thread própria.
+pub fn queue_save(path: &Path, threads: &[Thread]) -> crate::local::Result<()> {
+    let body = serde_json::to_string_pretty(threads)?;
+    disk_sender().send(DiskMsg::Write { path: path.to_path_buf(), body }).map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.to_string().into() })?;
+    Ok(())
+}
+
+/// Bloqueia até a última versão enfileirada chegar ao disco.
+pub fn flush_saves() {
+    let Some(tx) = disk_sender_if_started() else { return };
+    let (done_tx, done_rx) = mpsc::channel();
+    if tx.send(DiskMsg::Flush(done_tx)).is_ok() {
+        let _ = done_rx.recv_timeout(Duration::from_secs(5));
+    }
+}
+
+fn disk_sender_if_started() -> Option<&'static mpsc::Sender<DiskMsg>> {
+    DISK_TX.get()
+}
+
+/// Erro da última gravação em segundo plano, se houver.
+pub fn take_save_error() -> Option<String> {
+    save_error_slot().lock().ok().and_then(|mut slot| slot.take())
+}
+
+pub(crate) fn save_writer_id() -> Option<thread::ThreadId> {
+    writer_slot().lock().ok().and_then(|id| *id)
+}
+
+// Canal único, visível para `flush_saves` sem criar a thread à toa.
+static DISK_TX: OnceLock<mpsc::Sender<DiskMsg>> = OnceLock::new();
+
+fn disk_sender() -> &'static mpsc::Sender<DiskMsg> {
+    DISK_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel();
+        thread::Builder::new().name("rizoma-grava-threads".into()).spawn(move || disk_loop(rx)).expect("thread de gravação");
+        tx
+    })
 }
 
 #[cfg(test)]

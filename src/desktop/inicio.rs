@@ -272,10 +272,18 @@ fn blocks_ui(ui: &mut Ui, blocks: &[Block]) {
 impl Desktop {
     pub(super) fn save_threads(&mut self) {
         self.threads_dirty_at = None;
+        self.report_thread_save_error();
         let Some(local) = &self.local else {
             return;
         };
-        if let Err(error) = threads::save(&local.data_path("harness-threads.json"), &self.threads) {
+        // A serialização fica neste quadro; o disco é outra thread (a última versão vence).
+        if let Err(error) = threads::queue_save(&local.data_path("harness-threads.json"), &self.threads) {
+            self.notice(format!("Não gravei as threads: {error}"), true);
+        }
+    }
+
+    pub(super) fn report_thread_save_error(&mut self) {
+        if let Some(error) = threads::take_save_error() {
             self.notice(format!("Não gravei as threads: {error}"), true);
         }
     }

@@ -1252,6 +1252,8 @@ impl eframe::App for Desktop {
         if self.threads_dirty_at.is_some() {
             self.save_threads();
         }
+        // A gravação já saiu desta thread; espera a última versão antes do processo acabar.
+        crate::threads::flush_saves();
     }
 }
 
@@ -1260,6 +1262,7 @@ impl Desktop {
         use crate::vigia::stage;
         let now = ctx.input(|input| input.time);
         let focused = ctx.input(|input| input.focused);
+        self.report_thread_save_error();
         if self.page != self.shown_page {
             self.nav_from = self.nav_pos;
             self.page_at = now;
