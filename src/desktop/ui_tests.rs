@@ -339,3 +339,12 @@ fn boas_vindas_nao_aparece_com_conversas() {
     });
     assert!(h.query_by_label("Entendi").is_none());
 }
+
+#[test]
+fn ctrl_u_abre_o_uso_como_no_t3_code() {
+    let mut h = app(|_| {});
+    assert!(matches!(h.state().page, Page::Home));
+    h.input_mut().events.push(egui::Event::Key { key: egui::Key::U, physical_key: Some(egui::Key::U), pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
+    h.run_steps(4);
+    assert!(matches!(h.state().page, Page::Apps), "Ctrl+U leva ao Uso");
+}
