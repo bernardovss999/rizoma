@@ -28,7 +28,7 @@ fn access_label(id: &str) -> &'static str {
 
 impl Desktop {
     pub(super) fn settings_page(&mut self, ui: &mut Ui) {
-        masthead(ui, "Configu", "rações", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.", 1);
+        masthead(ui, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.", 1);
         content(ui, |ui| {
             let mut p = self.padroes();
             let before = p.clone();

@@ -26,22 +26,25 @@ pub struct Paleta {
     pub muted: Color32,
 }
 
+/// Neutros no ritmo do t3code (`--background` zinc-25, `--card` branco, `--border` zinc-200): o papel só guarda um
+/// toque quente e a tinta continua o azul-marinho do Rizoma.
 pub const CLARA: Paleta = Paleta {
-    paper: Color32::from_rgb(248, 244, 237),
-    card: Color32::from_rgb(255, 252, 246),
+    paper: Color32::from_rgb(250, 249, 246),
+    card: Color32::from_rgb(255, 255, 253),
     bright: Color32::WHITE,
-    line: Color32::from_rgb(204, 208, 199),
+    line: Color32::from_rgb(226, 226, 221),
     ink: Color32::from_rgb(7, 28, 45),
-    muted: Color32::from_rgb(68, 94, 100),
+    muted: Color32::from_rgb(88, 102, 110),
 };
 
+/// Escuro do t3code (`--background` quase preto, `--card` neutral-950, borda branca a 8 %), levemente azulado.
 pub const ESCURA: Paleta = Paleta {
-    paper: Color32::from_rgb(10, 21, 30),
-    card: Color32::from_rgb(19, 35, 46),
-    bright: Color32::from_rgb(30, 50, 63),
-    line: Color32::from_rgb(46, 68, 80),
-    ink: Color32::from_rgb(232, 238, 236),
-    muted: Color32::from_rgb(150, 177, 183),
+    paper: Color32::from_rgb(11, 13, 15),
+    card: Color32::from_rgb(18, 21, 24),
+    bright: Color32::from_rgb(28, 32, 36),
+    line: Color32::from_rgb(44, 49, 54),
+    ink: Color32::from_rgb(236, 238, 239),
+    muted: Color32::from_rgb(156, 163, 168),
 };
 
 /// `light`, `dark` ou `system`; qualquer outra coisa (arquivo antigo, editado à mão) vira `light`.
@@ -113,9 +116,9 @@ pub struct Apoio {
 pub fn apoio(escuro: bool) -> Apoio {
     let rgb = Color32::from_rgb;
     if escuro {
-        Apoio { bubble: rgb(22, 62, 58), add_fg: rgb(92, 230, 160), del_fg: rgb(255, 150, 130), add_bg: rgb(14, 54, 42), del_bg: rgb(70, 30, 26), link: rgb(120, 205, 220), obsidian: rgb(58, 46, 92) }
+        Apoio { bubble: rgb(34, 38, 42), add_fg: rgb(92, 230, 160), del_fg: rgb(255, 150, 130), add_bg: rgb(14, 54, 42), del_bg: rgb(70, 30, 26), link: rgb(120, 205, 220), obsidian: rgb(58, 46, 92) }
     } else {
-        Apoio { bubble: rgb(200, 244, 233), add_fg: rgb(4, 120, 87), del_fg: rgb(185, 50, 36), add_bg: rgb(214, 245, 229), del_bg: rgb(252, 225, 219), link: rgb(30, 110, 130), obsidian: rgb(226, 214, 245) }
+        Apoio { bubble: rgb(237, 236, 231), add_fg: rgb(4, 120, 87), del_fg: rgb(185, 50, 36), add_bg: rgb(214, 245, 229), del_bg: rgb(252, 225, 219), link: rgb(30, 110, 130), obsidian: rgb(226, 214, 245) }
     }
 }
 
@@ -164,9 +167,10 @@ mod tests {
         assert_eq!(normalizar(""), "light");
         assert_eq!(normalizar("azul"), "light");
         assert!(!escuro_para("light", true));
+        // v0.1.2 (D1): neutros do t3code; a tinta azul-marinho do Rizoma continua.
         assert_eq!(CLARA.ink, Color32::from_rgb(7, 28, 45));
-        assert_eq!(CLARA.paper, Color32::from_rgb(248, 244, 237));
-        assert_eq!(CLARA.card, Color32::from_rgb(255, 252, 246));
+        assert_eq!(CLARA.paper, Color32::from_rgb(250, 249, 246));
+        assert_eq!(CLARA.card, Color32::from_rgb(255, 255, 253));
     }
 
     #[test]
