@@ -7,6 +7,7 @@ pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;
 pub mod diff;
+pub mod editar;
 pub mod formulas;
 pub mod keys;
 pub mod limits;
