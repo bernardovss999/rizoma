@@ -89,6 +89,9 @@ pub struct Message {
     /// A lista de tarefas do agente, a última versão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<crate::sessions::TodoItem>,
+    /// Subagentes que o agente disparou neste turno (cartões na timeline, como no t3code).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<crate::t3::subagentes::Subagent>,
     /// O modelo que respondeu (como o CLI informa).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
@@ -243,6 +246,9 @@ pub struct Thread {
     /// Id da conversa de onde esta foi bifurcada (vazio nas demais).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub forked_from: String,
+    /// "Perguntar a várias IAs": as conversas do mesmo pedido em paralelo dividem o mesmo grupo (vazio nas demais).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
 }
 
 impl Thread {
@@ -711,6 +717,7 @@ mod tests {
             pinned: false,
             archived: false,
             forked_from: String::new(),
+            group: String::new(),
         }
     }
 

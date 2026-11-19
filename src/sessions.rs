@@ -266,6 +266,12 @@ pub enum Event {
     /// Trecho da resposta. Claude entrega em pedaços; os outros, um bloco por mensagem (blocos seguintes vêm com `\n\n` na frente).
     Text(String),
     Tool { name: String, detail: String },
+    /// O agente principal disparou um subagente (Claude `Task`/`Agent`, Codex `collabAgentToolCall` `spawnAgent`).
+    Subagent { id: String, name: String, model: String, task: String },
+    /// Um passo de um subagente (Claude: `tool_use` com `parent_tool_use_id`).
+    SubagentStep { parent: String, name: String, detail: String },
+    /// O subagente devolveu o resultado.
+    SubagentDone { id: String, ok: bool, summary: String },
     FileChange { path: String },
     Usage {
         input_tokens: u64,
@@ -1185,9 +1191,28 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
                 match str_of(block, "type") {
                     Some("tool_use") => {
                         let name = str_of(block, "name").unwrap_or("ferramenta");
-                        events.push(Event::Tool { name: name.to_string(), detail: block.get("input").map(tool_detail).unwrap_or_default() });
-                        if name == "AskUserQuestion" && !from_subagent {
-                            let perguntas = block.get("input").map(crate::t3::pergunta::perguntas_do_claude).unwrap_or_default();
+                        let input = block.get("input").cloned().unwrap_or(Value::Null);
+                        if from_subagent {
+                            // Passo de um subagente: vai para o cartão dele, não para os passos do agente principal.
+                            let parent = str_of(&v, "parent_tool_use_id").unwrap_or_default().to_string();
+                            events.push(Event::SubagentStep { parent, name: name.to_string(), detail: tool_detail(&input) });
+                            continue;
+                        }
+                        if matches!(name, "Task" | "Agent") {
+                            // Como o t3code (`withoutSubagentDelegationRows`): a chamada vira o cartão do subagente.
+                            let kind = str_of(&input, "subagent_type").filter(|t| !t.trim().is_empty());
+                            let description = str_of(&input, "description").unwrap_or_default();
+                            events.push(Event::Subagent {
+                                id: str_of(block, "id").unwrap_or_default().to_string(),
+                                name: kind.unwrap_or(description).to_string(),
+                                model: str_of(&input, "model").unwrap_or_default().to_string(),
+                                task: shorten(if description.is_empty() { str_of(&input, "prompt").unwrap_or_default() } else { description }, 300),
+                            });
+                            continue;
+                        }
+                        events.push(Event::Tool { name: name.to_string(), detail: tool_detail(&input) });
+                        if name == "AskUserQuestion" {
+                            let perguntas = crate::t3::pergunta::perguntas_do_claude(&input);
                             if !perguntas.is_empty() {
                                 events.push(Event::Question(perguntas));
                             }
@@ -1249,6 +1274,19 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
             } else {
                 if let Some(path) = v.get("tool_use_result").and_then(|r| str_of(r, "filePath")) {
                     events.push(Event::FileChange { path: path.to_string() });
+                }
+            }
+            // Resultado de um subagente (`Task`/`Agent`): o `tool_use_result` traz `agentId`/`totalToolUseCount`.
+            let result = v.get("tool_use_result").unwrap_or(&Value::Null);
+            if !from_subagent && (result.get("agentId").is_some() || result.get("totalToolUseCount").is_some()) {
+                let blocks = v["message"]["content"].as_array().into_iter().flatten();
+                for block in blocks.filter(|b| b["type"] == "tool_result") {
+                    let summary = result["content"].as_array().into_iter().flatten().find_map(|c| str_of(c, "text")).unwrap_or_default();
+                    events.push(Event::SubagentDone {
+                        id: str_of(block, "tool_use_id").unwrap_or_default().to_string(),
+                        ok: block["is_error"] != true && str_of(result, "status").is_none_or(|s| s == "completed"),
+                        summary: summary.to_string(),
+                    });
                 }
             }
         }

@@ -143,17 +143,36 @@ pub(super) struct Palette {
     focus: bool,
 }
 
+impl T3State {
+    /// O total do painel de diff (testes).
+    #[cfg(test)]
+    pub(super) fn diff_total(&self) -> diff::Stat {
+        self.diff.total
+    }
+}
+
+impl DiffView {
+    fn set(&mut self, parsed: diff::Parsed) {
+        self.files = parsed.files;
+        self.total = parsed.total;
+        self.rows = parsed.rows;
+    }
+}
+
 #[derive(Default)]
 pub(super) struct DiffView {
     key: String,
     files: Arc<Vec<FileDiff>>,
+    /// Total e árvore calculados junto com `files` (nunca por quadro).
+    total: diff::Stat,
+    rows: Arc<Vec<diff::TreeRow>>,
     picked: Option<String>,
     collapsed: HashSet<String>,
     /// `true`: a pasta como está agora (git); `false`: o diff guardado na última resposta.
     live: bool,
     loading: bool,
     note: String,
-    rx: Option<mpsc::Receiver<Option<String>>>,
+    rx: Option<mpsc::Receiver<Option<diff::Parsed>>>,
 }
 
 #[derive(Default)]
@@ -240,7 +259,7 @@ pub(super) struct T3State {
     /// Altura da gaveta do terminal (280 px no t3code; aqui começa em 250).
     pub(super) term_height: f32,
     pub(super) collapsed: HashSet<String>,
-    open_groups: HashSet<String>,
+    pub(super) open_groups: HashSet<String>,
     closed_groups: HashSet<String>,
     /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
     pub keys: crate::t3::atalhos::Custom,
@@ -263,6 +282,14 @@ pub(super) struct T3State {
     pub model: String,
     /// Padrões de todo o Rizoma (`padroes.json`), lidos uma vez.
     pub padroes: Option<crate::padroes::Padroes>,
+    /// "Perguntar a várias IAs": os agentes escolhidos para a próxima conversa (vazio = um só).
+    pub(super) varias: Vec<String>,
+    /// "Editar daqui": (conversa, mensagem) em edição no compositor.
+    pub(super) editing: Option<(String, usize)>,
+    /// Altura medida de cada mensagem (`thread#n` → assinatura, altura), para não desenhar o que está fora da tela.
+    pub(super) heights: HashMap<String, (u64, f32)>,
+    /// Quantas mensagens a timeline desenhou no último quadro (testes de desempenho).
+    pub(super) drawn: usize,
     /// Modelos e esforços de cada CLI, lidos em segundo plano das fontes locais.
     catalogs: HashMap<String, crate::t3::models::Catalog>,
     catalog_rx: Option<mpsc::Receiver<(String, crate::t3::models::Catalog)>>,
@@ -277,7 +304,7 @@ pub(super) struct T3State {
     git: HashMap<String, Option<diff::GitInfo>>,
     git_rx: Option<mpsc::Receiver<(String, Option<diff::GitInfo>)>>,
     git_at: f64,
-    parsed: HashMap<String, (usize, Arc<Vec<FileDiff>>)>,
+    parsed: HashMap<String, (usize, Arc<Vec<FileDiff>>, diff::Stat)>,
     pub focus_composer: bool,
     pub new_worktree: bool,
     pub new_verify_command: Vec<String>,
@@ -330,6 +357,10 @@ impl Default for T3State {
             agent_cli: "Claude Code".into(),
             model: String::new(),
             padroes: None,
+            varias: Vec::new(),
+            editing: None,
+            heights: HashMap::new(),
+            drawn: 0,
             catalogs: HashMap::new(),
             catalog_rx: None,
             diff: DiffView::default(),
@@ -399,7 +430,17 @@ pub(super) fn palette_score(query: &str, candidate: &str) -> Option<u32> {
     crate::t3::keys::score(query, candidate).map(|(score, _)| score)
 }
 
-fn step_icon(kind: StepKind) -> Icon {
+/// Muda quando a altura de uma mensagem pode mudar: texto, passos, subagentes, plano, estado, arquivos e largura.
+fn timeline_sig(message: &crate::threads::Message, lane: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (message.text.len(), message.thinking.len(), message.tools.len(), message.files.len(), message.todos.len()).hash(&mut h);
+    (message.subagents.len(), message.subagents.iter().map(|s| s.steps.len()).sum::<usize>(), message.ok, message.diff.len(), message.reverted).hash(&mut h);
+    (lane as u32, message.usage.len(), message.verification.is_some()).hash(&mut h);
+    h.finish()
+}
+
+pub(super) fn step_icon(kind: StepKind) -> Icon {
     match kind {
         StepKind::Command => Icon::Terminal,
         StepKind::Read => Icon::Eye,
@@ -1250,27 +1291,45 @@ impl Desktop {
     }
 
     fn parsed_diff(&mut self, key: &str, text: &str) -> Arc<Vec<FileDiff>> {
-        if let Some((len, files)) = self.t3.parsed.get(key)
-            && *len == text.len()
-        {
-            return files.clone();
-        }
-        let files = Arc::new(diff::parse_unified(text));
-        self.t3.parsed.insert(key.to_owned(), (text.len(), files.clone()));
-        files
+        self.parsed_diff_total(key, text).0
     }
 
+    /// O diff de uma resposta e o total dele, lidos uma vez por versão do texto (não a cada quadro).
+    fn parsed_diff_total(&mut self, key: &str, text: &str) -> (Arc<Vec<FileDiff>>, diff::Stat) {
+        if let Some((len, files, total)) = self.t3.parsed.get(key)
+            && *len == text.len()
+        {
+            return (files.clone(), *total);
+        }
+        let parsed = diff::parse_all(text);
+        self.t3.parsed.insert(key.to_owned(), (text.len(), parsed.files.clone(), parsed.total));
+        (parsed.files, parsed.total)
+    }
+
+    /// A conversa, como a timeline do t3code (`MessagesTimeline`): só as mensagens perto da área visível são
+    /// desenhadas; as outras ocupam a altura medida da última vez. A thread não é mais copiada inteira a cada quadro:
+    /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
-        let thread = self.threads[index].clone();
+        let messages = std::mem::take(&mut self.threads[index].messages);
+        let mut thread = self.threads[index].clone();
+        self.threads[index].messages = messages;
+        let count = self.threads[index].messages.len();
+        // `mark_seen` só olha o id e quantas mensagens há: uma sonda sem conteúdo basta.
+        thread.messages = vec![crate::threads::Message::default(); count];
         self.mark_seen(&thread);
+        thread.messages.clear();
         let run_started = self.runs.get(&thread.id).map(|r| r.started);
         let now = motion::get(ui.ctx()).now;
+        let mut drawn = 0;
         egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
                 self.note_glide(ui);
+                let top = ui.max_rect().top();
+                // Uma margem acima e abaixo da área visível: a rolagem não mostra buraco antes do quadro seguinte.
+                let wanted = viewport.expand2(vec2(0.0, 600.0));
                 let full = ui.available_width();
                 let lane = (full - 40.0).min(LANE);
                 ui.horizontal_top(|ui| {
@@ -1278,18 +1337,34 @@ impl Desktop {
                     ui.vertical(|ui| {
                         ui.set_width(lane);
                         ui.add_space(10.0);
-                        if thread.messages.is_empty() {
+                        self.group_tabs(ui, index);
+                        if count == 0 {
                             ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));
                         }
-                        for (at, message) in thread.messages.iter().enumerate() {
-                            let last = at + 1 == thread.messages.len();
+                        for at in 0..count {
+                            let key = format!("{}#{at}", thread.id);
+                            let last = at + 1 == count;
+                            let sig = timeline_sig(&self.threads[index].messages[at], lane);
+                            let y = ui.cursor().top() - top;
+                            let cached = self.t3.heights.get(&key).filter(|(s, _)| *s == sig).map(|(_, h)| *h);
+                            if let Some(height) = cached
+                                && at + 2 < count
+                                && (y + height < wanted.top() || y > wanted.bottom())
+                            {
+                                ui.allocate_space(vec2(lane, height));
+                                ui.add_space(14.0);
+                                continue;
+                            }
+                            drawn += 1;
+                            let message = self.threads[index].messages[at].clone();
+                            let before = ui.cursor().top();
                             // Cada mensagem nova sobe e aparece (as que já estavam na tela não animam).
-                            let t = self.appear(ui, &thread.id, &format!("{}#{at}", thread.id));
+                            let t = self.appear(ui, &thread.id, &key);
                             ui.scope(|ui| {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
-                                    Role::User => self.user_bubble(ui, message, lane),
+                                    Role::User => self.user_bubble(ui, &message, lane, if run_started.is_none() { Some(at) } else { None }),
                                     Role::Note => {
                                         // Aviso do sistema (ex.: "Conversa passada de X para Y"): quebra a linha dentro da coluna.
                                         ui.horizontal_top(|ui| {
@@ -1298,19 +1373,24 @@ impl Desktop {
                                             ui.add(egui::Label::new(RichText::new(&message.text).italics().size(13.0).color(c_muted())).wrap());
                                         });
                                     }
-                                    Role::Agent => self.agent_message(ui, &thread, at, message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
+                                    Role::Agent => self.agent_message(ui, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
                                 }
                             });
+                            if t >= 1.0 {
+                                self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
+                            }
                             ui.add_space(14.0);
                         }
                         ui.add_space(6.0);
                     });
                 });
             });
+        self.t3.drawn = drawn;
     }
 
     /// A mensagem de quem pede: bolha à direita, com no máximo 80% da coluna.
-    fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32) {
+    /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
+    fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, editable: Option<usize>) {
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_max_width(lane * 0.8 - 28.0);
@@ -1318,6 +1398,11 @@ impl Desktop {
                     ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(c_ink())).wrap().selectable(true));
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         ui.label(RichText::new(clock(&message.at)).size(11.5).color(crate::tema::c_link()));
+                        if let Some(at) = editable
+                            && labeled(ui.add(egui::Button::new(RichText::new("Editar").size(11.5).color(crate::tema::c_link())).frame(false)), "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
+                        {
+                            self.start_edit(at);
+                        }
                     });
                 });
             });
@@ -1405,6 +1490,7 @@ impl Desktop {
                     }
                     ui.add_space(4.0);
                 }
+                self.subagents_ui(ui, &key, message, live);
                 self.todos_ui(ui, message);
                 if message.text.is_empty() && live {
                     if steps == 0 && message.thinking.is_empty() {
@@ -1414,7 +1500,7 @@ impl Desktop {
                     markdown(ui, &message.text);
                 }
                 // Arquivos alterados, com +/− quando há diff.
-                let files = self.parsed_diff(&key, &message.diff);
+                let (files, diff_total) = self.parsed_diff_total(&key, &message.diff);
                 let mut paths: Vec<String> = files.iter().map(|f| f.path().to_owned()).collect();
                 for file in &message.files {
                     let short = file.replace('\\', "/");
@@ -1430,7 +1516,7 @@ impl Desktop {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
                             icon(ui.painter(), r, Icon::File, c_ink());
                             ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, 15.0, c_ink()));
-                            let total = diff::total(&files);
+                            let total = diff_total;
                             if !total.is_zero() {
                                 stat_text(ui, total.additions, total.deletions, 12.5);
                             }
@@ -1620,6 +1706,7 @@ impl Desktop {
                     Some(t) => format!("Escreva para {}… @ arquivo · / comando", t.label()),
                     None => "Escolha um destino abaixo…".into(),
                 };
+                self.edit_banner(ui);
                 let picked = self.menu_keys(ui);
                 let edit = ui.add(
                     egui::TextEdit::multiline(&mut self.composer)
@@ -1910,7 +1997,10 @@ impl Desktop {
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
                             let clicked = round_button(ui, Icon::Send, 40.0, MINT, DEEP, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
-                                self.send(ui.ctx());
+                                self.apply_edit(ui.ctx());
+                                if !self.send_many(ui.ctx()) {
+                                    self.send(ui.ctx());
+                                }
                                 self.t3.focus_composer = true;
                             }
                         }
@@ -1920,6 +2010,9 @@ impl Desktop {
                                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
                         {
                             self.steer_turn(index);
+                        }
+                        if current.is_none() {
+                            self.many_button(ui);
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
                         let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { c_bright() }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
@@ -2227,12 +2320,19 @@ impl Desktop {
             self.t3.diff.key = key;
             self.t3.diff.note.clear();
             self.t3.diff.rx = None;
+            self.t3.diff.set(diff::Parsed::default());
             if self.t3.diff.live {
-                self.t3.diff.files = Arc::new(Vec::new());
                 self.refresh_live_diff(ui.ctx(), &cwd);
             } else {
-                self.t3.diff.files = Arc::new(diff::parse_unified(saved));
-                self.t3.diff.loading = false;
+                // O diff guardado pode ser grande: é lido fora da thread da janela.
+                let (sender, receiver) = mpsc::channel();
+                let (text, wake) = (saved.to_owned(), ui.ctx().clone());
+                thread::spawn(move || {
+                    let _ = sender.send(Some(diff::parse_all(&text)));
+                    wake.request_repaint();
+                });
+                self.t3.diff.rx = Some(receiver);
+                self.t3.diff.loading = true;
             }
         }
         if let Some(rx) = &self.t3.diff.rx
@@ -2241,12 +2341,12 @@ impl Desktop {
             self.t3.diff.rx = None;
             self.t3.diff.loading = false;
             match answer {
-                Some(text) => self.t3.diff.files = Arc::new(diff::parse_unified(&text)),
+                Some(parsed) => self.t3.diff.set(parsed),
                 None => self.t3.diff.note = "Esta pasta não é um repositório git.".into(),
             }
         }
         let files = self.t3.diff.files.clone();
-        let total = diff::total(&files);
+        let total = self.t3.diff.total;
         ui.horizontal(|ui| {
             ui.label(display("Alterações", 23.0, c_ink()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2306,7 +2406,7 @@ impl Desktop {
         }
         let picked = self.t3.diff.picked.clone().filter(|p| files.iter().any(|f| f.path() == p)).unwrap_or_else(|| files[0].path().to_owned());
         // Árvore de arquivos.
-        let rows = diff::tree(&files);
+        let rows = self.t3.diff.rows.clone();
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
         egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).show(ui, |ui| {
             for row in &visible {
@@ -2402,7 +2502,7 @@ impl Desktop {
         let (sender, receiver) = mpsc::channel();
         let (path, wake) = (PathBuf::from(cwd), ctx.clone());
         thread::spawn(move || {
-            let _ = sender.send(crate::sessions::git_diff(&path));
+            let _ = sender.send(crate::sessions::git_diff(&path).map(|text| diff::parse_all(&text)));
             wake.request_repaint();
         });
         self.t3.diff.rx = Some(receiver);
