@@ -1,25 +1,42 @@
-//! D5 (parcial): fórmulas matemáticas das respostas (T3 appearance). Converte LaTeX simples em texto Unicode que a
-//! interface já sabe desenhar: letras gregas, operadores, expoentes e índices, `\frac{a}{b}` e `\sqrt{x}`.
-//! Ainda não está ligado ao `markdown.rs` (o trecho de `$...$` é do Opus); a função pronta é `to_unicode`.
+//! Converte a notação matemática inline e em bloco para os glifos Unicode desenhados pelo egui.
 
 fn symbol(name: &str) -> Option<&'static str> {
     Some(match name {
-        "alpha" => "α", "beta" => "β", "gamma" => "γ", "delta" => "δ", "epsilon" => "ε", "theta" => "θ",
-        "lambda" => "λ", "mu" => "μ", "pi" => "π", "sigma" => "σ", "phi" => "φ", "omega" => "ω",
-        "Delta" => "Δ", "Sigma" => "Σ", "Omega" => "Ω", "Pi" => "Π",
-        "times" => "×", "cdot" => "·", "pm" => "±", "leq" => "≤", "geq" => "≥", "neq" => "≠", "approx" => "≈",
-        "infty" => "∞", "sum" => "∑", "int" => "∫", "partial" => "∂", "to" => "→", "rightarrow" => "→",
-        "in" => "∈", "forall" => "∀", "exists" => "∃", "sqrt" => "√",
+        "alpha" => "α", "beta" => "β", "gamma" => "γ", "delta" => "δ", "epsilon" | "varepsilon" => "ε",
+        "zeta" => "ζ", "eta" => "η", "theta" | "vartheta" => "θ", "iota" => "ι", "kappa" => "κ",
+        "lambda" => "λ", "mu" => "μ", "nu" => "ν", "xi" => "ξ", "pi" => "π", "rho" => "ρ",
+        "sigma" => "σ", "tau" => "τ", "phi" | "varphi" => "φ", "chi" => "χ", "psi" => "ψ", "omega" => "ω",
+        "Gamma" => "Γ", "Delta" => "Δ", "Theta" => "Θ", "Lambda" => "Λ", "Xi" => "Ξ", "Pi" => "Π",
+        "Sigma" => "Σ", "Upsilon" => "Υ", "Phi" => "Φ", "Psi" => "Ψ", "Omega" => "Ω",
+        "times" => "×", "cdot" => "·", "pm" => "±", "mp" => "∓", "div" => "÷", "leq" | "le" => "≤",
+        "geq" | "ge" => "≥", "neq" | "ne" => "≠", "approx" => "≈", "equiv" => "≡", "propto" => "∝",
+        "infty" => "∞", "sum" => "∑", "prod" => "∏", "int" => "∫", "iint" => "∬", "partial" => "∂",
+        "to" | "rightarrow" | "longrightarrow" => "→", "leftarrow" | "longleftarrow" => "←", "Rightarrow" => "⇒",
+        "in" => "∈", "notin" => "∉", "subset" => "⊂", "subseteq" => "⊆", "cup" => "∪", "cap" => "∩",
+        "forall" => "∀", "exists" => "∃", "neg" => "¬", "land" => "∧", "lor" => "∨", "sqrt" => "√",
         _ => return None,
     })
 }
 
 fn sup(c: char) -> Option<char> {
-    "0123456789+-n".chars().position(|x| x == c).map(|i| "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ".chars().nth(i).unwrap_or(c))
+    Some(match c {
+        '0' => '⁰', '1' => '¹', '2' => '²', '3' => '³', '4' => '⁴', '5' => '⁵', '6' => '⁶', '7' => '⁷', '8' => '⁸', '9' => '⁹',
+        '+' => '⁺', '-' => '⁻', '=' => '⁼', '(' => '⁽', ')' => '⁾', 'n' => 'ⁿ', 'i' => 'ⁱ',
+        'a' => 'ᵃ', 'b' => 'ᵇ', 'c' => 'ᶜ', 'd' => 'ᵈ', 'e' => 'ᵉ', 'f' => 'ᶠ', 'g' => 'ᵍ', 'h' => 'ʰ',
+        'j' => 'ʲ', 'k' => 'ᵏ', 'l' => 'ˡ', 'm' => 'ᵐ', 'o' => 'ᵒ', 'p' => 'ᵖ', 'r' => 'ʳ', 's' => 'ˢ',
+        't' => 'ᵗ', 'u' => 'ᵘ', 'v' => 'ᵛ', 'w' => 'ʷ', 'x' => 'ˣ', 'y' => 'ʸ', 'z' => 'ᶻ',
+        _ => return None,
+    })
 }
 
 fn sub(c: char) -> Option<char> {
-    "0123456789+-".chars().position(|x| x == c).map(|i| "₀₁₂₃₄₅₆₇₈₉₊₋".chars().nth(i).unwrap_or(c))
+    Some(match c {
+        '0' => '₀', '1' => '₁', '2' => '₂', '3' => '₃', '4' => '₄', '5' => '₅', '6' => '₆', '7' => '₇', '8' => '₈', '9' => '₉',
+        '+' => '₊', '-' => '₋', '=' => '₌', '(' => '₍', ')' => '₎',
+        'a' => 'ₐ', 'e' => 'ₑ', 'h' => 'ₕ', 'i' => 'ᵢ', 'j' => 'ⱼ', 'k' => 'ₖ', 'l' => 'ₗ', 'm' => 'ₘ',
+        'n' => 'ₙ', 'o' => 'ₒ', 'p' => 'ₚ', 'r' => 'ᵣ', 's' => 'ₛ', 't' => 'ₜ', 'u' => 'ᵤ', 'v' => 'ᵥ', 'x' => 'ₓ',
+        _ => return None,
+    })
 }
 
 /// Lê um argumento: `{...}` (com chaves aninhadas) ou um caractere. Devolve (texto, resto).
@@ -65,7 +82,7 @@ pub fn to_unicode(latex: &str) -> String {
                 let name: String = tail.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
                 let after = &tail[name.len()..];
                 match name.as_str() {
-                    "frac" => {
+                    "frac" | "dfrac" | "tfrac" => {
                         let (a, r) = arg(after);
                         let (b, r) = arg(r);
                         let (a, b) = (to_unicode(&a), to_unicode(&b));
@@ -79,10 +96,24 @@ pub fn to_unicode(latex: &str) -> String {
                         out.push_str(&if a.chars().count() > 1 { format!("√({a})") } else { format!("√{a}") });
                         rest = r;
                     }
+                    "text" | "textrm" | "mathrm" | "mathbf" | "mathit" | "operatorname" | "boxed" => {
+                        let (a, r) = arg(after);
+                        out.push_str(&to_unicode(&a));
+                        rest = r;
+                    }
+                    "left" | "right" | "displaystyle" | "textstyle" | "scriptstyle" => rest = after,
+                    "quad" => { out.push(' '); rest = after; }
+                    "qquad" => { out.push_str("  "); rest = after; }
                     "" => {
-                        // `\`, `\,` e afins: espaço.
-                        out.push(' ');
-                        rest = &tail[tail.chars().next().map_or(0, char::len_utf8)..];
+                        let Some(c) = tail.chars().next() else { out.push(' '); rest = ""; continue };
+                        if matches!(c, '%' | '$' | '&' | '#' | '_' | '{' | '}') {
+                            out.push(c);
+                        } else if matches!(c, ',' | ';' | ':' | ' ') {
+                            out.push(' ');
+                        } else if c != '!' {
+                            out.push(c);
+                        }
+                        rest = &tail[c.len_utf8()..];
                     }
                     other => {
                         match symbol(other) {
@@ -123,7 +154,7 @@ mod tests {
         assert_eq!(to_unicode(r"\alpha + \beta \leq \pi"), "α + β ≤ π");
         assert_eq!(to_unicode(r"x_1 + x_{12}"), "x₁ + x₁₂");
         assert_eq!(to_unicode(r"a^{n+1}"), "aⁿ⁺¹");
-        assert_eq!(to_unicode(r"x^{y}"), "x^(y)", "sem expoente pequeno vira ^(…)");
+        assert_eq!(to_unicode(r"x^{y}"), "xʸ", "letras com glifo Unicode também viram sobrescrito");
     }
 
     #[test]
@@ -142,5 +173,14 @@ mod tests {
         assert_eq!(to_unicode("x^"), "x");
         assert_eq!(to_unicode(r"\"), " ");
         assert_eq!(to_unicode(""), "");
+    }
+
+    #[test]
+    fn texto_escape_operadores_e_scripts_latin() {
+        assert_eq!(to_unicode(r"\text{3.18\% yield}"), "3.18% yield");
+        assert_eq!(to_unicode(r"\$5 + \%"), "$5 + %");
+        assert_eq!(to_unicode(r"\prod_{i=1}^n x_i"), "∏ᵢ₌₁ⁿ xᵢ");
+        assert_eq!(to_unicode(r"\longrightarrow \notin \subseteq"), "→ ∉ ⊆");
+        assert_eq!(to_unicode(r"x^{Ω}"), "x^(Ω)");
     }
 }
