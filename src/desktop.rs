@@ -15,6 +15,7 @@ mod segundo_plano;
 mod oficina;
 mod agenda_view;
 mod atalhos;
+mod recursos;
 #[cfg(test)]
 mod ui_tests;
 
