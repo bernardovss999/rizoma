@@ -12,6 +12,7 @@ mod ecosystem;
 mod esteiras;
 mod fontes;
 mod grok;
+mod controle_codigo;
 mod gitops;
 mod handoff;
 mod harness;

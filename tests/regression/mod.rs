@@ -24,3 +24,4 @@ mod titulo_manual_da_thread;
 mod thread_sem_data_mostra_20776_dias;
 mod cartoes_de_bots_cortados_com_nomes_longos;
 mod opencode_shell_ok_com_saida_de_erro;
+mod url_de_mr_nao_era_pedido;
