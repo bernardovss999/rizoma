@@ -31,6 +31,55 @@ fn thread_in(cwd: &str, title: &str) -> Thread {
     serde_json::from_value(raw).unwrap()
 }
 
+#[test]
+fn renomeia_thread_pelo_menu_e_projeto_com_duplo_clique() {
+    fn click(h: &mut Harness<'static, Desktop>, pos: egui::Pos2, button: egui::PointerButton) {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos, button, pressed, modifiers: Default::default(),
+            });
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+    }
+    fn edit(h: &mut Harness<'static, Desktop>, text: &str, key: egui::Key) {
+        h.input_mut().events.push(egui::Event::Text(text.into()));
+        h.run_steps(1);
+        h.input_mut().events.push(egui::Event::Key {
+            key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+        });
+        h.run_steps(2);
+        h.input_mut().events.push(egui::Event::Key {
+            key, physical_key: None, pressed: false, repeat: false, modifiers: Default::default(),
+        });
+        h.run_steps(1);
+    }
+
+    let mut h = app(|app| app.threads.push(thread_in("", "Conversa original")));
+    let thread = h.get_by_label("Conversa original").rect().center();
+    click(&mut h, thread, egui::PointerButton::Secondary);
+    h.get_by_label("Renomear").click();
+    h.run_steps(3);
+    edit(&mut h, "Título cancelado", egui::Key::Escape);
+    assert_eq!(h.state().threads[0].title, "Conversa original");
+
+    click(&mut h, thread, egui::PointerButton::Secondary);
+    h.get_by_label("Renomear").click();
+    h.run_steps(3);
+    edit(&mut h, "Conversa renomeada", egui::Key::Enter);
+    assert_eq!(h.state().threads[0].title, "Conversa renomeada");
+    assert!(h.state().threads[0].titled);
+
+    let rect = h.get_by_label("rizoma").rect();
+    let name = pos2(rect.left() + 50.0, rect.center().y);
+    click(&mut h, name, egui::PointerButton::Primary);
+    click(&mut h, name, egui::PointerButton::Primary);
+    edit(&mut h, "Projeto renovado", egui::Key::Enter);
+    h.get_by_label("Projeto renovado");
+    assert_eq!(h.state().threads[0].project, "rizoma");
+}
+
 /// Roda quadros até `done` valer, dando tempo às leituras em segundo plano.
 fn until(h: &mut Harness<'static, Desktop>, what: &str, mut done: impl FnMut(&mut Harness<'static, Desktop>) -> bool) {
     for _ in 0..300 {
