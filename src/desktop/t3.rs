@@ -1433,9 +1433,14 @@ impl Desktop {
                 self.recursos_do_compositor(ui, &edit, menu_open);
                 let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
                 ui.add_space(4.0);
-                let compact = ui.available_width() < 600.0;
+                // Compacto (pílulas só com ícone) quando a linha inteira, medida no quadro anterior sem compactar, não
+                // cabe: assim o spinner e o clipe nunca cobrem o seletor de acesso (janela de 1024 px, diff aberto).
+                let need_id = Id::new("t3-compositor-precisa");
+                let need: f32 = ui.data(|d| d.get_temp(need_id)).unwrap_or(0.0);
+                let compact = ui.available_width() < need.max(600.0);
                 ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), compact));
                 ui.horizontal(|ui| {
+                    let row_left = ui.cursor().min.x;
                     ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 8.0 };
                     // Destino: CLI ou bot. Numa thread já aberta ele é fixo.
                     let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher".into());
@@ -1693,7 +1698,8 @@ impl Desktop {
                             }
                         });
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let left_used = ui.cursor().min.x - row_left;
+                    let right_used = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
                         if running && !has_text {
@@ -1728,7 +1734,15 @@ impl Desktop {
                         if !compact {
                             self.sent_badge(ui);
                         }
-                    });
+                        ui.min_rect().width()
+                    }).inner;
+                    if !compact {
+                        let measured = left_used + right_used + 16.0;
+                        if (measured - need).abs() > 1.0 {
+                            ui.data_mut(|d| d.insert_temp(need_id, measured));
+                            ui.ctx().request_discard("compositor mediu a linha");
+                        }
+                    }
                 });
                 ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), false));
                 if self.t3.agent_draft {

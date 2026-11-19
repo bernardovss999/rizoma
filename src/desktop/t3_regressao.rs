@@ -93,3 +93,29 @@ fn pilulas_do_cabecalho_cabem_por_prioridade() {
     assert_eq!(header_fit(HEADER_MORE + 8.0 + 69.0, &widths), 0);
     assert_eq!(header_fit(0.0, &widths), 0);
 }
+
+/// Auditoria de 19/11 (inicio-conversa-1024x700, diff-1024x700): na linha de controles do compositor o anel de contexto e
+/// o clipe cobriam o seletor "Só leitura". Nenhum controle da linha pode sobrepor outro, em 1024, 860 e com o diff aberto.
+#[test]
+fn controles_do_compositor_nao_se_sobrepoem() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    for (size, diff) in [(vec2(1024.0, 700.0), false), (vec2(1024.0, 700.0), true), (vec2(860.0, 620.0), false), (vec2(860.0, 620.0), true), (vec2(1280.0, 850.0), true)] {
+        let mut h = app_sized(size, |app| {
+            app.threads.push(conversa(&cwd));
+            app.open_thread("t-ui");
+            app.t3.diff_open = diff;
+        });
+        h.run_steps(8);
+        let clip = h.get_by_label("Anexar contexto").rect();
+        let mut row: Vec<Rect> = h
+            .get_all_by_role(egui::accesskit::Role::Button)
+            .map(|n| n.rect())
+            .filter(|r| (r.center().y - clip.center().y).abs() < 22.0 && r.width() > 4.0)
+            .collect();
+        row.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        assert!(row.len() >= 5, "a linha tem os seletores, o clipe e o enviar ({size:?}): {row:?}");
+        for pair in row.windows(2) {
+            assert!(pair[0].right() <= pair[1].left() + 0.5, "controles sobrepostos em {size:?} diff={diff}: {:?} x {:?}", pair[0], pair[1]);
+        }
+    }
+}
