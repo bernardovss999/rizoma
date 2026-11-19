@@ -435,19 +435,19 @@ impl Desktop {
                 let width = 860.0_f32.min(area.width() - 50.0);
                 let height = (area.height() - 70.0).min(600.0);
                 let rect = Rect::from_center_size(area.center(), vec2(width, height));
-                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
+                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(12))
             }
             Overlay::Previa => {
                 let width = 1240.0_f32.min(area.width() - 40.0);
                 let height = (area.height() - 50.0).min(820.0);
                 let rect = Rect::from_center_size(area.center(), vec2(width, height));
-                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
+                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(12))
             }
             Overlay::Git | Overlay::Captura | Overlay::Projeto => {
                 let width = 680.0_f32.min(area.width() - 50.0);
                 let height = (area.height() - 70.0).min(640.0);
                 let rect = Rect::from_center_size(area.center(), vec2(width, height));
-                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(20))
+                (rect, vec2(0.0, 18.0 * (1.0 - t)), CornerRadius::same(12))
             }
             Overlay::Anexo => {
                 let width = 520.0_f32.min(area.width() - 24.0);
@@ -456,7 +456,7 @@ impl Desktop {
                 let left = (clip.center().x - width + 70.0).clamp(area.left() + 12.0, area.right() - width - 12.0);
                 let top = (clip.top() - 16.0 - height).max(area.top() + 8.0);
                 tail = Some(clip.center().x);
-                (Rect::from_min_size(pos2(left, top), vec2(width, height)), vec2(0.0, 10.0 * (1.0 - t)), CornerRadius::same(18))
+                (Rect::from_min_size(pos2(left, top), vec2(width, height)), vec2(0.0, 10.0 * (1.0 - t)), CornerRadius::same(12))
             }
         };
         let rect = rect.translate(offset);
@@ -467,8 +467,8 @@ impl Desktop {
                 .fill(PAPER)
                 .stroke(Stroke::new(1.0_f32, LINE))
                 .corner_radius(radius)
-                .shadow(Shadow { offset: [0, 10], blur: 34, spread: 0, color: INK.gamma_multiply(0.20) })
-                .inner_margin(Margin { left: 22, right: 18, top: 18, bottom: 14 })
+                .shadow(Shadow { offset: [0, 10], blur: 28, spread: 0, color: INK.gamma_multiply(0.16) })
+                .inner_margin(Margin { left: 18, right: 14, top: 14, bottom: 12 })
                 .show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
                     ui.set_max_width(rect.width() - 40.0);
@@ -1965,10 +1965,11 @@ fn removable_chip(ui: &mut Ui, which: Icon, label: &str, hover: &str) -> bool {
 }
 
 pub(super) fn close_button(ui: &mut Ui) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    // `Button variant="ghost" size="icon-sm"` do t3code: quadrado de 28 px, fundo só no hover.
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().circle_filled(rect.center(), 15.0, INK.gamma_multiply(0.06 + 0.06 * h));
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), Icon::Close, INK);
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, INK.gamma_multiply(0.07 * h));
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), Icon::Close, mix(MUTED, INK, h));
     response
 }
 

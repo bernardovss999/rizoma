@@ -326,7 +326,9 @@ impl Desktop {
         visuals.panel_fill = PAPER;
         visuals.override_text_color = Some(INK);
         visuals.extreme_bg_color = CARD;
-        visuals.selection.bg_fill = MINT;
+        // Seleção (texto, item escolhido de menu) em menta suave: o destaque cheio fica para o botão principal.
+        visuals.selection.bg_fill = mix(CARD, MINT, 0.45);
+        visuals.selection.stroke = Stroke::new(1.0_f32, INK);
         visuals.window_fill = PAPER;
         // Botões comuns do egui no desenho do t3code: fundo de cartão, borda fina neutra, raio de 8 px
         // (`--control-radius`). O hover escurece a borda; a cor de destaque fica para o botão principal.
