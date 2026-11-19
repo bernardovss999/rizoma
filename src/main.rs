@@ -7,6 +7,7 @@ mod agentes;
 mod bench_turn;
 mod busca;
 mod contas;
+pub mod contratos;
 mod desktop;
 mod ecosystem;
 mod esteiras;
