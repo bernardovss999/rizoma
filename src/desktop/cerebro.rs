@@ -5,7 +5,7 @@
 use super::agentico::{Overlay, divider, mint_button, outline_button, section_title};
 use super::icones::Icon;
 use super::*;
-use crate::busca::{Found, Index, Origin};
+use crate::busca::{Found, Index, Located, Origin};
 use crate::threads::{Message, Role};
 use super::segundo_plano::Bg;
 use std::{collections::{HashMap, HashSet}, sync::Arc};
@@ -58,7 +58,7 @@ pub(super) struct Cerebro {
     /// Notas em leitura (fonte -> instante do clique), para não ler duas vezes e avisar quando o disco demora.
     reading: HashMap<String, (f64, bool)>,
     /// A última busca por relevância da Memória: consulta, índice usado e resultado (não refaz a cada quadro).
-    rel_cache: Option<(String, usize, Vec<Found>)>,
+    rel_cache: Option<(String, usize, Vec<Located>)>,
 }
 
 impl Default for Cerebro {
@@ -320,51 +320,20 @@ impl Desktop {
         });
     }
 
-    /// Na Memória: as notas mais relevantes para a busca, pelo índice local.
-    pub(super) fn relevance_card(&mut self, ui: &mut Ui) {
-        let query = self.query.trim().to_owned();
-        if self.hits.is_none() || query.is_empty() {
-            return;
-        }
-        let Some(index) = self.cb.index.clone() else {
-            ui.label(RichText::new("Montando o índice de relevância…").size(12.5).color(MUTED));
-            return;
-        };
-        // A busca por BM25 roda uma vez por consulta e índice, não a cada quadro.
+    /// As notas mais relevantes para a busca da Memória, pelo índice local (só memória, sem disco). `None` enquanto o
+    /// índice ainda está sendo montado. Roda uma vez por consulta e índice, não a cada quadro.
+    pub(super) fn live_found(&mut self, query: &str) -> Option<Vec<Located>> {
+        let index = self.cb.index.clone()?;
         let stamp = Arc::as_ptr(&index) as usize;
-        if !self.cb.rel_cache.as_ref().is_some_and(|(q, at, _)| *q == query && *at == stamp) {
-            self.cb.rel_cache = Some((query.clone(), stamp, index.search(&query, 12)));
+        if !self.cb.rel_cache.as_ref().is_some_and(|(q, at, _)| q == query && *at == stamp) {
+            self.cb.rel_cache = Some((query.to_owned(), stamp, index.search_located(query, 30)));
         }
-        let found = self.cb.rel_cache.as_ref().map(|(_, _, list)| list.clone()).unwrap_or_default();
-        card(ui, |ui| {
-            ui.label(bold(format!("Por relevância · {} notas no índice", index.len()), 16.0, INK));
-            let status = self.cb.semantic.as_ref().map(|s| s.label()).unwrap_or("Procurando o Ollama para a busca por significado…");
-            ui.label(RichText::new(format!("Ranqueadas pelas palavras da busca (BM25), sem exigir todas, acentos ignorados. {status}")).size(12.0).color(MUTED));
-            if found.is_empty() {
-                ui.label(RichText::new("Nenhuma nota com essas palavras.").color(MUTED));
-            }
-            for f in found {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(if f.origin == Origin::Memory { "AI Memory" } else { "Obsidian" }).size(11.5).color(TEAL));
-                    if ui.link(bold(&f.title, 14.0, INK)).clicked() {
-                        match f.origin {
-                            Origin::Obsidian => {
-                                let hit = crate::local::Hit { title: f.title.clone(), path: f.rel.clone(), kind: String::new(), start: None, end: None, text: String::new() };
-                                self.read(ui.ctx(), Source::Vault, hit);
-                            }
-                            Origin::Memory => {
-                                self.attach_note(ui.ctx(), f.clone(), "Memória levada para o Início como contexto.");
-                            }
-                        }
-                    }
-                    ui.label(RichText::new(format!("{} · {} termos", f.rel, f.matched)).size(11.5).color(MUTED));
-                    if ui.small_button("Levar para o Início").clicked() {
-                        self.attach_note(ui.ctx(), f.clone(), "Levado para o Início como contexto do próximo pedido.");
-                    }
-                });
-            }
-        });
-        ui.add_space(6.0);
+        Some(self.cb.rel_cache.as_ref().map(|(_, _, list)| list.clone()).unwrap_or_default())
+    }
+
+    /// O que a busca por significado pode usar, quando já se sabe.
+    pub(super) fn semantic_status(&self) -> Option<crate::semantica::Status> {
+        self.cb.semantic.clone()
     }
 
     // ------------------------------------------------------------------------------------------------------------

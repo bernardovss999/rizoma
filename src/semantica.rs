@@ -30,9 +30,9 @@ impl Status {
     /// A linha para a tela, em português.
     pub fn label(&self) -> &'static str {
         match self {
-            Status::Absent => "Busca por palavras (BM25). Para buscar por significado, instale o Ollama.",
-            Status::NoModel => "Ollama encontrado, mas falta o modelo: rode `ollama pull nomic-embed-text`. Por enquanto, busca por palavras (BM25).",
-            Status::Ready => "Busca por significado ligada (Ollama + nomic-embed-text), somada à busca por palavras.",
+            Status::Absent => "Busca por palavras. Para buscar também por significado, instale o Ollama.",
+            Status::NoModel => "Ollama encontrado, mas falta o modelo: rode `ollama pull nomic-embed-text`. Por enquanto, busca por palavras.",
+            Status::Ready => "Busca por significado ligada (Ollama), somada à busca por palavras.",
         }
     }
 }
@@ -162,7 +162,7 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(detect_at(&addr, Duration::from_millis(300)), Status::Absent);
         assert!(started.elapsed() < Duration::from_secs(2));
-        assert!(Status::Absent.label().contains("BM25"));
+        assert!(Status::Absent.label().contains("palavras") && Status::Absent.label().contains("Ollama"));
     }
 
     #[test]
