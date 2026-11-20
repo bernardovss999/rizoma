@@ -114,6 +114,17 @@ pub(crate) fn serve_with(
             return Ok(());
         }
     };
+    // Falha ao gravar (disco cheio, arquivo preso) não pode deixar o CLI rodando sem ninguém para ler o resultado.
+    let result = acompanhar(dir, &job.title, &session, &notify);
+    if result.is_err() {
+        session.cancel();
+    }
+    result
+}
+
+/// O laço do executor: eventos do provedor para o arquivo, pedidos do app para a sessão e o estado de volta.
+fn acompanhar(dir: &Path, title: &str, session: &Session, notify: &impl Fn(&str)) -> crate::local::Result<()> {
+    let events = dir.join("eventos.jsonl");
     let control = dir.join("controle.jsonl");
     let mut read_control = 0u64;
     let mut state = State::default();
@@ -130,7 +141,7 @@ pub(crate) fn serve_with(
                     state = State { done: true, ..Default::default() };
                     write_state(dir, &state);
                     if !app_open(dir) {
-                        notify(&format!("“{}” {}", job.title, if *ok { "terminou." } else { "parou com erro." }));
+                        notify(&format!("“{}” {}", title, if *ok { "terminou." } else { "parou com erro." }));
                     }
                 }
                 if done {
@@ -175,7 +186,7 @@ pub(crate) fn serve_with(
                 && warned_approval.as_deref() != Some(approval.id.as_str())
                 && !app_open(dir)
             {
-                notify(&format!("“{}” precisa da sua aprovação: {}. Abra o Rizoma.", job.title, approval.tool));
+                notify(&format!("“{}” precisa da sua aprovação: {}. Abra o Rizoma.", title, approval.tool));
                 warned_approval = Some(approval.id.clone());
             }
             state = now;
@@ -448,13 +459,40 @@ mod tests {
         assert_eq!(events.first(), Some(&Event::Started { session_id: "s1".into() }));
         assert_eq!(events.last(), Some(&Event::Done { ok: true, summary: "olá mundo".into() }));
         assert_eq!(events.len(), 4);
-        assert!(wakes.load(Ordering::SeqCst) >= 4);
+        // O `wake` do último evento roda depois do envio na thread que acompanha o arquivo: espera, sem relaxar o mínimo.
+        let limite = Instant::now() + Duration::from_secs(10);
+        while wakes.load(Ordering::SeqCst) < 4 && Instant::now() < limite {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(wakes.load(Ordering::SeqCst) >= 4, "wakes: {}", wakes.load(Ordering::SeqCst));
         assert!(finished(&dir) && recoverable(&dir));
         assert!(avisos.lock().unwrap().is_empty(), "com o app aberto, sem aviso do Windows");
         // Reabrir depois do fim reproduz tudo de novo, do começo.
         let again = collect(&attach(&dir, || {}));
         assert_eq!(again, events);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    // Bug original: se o executor não conseguia gravar `eventos.jsonl`, saía com erro e deixava o CLI rodando órfão.
+    #[test]
+    fn executor_que_nao_grava_eventos_cancela_a_sessao_em_vez_de_deixar_o_cli_orfao() {
+        let dir = temp("orfao");
+        let inner = temp("orfao-sessao");
+        job(&dir);
+        // Uma pasta no lugar do arquivo de eventos: toda gravação falha.
+        fs::create_dir_all(dir.join("eventos.jsonl")).unwrap();
+        let i = inner.clone();
+        let result = serve_with(&dir, move |_| {
+            let (tx, rx) = mpsc::channel();
+            tx.send(Event::Text("oi".into())).unwrap();
+            std::mem::forget(tx); // o canal fica aberto, como num CLI vivo
+            Ok(Session::remote(rx, Arc::new(Remote { dir: i, state: Mutex::new(State::default()), checked: Mutex::new(None) })))
+        }, |_| {});
+        assert!(result.is_err(), "sem conseguir gravar, o executor devia falhar");
+        let pedidos = fs::read_to_string(inner.join("controle.jsonl")).unwrap_or_default();
+        assert!(pedidos.contains("cancel"), "a sessão não foi cancelada: {pedidos:?}");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&inner);
     }
 
     #[test]

@@ -50,12 +50,7 @@ impl Run {
         if let Ok(mut slot) = self.child.lock()
             && let Some(child) = slot.as_mut()
         {
-            #[cfg(windows)]
-            {
-                let mut kill = Command::new("taskkill");
-                kill.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
-                let _ = crate::local::hidden(&mut kill).status();
-            }
+            crate::sessions::kill_tree(child.id());
             let _ = child.kill();
         }
     }
@@ -393,6 +388,22 @@ fn emit_legacy_text(sender: &mpsc::SyncSender<Event>, text: String) {
     let _ = sender.try_send(Event::Out(strip_ansi(&text)));
 }
 
+/// Saída sem quebra de linha (barra de progresso com retorno de carro, tela redesenhada) que passa de `max` bytes vira uma linha
+/// completa em vez de crescer sem fim, o que também deixava a cada leitura mais lenta (o parcial relia tudo).
+/// Corta num limite de caractere UTF-8 e deixa o que sobra para a próxima leitura.
+fn drain_oversized(pending: &mut Vec<u8>, max: usize) -> Option<String> {
+    if pending.len() <= max {
+        return None;
+    }
+    let mut cut = max;
+    // No máximo 3 bytes de continuação: um caractere UTF-8 tem até 4 bytes.
+    while cut > max.saturating_sub(4) && cut > 0 && (pending[cut] & 0b1100_0000) == 0b1000_0000 {
+        cut -= 1;
+    }
+    let head: Vec<u8> = pending.drain(..cut).collect();
+    Some(String::from_utf8_lossy(&head).into_owned())
+}
+
 fn cursor_report_queries(tail: &mut Vec<u8>, bytes: &[u8]) -> (usize, usize) {
     let mut scan = std::mem::take(tail);
     scan.extend_from_slice(bytes);
@@ -412,6 +423,8 @@ fn cursor_report_queries(tail: &mut Vec<u8>, bytes: &[u8]) -> (usize, usize) {
     *tail = scan[scan.len().saturating_sub(4)..].to_vec();
     (standard, private)
 }
+
+const MAX_PENDING: usize = 16 * 1024;
 
 fn pump_pty(
     mut reader: impl Read + Send + 'static,
@@ -445,6 +458,9 @@ fn pump_pty(
             line.pop();
             if line.last() == Some(&b'\r') { line.pop(); }
             emit_legacy_text(&sender, String::from_utf8_lossy(&line).into_owned());
+        }
+        if let Some(text) = drain_oversized(&mut pending, MAX_PENDING) {
+            emit_legacy_text(&sender, text);
         }
         let partial = strip_ansi(&String::from_utf8_lossy(&pending));
         let _ = sender.try_send(Event::Partial(partial));
@@ -560,6 +576,19 @@ pub fn start_session_with(chosen: Option<String>, cwd: &Path, wake: impl Fn() + 
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    // Bug original: saída sem quebra de linha (progresso com retorno de carro) se acumulava sem limite e cada leitura relia o acúmulo inteiro.
+    #[test]
+    fn saida_sem_quebra_de_linha_nao_cresce_sem_limite_nem_parte_caractere() {
+        let mut pendente = "ação ".repeat(10_000).into_bytes();
+        let total = pendente.len();
+        let corte = drain_oversized(&mut pendente, 1000).expect("passou do limite");
+        assert!(pendente.len() < total && corte.len() >= 996 && corte.len() <= 1000, "{}", corte.len());
+        assert!(!corte.contains('\u{fffd}'), "partiu um caractere UTF-8 ao meio");
+        assert!(String::from_utf8(pendente.clone()).is_ok(), "o resto também começa num limite de caractere");
+        let mut curto = b"abc".to_vec();
+        assert!(drain_oversized(&mut curto, 1000).is_none() && curto == b"abc");
+    }
 
     #[test]
     fn tira_cores_cursor_e_titulo_do_texto_compatível() {
