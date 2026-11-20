@@ -369,6 +369,8 @@ mod tests {
     }
 
     // Layout: os cartões de totais da página Uso ocupavam a linha inteira (o primeiro gigante, o vizinho cortado).
+    // v0.1.4: os cinco cartões viraram três blocos equivalentes (Claude, Codex, Grok); a regra continua a mesma:
+    // lado a lado e dentro da janela, inclusive na mínima.
     #[test]
     fn cartoes_de_totais_do_uso_ficam_lado_a_lado_e_dentro_da_janela() {
         use egui_kittest::{Harness, kittest::Queryable};
@@ -385,16 +387,16 @@ mod tests {
             harness.state_mut().test_history(rows, prices);
             harness.state_mut().page = Page::Apps;
             harness.run_steps(8);
-            let labels = ["Custo equivalente", "Tokens", "Pedidos", "Entrada no cache", "Economia do cache"];
+            let labels = ["Claude · Custo equivalente", "Codex · Custo equivalente", "Grok · Custo equivalente"];
             let rects: Vec<egui::Rect> = labels
                 .iter()
-                .map(|l| harness.query_all_by_label(l).map(|n| n.rect()).min_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("sem {l}")))
+                .map(|l| harness.query_all_by_label_contains(l).map(|n| n.rect()).min_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("sem {l}")))
                 .collect();
             for (l, r) in labels.iter().zip(&rects) {
                 assert!(r.max.x <= w, "{l} passa da janela de {w}: {r:?} todos: {rects:?}");
-                assert!(r.width() < 200.0, "{l} ficou largo demais: {r:?}");
+                assert!(r.width() < 340.0, "{l} ficou largo demais: {r:?}");
             }
-            assert!(rects[1].min.x > rects[0].max.x, "o cartão vizinho tem de ficar ao lado do primeiro: {rects:?}");
+            assert!(rects[1].min.x > rects[0].max.x && rects[2].min.x > rects[1].max.x, "os blocos ficam lado a lado: {rects:?}");
         }
     }
 
