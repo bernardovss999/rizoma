@@ -166,11 +166,12 @@ impl Desktop {
         // Três blocos equivalentes, um por provedor, com o mesmo conjunto de números.
         let sums = provider_sums(&m, prices);
         let gap = 10.0;
-        let col = ((ui.available_width().min(960.0) - 2.0 * gap) / 3.0).max(180.0);
+        let col = ((ui.available_width().min(960.0) - 2.0 * gap) / 3.0).max(140.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for sum in &sums {
-                provider_block(ui, col, sum);
+                // Cada bloco num `vertical`: o `Frame` herda o layout do pai, e na horizontal as linhas iam para o lado.
+                ui.vertical(|ui| provider_block(ui, col, sum));
             }
         });
         if !unpriced.is_empty() {
@@ -422,6 +423,7 @@ fn provider_block(ui: &mut Ui, width: f32, sum: &ProviderSum) {
         };
         for (label, value, tip) in rows {
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{} · {label}: {value}", sum.name)));
             ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, label, FontId::proportional(13.0), c_muted());
             ui.painter().text(rect.right_center(), Align2::RIGHT_CENTER, value, font(13.5, "dm-bold"), if sum.has_data { c_ink() } else { c_muted() });
             if !tip.is_empty() {
