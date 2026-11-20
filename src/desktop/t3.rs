@@ -2375,7 +2375,7 @@ impl Desktop {
         let screen = ctx.screen_rect();
         let backdrop = egui::Area::new(Id::new("t3-paleta-fundo")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, 0, DEEP.gamma_multiply(0.35));
+            ui.painter().rect_filled(rect, 0, if crate::tema::escuro() { Color32::BLACK.gamma_multiply(0.45) } else { DEEP.gamma_multiply(0.35) });
             response.clicked()
         });
         let width = 580.0_f32.min(screen.width() - 40.0);
@@ -2387,7 +2387,7 @@ impl Desktop {
                     .fill(c_card())
                     .stroke(Stroke::new(1.0_f32, c_line()))
                     .corner_radius(12)
-                    .shadow(Shadow { offset: [0, 14], blur: 36, spread: 0, color: c_ink().gamma_multiply(0.22) })
+                    .shadow(Shadow { offset: [0, 14], blur: 36, spread: 0, color: if crate::tema::escuro() { Color32::BLACK.gamma_multiply(0.5) } else { c_ink().gamma_multiply(0.22) } })
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(width - 20.0);

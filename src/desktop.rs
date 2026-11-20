@@ -2052,7 +2052,13 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
     let mut visuals = if escuro { egui::Visuals::dark() } else { egui::Visuals::light() };
     let paleta = if escuro { crate::tema::ESCURA } else { crate::tema::CLARA };
     visuals.panel_fill = paleta.paper;
-    visuals.override_text_color = Some(paleta.ink);
+    // Sem `override_text_color`: com ele, a dica de todo campo vazio (`hint_text`) saía na cor do texto e parecia um
+    // valor preenchido (branca no escuro). A tinta vai para o texto de cada estado dos controles e a dica fica cinza.
+    visuals.override_text_color = None;
+    visuals.weak_text_color = Some(paleta.muted);
+    for w in [&mut visuals.widgets.noninteractive, &mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active, &mut visuals.widgets.open] {
+        w.fg_stroke.color = paleta.ink;
+    }
     visuals.extreme_bg_color = paleta.card;
     // Seleção (texto, item escolhido de menu) em menta suave: o destaque cheio fica para o botão principal.
     visuals.selection.bg_fill = mix(paleta.card, MINT, if escuro { 0.30 } else { 0.45 });

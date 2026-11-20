@@ -26,6 +26,12 @@ fn access_label(id: &str) -> &'static str {
     }
 }
 
+/// Texto de exemplo de um campo vazio, em cinza. Sem cor própria, o `override_text_color` do tema pintava a dica com a
+/// tinta do texto e ela parecia um valor já preenchido (no escuro, branco).
+fn dica(texto: &str) -> RichText {
+    RichText::new(texto).color(c_muted())
+}
+
 impl Desktop {
     pub(super) fn settings_page(&mut self, ui: &mut Ui) {
         masthead(ui, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.", 1);
@@ -82,7 +88,7 @@ impl Desktop {
                     let id = egui::Id::new(("provedor-caminho", cli));
                     let mut draft: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| p.exe_paths.get(cli).cloned().unwrap_or_default());
                     ui.horizontal_wrapped(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut draft).hint_text("caminho do executável").desired_width(380.0));
+                        ui.add(egui::TextEdit::singleline(&mut draft).hint_text(dica("caminho do executável")).desired_width(380.0));
                         if secondary(ui, "Usar este caminho").clicked() && !draft.trim().is_empty() {
                             p.exe_paths.insert(cli.to_owned(), draft.trim().to_owned());
                         }
@@ -197,7 +203,7 @@ impl Desktop {
                 let draft_id = egui::Id::new("preco-novo");
                 let mut draft: (String, f64, f64) = ui.data_mut(|d| d.get_temp(draft_id).unwrap_or_default());
                 ui.horizontal_wrapped(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text("modelo, ex.: claude-opus-5").desired_width(220.0));
+                    ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text(dica("modelo, ex.: claude-opus-5")).desired_width(220.0));
                     ui.add(egui::DragValue::new(&mut draft.1).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
                     ui.add(egui::DragValue::new(&mut draft.2).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
                     if secondary(ui, "Adicionar preço").clicked() && !draft.0.trim().is_empty() {
@@ -293,6 +299,34 @@ mod tests {
         h.run_steps(3);
         assert_eq!(h.state_mut().padroes().mode, "plan");
         crate::tema::definir_escuro(false);
+    }
+
+    // Bug original: a dica dos campos vazios saía na cor do texto (branca no escuro) e parecia um caminho preenchido.
+    #[test]
+    fn dica_de_campo_vazio_sai_em_cinza() {
+        let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::tema::definir_escuro(true);
+        let ctx = egui::Context::default();
+        let style = ctx.style();
+        let job = egui::WidgetText::from(dica("caminho do executável")).into_layout_job(&style, egui::FontSelection::Default, Align::LEFT);
+        assert_eq!(job.sections[0].format.color, crate::tema::ESCURA.muted);
+        crate::tema::definir_escuro(false);
+    }
+
+    // Bug original: com `override_text_color`, a dica de todo campo vazio do app (paleta, buscas, caminhos) saía branca
+    // no escuro, como se o campo estivesse preenchido.
+    #[test]
+    fn dicas_de_todos_os_campos_saem_cinza_nos_dois_temas() {
+        for (escuro, paleta) in [(true, crate::tema::ESCURA), (false, crate::tema::CLARA)] {
+            let visuals = super::super::visuals_for(escuro);
+            let ctx = egui::Context::default();
+            ctx.set_visuals(visuals.clone());
+            let job = egui::WidgetText::from("Buscar comandos…").into_layout_job(&ctx.style(), egui::FontSelection::Default, Align::LEFT);
+            assert_eq!(job.sections[0].format.color, Color32::PLACEHOLDER, "a dica pega a cor de dica do TextEdit");
+            assert_eq!(visuals.weak_text_color(), paleta.muted);
+            assert_eq!(visuals.text_color(), paleta.ink, "o texto comum continua na tinta do tema");
+            assert_eq!(visuals.widgets.inactive.text_color(), paleta.ink);
+        }
     }
 
     #[test]

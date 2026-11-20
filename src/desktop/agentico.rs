@@ -418,7 +418,7 @@ impl Desktop {
             Overlay::Uso => 0.16,
             Overlay::Automacao | Overlay::Git | Overlay::Captura | Overlay::Projeto | Overlay::Previa => 0.26,
         };
-        painter.rect_filled(area, 0, NAVY.gamma_multiply(veil * t));
+        painter.rect_filled(area, 0, if crate::tema::escuro() { Color32::BLACK } else { NAVY }.gamma_multiply(veil * t));
         let mut close = false;
         egui::Area::new(veil_id).order(Order::Middle).fixed_pos(area.min).show(ctx, |ui| {
             let response = ui.allocate_rect(Rect::from_min_size(area.min, area.size()), Sense::click());
