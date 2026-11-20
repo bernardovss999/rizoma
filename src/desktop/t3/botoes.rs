@@ -48,6 +48,8 @@ pub(in crate::desktop) fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option
 /// Chave do nível de compactação da linha do compositor (0 = tudo com nome; 1 = modo, acesso e conta só com ícone;
 /// 2 = todos só com ícone).
 pub(in crate::desktop) const NIVEL_COMPACTO: &str = "t3-compacto-nivel";
+/// Soma, por prioridade, da largura que os seletores compactos deixaram de usar no quadro atual.
+pub(in crate::desktop) const ECONOMIA: &str = "t3-seletor-economia";
 const SELETOR_ALTURA: f32 = 32.0;
 const SELETOR_FONTE: f32 = 13.0;
 
@@ -71,6 +73,12 @@ pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label:
     let compacto = nivel >= prioridade;
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font(SELETOR_FONTE, "dm-bold"), c_ink());
     let largura = seletor_largura(galley.size().x, compacto);
+    if compacto {
+        // Quanto este seletor economizou sem o nome: a linha re-estima a largura cheia sem ficar presa numa medida velha.
+        let id = Id::new(ECONOMIA).with(prioridade);
+        let economia = seletor_largura(galley.size().x, false) - largura;
+        ui.data_mut(|d| *d.get_temp_mut_or_default::<f32>(id) += economia);
+    }
     let (rect, response) = ui.allocate_exact_size(vec2(largura, SELETOR_ALTURA), Sense::click());
     let aberto = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, 0.12);
