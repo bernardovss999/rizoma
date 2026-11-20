@@ -367,8 +367,12 @@ static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn update<R>(path: &Path, change: impl FnOnce(&mut Vec<Agendado>) -> R) -> std::io::Result<R> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load(path);
+    let before = list.clone();
     let out = change(&mut list);
-    save(path, &list)?;
+    // A conferência roda a cada 20 s: sem mudança, o arquivo não é regravado.
+    if list != before || !path.exists() {
+        save(path, &list)?;
+    }
     Ok(out)
 }
 
@@ -901,6 +905,20 @@ mod tests {
         mark_pending(&dir, "a1").unwrap();
         mark_pending(&dir, "b").unwrap();
         assert!(collect_runs(&dir, QUI_7H_BRT + 25_000, BRT).is_empty(), "o pendente do Windows repetiu o disparo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A conferência a cada 20 s não pode regravar o arquivo quando nada venceu (a tela relê quando ele muda).
+    #[test]
+    fn conferencia_sem_mudanca_nao_regrava_o_arquivo() {
+        let dir = temp_dir("quieto");
+        let mut a = diario(7, 0);
+        a.last_ms = QUI_7H_BRT;
+        save(&dir.join(FILE), &[a]).unwrap();
+        let before = std::fs::read_to_string(dir.join(FILE)).unwrap();
+        std::fs::write(dir.join(FILE), format!("{before}\n")).unwrap();
+        assert!(collect_runs(&dir, QUI_7H_BRT + 60_000, BRT).is_empty());
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().ends_with("]\n"), "regravou o arquivo sem mudança");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
