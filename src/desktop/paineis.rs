@@ -610,6 +610,8 @@ impl Desktop {
         masthead(ui, "Bots e", "automações", "Rotinas, execuções e entregas entre os bots da Sett, lidas ao vivo do OpenBot.", 3);
         content(ui, |ui| {
             self.bots_sections(ui);
+            // opus-auto (rodada 4): as automações locais do Rizoma no topo da aba.
+            card(ui, |ui| self.agenda_area(ui));
             ui.horizontal_wrapped(|ui| {
                 live_badge(ui, self);
                 if secondary(ui, "Abrir o OpenBot").clicked() {

@@ -1,11 +1,20 @@
-//! v0.1.0, pedidos agendados numa conversa (as tarefas agendadas do t3code): "toda manhã às 7h, rode isto aqui".
+//! Automações locais do Rizoma (as tarefas agendadas do t3code): "toda manhã às 7h, rode isto aqui".
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT — `packages/contracts/src/scheduledTask.ts`
+//! e `apps/server/src/scheduledTasks/Schedule.ts` (tipos de agenda, próxima execução, execução perdida).
 //!
 //! - Com o app aberto, uma thread própria confere a cada 20 s o que venceu e manda para a janela, que dispara o turno
-//!   pelo caminho normal (mesma conta, projeto, instruções e verificação da conversa).
+//!   pelo caminho normal (mesma conta, projeto, instruções e verificação da conversa), na conversa escolhida ou numa
+//!   conversa nova copiada dela (opcionalmente numa worktree nova). Sem servidor, sem porta, sem IA fora do turno.
+//! - Agenda: todo dia, dias da semana escolhidos, a cada N minutos ou numa data única.
+//! - Execução perdida (app fechado): com "recuperar ao abrir", roda uma vez se o horário tiver até 12 h; mais velha que
+//!   isso (ou sem a opção, depois de 10 min, a margem do T3) fica registrada como "perdida" no histórico.
 //! - Com "rodar também com o app fechado", o Rizoma registra uma tarefa no Agendador do Windows
 //!   (`schtasks`, pasta `Rizoma\`) que chama `Rizoma.exe --agendado <id>`. Esse comando marca o pedido como pendente e,
 //!   se o app não estiver aberto, abre o Rizoma minimizado; o app dispara o pendente ao abrir.
-//! - Nada roda sem a pessoa ter criado o agendamento; remover apaga também a tarefa do Windows.
+//! - Nada roda sem a pessoa ter criado a automação; remover apaga também a tarefa do Windows.
+//! - Toda gravação do `agenda.json` é leitura-alteração-gravação sob trava ([`update`]): a thread de conferência e a
+//!   janela nunca apagam o que a outra acabou de gravar.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -14,42 +23,336 @@ pub const FILE: &str = "agenda.json";
 pub const PENDING: &str = "agenda-pendentes.txt";
 pub const APP_ALIVE: &str = "app-vivo";
 const DAY_MS: i64 = 86_400_000;
-/// Um horário diário perdido (app fechado sem a tarefa do Windows) ainda roda se o app abrir em até 12 h.
+const MIN_MS: i64 = 60_000;
+/// Um horário perdido (app fechado sem a tarefa do Windows) ainda roda se o app abrir em até 12 h.
 const LATE_LIMIT_MS: i64 = 12 * 3_600_000;
+/// Sem "recuperar ao abrir": a margem do T3 (`MISSED_FIXED_TIME_GRACE_MS`) antes de contar como perdida.
+const GRACE_MS: i64 = 10 * MIN_MS;
+/// Execuções guardadas por automação.
+pub const HISTORY: usize = 25;
+/// Trecho da resposta guardado no histórico.
+pub const OUTPUT_CHARS: usize = 1200;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    #[default]
+    Rodando,
+    Ok,
+    Falhou,
+    /// A conversa estava ocupada com outro turno (o T3 também pula para não acumular cópias do pedido).
+    Pulada,
+    /// O horário passou com o app fechado e não foi recuperado.
+    Perdida,
+    /// O app fechou no meio do turno.
+    Interrompida,
+}
+
+impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Rodando => "rodando",
+            Status::Ok => "concluída",
+            Status::Falhou => "falhou",
+            Status::Pulada => "pulada",
+            Status::Perdida => "perdida",
+            Status::Interrompida => "interrompida",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Gatilho {
+    #[default]
+    Agenda,
+    /// "Executar agora".
+    Manual,
+    /// Horário perdido recuperado ao abrir o app.
+    Recuperada,
+    /// Pendente deixado pelo Agendador do Windows.
+    Windows,
+}
+
+impl Gatilho {
+    pub fn label(self) -> &'static str {
+        match self {
+            Gatilho::Agenda => "no horário",
+            Gatilho::Manual => "executada agora",
+            Gatilho::Recuperada => "recuperada ao abrir",
+            Gatilho::Windows => "pelo Agendador do Windows",
+        }
+    }
+}
+
+/// Uma execução no histórico da automação.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Execucao {
+    pub at_ms: i64,
+    #[serde(default)]
+    pub end_ms: i64,
+    #[serde(default)]
+    pub status: Status,
+    #[serde(default)]
+    pub trigger: Gatilho,
+    /// A conversa onde o turno rodou.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub thread: String,
+    /// Trecho da resposta do agente (ou o motivo de não ter rodado).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agendado {
     pub id: String,
+    /// A conversa onde roda (modo continuar) ou de onde a conversa nova copia agente, pasta e acesso.
     pub thread: String,
     pub prompt: String,
     pub hour: u8,
     pub minute: u8,
-    /// 0 = uma vez por dia no horário; N = a cada N minutos.
+    /// 0 = no horário; N = a cada N minutos.
     #[serde(default)]
     pub every_minutes: u32,
+    /// Legado da v0.1.0 (= segunda a sexta). Os novos usam `weekdays`.
     #[serde(default)]
     pub weekdays_only: bool,
     #[serde(default)]
     pub closed_too: bool,
+    /// O último horário já tratado (rodado, pulado ou perdido). Não é a "última execução": essa vem de `runs`.
     #[serde(default)]
     pub last_ms: i64,
     #[serde(default = "yes")]
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Dias da semana (0 = domingo). Vazio = todos.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weekdays: Vec<u8>,
+    /// Data única (ms UTC). 0 = repete.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub once_ms: i64,
+    /// Uma conversa nova a cada execução (o `new_thread` do T3), copiada da conversa base.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_thread: bool,
+    /// Com conversa nova: numa worktree nova da pasta.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
+    /// Modelo da execução (vazio = o da conversa).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    /// Com conversa nova: outro agente (rótulo do CLI, ex.: "Codex"). Vazio = o da conversa base.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cli: String,
+    #[serde(default = "yes")]
+    pub catch_up: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<Execucao>,
+}
+
+impl Default for Agendado {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            thread: String::new(),
+            prompt: String::new(),
+            hour: 0,
+            minute: 0,
+            every_minutes: 0,
+            weekdays_only: false,
+            closed_too: false,
+            last_ms: 0,
+            enabled: false,
+            name: String::new(),
+            weekdays: Vec::new(),
+            once_ms: 0,
+            new_thread: false,
+            worktree: false,
+            model: String::new(),
+            cli: String::new(),
+            catch_up: true,
+            runs: Vec::new(),
+        }
+    }
 }
 
 fn yes() -> bool {
     true
 }
 
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
+/// A agenda de uma automação, derivada dos campos (compatível com o arquivo da v0.1.0).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Freq {
+    Diaria,
+    Semanal(Vec<u8>),
+    Intervalo(u32),
+    Data(i64),
+}
+
+const DIAS: [&str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+/// O que fazer com a automação agora.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vencimento {
+    Nada,
+    Rodar { recuperada: bool },
+    /// O horário (ms) passou e não será recuperado.
+    Perdida(i64),
+}
+
 impl Agendado {
-    pub fn describe(&self) -> String {
-        let when = if self.every_minutes > 0 {
-            format!("a cada {} min", self.every_minutes)
+    pub fn freq(&self) -> Freq {
+        if self.once_ms > 0 {
+            Freq::Data(self.once_ms)
+        } else if self.every_minutes > 0 {
+            Freq::Intervalo(self.every_minutes)
+        } else if !self.weekdays.is_empty() && self.weekdays.len() < 7 {
+            let mut days: Vec<u8> = self.weekdays.iter().copied().filter(|d| *d < 7).collect();
+            days.sort_unstable();
+            days.dedup();
+            Freq::Semanal(days)
+        } else if self.weekdays_only {
+            Freq::Semanal(vec![1, 2, 3, 4, 5])
         } else {
-            format!("{} às {:02}:{:02}", if self.weekdays_only { "dias úteis" } else { "todo dia" }, self.hour, self.minute)
-        };
-        if self.closed_too { format!("{when} · também com o app fechado") } else { when }
+            Freq::Diaria
+        }
     }
+
+    pub fn title(&self) -> String {
+        if !self.name.trim().is_empty() {
+            return self.name.trim().to_owned();
+        }
+        let first = self.prompt.lines().next().unwrap_or("").trim();
+        let short: String = first.chars().take(60).collect();
+        if short.is_empty() { "Automação sem nome".into() } else { short }
+    }
+
+    pub fn describe(&self) -> String {
+        self.describe_at(crate::ledger::local_offset_secs())
+    }
+
+    pub fn describe_at(&self, offset_secs: i64) -> String {
+        let at = format!("{:02}:{:02}", self.hour, self.minute);
+        let when = match self.freq() {
+            Freq::Intervalo(n) if n % 60 == 0 && n >= 120 => format!("a cada {} h", n / 60),
+            Freq::Intervalo(n) => format!("a cada {n} min"),
+            Freq::Diaria => format!("todo dia às {at}"),
+            Freq::Semanal(days) if days == [1, 2, 3, 4, 5] => format!("dias úteis às {at}"),
+            Freq::Semanal(days) => format!("{} às {at}", days.iter().map(|d| DIAS[*d as usize]).collect::<Vec<_>>().join(", ")),
+            Freq::Data(t) => {
+                let (y, m, d, h, min) = civil(t + offset_secs * 1000);
+                format!("uma vez, {d:02}/{m:02}/{y} às {h:02}:{min:02}")
+            }
+        };
+        if self.closed_too && !matches!(self.freq(), Freq::Data(_)) { format!("{when} · também com o app fechado") } else { when }
+    }
+
+    fn allowed(&self, weekday: i64) -> bool {
+        match self.freq() {
+            Freq::Semanal(days) => days.contains(&(weekday as u8)),
+            _ => true,
+        }
+    }
+
+    /// O horário mais recente (ms UTC) que já passou, para agendas de horário fixo e data única.
+    pub fn last_slot(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
+        match self.freq() {
+            Freq::Intervalo(_) => None,
+            Freq::Data(t) => (t <= now_ms).then_some(t),
+            _ => (0..=7).map(|d| today_slot(self, now_ms - d * DAY_MS, offset_secs)).find(|slot| *slot <= now_ms && self.allowed(weekday(slot + offset_secs * 1000))),
+        }
+    }
+
+    /// A próxima execução prevista (ms UTC). `None` pausada ou com a data única já tratada.
+    pub fn next_run(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
+        if !self.enabled {
+            return None;
+        }
+        match self.freq() {
+            Freq::Data(t) => (t > self.last_ms).then_some(t),
+            // Atrasada (app fechado): fica no passado e a tela mostra "agora".
+            Freq::Intervalo(n) => Some(self.last_ms + n as i64 * MIN_MS),
+            _ => {
+                if let Vencimento::Rodar { .. } = self.check(now_ms, offset_secs) {
+                    return self.last_slot(now_ms, offset_secs);
+                }
+                (0..=8).map(|d| today_slot(self, now_ms + d * DAY_MS, offset_secs)).find(|slot| *slot > now_ms && self.allowed(weekday(slot + offset_secs * 1000)))
+            }
+        }
+    }
+
+    /// Venceu agora? Rodar (no horário ou recuperada), perdida ou nada.
+    pub fn check(&self, now_ms: i64, offset_secs: i64) -> Vencimento {
+        if !self.enabled || self.prompt.trim().is_empty() {
+            return Vencimento::Nada;
+        }
+        if let Freq::Intervalo(n) = self.freq() {
+            let every = n as i64 * MIN_MS;
+            let late = now_ms - self.last_ms;
+            return if late >= every { Vencimento::Rodar { recuperada: self.last_ms > 0 && late >= 2 * every } } else { Vencimento::Nada };
+        }
+        let Some(slot) = self.last_slot(now_ms, offset_secs) else { return Vencimento::Nada };
+        if slot <= self.last_ms {
+            return Vencimento::Nada;
+        }
+        let late = now_ms - slot;
+        let limit = if self.catch_up { LATE_LIMIT_MS } else { GRACE_MS };
+        if late < limit { Vencimento::Rodar { recuperada: late > GRACE_MS } } else { Vencimento::Perdida(slot) }
+    }
+
+    /// O horário atual já foi tratado (rodado, pulado ou perdido)?
+    pub fn handled(&self, now_ms: i64, offset_secs: i64) -> bool {
+        match self.freq() {
+            Freq::Intervalo(n) => now_ms - self.last_ms < n as i64 * MIN_MS / 2,
+            Freq::Data(t) => self.last_ms >= t,
+            _ => self.last_slot(now_ms, offset_secs).is_some_and(|slot| slot <= self.last_ms),
+        }
+    }
+
+    pub fn last_run(&self) -> Option<&Execucao> {
+        self.runs.last()
+    }
+
+    pub fn push_run(&mut self, run: Execucao) {
+        self.runs.push(run);
+        if self.runs.len() > HISTORY {
+            let extra = self.runs.len() - HISTORY;
+            self.runs.drain(..extra);
+        }
+    }
+
+    /// Fecha a execução começada em `at_ms` (se ainda estiver rodando).
+    pub fn finish_run(&mut self, at_ms: i64, end_ms: i64, status: Status, output: &str) -> bool {
+        match self.runs.iter_mut().rev().find(|r| r.at_ms == at_ms && r.status == Status::Rodando) {
+            Some(run) => {
+                run.status = status;
+                run.end_ms = end_ms;
+                run.output = clip(output);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Uma cópia pausada, com outro id, sem histórico. Começa a contar da hora da cópia.
+    pub fn duplicate(&self, id: String, now_ms: i64) -> Agendado {
+        Agendado { id, name: format!("{} (cópia)", self.title()), enabled: false, runs: Vec::new(), last_ms: now_ms, closed_too: false, ..self.clone() }
+    }
+}
+
+/// Recorta a saída guardada no histórico.
+pub fn clip(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= OUTPUT_CHARS {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(OUTPUT_CHARS).collect();
+    out.push('…');
+    out
 }
 
 pub fn load(path: &Path) -> Vec<Agendado> {
@@ -62,12 +365,38 @@ pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Lê, altera e grava o arquivo sob trava: quem grava parte sempre do que está no disco.
+pub fn update<R>(path: &Path, change: impl FnOnce(&mut Vec<Agendado>) -> R) -> std::io::Result<R> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = load(path);
+    let before = list.clone();
+    let out = change(&mut list);
+    // A conferência roda a cada 20 s: sem mudança, o arquivo não é regravado.
+    if list != before || !path.exists() {
+        save(path, &list)?;
+    }
+    Ok(out)
+}
+
+/// Altera só a automação `id`, partindo do disco. Falso se ela não existe mais.
+pub fn modify(path: &Path, id: &str, change: impl FnOnce(&mut Agendado)) -> std::io::Result<bool> {
+    update(path, |list| match list.iter_mut().find(|a| a.id == id) {
+        Some(a) => {
+            change(a);
+            true
+        }
+        None => false,
+    })
+}
+
 /// Dia da semana (0 = domingo) de um instante local em ms desde a época.
 fn weekday(local_ms: i64) -> i64 {
     (local_ms.div_euclid(DAY_MS) + 4).rem_euclid(7)
 }
 
-/// O horário diário de hoje (em ms UTC) para quem está em `offset_secs`.
+/// O horário do dia de `now_ms` (em ms UTC) para quem está em `offset_secs`.
 fn today_slot(a: &Agendado, now_ms: i64, offset_secs: i64) -> i64 {
     let local = now_ms + offset_secs * 1000;
     let day_start = local - local.rem_euclid(DAY_MS);
@@ -76,32 +405,96 @@ fn today_slot(a: &Agendado, now_ms: i64, offset_secs: i64) -> i64 {
 
 /// Venceu agora? (`offset_secs`: fuso local, ex.: -10800 em Brasília.)
 pub fn due(a: &Agendado, now_ms: i64, offset_secs: i64) -> bool {
-    if !a.enabled || a.prompt.trim().is_empty() {
-        return false;
+    matches!(a.check(now_ms, offset_secs), Vencimento::Rodar { .. })
+}
+
+/// (ano, mês, dia, hora, minuto) de um instante local em ms.
+pub fn civil(local_ms: i64) -> (i64, u32, u32, u32, u32) {
+    let days = local_ms.div_euclid(DAY_MS);
+    let rest = local_ms.rem_euclid(DAY_MS) / MIN_MS;
+    // Algoritmo de Howard Hinnant (days_from_civil invertido).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d, (rest / 60) as u32, (rest % 60) as u32)
+}
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// "20/11" ou "20/11/2026" + hora e minuto → ms UTC. Sem ano: o próximo 20/11 a partir de hoje.
+pub fn parse_date(text: &str, hour: u8, minute: u8, now_ms: i64, offset_secs: i64) -> Option<i64> {
+    let parts: Vec<&str> = text.trim().split(['/', '-', '.']).map(str::trim).collect();
+    let (d, m): (u32, u32) = (parts.first()?.parse().ok()?, parts.get(1)?.parse().ok()?);
+    let (today_y, ..) = civil(now_ms + offset_secs * 1000);
+    let y: i64 = match parts.get(2) {
+        Some(y) if y.len() == 2 => 2000 + y.parse::<i64>().ok()?,
+        Some(y) => y.parse().ok()?,
+        None => today_y,
+    };
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let max = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].get(m.checked_sub(1)? as usize).copied()?;
+    if d == 0 || d > max || hour > 23 || minute > 59 {
+        return None;
     }
-    if a.every_minutes > 0 {
-        return now_ms - a.last_ms >= a.every_minutes as i64 * 60_000;
+    let at = |y: i64| days_from_civil(y, m, d) * DAY_MS + (hour as i64 * 60 + minute as i64) * MIN_MS - offset_secs * 1000;
+    let t = at(y);
+    if parts.get(2).is_none() && t <= now_ms { Some(at(y + 1)) } else { Some(t) }
+}
+
+/// "hoje 07:00", "amanhã 07:00", "ontem 18:20", "sex 21/11 07:00" ou "21/11/2027 07:00".
+pub fn when_label(ms: i64, now_ms: i64, offset_secs: i64) -> String {
+    let local = ms + offset_secs * 1000;
+    let (y, m, d, h, min) = civil(local);
+    let day = local.div_euclid(DAY_MS) - (now_ms + offset_secs * 1000).div_euclid(DAY_MS);
+    let (ny, ..) = civil(now_ms + offset_secs * 1000);
+    match day {
+        0 => format!("hoje {h:02}:{min:02}"),
+        1 => format!("amanhã {h:02}:{min:02}"),
+        -1 => format!("ontem {h:02}:{min:02}"),
+        _ if y == ny => format!("{} {d:02}/{m:02} {h:02}:{min:02}", DIAS[weekday(local) as usize]),
+        _ => format!("{d:02}/{m:02}/{y} {h:02}:{min:02}"),
     }
-    let slot = today_slot(a, now_ms, offset_secs);
-    if a.weekdays_only && matches!(weekday(slot + offset_secs * 1000), 0 | 6) {
-        return false;
+}
+
+/// Duração curta: "40 s", "3 min", "1 h 05".
+pub fn duration_label(ms: i64) -> String {
+    let s = (ms / 1000).max(0);
+    if s < 60 {
+        format!("{s} s")
+    } else if s < 3600 {
+        format!("{} min", s / 60)
+    } else {
+        format!("{} h {:02}", s / 3600, s / 60 % 60)
     }
-    now_ms >= slot && a.last_ms < slot && now_ms - slot < LATE_LIMIT_MS
 }
 
 pub fn task_name(id: &str) -> String {
     format!("Rizoma\\{id}")
 }
 
-/// Argumentos do `schtasks /Create` para o agendamento (sem executar nada).
+/// Argumentos do `schtasks /Create` para o agendamento (sem executar nada). `None` para data única, que não vai
+/// ao Agendador do Windows (o formato de data do `schtasks` depende do idioma do sistema).
 pub fn schtasks_create(a: &Agendado, exe: &Path) -> Vec<String> {
+    const WIN: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
     let mut args: Vec<String> = vec!["/Create".into(), "/F".into(), "/TN".into(), task_name(&a.id), "/TR".into(), format!("\"{}\" --agendado {}", exe.display(), a.id)];
-    if a.every_minutes > 0 {
-        args.extend(["/SC".into(), "MINUTE".into(), "/MO".into(), a.every_minutes.min(1439).to_string()]);
-    } else if a.weekdays_only {
-        args.extend(["/SC".into(), "WEEKLY".into(), "/D".into(), "MON,TUE,WED,THU,FRI".into()]);
-    } else {
-        args.extend(["/SC".into(), "DAILY".into()]);
+    match a.freq() {
+        Freq::Intervalo(n) => args.extend(["/SC".into(), "MINUTE".into(), "/MO".into(), n.min(1439).to_string()]),
+        Freq::Semanal(days) => args.extend(["/SC".into(), "WEEKLY".into(), "/D".into(), days.iter().map(|d| WIN[*d as usize]).collect::<Vec<_>>().join(",")]),
+        Freq::Diaria | Freq::Data(_) => args.extend(["/SC".into(), "DAILY".into()]),
     }
     args.extend(["/ST".into(), format!("{:02}:{:02}", a.hour, a.minute)]);
     args
@@ -124,7 +517,7 @@ fn schtasks(args: &[String]) -> Result<(), String> {
 
 /// Registra (ou apaga) a tarefa do Windows conforme `closed_too`. Rodar fora da thread da janela.
 pub fn sync_windows_task(a: &Agendado, exe: &Path) -> Result<(), String> {
-    if a.closed_too && a.enabled {
+    if a.closed_too && a.enabled && !matches!(a.freq(), Freq::Data(_)) {
         schtasks(&schtasks_create(a, exe))
     } else {
         let _ = schtasks(&schtasks_delete(&a.id));
@@ -175,25 +568,136 @@ pub fn start_heartbeat(dir: PathBuf) {
     });
 }
 
-/// Uma conferência: o que venceu (marcando a hora da execução) mais os pendentes do Agendador do Windows.
-/// Devolve `(conversa, pedido, id)`.
-pub fn collect(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<(String, String, String)> {
+/// Um disparo: a automação (cópia do momento) e o que o disparou.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disparo {
+    pub item: Agendado,
+    pub trigger: Gatilho,
+}
+
+/// Uma conferência: o que venceu (marcando o horário como tratado) mais os pendentes do Agendador do Windows.
+/// Horários perdidos entram no histórico como "perdida" e não disparam.
+pub fn collect_runs(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<Disparo> {
     let path = dir.join(FILE);
-    let mut list = load(&path);
     let pending = take_pending(dir);
+    if !path.exists() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
-    let mut changed = false;
-    for a in list.iter_mut() {
-        if due(a, now_ms, offset_secs) || (a.enabled && pending.contains(&a.id)) {
-            a.last_ms = now_ms;
-            changed = true;
-            out.push((a.thread.clone(), a.prompt.clone(), a.id.clone()));
+    let _ = update(&path, |list| {
+        for a in list.iter_mut() {
+            let check = a.check(now_ms, offset_secs);
+            // O pendente do Windows só vale para um horário que o app ainda não tratou (com o app aberto, o app já
+            // disparou no horário e o pendente chega depois).
+            let windows = a.enabled && pending.contains(&a.id) && !a.handled(now_ms, offset_secs);
+            match check {
+                Vencimento::Rodar { recuperada } => {
+                    a.last_ms = now_ms;
+                    out.push(Disparo { item: a.clone(), trigger: if recuperada { Gatilho::Recuperada } else { Gatilho::Agenda } });
+                }
+                _ if windows => {
+                    a.last_ms = now_ms;
+                    out.push(Disparo { item: a.clone(), trigger: Gatilho::Windows });
+                }
+                Vencimento::Perdida(slot) => {
+                    a.last_ms = now_ms;
+                    a.push_run(Execucao { at_ms: slot, end_ms: slot, status: Status::Perdida, output: "O app estava fechado no horário.".into(), ..Default::default() });
+                }
+                _ => {}
+            }
         }
-    }
-    if changed {
-        let _ = save(&path, &list);
-    }
+    });
     out
+}
+
+/// Compatível com a v0.1.0: `(conversa, pedido, id)`.
+pub fn collect(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<(String, String, String)> {
+    collect_runs(dir, now_ms, offset_secs).into_iter().map(|d| (d.item.thread, d.item.prompt, d.item.id)).collect()
+}
+
+/// Ao abrir: o que estava "rodando" quando o app fechou vira "interrompida". Devolve quantas mudaram.
+pub fn mark_interrupted(list: &mut [Agendado], now_ms: i64) -> usize {
+    let mut n = 0;
+    for run in list.iter_mut().flat_map(|a| a.runs.iter_mut()).filter(|r| r.status == Status::Rodando) {
+        run.status = Status::Interrompida;
+        run.end_ms = now_ms;
+        run.output = "O Rizoma fechou antes do fim do turno.".into();
+        n += 1;
+    }
+    n
+}
+
+/// Um modelo pronto: só preenche o formulário.
+pub struct Modelo {
+    pub name: &'static str,
+    pub prompt: &'static str,
+    pub hour: u8,
+    pub minute: u8,
+    pub weekdays: &'static [u8],
+    pub every_minutes: u32,
+    pub new_thread: bool,
+}
+
+pub const MODELOS: &[Modelo] = &[
+    Modelo {
+        name: "Revisão diária do repositório",
+        prompt: "Revise as mudanças do último dia neste projeto (git log e diff). Aponte bugs prováveis, testes faltando e riscos, em tópicos curtos. Não altere arquivos.",
+        hour: 8,
+        minute: 0,
+        weekdays: &[1, 2, 3, 4, 5],
+        every_minutes: 0,
+        new_thread: true,
+    },
+    Modelo {
+        name: "Rodar os testes",
+        prompt: "Rode a suíte de testes do projeto. Se algo falhar, explique a causa provável e proponha a correção, sem aplicar.",
+        hour: 0,
+        minute: 0,
+        weekdays: &[],
+        every_minutes: 120,
+        new_thread: false,
+    },
+    Modelo {
+        name: "Resumo semanal dos commits",
+        prompt: "Resuma os commits da última semana deste projeto em português: o que mudou, o que ficou pendente e o que merece atenção.",
+        hour: 17,
+        minute: 0,
+        weekdays: &[5],
+        every_minutes: 0,
+        new_thread: true,
+    },
+    Modelo {
+        name: "Dependências desatualizadas",
+        prompt: "Liste as dependências desatualizadas ou com aviso de segurança deste projeto e diga quais atualizar primeiro. Não altere arquivos.",
+        hour: 9,
+        minute: 0,
+        weekdays: &[1],
+        every_minutes: 0,
+        new_thread: true,
+    },
+    Modelo {
+        name: "Rascunho das notas de versão",
+        prompt: "Escreva um rascunho das notas de versão com o que entrou desde a última tag, agrupado por novidades, correções e mudanças internas.",
+        hour: 16,
+        minute: 0,
+        weekdays: &[5],
+        every_minutes: 0,
+        new_thread: true,
+    },
+];
+
+impl Modelo {
+    pub fn apply(&self, a: &mut Agendado) {
+        a.name = self.name.into();
+        a.prompt = self.prompt.into();
+        a.hour = self.hour;
+        a.minute = self.minute;
+        a.weekdays = self.weekdays.to_vec();
+        a.weekdays_only = false;
+        a.every_minutes = self.every_minutes;
+        a.once_ms = 0;
+        a.new_thread = self.new_thread;
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +710,13 @@ mod tests {
 
     fn diario(h: u8, m: u8) -> Agendado {
         Agendado { id: "a1".into(), thread: "t1".into(), prompt: "rode os testes".into(), hour: h, minute: m, enabled: true, ..Default::default() }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rizoma-agenda-{tag}-{}-{}", std::process::id(), crate::threads::now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]
@@ -263,13 +774,14 @@ mod tests {
         assert!(schtasks_create(&a, exe).windows(4).any(|w| w == ["/SC", "MINUTE", "/MO", "90"]));
         assert_eq!(schtasks_delete("a1"), ["/Delete", "/F", "/TN", r"Rizoma\a1"]);
         assert_eq!(a.describe(), "a cada 90 min");
+        let mut b = diario(9, 0);
+        b.weekdays = vec![5, 1, 3];
+        assert!(schtasks_create(&b, exe).windows(4).any(|w| w == ["/SC", "WEEKLY", "/D", "MON,WED,FRI"]));
     }
 
     #[test]
     fn pendentes_do_windows_disparam_uma_vez_e_a_lista_e_gravada() {
-        let dir = std::env::temp_dir().join(format!("rizoma-agenda-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("pend");
         let mut a = diario(23, 59);
         a.closed_too = true;
         save(&dir.join(FILE), &[a]).unwrap();
@@ -282,5 +794,197 @@ mod tests {
         assert_eq!(load(&dir.join(FILE))[0].last_ms, QUI_7H_BRT);
         assert!(!app_alive(&dir));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dias_da_semana_escolhidos_e_proxima_execucao() {
+        let mut a = diario(9, 0);
+        a.weekdays = vec![1, 3, 5];
+        a.last_ms = QUI_7H_BRT;
+        assert_eq!(a.describe_at(BRT), "seg, qua, sex às 09:00");
+        // Quinta 07:00 → próxima é sexta 09:00.
+        assert_eq!(a.next_run(QUI_7H_BRT, BRT), Some(QUI_7H_BRT + DAY_MS + 2 * 3_600_000));
+        assert!(!due(&a, QUI_7H_BRT + 2 * 3_600_000, BRT), "quinta não está na lista");
+        assert!(due(&a, QUI_7H_BRT + DAY_MS + 2 * 3_600_000, BRT), "sexta 09:00");
+        // Sexta depois das 9 já tratada → segunda 09:00.
+        a.last_ms = QUI_7H_BRT + DAY_MS + 2 * 3_600_000;
+        assert_eq!(a.next_run(QUI_7H_BRT + DAY_MS + 3 * 3_600_000, BRT), Some(QUI_7H_BRT + 4 * DAY_MS + 2 * 3_600_000));
+        a.enabled = false;
+        assert_eq!(a.next_run(QUI_7H_BRT, BRT), None, "pausada não tem próxima");
+    }
+
+    #[test]
+    fn intervalo_proxima_e_data_unica_roda_uma_vez() {
+        let mut a = diario(0, 0);
+        a.every_minutes = 120;
+        a.last_ms = QUI_7H_BRT;
+        assert_eq!(a.next_run(QUI_7H_BRT + 60_000, BRT), Some(QUI_7H_BRT + 2 * 3_600_000));
+        assert_eq!(a.describe_at(BRT), "a cada 2 h");
+        let mut b = diario(0, 0);
+        b.once_ms = QUI_7H_BRT + 3_600_000;
+        b.last_ms = QUI_7H_BRT - 1000;
+        assert_eq!(b.describe_at(BRT), "uma vez, 19/11/2026 às 08:00");
+        assert!(!due(&b, QUI_7H_BRT, BRT));
+        assert_eq!(b.next_run(QUI_7H_BRT, BRT), Some(QUI_7H_BRT + 3_600_000));
+        assert!(due(&b, QUI_7H_BRT + 3_600_000, BRT));
+        b.last_ms = QUI_7H_BRT + 3_600_000;
+        assert!(!due(&b, QUI_7H_BRT + 2 * 3_600_000, BRT), "não repete");
+        assert_eq!(b.next_run(QUI_7H_BRT + 2 * 3_600_000, BRT), None);
+    }
+
+    #[test]
+    fn perdida_sem_recuperar_passa_da_margem_de_10_min_e_vai_para_o_historico() {
+        let dir = temp_dir("perdida");
+        let mut a = diario(7, 0);
+        a.catch_up = false;
+        a.last_ms = QUI_7H_BRT - DAY_MS;
+        assert_eq!(a.check(QUI_7H_BRT + 5 * 60_000, BRT), Vencimento::Rodar { recuperada: false }, "dentro da margem do T3");
+        assert_eq!(a.check(QUI_7H_BRT + 3_600_000, BRT), Vencimento::Perdida(QUI_7H_BRT));
+        a.catch_up = true;
+        assert_eq!(a.check(QUI_7H_BRT + 3_600_000, BRT), Vencimento::Rodar { recuperada: true });
+        a.catch_up = false;
+        save(&dir.join(FILE), &[a]).unwrap();
+        assert!(collect_runs(&dir, QUI_7H_BRT + 3_600_000, BRT).is_empty());
+        let saved = load(&dir.join(FILE));
+        assert_eq!(saved[0].runs.len(), 1);
+        assert_eq!(saved[0].runs[0].status, Status::Perdida);
+        assert_eq!(saved[0].runs[0].at_ms, QUI_7H_BRT);
+        assert!(collect_runs(&dir, QUI_7H_BRT + 3_700_000, BRT).is_empty());
+        assert_eq!(load(&dir.join(FILE))[0].runs.len(), 1, "a perdida é registrada uma vez só");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recuperada_ao_abrir_dispara_uma_vez_com_o_gatilho_certo() {
+        let dir = temp_dir("recup");
+        let mut a = diario(7, 0);
+        a.last_ms = QUI_7H_BRT - DAY_MS;
+        save(&dir.join(FILE), &[a]).unwrap();
+        let fired = collect_runs(&dir, QUI_7H_BRT + 4 * 3_600_000, BRT);
+        assert_eq!(fired.len(), 1);
+        assert_eq!(fired[0].trigger, Gatilho::Recuperada);
+        assert!(collect_runs(&dir, QUI_7H_BRT + 4 * 3_600_000 + 20_000, BRT).is_empty(), "não repete");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Defeito: a janela gravava a lista em cache por cima do arquivo; pausar uma automação logo depois de a conferência
+    /// gravar o disparo de outra apagava a hora do disparo, e o pedido rodava de novo na conferência seguinte.
+    #[test]
+    fn pausar_na_janela_nao_apaga_o_disparo_gravado_pela_conferencia() {
+        let dir = temp_dir("corrida");
+        let path = dir.join(FILE);
+        let mut b = diario(7, 0);
+        b.id = "b".into();
+        save(&path, &[diario(7, 0), b]).unwrap();
+        let mut stale = load(&path); // a janela leu antes do disparo
+        assert_eq!(collect_runs(&dir, QUI_7H_BRT, BRT).len(), 2);
+        let fired = std::fs::read(&path).unwrap();
+        // O caminho antigo (gravar a lista do cache) reproduz o defeito: a1 roda de novo.
+        stale[1].enabled = false;
+        save(&path, &stale).unwrap();
+        assert_eq!(collect_runs(&dir, QUI_7H_BRT + 20_000, BRT).len(), 1, "o caminho antigo deveria reproduzir o disparo duplo");
+        // O caminho da tela agora: altera só "b", partindo do disco.
+        std::fs::write(&path, fired).unwrap();
+        assert!(modify(&path, "b", |a| a.enabled = false).unwrap());
+        assert!(collect_runs(&dir, QUI_7H_BRT + 20_000, BRT).is_empty(), "o disparo de a1 foi apagado e ele rodou de novo");
+        assert!(!modify(&path, "sumiu", |a| a.enabled = false).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Defeito: com "rodar também com o app fechado" e o app aberto, o app disparava no horário e, 20 s depois, o
+    /// pendente deixado pelo Agendador do Windows disparava o mesmo pedido de novo.
+    #[test]
+    fn pendente_do_windows_nao_repete_o_que_o_app_ja_rodou() {
+        let dir = temp_dir("dupla");
+        let mut a = diario(7, 0);
+        a.closed_too = true;
+        a.last_ms = QUI_7H_BRT - DAY_MS;
+        let mut b = diario(0, 0);
+        b.id = "b".into();
+        b.closed_too = true;
+        b.every_minutes = 60;
+        b.last_ms = QUI_7H_BRT - 3_600_000;
+        save(&dir.join(FILE), &[a, b]).unwrap();
+        assert_eq!(collect_runs(&dir, QUI_7H_BRT + 5_000, BRT).len(), 2, "o app dispara os dois no horário");
+        mark_pending(&dir, "a1").unwrap();
+        mark_pending(&dir, "b").unwrap();
+        assert!(collect_runs(&dir, QUI_7H_BRT + 25_000, BRT).is_empty(), "o pendente do Windows repetiu o disparo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A conferência a cada 20 s não pode regravar o arquivo quando nada venceu (a tela relê quando ele muda).
+    #[test]
+    fn conferencia_sem_mudanca_nao_regrava_o_arquivo() {
+        let dir = temp_dir("quieto");
+        let mut a = diario(7, 0);
+        a.last_ms = QUI_7H_BRT;
+        save(&dir.join(FILE), &[a]).unwrap();
+        let before = std::fs::read_to_string(dir.join(FILE)).unwrap();
+        std::fs::write(dir.join(FILE), format!("{before}\n")).unwrap();
+        assert!(collect_runs(&dir, QUI_7H_BRT + 60_000, BRT).is_empty());
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().ends_with("]\n"), "regravou o arquivo sem mudança");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn historico_guarda_as_ultimas_e_fecha_a_execucao_certa() {
+        let mut a = diario(7, 0);
+        for i in 0..30 {
+            a.push_run(Execucao { at_ms: i, status: Status::Ok, ..Default::default() });
+        }
+        assert_eq!(a.runs.len(), HISTORY);
+        assert_eq!(a.runs[0].at_ms, 5);
+        a.push_run(Execucao { at_ms: 100, ..Default::default() });
+        assert!(a.finish_run(100, 160, Status::Ok, &"x".repeat(5000)));
+        assert!(!a.finish_run(100, 170, Status::Falhou, "de novo"), "já fechada");
+        let last = a.last_run().unwrap();
+        assert_eq!((last.status, last.end_ms), (Status::Ok, 160));
+        assert_eq!(last.output.chars().count(), OUTPUT_CHARS + 1);
+        let mut list = vec![a.clone()];
+        list[0].push_run(Execucao { at_ms: 200, ..Default::default() });
+        assert_eq!(mark_interrupted(&mut list, 300), 1);
+        assert_eq!(list[0].last_run().unwrap().status, Status::Interrompida);
+    }
+
+    #[test]
+    fn duplicar_cria_copia_pausada_sem_historico() {
+        let mut a = diario(7, 0);
+        a.name = "Revisão".into();
+        a.closed_too = true;
+        a.push_run(Execucao { at_ms: 1, status: Status::Ok, ..Default::default() });
+        let b = a.duplicate("a2".into(), QUI_7H_BRT);
+        assert_eq!((b.id.as_str(), b.name.as_str(), b.enabled, b.runs.len(), b.closed_too), ("a2", "Revisão (cópia)", false, 0, false));
+        assert_eq!((b.prompt, b.hour, b.thread), (a.prompt, a.hour, a.thread));
+    }
+
+    #[test]
+    fn datas_rotulos_e_arquivo_antigo() {
+        assert_eq!(civil(QUI_7H_BRT + BRT * 1000), (2026, 11, 19, 7, 0));
+        assert_eq!(parse_date("20/11/2026", 9, 30, QUI_7H_BRT, BRT), Some(QUI_7H_BRT + DAY_MS + 150 * 60_000));
+        assert_eq!(parse_date("19/11", 6, 0, QUI_7H_BRT, BRT), Some(QUI_7H_BRT - 3_600_000 + 365 * DAY_MS), "sem ano e já passou: ano que vem");
+        assert_eq!(parse_date("31/02/2027", 9, 0, QUI_7H_BRT, BRT), None);
+        assert_eq!(parse_date("amanhã", 9, 0, QUI_7H_BRT, BRT), None);
+        assert_eq!(when_label(QUI_7H_BRT, QUI_7H_BRT, BRT), "hoje 07:00");
+        assert_eq!(when_label(QUI_7H_BRT + DAY_MS, QUI_7H_BRT, BRT), "amanhã 07:00");
+        assert_eq!(when_label(QUI_7H_BRT - DAY_MS, QUI_7H_BRT, BRT), "ontem 07:00");
+        assert_eq!(when_label(QUI_7H_BRT + 4 * DAY_MS, QUI_7H_BRT, BRT), "seg 23/11 07:00");
+        assert_eq!(duration_label(3_900_000), "1 h 05");
+        // O arquivo da v0.1.0 continua legível e ganha os padrões novos.
+        let old: Vec<Agendado> = serde_json::from_str(r#"[{"id":"a1","thread":"t1","prompt":"p","hour":7,"minute":0,"weekdays_only":true}]"#).unwrap();
+        assert!(old[0].enabled && old[0].catch_up && !old[0].new_thread);
+        assert_eq!(old[0].freq(), Freq::Semanal(vec![1, 2, 3, 4, 5]));
+        assert_eq!(old[0].title(), "p");
+    }
+
+    #[test]
+    fn modelos_prontos_preenchem_o_formulario() {
+        assert!(MODELOS.len() >= 4);
+        let mut a = Agendado::default();
+        MODELOS[0].apply(&mut a);
+        assert_eq!(a.title(), "Revisão diária do repositório");
+        assert_eq!(a.freq(), Freq::Semanal(vec![1, 2, 3, 4, 5]));
+        assert!(a.new_thread);
+        MODELOS[1].apply(&mut a);
+        assert_eq!(a.freq(), Freq::Intervalo(120));
     }
 }
