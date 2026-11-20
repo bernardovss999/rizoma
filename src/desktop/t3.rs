@@ -2425,7 +2425,7 @@ impl Desktop {
                                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
                                 let active = position == palette.index;
                                 if active || response.hovered() {
-                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(0.45) } else { c_ink().gamma_multiply(0.05) });
+                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(if crate::tema::escuro() { 0.22 } else { 0.45 }) } else { c_ink().gamma_multiply(0.05) });
                                 }
                                 if active && (up || down) {
                                     ui.scroll_to_rect(rect, None);

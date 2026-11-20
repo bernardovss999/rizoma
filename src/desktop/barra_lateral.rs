@@ -220,8 +220,8 @@ impl Desktop {
         let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
         ui.painter().rect_filled(rect, 12, mix(MINT, MINT_LIGHT, hover));
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, c_ink());
-        ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), c_ink());
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, DEEP);
+        ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), DEEP); // texto fixo sobre menta: c_ink() sumia no escuro
         if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
             self.new_thread();
         }

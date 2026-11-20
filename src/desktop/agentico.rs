@@ -640,7 +640,7 @@ impl Desktop {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("Nome da conta").desired_width(150.0));
                     let ready = !self.ag.new_account.trim().is_empty();
-                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, c_ink())).fill(MINT).corner_radius(CONTROL_RADIUS)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
+                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
                         self.add_account(false);
                         self.ag.adding = false;
                     }
@@ -1917,8 +1917,8 @@ pub(super) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> egui::Respons
     let press = if response.is_pointer_button_down_on() { 0.97 } else { 1.0 };
     let r = Rect::from_center_size(rect.center(), rect.size() * press);
     ui.painter().rect_filled(r, CONTROL_RADIUS, mix(MINT, MINT_LIGHT, h));
-    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, c_ink());
-    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), c_ink());
+    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, DEEP);
+    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), DEEP);
     labeled(response, label)
 }
 

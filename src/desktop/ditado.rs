@@ -106,8 +106,23 @@ pub(super) struct Ditado {
 }
 
 impl Desktop {
+    /// O Python do ditado: o que o diagnóstico achou com o faster-whisper; antes dele, o do Rizoma.
     fn python_do_ditado(&self) -> PathBuf {
-        self.local.as_ref().map(|l| l.python().to_path_buf()).unwrap_or_else(|| "python".into())
+        if let Some(p) = self.ag.ditado.diagnostico.as_ref().filter(|d| d.faster_whisper.is_some()).and_then(|d| d.python_exe.clone()) {
+            return p;
+        }
+        self.candidatos_python().remove(0)
+    }
+
+    /// O Python do Rizoma (`settings.json`) e depois o `python` do PATH, sem repetir.
+    fn candidatos_python(&self) -> Vec<PathBuf> {
+        let mut lista: Vec<PathBuf> = self.local.as_ref().map(|l| l.python().to_path_buf()).into_iter().collect();
+        for nome in ["python", "py"] {
+            if !lista.iter().any(|p| p.as_os_str() == nome) {
+                lista.push(nome.into());
+            }
+        }
+        lista
     }
 
     fn pasta_modelos(&self) -> Option<PathBuf> {
@@ -165,6 +180,8 @@ impl Desktop {
         };
         self.ag.ditado.fase = Fase::Preparando;
         let python = self.python_do_ditado();
+        let candidatos = self.candidatos_python();
+        let sabe = self.ag.ditado.diagnostico.as_ref().is_some_and(|d| d.faster_whisper.is_some());
         let conhecida = self.ag.ditado.config.clone();
         let pasta = std::env::temp_dir().join("rizoma-ditado");
         self.background(
@@ -172,6 +189,11 @@ impl Desktop {
             move || {
                 let config = match conhecida {
                     Some(c) => c,
+                    // Sem diagnóstico ainda, procura o Python que tem o faster-whisper antes de preparar.
+                    None if !sabe => {
+                        let achado = voz::diagnosticar_candidatos(&candidatos).python_exe.unwrap_or(python);
+                        voz::preparar(&achado, Some(pasta_modelo))?
+                    }
                     None => voz::preparar(&python, Some(pasta_modelo))?,
                 };
                 let wav = pasta.join(format!("ditado-{}.wav", crate::threads::now_ms()));
@@ -330,8 +352,8 @@ impl Desktop {
             return;
         }
         self.ag.ditado.diagnosticando = true;
-        let python = self.python_do_ditado();
-        self.background(ctx, move || voz::diagnosticar(&python), |d, diagnostico| {
+        let candidatos = self.candidatos_python();
+        self.background(ctx, move || voz::diagnosticar_candidatos(&candidatos), |d, diagnostico| {
             d.ag.ditado.diagnostico = Some(diagnostico);
             d.ag.ditado.diagnosticando = false;
         });
@@ -339,11 +361,11 @@ impl Desktop {
 
     /// Seção "Voz" das Configurações: o que falta, idioma e os modelos para baixar, usar e apagar.
     pub(super) fn secao_voz(&mut self, ui: &mut Ui, p: &mut crate::padroes::Padroes) {
-        section_title(ui, "Voz", "Ditado neste computador: o microfone da barra do chat grava e um modelo Whisper local transcreve. Nada sai da máquina, e o modelo só é baixado quando você clica em Baixar.");
         if self.ag.ditado.ir_para_voz {
             ui.scroll_to_cursor(Some(Align::TOP));
             self.ag.ditado.ir_para_voz = false;
         }
+        section_title(ui, "Voz", "Ditado neste computador: o microfone da barra do chat grava e um modelo Whisper local transcreve. Nada sai da máquina, e o modelo só é baixado quando você clica em Baixar.");
         if self.ag.ditado.diagnostico.is_none() {
             self.ler_diagnostico(ui.ctx());
         }
@@ -366,7 +388,10 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 4.0, if ok { TEAL } else { CORAL });
-                    ui.add_sized([120.0, 20.0], egui::Label::new(RichText::new(peca).size(13.0).color(c_ink())));
+                    ui.allocate_ui_with_layout(vec2(120.0, 20.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(120.0);
+                        ui.label(RichText::new(peca).size(13.0).color(c_ink()));
+                    });
                     ui.add(egui::Label::new(RichText::new(detalhe).size(12.5).color(c_muted())).truncate());
                 });
             };
