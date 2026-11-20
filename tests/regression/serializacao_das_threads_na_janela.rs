@@ -7,13 +7,18 @@ fn enfileirar_gravacao_custa_menos_que_serializar() {
         .collect();
     let dir = std::env::temp_dir().join(format!("rizoma-ser-{}-{}", std::process::id(), crate::threads::now_ms()));
     std::fs::create_dir_all(&dir).unwrap();
-    let started = std::time::Instant::now();
-    let _ = serde_json::to_string_pretty(&list).unwrap();
-    let serialize = started.elapsed();
-    let started = std::time::Instant::now();
-    crate::threads::queue_save(&dir.join("harness-threads.json"), &list).unwrap();
-    let queue = started.elapsed();
-    crate::threads::flush_saves();
+    // Menor tempo de cinco rodadas: com a suíte inteira em paralelo, uma única medida pega pausas do agendador.
+    let mut serialize = std::time::Duration::MAX;
+    let mut queue = std::time::Duration::MAX;
+    for _ in 0..5 {
+        let started = std::time::Instant::now();
+        let _ = serde_json::to_string_pretty(&list).unwrap();
+        serialize = serialize.min(started.elapsed());
+        let started = std::time::Instant::now();
+        crate::threads::queue_save(&dir.join("harness-threads.json"), &list).unwrap();
+        queue = queue.min(started.elapsed());
+        crate::threads::flush_saves();
+    }
     assert!(queue * 2 < serialize, "enfileirar levou {queue:?}, serializar levaria {serialize:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
