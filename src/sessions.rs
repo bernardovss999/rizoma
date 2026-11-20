@@ -635,6 +635,17 @@ struct Plan {
     cleanup: Vec<PathBuf>,
 }
 
+/// Os MCP do usuário entram em todo turno do Claude, também nas contas extras: com `CLAUDE_CONFIG_DIR`, o Claude lê o
+/// `.claude.json` da outra pasta e perderia os servidores do `~/.claude.json`. O que a conta não carregaria sozinha vai
+/// num `--mcp-config` (`mcp::arquivo_do_turno`). Modo enxuto e sessão isolada continuam sem MCP do usuário.
+fn user_mcp_config(req: &Request, origens: &crate::mcp::Origens) -> Option<PathBuf> {
+    if req.provider != Provider::ClaudeCode || req.isolated || req.lean {
+        return None;
+    }
+    let conta = req.extra_env.iter().find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.trim().is_empty()).map(|(_, v)| PathBuf::from(v.trim()));
+    crate::mcp::arquivo_do_turno(origens, &req.cwd, conta.as_deref())
+}
+
 fn plan_for(req: &Request) -> Res<Plan> {
     if req.prompt.trim().is_empty() {
         return Err("O pedido está vazio.".into());
@@ -662,6 +673,12 @@ fn plan_for(req: &Request) -> Res<Plan> {
         env.push(("XDG_CONFIG_HOME".into(), vazia.to_string_lossy().into_owned()));
         cleanup.push(vazia);
     }
+    let mut args = build_args(req);
+    if let Some(path) = user_mcp_config(req, &crate::mcp::Origens::do_sistema()) {
+        // Por último: `--mcp-config` aceita vários valores e engoliria o que viesse depois.
+        args.push(OsString::from("--mcp-config"));
+        args.push(path.into_os_string());
+    }
     let (parse, blocks): (fn(&str) -> Vec<Event>, bool) = match req.provider {
         Provider::ClaudeCode => (parse_claude_line, false),
         Provider::Codex => (parse_codex_line, live_provider.is_none()),
@@ -672,7 +689,7 @@ fn plan_for(req: &Request) -> Res<Plan> {
     Ok(Plan {
         label: req.provider.label(),
         exe: req.exe.clone(),
-        args: build_args(req),
+        args,
         env,
         cwd: req.cwd.clone(),
         stdin: if live_provider.is_some() || req.provider == Provider::Grok {
@@ -2533,6 +2550,34 @@ mod tests {
         req.isolated = true;
         let args = build_args(&req);
         assert_eq!(args.iter().filter(|a| *a == "--strict-mcp-config").count(), 1, "sem flag repetida");
+    }
+
+    // Bug da v0.1.3: a conta extra (`CLAUDE_CONFIG_DIR`) rodava sem os MCP do `~/.claude.json` do usuário.
+    #[test]
+    fn conta_extra_do_claude_recebe_os_mcp_do_usuario_no_turno() {
+        let raiz = std::env::temp_dir().join(format!("rizoma-sessao-mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raiz);
+        let home = raiz.join("home");
+        let conta = raiz.join("conta2");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&conta).unwrap();
+        std::fs::write(home.join(".claude.json"), r#"{"mcpServers":{"rizoma-local":{"command":"rizoma.exe","args":["--mcp"]}}}"#).unwrap();
+        let origens = crate::mcp::Origens { home, appdata: None, saida: raiz.join("saida") };
+        let mut req = Request::new(Provider::ClaudeCode, PathBuf::from("claude.exe"), "oi", raiz.clone());
+        assert_eq!(user_mcp_config(&req, &origens), None, "na conta Padrão o próprio Claude lê o ~/.claude.json");
+        req.extra_env = vec![("CLAUDE_CONFIG_DIR".into(), conta.to_string_lossy().into_owned())];
+        let arquivo = user_mcp_config(&req, &origens).expect("conta extra sem os MCP do usuário");
+        assert!(std::fs::read_to_string(&arquivo).unwrap().contains("rizoma-local"));
+        req.lean = true;
+        assert_eq!(user_mcp_config(&req, &origens), None, "o modo enxuto continua sem MCP");
+        req.lean = false;
+        req.isolated = true;
+        assert_eq!(user_mcp_config(&req, &origens), None);
+        let mut codex = req.clone();
+        codex.provider = Provider::Codex;
+        codex.isolated = false;
+        assert_eq!(user_mcp_config(&codex, &origens), None, "só o Claude");
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 
     #[test]

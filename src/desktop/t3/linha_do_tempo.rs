@@ -116,7 +116,7 @@ impl Desktop {
             ui.spacing_mut().item_spacing.x = 12.0;
             let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
             ui.painter().circle_filled(tile.center(), 18.0, MINT);
-            crate::ecosystem::draw_logo(ui.painter(), &self.logos, target_logo(&thread.target), tile.shrink(6.0), 1.0);
+            crate::desktop::icones::logo(ui.painter(), &self.logos, target_logo(&thread.target), tile.shrink(6.0), 1.0);
             ui.vertical(|ui| {
                 ui.set_width(lane - 48.0);
                 ui.horizontal(|ui| {

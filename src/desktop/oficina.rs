@@ -246,7 +246,7 @@ impl Desktop {
             });
             ui.end_row();
             ui.label("MCP do Claude");
-            let mut mcp = cfg.mcp.unwrap_or(false);
+            let mut mcp = cfg.mcp.unwrap_or(true);
             if ui.checkbox(&mut mcp, "Carregar os MCP do usuário").changed() {
                 cfg.mcp = Some(mcp);
             }
