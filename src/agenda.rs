@@ -300,6 +300,15 @@ impl Agendado {
         if late < limit { Vencimento::Rodar { recuperada: late > GRACE_MS } } else { Vencimento::Perdida(slot) }
     }
 
+    /// O horário atual já foi tratado (rodado, pulado ou perdido)?
+    pub fn handled(&self, now_ms: i64, offset_secs: i64) -> bool {
+        match self.freq() {
+            Freq::Intervalo(n) => now_ms - self.last_ms < n as i64 * MIN_MS / 2,
+            Freq::Data(t) => self.last_ms >= t,
+            _ => self.last_slot(now_ms, offset_secs).is_some_and(|slot| slot <= self.last_ms),
+        }
+    }
+
     pub fn last_run(&self) -> Option<&Execucao> {
         self.runs.last()
     }
@@ -570,7 +579,9 @@ pub fn collect_runs(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<Disparo> {
     let _ = update(&path, |list| {
         for a in list.iter_mut() {
             let check = a.check(now_ms, offset_secs);
-            let windows = a.enabled && pending.contains(&a.id);
+            // O pendente do Windows só vale para um horário que o app ainda não tratou (com o app aberto, o app já
+            // disparou no horário e o pendente chega depois).
+            let windows = a.enabled && pending.contains(&a.id) && !a.handled(now_ms, offset_secs);
             match check {
                 Vencimento::Rodar { recuperada } => {
                     a.last_ms = now_ms;
@@ -869,6 +880,27 @@ mod tests {
         assert!(modify(&path, "b", |a| a.enabled = false).unwrap());
         assert!(collect_runs(&dir, QUI_7H_BRT + 20_000, BRT).is_empty(), "o disparo de a1 foi apagado e ele rodou de novo");
         assert!(!modify(&path, "sumiu", |a| a.enabled = false).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Defeito: com "rodar também com o app fechado" e o app aberto, o app disparava no horário e, 20 s depois, o
+    /// pendente deixado pelo Agendador do Windows disparava o mesmo pedido de novo.
+    #[test]
+    fn pendente_do_windows_nao_repete_o_que_o_app_ja_rodou() {
+        let dir = temp_dir("dupla");
+        let mut a = diario(7, 0);
+        a.closed_too = true;
+        a.last_ms = QUI_7H_BRT - DAY_MS;
+        let mut b = diario(0, 0);
+        b.id = "b".into();
+        b.closed_too = true;
+        b.every_minutes = 60;
+        b.last_ms = QUI_7H_BRT - 3_600_000;
+        save(&dir.join(FILE), &[a, b]).unwrap();
+        assert_eq!(collect_runs(&dir, QUI_7H_BRT + 5_000, BRT).len(), 2, "o app dispara os dois no horário");
+        mark_pending(&dir, "a1").unwrap();
+        mark_pending(&dir, "b").unwrap();
+        assert!(collect_runs(&dir, QUI_7H_BRT + 25_000, BRT).is_empty(), "o pendente do Windows repetiu o disparo");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
