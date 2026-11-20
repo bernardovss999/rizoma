@@ -6,6 +6,17 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.3 — 20/11/2026
+
+Rodada 4 (19/11 22:40 – 20/11 00:40), em ramos próprios: dois Opus 5.5 médios (voz e tema; automações) e dois Sonnet médios (refatoração e depuração do núcleo e da interface, com base no código do T3). Fila e diários em `rizoma-loop4/`.
+
+1. **Tema escuro como padrão**, com migração única de quem tinha o claro gravado pelo padrão antigo; barra lateral e terminal no cinza do T3, textos sobre menta, pílulas, paleta e dicas de campo legíveis no escuro.
+2. **Voz local:** Configurações › Voz com catálogo de modelos Whisper (tiny a large-v3, small recomendado), baixar com progresso e cancelar, apagar, modelo ativo, idioma e diagnóstico do que falta; o ditado procura o Python que tem o faster-whisper.
+3. **Microfone na barra do chat** (como o `ComposerSpeechButton` do T3): gravar, parar e inserir, com tempo, transcrevendo e erro; sem modelo, abre a seção Voz.
+4. **Automações do Rizoma:** lista única com próxima e última execução, executar agora, pausar, duplicar, histórico das últimas 25 execuções, modelos prontos, formulário com prévia da próxima execução e recuperação de execuções perdidas (como `scheduledTasks` do T3).
+5. **Refatoração da interface:** `desktop.rs`, `t3.rs` e `agentico.rs` divididos em módulos como os componentes do T3; modo de captura de tela com prazo e sem pânico; cartões da mesma linha com altura igual.
+6. **Depuração do núcleo:** o turno do Grok só termina depois de o processo ser encerrado; `kill_tree` com prazo; PR grande não trava o Git; CLI órfão quando o log falha; saída sem quebra de linha limitada no terminal; testes de tempo estabilizados.
+
 ### v0.1.2 — 19/11/2026
 
 Rodada de porte do T3 Code (16:35–20:00), adaptado à estrutura do Rizoma e **self-host** (o que no T3 é servidor roda dentro do app, sem HTTP nem porta). Equipe em ramos próprios: Opus (coordenação), Opus 5.5 médio (bifurcação da conversa), Opus 5.5 médio de design, quatro Sonnet médios, dois Grok 4.7 baixos e três GPT-6 Luna no máximo. Fila e mapa de paridade em `rizoma-loop3/` (`BACKLOG.md`, `PARIDADE.md`). Paridade funcional estimada com o T3: **9,9% → 18,3%** das ~666 mil linhas relevantes.
