@@ -138,11 +138,13 @@ mod tests {
     fn spawn_volta_na_hora_e_o_resultado_chega_depois() {
         let bg = Bg::default();
         let ctx = egui::Context::default();
-        let started = Instant::now();
-        bg.spawn(&ctx, || { std::thread::sleep(Duration::from_millis(400)); 7 }, |_, _| {});
-        assert!(started.elapsed() < Duration::from_millis(150), "spawn esperou o trabalho lento");
+        // O trabalho só termina quando o teste libera: se `spawn` esperasse por ele, o teste travaria no `spawn`
+        // (a espera de 20 s estoura e o resultado já existiria abaixo). Sem medir tempo de parede, que oscila sob carga.
+        let (liberar, espera) = std::sync::mpsc::channel::<()>();
+        bg.spawn(&ctx, move || { let _ = espera.recv_timeout(Duration::from_secs(20)); 7 }, |_, _| {});
         assert!(bg.ready().is_empty(), "o resultado ainda não existe");
-        let deadline = Instant::now() + Duration::from_secs(5);
+        liberar.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
             if !bg.ready().is_empty() {
                 return;

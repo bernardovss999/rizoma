@@ -19,7 +19,8 @@ impl Desktop {
         }
         let chosen = varias_ias::targets(&self.t3.varias, &labels).len();
         let text = varias_ias::button_label(chosen);
-        let pill = ui.add(egui::Button::new(bold(&text, 12.5, c_ink())).fill(if chosen >= 2 { MINT } else { Color32::WHITE }).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(18))
+        let (fill, ink) = many_colors(chosen);
+        let pill = ui.add(egui::Button::new(bold(&text, 12.5, ink)).fill(fill).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(18))
             .on_hover_text("Perguntar a várias IAs: o mesmo pedido vai em paralelo para 2 ou 3 agentes, cada um na sua conversa.");
         Popup::menu(&pill).align(RectAlign::TOP_END).gap(6.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_min_width(240.0);
@@ -123,5 +124,40 @@ impl Desktop {
             self.save_threads();
             self.notice("As outras respostas foram arquivadas. A conversa segue só aqui.", false);
         }
+    }
+}
+
+/// Fundo e texto do botão "Várias IAs". O fundo era `Color32::WHITE` fixo com o texto do tema: no escuro o texto
+/// claro ficava quase invisível sobre o branco. Agora o fundo acompanha o tema (e o texto sobre a menta é escuro).
+fn many_colors(chosen: usize) -> (Color32, Color32) {
+    if chosen >= 2 { (MINT, DEEP) } else { (c_card(), c_ink()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(c: Color32) -> f32 {
+        let lin = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    /// Bug visto na captura do escuro: o botão "Várias IAs" tinha fundo branco fixo e texto claro (quase ilegível).
+    #[test]
+    fn botao_varias_ias_tem_contraste_nos_dois_temas() {
+        let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
+        for dark in [false, true] {
+            crate::tema::definir_escuro(dark);
+            for chosen in [0, 1, 2, 3] {
+                let (fill, ink) = many_colors(chosen);
+                let (a, b) = (luminance(fill).max(luminance(ink)), luminance(fill).min(luminance(ink)));
+                let ratio = (a + 0.05) / (b + 0.05);
+                assert!(ratio >= 4.5, "contraste {ratio:.1} com {chosen} escolhidas (escuro={dark})");
+            }
+        }
+        crate::tema::definir_escuro(false);
     }
 }
