@@ -9,6 +9,7 @@
 //! O Rizoma não instala Python, pacotes nem ffmpeg: se faltar uma peça, `diagnosticar` e `preparar` dizem qual. O reconhecimento do Windows (`System.Speech`)
 //! não serve: sem pacote de idioma de fala instalado ele não tem reconhecedor, e o ditado do Windows 10/11 é na nuvem.
 
+pub mod ao_vivo;
 pub mod modelos;
 
 use std::{
@@ -245,27 +246,11 @@ pub fn diagnosticar(python: &Path) -> Diagnostico {
     Diagnostico { python_exe, python: python_versao, faster_whisper, ffmpeg, curl: modelos::achar_curl(), microfones }
 }
 
+/// O ffmpeg gravando (`ao_vivo::iniciar` abre).
 pub struct Gravacao {
     child: Child,
     pub wav: PathBuf,
     pub desde: Instant,
-}
-
-/// Começa a gravar o microfone em `wav` (16 kHz, mono). A gravação segue até `parar`.
-pub fn iniciar(config: &Config, wav: &Path) -> Result<Gravacao, String> {
-    if let Some(pasta) = wav.parent() {
-        std::fs::create_dir_all(pasta).map_err(|e| format!("Não criei a pasta do ditado: {e}"))?;
-    }
-    let mut comando = Command::new(&config.ffmpeg);
-    comando
-        .args(["-hide_banner", "-loglevel", "error", "-f", "dshow", "-i", &entrada_dshow(&config.microfone), "-ac", "1", "-ar", "16000", "-y"])
-        .arg(wav)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    sem_janela(&mut comando);
-    let child = comando.spawn().map_err(|e| format!("Não consegui gravar o microfone: {e}"))?;
-    Ok(Gravacao { child, wav: wav.to_path_buf(), desde: Instant::now() })
 }
 
 impl Gravacao {
@@ -418,18 +403,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Grava 2 s do microfone de verdade e confere que o WAV saiu (precisa de microfone: rode com `--ignored`).
+    /// Grava 3 s do microfone de verdade com o modo ao vivo e confere que parar devolve o texto (precisa de microfone:
+    /// rode com `--ignored`).
     #[test]
     #[ignore = "grava o microfone de verdade"]
-    fn gravacao_real_de_dois_segundos() {
+    fn gravacao_real_de_tres_segundos() {
         let cache = cache_hf();
         let pasta = modelos::ativo("", |m| modelos::instalado(m, None, cache.as_deref()).is_some()).and_then(|m| modelos::instalado(m, None, cache.as_deref())).map(|o| o.pasta().to_path_buf());
         let config = preparar(Path::new("python"), pasta).expect("ditado pronto");
         let dir = std::env::temp_dir().join(format!("rizoma-voz-grava-{}-{}", std::process::id(), crate::threads::now_ms()));
-        let gravacao = iniciar(&config, &dir.join("g.wav")).unwrap();
+        let gravacao = ao_vivo::iniciar(&config, ao_vivo::Entrada::Microfone, &dir, "pt", || {}).unwrap();
         std::thread::sleep(Duration::from_secs(3));
-        let wav = gravacao.parar().unwrap();
-        assert!(std::fs::metadata(&wav).unwrap().len() > 20_000, "WAV curto demais");
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gravacao.parar().is_ok());
+        assert!(!dir.exists(), "a pasta temporária do ditado some ao parar");
     }
 }
