@@ -267,6 +267,20 @@ impl Desktop {
                 }
             });
         }
+        #[cfg(feature = "preview")]
+        if !self.agenda.adopted {
+            // Capturas da documentação: RIZOMA_PREVIEW_AUTOMACAO=form, modelo ou historico:<id>.
+            match std::env::var("RIZOMA_PREVIEW_AUTOMACAO").ok().as_deref() {
+                Some("form") => self.agenda.form = Some(Form::new(self.default_automation_thread())),
+                Some("editar") => {
+                    if let Some(item) = self.agenda_path().map(|p| agenda::load(&p)).and_then(|l| l.into_iter().next()) {
+                        self.agenda.form = Some(Form::from_item(item, true));
+                    }
+                }
+                Some(other) if other.starts_with("historico:") => self.agenda.history = Some(other["historico:".len()..].to_owned()),
+                _ => {}
+            }
+        }
         self.adopt_runs();
         while let Ok(msg) = self.agenda.rx.try_recv() {
             match msg {
@@ -434,8 +448,20 @@ impl Desktop {
         });
     }
 
-    /// A área de automações: cabeçalho, tabela, histórico aberto e o formulário.
+    /// Na janela Automações: a área do Rizoma e, abaixo, o título das rotinas dos bots do OpenBot.
     pub(super) fn agenda_section(&mut self, ui: &mut Ui) {
+        if self.agenda_path().is_none() {
+            return;
+        }
+        self.agenda_area(ui);
+        super::agentico::divider(ui);
+        ui.label(display("Rotinas dos bots do OpenBot", 18.0, c_ink()));
+        ui.label(RichText::new("Rodam no OpenBot; editar, pausar e ligar passam pelo bot coordenador.").size(12.5).color(c_muted()));
+        ui.add_space(6.0);
+    }
+
+    /// A área de automações: cabeçalho, tabela, histórico aberto e o formulário.
+    pub(super) fn agenda_area(&mut self, ui: &mut Ui) {
         let Some(path) = self.agenda_path() else { return };
         let ctx = ui.ctx().clone();
         let now = now_ms();
@@ -506,12 +532,15 @@ impl Desktop {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
             ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, c_line()));
         };
-        ui.horizontal(|ui| {
-            ui.add_space(30.0);
+        {
+            let (head, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+            let item_spacing = ui.spacing().item_spacing.x;
+            let mut x = head.left() + 22.0 + item_spacing + 4.0 + item_spacing;
             for (text, w) in [("Automação", name_w), ("Próxima", next_w), ("Última", last_w)] {
-                ui.add_sized([w, 18.0], egui::Label::new(RichText::new(text).size(12.0).color(c_muted())).halign(Align::LEFT));
+                ui.painter().text(pos2(x, head.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.0), c_muted());
+                x += w + item_spacing;
             }
-        });
+        }
         line(ui);
         for a in list {
             ui.horizontal(|ui| {
@@ -539,7 +568,10 @@ impl Desktop {
                     };
                     ui.add(egui::Label::new(RichText::new(format!("{} · {place}", a.describe_at(offset))).size(12.0).color(c_muted())).truncate());
                 });
-                ui.add_sized([next_w, 36.0], egui::Label::new(RichText::new(next_label(a, now, offset)).size(12.5).color(c_ink())).halign(Align::LEFT).truncate());
+                ui.allocate_ui_with_layout(vec2(next_w, 36.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_width(next_w);
+                    ui.add(egui::Label::new(RichText::new(next_label(a, now, offset)).size(12.5).color(c_ink())).truncate());
+                });
                 ui.allocate_ui_with_layout(vec2(last_w, 36.0), Layout::top_down(Align::LEFT), |ui| {
                     ui.set_width(last_w);
                     match a.last_run() {
@@ -557,8 +589,12 @@ impl Desktop {
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let more = ui.add(egui::Button::new(RichText::new("⋯").size(14.0).color(c_ink())).frame(false).min_size(vec2(26.0, 26.0)));
-                    let more = labeled(more, "Mais ações");
+                    let (more_rect, more) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+                    if more.hovered() {
+                        ui.painter().rect_filled(more_rect, CONTROL_RADIUS - 2, c_line().gamma_multiply(0.6));
+                    }
+                    super::icones::icon(ui.painter(), Rect::from_center_size(more_rect.center(), Vec2::splat(14.0)), Icon::More, c_ink());
+                    let more = labeled(more, "Mais ações").on_hover_text("Editar, duplicar, histórico, remover");
                     egui::Popup::menu(&more).align(egui::RectAlign::BOTTOM_END).gap(4.0).show(|ui| {
                         ui.set_min_width(170.0);
                         for (label, acao) in [
