@@ -120,6 +120,30 @@ fn controles_do_compositor_nao_se_sobrepoem() {
     }
 }
 
+/// Bug da captura image.png (20/11): mesmo em janela larga os seletores do compositor ficavam só com ícone e seta, porque
+/// a medida da linha usava o `min_rect` do lado direito (que ocupava a sobra) e sempre passava da largura livre.
+#[test]
+fn seletores_do_compositor_mostram_o_nome_em_janela_larga() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app_sized(vec2(1280.0, 850.0), |app| {
+        app.threads.push(conversa(&cwd));
+        app.open_thread("t-ui");
+    });
+    h.run_steps(8);
+    let clip = h.get_by_label("Anexar contexto").rect();
+    let mut achados = 0;
+    for nome in ["Só leitura", "Pode editar", "Pedir aprovação", "Acesso total", "Criar", "Planejar", "Conversar"] {
+        if let Some(node) = h.query_by_label(nome) {
+            let rect = node.rect();
+            if (rect.center().y - clip.center().y).abs() < 22.0 {
+                achados += 1;
+                assert!(rect.width() > 70.0, "o seletor “{nome}” está só com ícone em 1280 px: {rect:?}");
+            }
+        }
+    }
+    assert!(achados >= 2, "modo e acesso estão na linha do compositor");
+}
+
 /// Auditoria de 19/11 (terminal-860x620): com o terminal aberto em 860×620 a gaveta cobria os seletores e o botão de enviar.
 #[test]
 fn terminal_aberto_nao_cobre_o_compositor() {
