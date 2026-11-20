@@ -28,6 +28,7 @@ impl Desktop {
         self.access = p.access.clone();
         self.edit = p.access != "read";
         self.t3.effort = p.effort.clone();
+        self.t3.mcp = p.mcp;
         if !p.account.is_empty() && self.ag.accounts.iter().any(|a| a.id == p.account) {
             self.ag.account = p.account.clone();
         }
@@ -76,6 +77,7 @@ impl Desktop {
             p.effort = self.t3.effort.clone();
         }
         p.account = self.ag.account.clone();
+        p.mcp = self.t3.mcp;
         let cli = self
             .current
             .as_ref()

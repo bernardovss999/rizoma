@@ -46,11 +46,14 @@ pub struct Padroes {
     pub voice_model: String,
     /// Idioma do ditado (`pt`, `en`, `es`…); vazio = o Whisper detecta.
     pub voice_language: String,
+    /// v0.1.4: os servidores MCP do usuário entram em cada turno do Claude (também nas contas extras). Desligar é o
+    /// modo enxuto. Arquivo antigo sem o campo fica ligado.
+    pub mcp: bool,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into() }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true }
     }
 }
 
@@ -214,6 +217,16 @@ mod tests {
         std::fs::write(&path, r#"{"theme":"system"}"#).unwrap();
         assert_eq!(load(&path).theme, "system");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // Pedido do Bernardo (v0.1.4): os MCP do Claude entram sozinhos; antes o padrão era o modo enxuto (sem MCP).
+    #[test]
+    fn mcp_do_usuario_vem_ligado_por_padrao() {
+        assert!(Padroes::default().mcp);
+        let antigo: Padroes = serde_json::from_str(r#"{"mode":"plan"}"#).unwrap();
+        assert!(antigo.normalized().mcp, "arquivo gravado antes da v0.1.4 liga os MCP");
+        let escolhido: Padroes = serde_json::from_str(r#"{"mcp":false}"#).unwrap();
+        assert!(!escolhido.normalized().mcp, "quem desligar depois continua desligado");
     }
 
     #[test]
