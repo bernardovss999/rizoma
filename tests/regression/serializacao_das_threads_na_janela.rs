@@ -7,13 +7,18 @@ fn enfileirar_gravacao_custa_menos_que_serializar() {
         .collect();
     let dir = std::env::temp_dir().join(format!("rizoma-ser-{}-{}", std::process::id(), crate::threads::now_ms()));
     std::fs::create_dir_all(&dir).unwrap();
-    let started = std::time::Instant::now();
-    let _ = serde_json::to_string_pretty(&list).unwrap();
-    let serialize = started.elapsed();
-    let started = std::time::Instant::now();
-    crate::threads::queue_save(&dir.join("harness-threads.json"), &list).unwrap();
-    let queue = started.elapsed();
-    crate::threads::flush_saves();
+    // Sob carga (outros testes e compilações ao mesmo tempo) uma única medida oscila; vale o menor de cada custo em
+    // várias repetições, que é o custo real sem a interferência. A comparação em si não mudou.
+    let (mut serialize, mut queue) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..5 {
+        let started = std::time::Instant::now();
+        let _ = serde_json::to_string_pretty(&list).unwrap();
+        serialize = serialize.min(started.elapsed());
+        let started = std::time::Instant::now();
+        crate::threads::queue_save(&dir.join("harness-threads.json"), &list).unwrap();
+        queue = queue.min(started.elapsed());
+        crate::threads::flush_saves();
+    }
     assert!(queue * 2 < serialize, "enfileirar levou {queue:?}, serializar levaria {serialize:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

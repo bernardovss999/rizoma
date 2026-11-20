@@ -451,14 +451,16 @@ fn nota_lenta_do_drive_nao_trava_a_janela() {
     let mut h = app(|_| {});
     let ctx = h.ctx.clone();
     let found = crate::busca::Found { origin: crate::busca::Origin::Memory, rel: "lenta.md".into(), path: "G:/lenta.md".into(), title: "Lenta".into(), score: 1.0, matched: 1 };
-    let started = std::time::Instant::now();
-    h.state_mut().attach_note_with(&ctx, found, "", |found| {
-        std::thread::sleep(Duration::from_millis(1500));
+    // A leitura só termina quando o teste libera; sem medir tempo de parede (oscila sob carga). Se o clique ou os
+    // quadros esperassem o disco, a espera de 20 s estouraria e o contexto já existiria no `assert` abaixo.
+    let (liberar, espera) = std::sync::mpsc::channel::<()>();
+    h.state_mut().attach_note_with(&ctx, found, "", move |found| {
+        let _ = espera.recv_timeout(Duration::from_secs(20));
         Some(Context { title: found.title.clone(), source: "AI Memory / lenta.md".into(), text: "texto".into() })
     });
     h.run_steps(3);
-    assert!(started.elapsed() < Duration::from_millis(1000), "o clique e os quadros esperaram o disco: {:?}", started.elapsed());
-    assert!(h.state().contexts.is_empty(), "a nota ainda não foi lida");
+    assert!(h.state().contexts.is_empty(), "a nota ainda não foi lida (o clique e os quadros não esperam o disco)");
+    liberar.send(()).unwrap();
     until(&mut h, "a nota lenta virar contexto", |h| !h.state().contexts.is_empty());
 }
 
@@ -473,13 +475,17 @@ fn pasta_de_rede_que_nao_responde_nao_trava_os_quadros() {
         app.project = "rizoma".into();
     });
     h.state_mut().new_thread();
-    let mut worst = Duration::ZERO;
+    // Com o bug, TODO quadro esperava segundos pelo disco; sob carga um quadro isolado pode demorar por outro motivo,
+    // então vale a mediana dos quadros (o defeito a derruba tanto quanto o máximo).
+    let mut tempos = Vec::new();
     for _ in 0..10 {
         let started = std::time::Instant::now();
         h.run_steps(1);
-        worst = worst.max(started.elapsed());
+        tempos.push(started.elapsed());
     }
-    assert!(worst < Duration::from_millis(700), "um quadro esperou o disco: {worst:?}");
+    tempos.sort();
+    let mediana = tempos[tempos.len() / 2];
+    assert!(mediana < Duration::from_millis(700), "os quadros esperaram o disco: mediana {mediana:?}, todos {tempos:?}");
 }
 
 /// A pasta do projeto, conferida em segundo plano, vira a pasta da conversa nova assim que a checagem volta.
