@@ -66,7 +66,8 @@ pub(in crate::desktop) fn hover_line(hover: f32) -> Color32 {
 
 /// Botão principal: a única superfície com a cor de destaque cheia (como `variant="default"` do t3code).
 pub(in crate::desktop) fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    animated_button(ui, bold(label, 13.5, c_ink()), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
+    // Texto que se lê sobre a menta nos dois temas (no escuro a tinta é clara e sumia na menta).
+    animated_button(ui, bold(label, 13.5, crate::tema::texto_legivel(c_ink(), MINT)), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
 }
 
 /// Botão contornado neutro (`variant="outline"`).
@@ -130,7 +131,8 @@ pub(in crate::desktop) fn effort_track(ui: &mut Ui, current: &str, efforts: &[St
             } else {
                 egui::CornerRadius::ZERO
             };
-            ui.painter().rect_filled(piece, radius, NAVY);
+            // No escuro o azul-marinho sumia no fundo quase preto: o escolhido ganha o neutro claro do t3code.
+            ui.painter().rect_filled(piece, radius, if crate::tema::escuro() { mix(c_bright(), c_ink(), 0.16) } else { NAVY });
         }
         ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { PAPER } else { c_ink() });
         if response.clicked() && pointer.is_some_and(|p| piece.contains(p)) {
@@ -175,6 +177,9 @@ pub(in crate::desktop) fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui
 /// Selo pequeno colorido: estado de rotina, de execução ou de plano.
 pub(in crate::desktop) fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Color32) {
     // `badge` do t3code: 11 px, 4 px de raio, baixo.
+    // As cores de selo são pensadas para o claro (texto `DEEP` sobre menta translúcida); no escuro o texto troca
+    // para a cor que se lê sobre o fundo que de fato aparece.
+    let (fill, color) = crate::tema::selo(fill, color, c_card());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font(11.0, "dm-bold"), color);
     let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(10.0, 3.0), Sense::hover());
     ui.painter().rect_filled(rect, 4, fill);

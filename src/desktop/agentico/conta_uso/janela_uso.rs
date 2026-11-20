@@ -23,7 +23,7 @@ impl Desktop {
             Overlay::Uso => 0.16,
             Overlay::Automacao | Overlay::Git | Overlay::Captura | Overlay::Projeto | Overlay::Previa => 0.26,
         };
-        painter.rect_filled(area, 0, NAVY.gamma_multiply(veil * t));
+        painter.rect_filled(area, 0, if crate::tema::escuro() { Color32::BLACK } else { NAVY }.gamma_multiply(veil * t));
         let mut close = false;
         egui::Area::new(veil_id).order(Order::Middle).fixed_pos(area.min).show(ctx, |ui| {
             let response = ui.allocate_rect(Rect::from_min_size(area.min, area.size()), Sense::click());
@@ -245,7 +245,7 @@ impl Desktop {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("Nome da conta").desired_width(150.0));
                     let ready = !self.ag.new_account.trim().is_empty();
-                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, c_ink())).fill(MINT).corner_radius(CONTROL_RADIUS)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
+                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
                         self.add_account(false);
                         self.ag.adding = false;
                     }

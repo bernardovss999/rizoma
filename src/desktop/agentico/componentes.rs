@@ -140,8 +140,8 @@ pub(in crate::desktop) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> e
     let press = if response.is_pointer_button_down_on() { 0.97 } else { 1.0 };
     let r = Rect::from_center_size(rect.center(), rect.size() * press);
     ui.painter().rect_filled(r, CONTROL_RADIUS, mix(MINT, MINT_LIGHT, h));
-    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, c_ink());
-    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), c_ink());
+    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, DEEP);
+    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), DEEP);
     labeled(response, label)
 }
 

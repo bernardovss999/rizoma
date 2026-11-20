@@ -348,7 +348,11 @@ impl Desktop {
         let context = &cc.egui_ctx;
         install_fonts(context);
         context.set_theme(egui::ThemePreference::Light);
-        context.set_visuals(visuals_for(false));
+        // O tema salvo já na primeira pintura (o padrão agora é o escuro): sem piscar claro ao abrir.
+        let tema_inicial = local.as_ref().ok().map(|l| crate::padroes::load(&l.data_path("padroes.json")).theme).unwrap_or_else(|| crate::tema::PADRAO.into());
+        let escuro_inicial = crate::tema::escuro_para(&tema_inicial, context.system_theme() == Some(egui::Theme::Dark));
+        crate::tema::definir_escuro(escuro_inicial);
+        context.set_visuals(visuals_for(escuro_inicial));
         let mut style = (*context.style()).clone();
         // Densidade do t3code: controles de 28 px, texto de 14 px, 8×6 px entre itens.
         style.spacing.interact_size.y = 28.0;
@@ -528,6 +532,9 @@ impl Desktop {
             Some("grafo") | Some("modelos") => self.page = Page::Graph,
             Some("automacoes") => self.page = Page::Auto,
             Some("ias") | Some("uso") => self.page = Page::Apps,
+            Some("configuracoes") => self.page = Page::Settings,
+            // Configurações já rolada até a seção Voz (capturas do ditado).
+            Some("voz") => self.abrir_secao_voz(),
             _ => {}
         }
         if let Some(label) = var("RIZOMA_PREVIEW_PICK") {
@@ -989,7 +996,13 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
     let mut visuals = if escuro { egui::Visuals::dark() } else { egui::Visuals::light() };
     let paleta = if escuro { crate::tema::ESCURA } else { crate::tema::CLARA };
     visuals.panel_fill = paleta.paper;
-    visuals.override_text_color = Some(paleta.ink);
+    // Sem `override_text_color`: com ele, a dica de todo campo vazio (`hint_text`) saía na cor do texto e parecia um
+    // valor preenchido (branca no escuro). A tinta vai para o texto de cada estado dos controles e a dica fica cinza.
+    visuals.override_text_color = None;
+    visuals.weak_text_color = Some(paleta.muted);
+    for w in [&mut visuals.widgets.noninteractive, &mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active, &mut visuals.widgets.open] {
+        w.fg_stroke.color = paleta.ink;
+    }
     visuals.extreme_bg_color = paleta.card;
     // Seleção (texto, item escolhido de menu) em menta suave: o destaque cheio fica para o botão principal.
     visuals.selection.bg_fill = mix(paleta.card, MINT, if escuro { 0.30 } else { 0.45 });
