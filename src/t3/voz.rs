@@ -4,9 +4,12 @@
 //! inserir no rascunho): `apps/web/src/components/chat/ComposerSpeechButton.tsx` e `packages/client-runtime/voice-input`.
 //!
 //! Aqui tudo roda neste computador: o `ffmpeg` grava o microfone (DirectShow) em WAV e o `faster-whisper` (Python,
-//! modelo já baixado no cache do Hugging Face, `local_files_only`) transcreve. Nada é enviado a servidor algum.
-//! O Rizoma não instala nada: se faltar uma peça, `preparar` diz qual. O reconhecimento do Windows (`System.Speech`)
+//! `local_files_only`) transcreve com o modelo escolhido em Configurações › Voz, baixado pelo Rizoma (`modelos`) ou
+//! já presente no cache do Hugging Face. Nada é enviado a servidor algum; o modelo só é baixado quando a pessoa clica.
+//! O Rizoma não instala Python, pacotes nem ffmpeg: se faltar uma peça, `diagnosticar` e `preparar` dizem qual. O reconhecimento do Windows (`System.Speech`)
 //! não serve: sem pacote de idioma de fala instalado ele não tem reconhecedor, e o ditado do Windows 10/11 é na nuvem.
+
+pub mod modelos;
 
 use std::{
     io::Write,
@@ -42,7 +45,7 @@ pub struct Config {
     pub modelo: String,
 }
 
-fn sem_janela(comando: &mut Command) {
+pub(crate) fn sem_janela(comando: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -97,7 +100,7 @@ pub fn modelo_no_cache(cache: &Path) -> Option<String> {
     MODELOS.iter().find(|m| cache.join(format!("models--Systran--faster-whisper-{m}")).join("snapshots").is_dir()).map(|m| (*m).to_owned())
 }
 
-fn cache_hf() -> Option<PathBuf> {
+pub fn cache_hf() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("HF_HUB_CACHE") {
         return Some(PathBuf::from(p));
     }
@@ -135,9 +138,12 @@ pub fn achar_ffmpeg() -> Option<PathBuf> {
     None
 }
 
-/// Confere tudo o que o ditado precisa e devolve a configuração, ou o que falta (em português). Roda programas:
-/// chamar fora da thread da janela.
-pub fn preparar(python: &Path) -> Result<Config, String> {
+/// O erro de quando não há modelo baixado: a janela reconhece e leva a pessoa para Configurações › Voz.
+pub const SEM_MODELO: &str = "Nenhum modelo de voz baixado. Baixe um em Configurações › Voz.";
+
+/// Confere tudo o que o ditado precisa e devolve a configuração, ou o que falta (em português). `modelo` é a pasta do
+/// modelo ativo (`modelos::ativo`). Roda programas: chamar fora da thread da janela.
+pub fn preparar(python: &Path, modelo: Option<PathBuf>) -> Result<Config, String> {
     let ffmpeg = achar_ffmpeg().ok_or("O ditado precisa do ffmpeg (winget install Gyan.FFmpeg).")?;
     let mut teste = Command::new(python);
     teste.args(["-c", "import faster_whisper, numpy"]);
@@ -145,7 +151,7 @@ pub fn preparar(python: &Path) -> Result<Config, String> {
     if !teste.output().is_ok_and(|o| o.status.success()) {
         return Err("O ditado precisa do pacote Python faster-whisper (pip install faster-whisper).".into());
     }
-    let modelo = cache_hf().and_then(|c| modelo_no_cache(&c)).ok_or("Nenhum modelo do faster-whisper no cache local; o Rizoma não baixa modelos sozinho.")?;
+    let modelo = modelo.ok_or(SEM_MODELO)?.display().to_string();
     let mut lista = Command::new(&ffmpeg);
     lista.args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]);
     sem_janela(&mut lista);
@@ -153,6 +159,70 @@ pub fn preparar(python: &Path) -> Result<Config, String> {
     let microfones = interpretar_dispositivos(&String::from_utf8_lossy(&saida.stderr));
     let microfone = microfones.into_iter().next().ok_or("Nenhum microfone encontrado.")?;
     Ok(Config { python: python.to_path_buf(), ffmpeg, microfone, modelo })
+}
+
+/// O que o ditado encontrou neste computador, para a seção Voz das Configurações.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Diagnostico {
+    /// Versão do Python (`Python 3.12.10`) ou `None` se não roda.
+    pub python: Option<String>,
+    /// Versão do faster-whisper, se o pacote importa.
+    pub faster_whisper: Option<String>,
+    pub ffmpeg: Option<PathBuf>,
+    pub curl: Option<PathBuf>,
+    pub microfones: Vec<String>,
+}
+
+/// Uma peça que falta e a instrução para resolver.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Falta {
+    pub peca: &'static str,
+    pub instrucao: String,
+}
+
+impl Diagnostico {
+    /// O que falta, na ordem em que vale resolver; vazio = o ditado está pronto (com um modelo baixado).
+    pub fn faltas(&self, python: &Path) -> Vec<Falta> {
+        let mut lista = Vec::new();
+        if self.python.is_none() {
+            lista.push(Falta { peca: "Python", instrucao: "Instale o Python 3.10 ou mais novo (winget install Python.Python.3.12) e reabra o Rizoma.".into() });
+        } else if self.faster_whisper.is_none() {
+            lista.push(Falta { peca: "faster-whisper", instrucao: format!("Rode no terminal: \"{}\" -m pip install faster-whisper", python.display()) });
+        }
+        if self.ffmpeg.is_none() {
+            lista.push(Falta { peca: "ffmpeg", instrucao: "Grava o microfone. Rode no terminal: winget install Gyan.FFmpeg e reabra o Rizoma.".into() });
+        } else if self.microfones.is_empty() {
+            lista.push(Falta { peca: "Microfone", instrucao: "O ffmpeg não achou microfone. Conecte um e confira em Configurações do Windows › Privacidade › Microfone.".into() });
+        }
+        if self.curl.is_none() {
+            lista.push(Falta { peca: "curl", instrucao: "Baixa os modelos. O curl.exe vem com o Windows 10 (1803) ou mais novo; atualize o Windows ou instale com winget install cURL.cURL.".into() });
+        }
+        lista
+    }
+}
+
+/// Confere Python, faster-whisper, ffmpeg, microfones e curl. Roda programas: chamar fora da thread da janela.
+pub fn diagnosticar(python: &Path) -> Diagnostico {
+    let rodar = |exe: &Path, args: &[&str]| {
+        let mut c = Command::new(exe);
+        c.args(args).stdin(Stdio::null());
+        sem_janela(&mut c);
+        c.output().ok()
+    };
+    let python_versao = rodar(python, &["--version"]).filter(|o| o.status.success()).map(|o| {
+        let texto = if o.stdout.is_empty() { o.stderr } else { o.stdout };
+        texto_limpo(&String::from_utf8_lossy(&texto))
+    });
+    let faster_whisper = python_versao.as_ref().and_then(|_| {
+        rodar(python, &["-c", "import faster_whisper, numpy; print(faster_whisper.__version__)"]).filter(|o| o.status.success()).map(|o| texto_limpo(&String::from_utf8_lossy(&o.stdout)))
+    });
+    let ffmpeg = achar_ffmpeg();
+    let microfones = ffmpeg
+        .as_ref()
+        .and_then(|f| rodar(f, &["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]))
+        .map(|o| interpretar_dispositivos(&String::from_utf8_lossy(&o.stderr)))
+        .unwrap_or_default();
+    Diagnostico { python: python_versao, faster_whisper, ffmpeg, curl: modelos::achar_curl(), microfones }
 }
 
 pub struct Gravacao {
@@ -256,8 +326,33 @@ mod tests {
 
     #[test]
     fn sem_python_o_ditado_diz_o_que_falta_em_portugues() {
-        let erro = preparar(Path::new("python-que-nao-existe-xyz")).unwrap_err();
+        let erro = preparar(Path::new("python-que-nao-existe-xyz"), None).unwrap_err();
         assert!(erro.contains("ffmpeg") || erro.contains("faster-whisper"), "{erro}");
+        let d = diagnosticar(Path::new("python-que-nao-existe-xyz"));
+        assert_eq!(d.python, None);
+        let faltas = d.faltas(Path::new("python-que-nao-existe-xyz"));
+        assert_eq!(faltas[0].peca, "Python");
+        assert!(faltas[0].instrucao.contains("winget install Python"), "instrução clara: {:?}", faltas[0]);
+    }
+
+    #[test]
+    fn diagnostico_lista_o_que_falta_com_instrucao() {
+        let tudo = Diagnostico { python: Some("Python 3.12".into()), faster_whisper: Some("1.2.1".into()), ffmpeg: Some("ffmpeg.exe".into()), curl: Some("curl.exe".into()), microfones: vec!["Mic".into()] };
+        assert!(tudo.faltas(Path::new("python")).is_empty());
+        let sem_pacote = Diagnostico { faster_whisper: None, ..tudo.clone() };
+        let f = sem_pacote.faltas(Path::new("C:/Py/python.exe"));
+        assert_eq!(f.len(), 1);
+        assert!(f[0].instrucao.contains("\"C:/Py/python.exe\" -m pip install faster-whisper"), "{f:?}");
+        let sem_mic = Diagnostico { microfones: vec![], ..tudo.clone() };
+        assert_eq!(sem_mic.faltas(Path::new("python"))[0].peca, "Microfone");
+        let sem_nada = Diagnostico::default();
+        let pecas: Vec<&str> = sem_nada.faltas(Path::new("python")).iter().map(|f| f.peca).collect();
+        assert_eq!(pecas, ["Python", "ffmpeg", "curl"]);
+    }
+
+    #[test]
+    fn sem_modelo_o_preparo_pede_a_secao_voz() {
+        assert!(SEM_MODELO.contains("Configurações › Voz"));
     }
 
     /// De ponta a ponta, sem microfone: o Windows sintetiza a voz (SAPI, Maria pt-BR), o modelo local transcreve.
@@ -267,9 +362,13 @@ mod tests {
     #[ignore = "transcreve de verdade com o modelo local (lento)"]
     fn transcricao_real_de_uma_fala_sintetizada() {
         let python = Path::new("python");
-        let config = match preparar(python) {
+        let cache = cache_hf();
+        let pasta = modelos::ativo("", |m| modelos::instalado(m, None, cache.as_deref()).is_some())
+            .and_then(|m| modelos::instalado(m, None, cache.as_deref()))
+            .map(|o| o.pasta().to_path_buf());
+        let config = match preparar(python, pasta.clone()) {
             Ok(c) => c,
-            Err(erro) if erro.contains("Nenhum microfone") => Config { python: python.into(), ffmpeg: achar_ffmpeg().unwrap(), microfone: String::new(), modelo: cache_hf().and_then(|c| modelo_no_cache(&c)).unwrap() },
+            Err(erro) if erro.contains("Nenhum microfone") => Config { python: python.into(), ffmpeg: achar_ffmpeg().unwrap(), microfone: String::new(), modelo: pasta.unwrap().display().to_string() },
             Err(erro) => panic!("o ditado não está pronto neste computador: {erro}"),
         };
         let dir = std::env::temp_dir().join(format!("rizoma-voz-real-{}-{}", std::process::id(), crate::threads::now_ms()));
@@ -291,7 +390,9 @@ mod tests {
     #[test]
     #[ignore = "grava o microfone de verdade"]
     fn gravacao_real_de_dois_segundos() {
-        let config = preparar(Path::new("python")).expect("ditado pronto");
+        let cache = cache_hf();
+        let pasta = modelos::ativo("", |m| modelos::instalado(m, None, cache.as_deref()).is_some()).and_then(|m| modelos::instalado(m, None, cache.as_deref())).map(|o| o.pasta().to_path_buf());
+        let config = preparar(Path::new("python"), pasta).expect("ditado pronto");
         let dir = std::env::temp_dir().join(format!("rizoma-voz-grava-{}-{}", std::process::id(), crate::threads::now_ms()));
         let gravacao = iniciar(&config, &dir.join("g.wav")).unwrap();
         std::thread::sleep(Duration::from_secs(3));
