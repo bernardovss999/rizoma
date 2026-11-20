@@ -25,8 +25,9 @@ use std::sync::Arc;
 pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
 pub(super) const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
 pub(super) const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
-/// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px).
-const LANE: f32 = 780.0;
+/// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px e para os
+/// seletores do compositor caberem com o nome).
+const LANE: f32 = 840.0;
 mod cabecalho_chat;
 mod linha_do_tempo;
 mod painel_diff;
@@ -923,6 +924,7 @@ mod tests {
         assert_eq!(nivel_compacto(800.0, 0.0, 0.0), 0, "antes de medir, começa com os nomes");
         // O seletor com nome é bem mais largo que o só-ícone, e o só-ícone ainda é um alvo de clique confortável.
         assert!(seletor_largura(80.0, false) >= 80.0 + 40.0);
+        assert!(seletor_largura(80.0, true) < seletor_largura(80.0, false) - 60.0);
         assert!(seletor_largura(80.0, true) >= 44.0);
         assert_eq!(rotulo_acesso("full"), ("Acesso total", Icon::LockOpen));
         assert_eq!(rotulo_modo("create"), ("Criar", Icon::Pencil));
