@@ -61,6 +61,25 @@ pub(crate) fn cartoes_de_bots_com_texto_longo() {
 mod tests {
     use super::*;
 
+    /// "Seus bots" parecia cortado: cada cartão tinha a altura do próprio texto e a linha ficava serrilhada. Agora os
+    /// cartões da mesma linha dividem a altura do maior (grupo `seus-bots-N`, `card_equal`).
+    #[test]
+    fn seus_bots_da_mesma_linha_dividem_a_altura() {
+        let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::tema::definir_escuro(false);
+        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app.page = Page::Apps;
+            app.fontes = Some(fontes_reais());
+            app
+        });
+        harness.run_steps(8);
+        let altura = |grupo: &str| harness.ctx.data(|d| d.get_temp::<(u64, f32, f32)>(egui::Id::new(("card-igual", grupo))));
+        let (_, agora, antes) = altura("seus-bots-0").expect("os cartões dos bots usam o grupo de altura igual");
+        assert!(agora > 40.0 && (agora - antes).abs() < 0.5, "a altura da linha estabilizou: {agora} / {antes}");
+    }
+
     /// A página Uso mostra tokens, mensagens e sessões do Grok lidos de `~/.grok`, junto do plano.
     #[test]
     fn uso_mostra_os_tokens_do_grok() {
