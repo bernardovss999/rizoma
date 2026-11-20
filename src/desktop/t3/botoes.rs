@@ -49,7 +49,7 @@ pub(in crate::desktop) fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option
 /// 2 = todos só com ícone).
 pub(in crate::desktop) const NIVEL_COMPACTO: &str = "t3-compacto-nivel";
 const SELETOR_ALTURA: f32 = 32.0;
-const SELETOR_FONTE: f32 = 13.5;
+const SELETOR_FONTE: f32 = 13.0;
 
 /// O que vai à esquerda do nome num seletor do compositor.
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ pub(in crate::desktop) enum Lead {
 
 /// Largura de um seletor com o nome visível ou só com o ícone (a mesma conta do desenho; usada nos testes).
 pub(in crate::desktop) fn seletor_largura(texto: f32, compacto: bool) -> f32 {
-    if compacto { 10.0 + 18.0 + 4.0 + 12.0 + 8.0 } else { 10.0 + 18.0 + 8.0 + texto + 6.0 + 12.0 + 8.0 }
+    if compacto { 8.0 + 18.0 + 4.0 + 10.0 + 6.0 } else { 8.0 + 18.0 + 6.0 + texto + 4.0 + 10.0 + 6.0 }
 }
 
 /// Seletor do compositor, como os do `ChatComposer`/`ProviderModelPicker` do t3code: botão fantasma com ícone, nome
@@ -75,19 +75,19 @@ pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label:
     let aberto = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, 0.12);
     ui.painter().rect_filled(rect, CONTROL_RADIUS, c_ink().gamma_multiply(0.07 * hover));
-    let centro = pos2(rect.left() + 10.0 + 9.0, rect.center().y);
+    let centro = pos2(rect.left() + 8.0 + 9.0, rect.center().y);
     match lead {
         Lead::Logo(logo) => crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(centro, Vec2::splat(18.0)), 1.0),
         Lead::Icon(which) => icon(ui.painter(), Rect::from_center_size(centro, Vec2::splat(16.0)), which, mix(c_muted(), c_ink(), 0.35 + 0.5 * hover)),
     }
     let texto = mix(c_muted(), c_ink(), 0.75 + 0.25 * hover);
-    let mut seta = rect.left() + 10.0 + 18.0 + 4.0 + 6.0;
+    let mut seta = rect.left() + 8.0 + 18.0 + 4.0 + 5.0;
     if !compacto {
-        let x = rect.left() + 10.0 + 18.0 + 8.0;
-        seta = x + galley.size().x + 6.0 + 6.0;
+        let x = rect.left() + 8.0 + 18.0 + 6.0;
+        seta = x + galley.size().x + 4.0 + 5.0;
         ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, texto);
     }
-    icon(ui.painter(), Rect::from_center_size(pos2(seta, rect.center().y + 0.5), Vec2::splat(12.0)), Icon::ChevronDown, c_muted());
+    icon(ui.painter(), Rect::from_center_size(pos2(seta, rect.center().y + 0.5), Vec2::splat(11.0)), Icon::ChevronDown, c_muted());
     let response = labeled(response, label);
     if compacto { response.on_hover_text(label) } else { response }
 }

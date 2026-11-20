@@ -181,19 +181,20 @@ fn clique_em_commit_e_pr_faz_o_commit_de_verdade() {
 }
 
 #[test]
-fn clique_nas_permissoes_liga_o_mcp_so_desta_conversa() {
+fn clique_nas_permissoes_desliga_o_mcp_so_desta_conversa() {
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
     let mut h = app(|app| {
         app.threads.push(thread_in(&cwd, "Conversa MCP"));
         app.open_thread("t-ui");
     });
-    assert!(!h.state().t3.mcp, "modo enxuto é o padrão");
+    // v0.1.4 (pedido do Bernardo): os MCP do usuário vêm ligados; antes o padrão era o modo enxuto.
+    assert!(h.state().t3.mcp, "os MCP do usuário vêm ligados");
     h.get_by_label("Só leitura").click();
     h.run_steps(4);
-    h.get_by_label("Carregar os MCP do Claude").click();
+    h.get_by_label("Usar os MCP do Claude").click();
     h.run_steps(4);
-    assert!(h.state().t3.mcp);
-    assert!(h.state().threads[0].mcp, "gravado na conversa");
+    assert!(!h.state().t3.mcp);
+    assert!(!h.state().threads[0].mcp, "gravado na conversa");
 }
 
 #[test]
