@@ -6,6 +6,19 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.4 — 20/11/2026
+
+Rodada 5 (07:05–08:30), dois Opus 5.5 (extra no compositor, médio nos painéis), pedidos do Bernardo com capturas em `rizoma-loop5/referencias/`.
+
+1. **Compositor como o do T3:** agente, modelo, conta do Claude, modo e acesso com ícone e nome; menus com grupos e visto; encolhe por etapas só em janela estreita.
+2. **Ícones Lucide** (os do T3, licença ISC em `LICENSE-LUCIDE`), clipe de papel no anexo, marcas do Claude e da OpenAI sem a caixa branca.
+3. **Ditado com transcrição ao vivo:** o texto provisório aparece em cinza enquanto a pessoa fala e é confirmado ao parar.
+4. **MCPs do Claude ligados sozinhos** em todo turno, também nas contas extras, com os nomes ativos no menu (sem segredos na tela).
+5. **Seletores de projeto e pasta** sem repetidos, sem pastas de sistema e temporárias, nome curto com caminho em cinza, recentes primeiro e busca.
+6. **Bots e automações** refeito: estado no topo, automações do Rizoma, rotinas dos bots com Rodar, Pausar e Editar por linha; números e mapa recolhidos.
+7. **Contas do Claude** em lista com a ativa marcada, troca em um clique, adicionar em 3 passos, remover com confirmação; barra do Claude Desktop corrigida.
+8. **Histórico de uso** em três blocos iguais (Claude, Codex, Grok), tabela por modelo com nomes amigáveis e números em pt-BR.
+
 ### v0.1.3 — 20/11/2026
 
 Rodada 4 (19/11 22:40 – 20/11 00:40), em ramos próprios: dois Opus 5.5 médios (voz e tema; automações) e dois Sonnet médios (refatoração e depuração do núcleo e da interface, com base no código do T3). Fila e diários em `rizoma-loop4/`.
