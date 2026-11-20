@@ -475,6 +475,8 @@ impl Desktop {
                 ui.data_mut(|d| {
                     d.insert_temp(Id::new(NIVEL_COMPACTO), nivel);
                     d.insert_temp(Id::new("t3-compacto"), nivel >= 2);
+                    d.insert_temp(Id::new(super::t3::botoes::ECONOMIA).with(1u8), 0.0f32);
+                    d.insert_temp(Id::new(super::t3::botoes::ECONOMIA).with(2u8), 0.0f32);
                 });
                 ui.horizontal(|ui| {
                     let row_left = ui.cursor().min.x;
@@ -580,12 +582,15 @@ impl Desktop {
                                 .and_then(|c| c.models.iter().find(|m| m.id == self.t3.model).map(|m| m.label.clone()))
                                 .unwrap_or_else(|| crate::t3::models::versioned_label(&self.t3.model, &self.t3.model))
                         };
-                        let text = if self.t3.effort.is_empty() {
-                            model_label
-                        } else {
-                            format!("{model_label} · {}", crate::t3::models::effort_label(&self.t3.effort).to_lowercase())
-                        };
+                        // Só o nome do modelo, como o `ProviderModelPicker` do t3code: o esforço fica no menu e na dica.
+                        // Com o esforço junto ("Opus 5.5 · médio") a linha cheia passava de 810 px e tudo virava ícone.
+                        let text = model_label;
                         let pill = seletor(ui, &self.logos, Lead::Icon(Icon::Cpu), &text, 2);
+                        let pill = if self.t3.effort.is_empty() {
+                            pill
+                        } else {
+                            pill.on_hover_text(format!("{text} · esforço {}", crate::t3::models::effort_label(&self.t3.effort).to_lowercase()))
+                        };
                         Popup::menu(&pill)
                             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                             .align(RectAlign::TOP_START)
@@ -755,21 +760,34 @@ impl Desktop {
                             self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);
                         }
                         self.context_ring(ui, current);
-                        if !compact {
+                        // O selo de "enviado" é opcional: fica fora da medida (senão a linha cheia nunca cabia e os
+                        // seletores ficavam só com ícone mesmo em 1280 px) e só aparece se ainda sobra lugar.
+                        let medida = direita - ui.cursor().max.x;
+                        if !compact && ui.available_width() > 110.0 {
                             self.sent_badge(ui);
                         }
-                        direita - ui.cursor().max.x
+                        medida
                     }).inner;
                     let medido = left_used + right_used + 16.0;
-                    let (id, antes) = match nivel {
-                        0 => (Some(need_full_id), need_full),
-                        1 => (Some(need_mid_id), need_mid),
-                        _ => (None, 0.0),
+                    // Medida de cada nível a partir deste quadro: o nível atual é medido; os mais largos são estimados
+                    // somando o que os seletores compactos economizaram. Antes, a medida cheia do primeiro quadro (com
+                    // "Várias IAs", antes de a conversa abrir) ficava presa e os seletores nunca voltavam a ter nome.
+                    let economia = |p: u8| ui.data(|d| d.get_temp::<f32>(Id::new(super::t3::botoes::ECONOMIA).with(p))).unwrap_or(0.0);
+                    let (cheia, meio) = match nivel {
+                        0 => (Some(medido), None),
+                        1 => (Some(medido + economia(1)), Some(medido)),
+                        _ => (Some(medido + economia(1) + economia(2)), Some(medido + economia(2))),
                     };
-                    if let Some(id) = id
-                        && (medido - antes).abs() > 1.0
-                    {
-                        ui.data_mut(|d| d.insert_temp(id, medido));
+                    let mut mudou = false;
+                    for (id, nova, antes) in [(need_full_id, cheia, need_full), (need_mid_id, meio, need_mid)] {
+                        if let Some(nova) = nova
+                            && (nova - antes).abs() > 1.0
+                        {
+                            ui.data_mut(|d| d.insert_temp(id, nova));
+                            mudou = true;
+                        }
+                    }
+                    if mudou {
                         ui.ctx().request_discard("compositor mediu a linha");
                     }
                 });
