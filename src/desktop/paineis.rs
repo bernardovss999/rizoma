@@ -61,7 +61,7 @@ fn totals_lines(ui: &mut Ui, totals: &Totals) {
         .color(c_muted()),
     );
     if !totals.models.is_empty() {
-        let names: Vec<String> = totals.models.iter().map(|m| crate::ecosystem::pretty(m)).collect();
+        let names = model_names(&totals.models);
         ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(c_muted()));
     }
     if !totals.providers.is_empty() {
@@ -70,6 +70,24 @@ fn totals_lines(ui: &mut Ui, totals: &Totals) {
     if !totals.last_at.is_empty() {
         ui.label(RichText::new(format!("Último uso: {}", totals.last_at)).size(12.5).color(c_muted()));
     }
+}
+
+/// Os nomes de modelo para mostrar. O OpenCode grava o modelo como objeto (`{"id":"big Pickle","providerID":"opencode"}`)
+/// e ele chegava cru na tela; aqui vale só o `id`, sem repetir o que já saiu.
+fn model_names(raw: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for item in raw {
+        let id = match serde_json::from_str::<serde_json::Value>(item.trim()) {
+            Ok(value) if value.is_object() => value["id"].as_str().map(str::to_owned),
+            _ => Some(item.clone()),
+        };
+        let Some(id) = id.filter(|id| !id.trim().is_empty()) else { continue };
+        let name = crate::ecosystem::pretty(&id);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 fn billing_name(billing: &str) -> String {
@@ -212,6 +230,24 @@ fn no_data_hint(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A página Uso mostrava o JSON cru do modelo do OpenCode (`{"id":"big Pickle","providerID":"opencode"}`).
+    #[test]
+    fn modelo_do_opencode_em_json_mostra_so_o_nome() {
+        let raw: Vec<String> = [
+            r#"{"id":"big Pickle","providerID":"opencode"}"#,
+            r#"{"id":"glm 5.3 Flash Free","providerID":"opencode","variant":"high"}"#,
+            r#"{"id":"big Pickle","providerID":"opencode","variant":"max"}"#,
+            "gpt-6.1-sol",
+            "{sem fechar",
+        ]
+        .map(String::from)
+        .into();
+        let names = model_names(&raw);
+        assert!(names.iter().all(|n| !n.contains("providerID") && !n.contains('{') || n == "{sem fechar"), "{names:?}");
+        assert_eq!(names.iter().filter(|n| n.to_lowercase().contains("big pickle")).count(), 1, "sem repetir: {names:?}");
+        assert!(names.len() == 4, "{names:?}");
+    }
 
     #[test]
     fn cobranca_e_dica_sem_dado_em_portugues() {
