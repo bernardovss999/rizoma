@@ -16,7 +16,7 @@ use crate::sessions::{self, Approval, Event, Request, Session};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{BufRead, BufReader, Seek, SeekFrom, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
@@ -79,9 +79,18 @@ pub fn alive(dir: &Path) -> bool {
 
 /// O turno terminou (o arquivo de eventos tem o `Done`).
 pub fn finished(dir: &Path) -> bool {
-    fs::read_to_string(dir.join("eventos.jsonl"))
-        .map(|raw| raw.lines().rev().take(3).any(|l| l.contains("\"Done\"")))
-        .unwrap_or(false)
+    // Só o fim do arquivo importa: o log de um turno longo passa de megabytes e esta checagem roda por pasta de turno.
+    const JANELA: u64 = 64 * 1024;
+    let Ok(mut file) = fs::File::open(dir.join("eventos.jsonl")) else { return false };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if file.seek(SeekFrom::Start(len.saturating_sub(JANELA))).is_err() {
+        return false;
+    }
+    let mut tail = Vec::new();
+    if file.read_to_end(&mut tail).is_err() {
+        return false;
+    }
+    String::from_utf8_lossy(&tail).lines().rev().take(3).any(|l| l.contains("\"Done\""))
 }
 
 /// Dá para reabrir o acompanhamento: o executor vive ou o turno já terminou com tudo gravado.
@@ -470,6 +479,24 @@ mod tests {
         // Reabrir depois do fim reproduz tudo de novo, do começo.
         let again = collect(&attach(&dir, || {}));
         assert_eq!(again, events);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turno_terminado_e_reconhecido_pelo_fim_de_um_log_enorme() {
+        let dir = temp("log-grande");
+        let texto = serde_json::to_string(&Event::Text("ç".repeat(2000))).unwrap();
+        let mut log = String::new();
+        for _ in 0..1500 {
+            log.push_str(&texto);
+            log.push('\n');
+        }
+        fs::write(dir.join("eventos.jsonl"), &log).unwrap();
+        assert!(!finished(&dir), "sem o Done o turno não terminou");
+        log.push_str(&serde_json::to_string(&Event::Done { ok: true, summary: "ok".into() }).unwrap());
+        log.push('\n');
+        fs::write(dir.join("eventos.jsonl"), &log).unwrap();
+        assert!(log.len() > 3_000_000 && finished(&dir));
         let _ = fs::remove_dir_all(&dir);
     }
 
