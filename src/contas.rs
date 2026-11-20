@@ -72,6 +72,18 @@ pub fn save(path: &Path, list: &[Account]) -> crate::local::Result<()> {
     Ok(())
 }
 
+/// Tira uma conta da lista. A Padrão (`~/.claude`) nunca sai. Devolve se tirou.
+pub fn remove(list: &mut Vec<Account>, id: &str) -> bool {
+    let before = list.len();
+    list.retain(|a| a.is_default() || a.id != id);
+    list.len() != before
+}
+
+/// O nome que a pessoa vê: a Padrão é a "Principal" (nunca `~/.claude` nem "Padrão"); as outras, o nome dado.
+pub fn display_name(account: &Account) -> String {
+    if account.is_default() { "Principal".into() } else { account.name.clone() }
+}
+
 /// Um id curto a partir do nome (`Conta da Sett` vira `conta-da-sett`), sem colidir com os existentes.
 pub fn new_id(name: &str, taken: &[Account]) -> String {
     let base = crate::local::slugify(name);
@@ -443,6 +455,17 @@ pub fn open_login(exe: &Path, account: &Account, console: bool) -> std::io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Bug original (image-7): não havia como remover conta, e a Padrão aparecia como "~/.claude".
+    #[test]
+    fn remover_conta_nunca_tira_a_principal() {
+        let mut list = normalize(vec![Account { id: "trabalho".into(), name: "Trabalho".into(), dir: "C:/x".into() }]);
+        assert!(!remove(&mut list, "padrao"));
+        assert_eq!(list.len(), 2);
+        assert!(remove(&mut list, "trabalho"));
+        assert_eq!(list, vec![Account::default_account()]);
+        assert_eq!(display_name(&Account::default_account()), "Principal");
+    }
 
     // Recorte real da resposta do `/usage` do Claude Code 2.1.283 (18/11/2026).
     const USAGE: &str = "You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 37% used · resets 5:30pm (America/Sao_Paulo)\nCurrent week (all models): 11% used · resets Nov 24, 3am (America/Sao_Paulo)\nCurrent week (Fable): 14% used · resets Nov 24, 3am (America/Sao_Paulo)\n\nWhat's contributing to your limits usage?\nLast 24h · 1102 requests · 18 sessions\n  89% of your usage was at >150k context\n";

@@ -227,22 +227,24 @@ fn matriz_de_uso_mostra_contas_e_abre_a_quebra_do_modelo_por_clique() {
         app.page = Page::Apps;
     });
     h.run_steps(4);
-    assert!(h.query_by_label("Modelo × conta").is_some());
-    assert!(h.query_by_label("Claude · Trabalho").is_some(), "uma coluna por conta");
+    // v0.1.4: três blocos equivalentes (Claude, Codex, Grok), colunas sem "Claude · Padrão" e modelos com nome amigável.
+    assert!(h.query_by_label("Por modelo").is_some());
+    assert!(h.query_by_label_contains("Modelo | Claude | Claude Trabalho | Codex").is_some(), "uma coluna por conta, sem nome redundante");
+    assert!(h.query_by_label("Grok").is_some() && h.query_by_label("Sem dados neste período.").is_some(), "Grok sem dado aparece com sem dados");
     assert!(h.query_by_label("Headless (claude -p / SDK)").is_some(), "linha por entrada");
-    assert!(h.query_by_label_contains("Sem preço conhecido: gpt-6.2-sol").is_some(), "modelo sem preço é dito, não inventado");
-    wheel_until_visible(&mut h, "claude-sonnet-5-5");
-    h.get_by_label("claude-sonnet-5-5").click();
+    assert!(h.query_by_label_contains("Sem preço conhecido: GPT-6.2").is_some(), "modelo sem preço é dito, não inventado");
+    wheel_until_visible(&mut h, "Sonnet 5.5");
+    h.get_by_label("Sonnet 5.5").click();
     h.run_steps(4);
     assert_eq!(h.state().test_picked().as_deref(), Some("claude-sonnet-5-5"));
-    assert!(h.query_by_label("Quebra · claude-sonnet-5-5").is_some());
+    assert!(h.query_by_label("Quebra · Sonnet 5.5").is_some());
     wheel_until_visible(&mut h, "Todas as máquinas");
     h.get_by_label("Todas as máquinas").click();
     h.run_steps(3);
     h.get_by_label("NOTE").click();
     h.run_steps(4);
     assert_eq!(h.state().ex.host, "NOTE");
-    assert!(h.query_by_label("Claude · Trabalho").is_none(), "o filtro de máquina tira a conta de outra máquina");
+    assert!(h.query_by_label_contains("Claude Trabalho").is_none(), "o filtro de máquina tira a conta de outra máquina");
 }
 
 // ----- v0.0.12 -----
@@ -880,4 +882,62 @@ fn painel_de_diff_le_o_diff_guardado_em_segundo_plano() {
         app.t3.diff_open = true;
     });
     until(&mut h, "o arquivo do diff no painel", |h| h.query_by_label_contains("a.rs").is_some() && h.state().t3.diff_total().additions == 1);
+}
+
+// ----- v0.1.4 (opus-paineis) -----
+
+// Bug original (image-7): trocar de conta era um seletor escondido com "~/.claude" e e-mail mascarado; não havia remover.
+#[test]
+fn contas_do_claude_trocam_com_um_clique_adicionam_em_passos_e_removem_com_confirmacao() {
+    let mut h = app(|app| {
+        app.ag.accounts = crate::contas::normalize(vec![crate::contas::Account { id: "trabalho".into(), name: "Trabalho".into(), dir: "C:/rizoma-teste/trabalho".into() }]);
+        app.ag.overlay = Some(super::agentico::Overlay::Uso);
+    });
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("~/.claude").is_none(), "o caminho cru não aparece");
+    h.get_by_label("Conta Principal");
+    h.get_by_label("Conta Trabalho").click();
+    h.run_steps(4);
+    assert_eq!(h.state().ag.account, "trabalho", "um clique troca a conta");
+    // Adicionar conta: passo 1 (nome) e passo 2 (como paga), com voltar e cancelar.
+    h.get_by_label("Adicionar conta").click();
+    h.run_steps(3);
+    h.get_by_label_contains("passo 1 de 3");
+    h.input_mut().events.push(egui::Event::Text("Pessoal".into()));
+    h.run_steps(2);
+    h.get_by_label("Continuar").click();
+    h.run_steps(3);
+    h.get_by_label_contains("passo 2 de 3");
+    h.get_by_label("Assinatura (Pro ou Max)");
+    h.get_by_label("Voltar").click();
+    h.run_steps(3);
+    h.get_by_label_contains("passo 1 de 3");
+    h.get_by_label("Cancelar").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("passo 1 de 3").is_none(), "cancelar fecha o passo a passo");
+    // Remover: volta para a Principal, passa o mouse na Trabalho, Remover e confirma.
+    h.get_by_label("Conta Principal").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ag.account, "padrao");
+    h.get_by_label("Conta Trabalho").hover();
+    h.run_steps(2);
+    h.get_by_label("Remover").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Remover “Trabalho” do Rizoma?");
+    assert_eq!(h.state().ag.accounts.len(), 2, "nada sai antes de confirmar");
+    h.get_all_by_label("Remover").last().unwrap().click();
+    h.run_steps(3);
+    assert_eq!(h.state().ag.accounts.len(), 1, "só a Principal fica");
+}
+
+// Bug original: a aba Bots e automações abria com números e textos; o que fazer (criar, rodando, falhas) vinha depois.
+#[test]
+fn aba_automacoes_comeca_pelo_que_fazer_e_recolhe_o_mapa() {
+    let mut h = app(|app| app.page = Page::Auto);
+    h.run_steps(4);
+    let status = h.get_by_label("Nada rodando agora").rect();
+    let details = h.get_by_label("Esteiras, números e workflows").rect();
+    assert!(status.top() < details.top(), "o estado vem antes dos detalhes");
+    assert!(h.query_by_label("Esteiras entre bots").is_none(), "o mapa das esteiras fica recolhido");
+    h.get_by_label("Rotinas dos bots");
 }

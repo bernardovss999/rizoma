@@ -195,69 +195,11 @@ impl Desktop {
             Some(Target::Cli { label }) | Some(Target::Agent { cli: label, .. }) => Some(label.clone()),
             _ => None,
         };
-        // --- Conta do Claude: a conta escolhida num seletor e "+ Adicionar conta" ao lado.
-        section_title(ui, "Conta do Claude");
+        // --- Contas do Claude: lista com a ativa marcada, um clique troca; adicionar passo a passo; remover confirma.
         let selected = self.current_account();
-        let status = self.ag.status.get(&selected.id).cloned();
-        ui.horizontal(|ui| {
-            let label = contas::account_title(&selected, status.as_ref());
-            let pick = select_box(ui, &self.logos, Some(crate::ecosystem::Logo::Claude), &label, 0.0);
-            Popup::menu(&pick).align(egui::RectAlign::BOTTOM_START).gap(4.0).show(|ui| {
-                ui.set_min_width(300.0);
-                for account in self.ag.accounts.clone() {
-                    let st = self.ag.status.get(&account.id).cloned();
-                    let plan = st.as_ref().map(contas::plan_label).unwrap_or_else(|| "estado não lido".into());
-                    let email = st.as_ref().map(|s| s.email.clone()).unwrap_or_default();
-                    let text = format!("{} · {plan}{}", account.name, if email.is_empty() { String::new() } else { format!("  ·  {email}") });
-                    if ui.selectable_label(account.id == selected.id, text).clicked() {
-                        self.set_account(&ctx, &account.id);
-                        ui.close();
-                    }
-                }
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if outline_button(ui, Some(Icon::Plus), "Adicionar conta", self.ag.adding).clicked() {
-                    self.ag.adding = !self.ag.adding;
-                }
-            });
-        });
-        let email = status.as_ref().map(|s| s.email.clone()).unwrap_or_default();
-        let place = if selected.is_default() { "~/.claude".to_string() } else { short_path(&selected.dir) };
-        ui.label(RichText::new(if email.is_empty() { place } else { format!("{place} · {email}") }).size(12.0).color(c_muted()));
-        if status.as_ref().is_some_and(|s| !s.logged_in) {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Esta conta ainda não tem login.").size(12.5).color(CORAL));
-                if small_btn(ui, "Entrar").clicked()
-                    && let Some(exe) = self.claude_exe()
-                {
-                    match contas::open_login(&exe, &selected, false) {
-                        Ok(()) => self.notice("Um console abriu com o login do Claude. Depois de entrar, clique em Atualizar agora.", false),
-                        Err(e) => self.notice(format!("Não abri o login: {e}"), true),
-                    }
-                }
-            });
-        }
-        if self.ag.adding {
-            let open = ctx.animate_bool_with_time(Id::new("adicionar-conta"), true, if motion::get(&ctx).on { 0.2 } else { 0.0 });
-            ui.scope(|ui| {
-                ui.multiply_opacity(open);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("Nome da conta").desired_width(150.0));
-                    let ready = !self.ag.new_account.trim().is_empty();
-                    if ui.add_enabled(ready, egui::Button::new(bold("Assinatura", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).on_hover_text("Cria uma pasta de configuração só desta conta e abre o login do Claude.").clicked() {
-                        self.add_account(false);
-                        self.ag.adding = false;
-                    }
-                    if ui.add_enabled(ready, egui::Button::new(bold("Console (API)", 13.0, c_ink())).fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
-                        self.add_account(true);
-                        self.ag.adding = false;
-                    }
-                });
-            });
-        }
+        self.accounts_list(ui, &selected);
         if !compact {
-            ui.label(RichText::new("Cada conta é uma pasta de configuração do Claude Code (CLAUDE_CONFIG_DIR). Trocar a conta de uma thread abre uma sessão nova nela.").size(12.0).color(c_muted()));
+            ui.label(RichText::new("Trocar a conta de uma conversa abre uma sessão nova nela.").size(12.0).color(c_muted()));
         }
         divider(ui);
 
@@ -437,21 +379,248 @@ impl Desktop {
             let source = if codex.live { "da conta, agora" } else { "do último turno gravado" };
             ui.label(RichText::new(format!("lido {source} · {}", codex.at)).size(11.5).color(c_muted()));
         }
-        if let Some(desktop) = self.fontes.as_ref().and_then(|f| f.subs.desktop.clone()) {
-            let list: Vec<Window> = [("five_hour", &desktop.five), ("seven_day", &desktop.week)]
-                .into_iter()
-                .filter_map(|(id, w)| {
-                    w.as_ref().map(|w| {
-                        let (label, minutes) = limits::claude_window(id);
-                        Window { id: id.into(), label, used: w.pct, resets_at: None, minutes }
-                    })
-                })
-                .collect();
-            if !list.is_empty() {
-                divider(ui);
-                section_title(ui, "Claude Desktop");
-                limits_card(ui, &list, now_secs, TEAL);
+        // Claude Desktop: o último ponto de `plan-usage-history.json` (só percentuais, gravado pelo próprio app).
+        if let Some(fontes) = self.fontes.as_ref() {
+            divider(ui);
+            section_title(ui, "Claude Desktop");
+            match fontes.subs.desktop.clone() {
+                Some(desktop) => {
+                    let list = desktop_windows(&desktop);
+                    limits_card(ui, &list, now_secs, TEAL);
+                    let when = if desktop.fetched_at.is_empty() { "data desconhecida".to_owned() } else { desktop.fetched_at.clone() };
+                    ui.label(RichText::new(format!("última leitura do app · {when}")).size(11.5).color(c_muted()))
+                        .on_hover_text("O Claude Desktop grava o uso dele de tempos em tempos. Se o app está fechado há horas, o número pode estar velho.");
+                }
+                None => {
+                    ui.label(RichText::new("Sem leitura: o Claude Desktop não gravou uso neste computador.").size(12.5).color(c_muted()));
+                }
             }
+        }
+    }
+
+}
+
+/// As janelas do Claude Desktop com ids próprios (`desktop_*`), para nunca dividir estado com as do Claude Code.
+pub(in crate::desktop) fn desktop_windows(desktop: &fontes::Claude) -> Vec<Window> {
+    [("five_hour", &desktop.five), ("seven_day", &desktop.week)]
+        .into_iter()
+        .filter_map(|(id, w)| {
+            w.as_ref().map(|w| {
+                let (label, minutes) = limits::claude_window(id);
+                Window { id: format!("desktop_{id}"), label, used: w.pct, resets_at: None, minutes }
+            })
+        })
+        .collect()
+}
+
+/// Passo do "Adicionar conta": nome, forma de pagamento, login.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(in crate::desktop) enum AddStep {
+    #[default]
+    Name,
+    Kind,
+    Login,
+}
+
+fn add_step_id() -> Id {
+    Id::new("conta-adicionar-passo")
+}
+
+fn remove_id() -> Id {
+    Id::new("conta-remover")
+}
+
+impl Desktop {
+    /// A lista de contas do Claude, no jeito das listas do T3: uma linha por conta, a ativa com a bolinha cheia,
+    /// um clique troca. "Adicionar conta" guia em três passos; remover pede confirmação.
+    pub(in crate::desktop) fn accounts_list(&mut self, ui: &mut Ui, selected: &Account) {
+        let ctx = ui.ctx().clone();
+        ui.horizontal(|ui| {
+            section_title(ui, "Contas do Claude");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !self.ag.adding && outline_button(ui, Some(Icon::Plus), "Adicionar conta", false).clicked() {
+                    self.ag.adding = true;
+                    self.ag.new_account.clear();
+                    ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Name));
+                }
+            });
+        });
+        let removing: Option<String> = ctx.data(|d| d.get_temp(remove_id()));
+        for account in self.ag.accounts.clone() {
+            let status = self.ag.status.get(&account.id).cloned();
+            let active = account.id == selected.id;
+            let name = contas::display_name(&account);
+            let plan = match &status {
+                Some(s) if !s.logged_in && s.error.is_empty() => "Sem login".to_owned(),
+                Some(s) if s.logged_in => contas::plan_label(s),
+                Some(_) => "Não li o estado".to_owned(),
+                None if self.ag.loading.contains(&format!("claude:{}", account.id)) => "Lendo…".to_owned(),
+                None => String::new(),
+            };
+            let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+            row.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, active, format!("Conta {name}")));
+            let hovered = ui.rect_contains_pointer(rect);
+            let painter = ui.painter();
+            if active || hovered {
+                painter.rect_filled(rect, 6, if active { c_card() } else { c_card().gamma_multiply(0.6) });
+            }
+            let dot = pos2(rect.left() + 16.0, rect.center().y);
+            if active {
+                painter.circle_filled(dot, 5.0, TEAL);
+                painter.circle_stroke(dot, 8.0, Stroke::new(1.5_f32, TEAL));
+            } else {
+                painter.circle_stroke(dot, 8.0, Stroke::new(1.5_f32, c_muted()));
+            }
+            painter.text(pos2(rect.left() + 34.0, rect.center().y - 8.0), Align2::LEFT_CENTER, &name, font(14.0, "dm-bold"), c_ink());
+            if !plan.is_empty() {
+                let color = if plan == "Sem login" { CORAL } else { c_muted() };
+                painter.text(pos2(rect.left() + 34.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &plan, FontId::proportional(12.0), color);
+            }
+            if active {
+                painter.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, "Em uso", FontId::proportional(12.5), TEAL);
+            }
+            let mut acted = false;
+            if !active && hovered {
+                // Ações da linha, à direita, só no hover (como no T3).
+                let mut right = rect.right() - 8.0;
+                if !account.is_default() {
+                    let r = Rect::from_min_max(pos2(right - 72.0, rect.top() + 7.0), pos2(right, rect.bottom() - 7.0));
+                    if ui.put(r, egui::Button::new(RichText::new("Remover").size(12.0)).small()).clicked() {
+                        ctx.data_mut(|d| d.insert_temp(remove_id(), account.id.clone()));
+                        acted = true;
+                    }
+                    right -= 78.0;
+                }
+                ui.painter().text(pos2(right - 4.0, rect.center().y), Align2::RIGHT_CENTER, "Usar esta", FontId::proportional(12.5), c_muted());
+            }
+            if plan == "Sem login" {
+                let r = Rect::from_min_max(pos2(rect.right() - (if active { 130.0 } else { 240.0 }), rect.top() + 7.0), pos2(rect.right() - (if active { 70.0 } else { 172.0 }), rect.bottom() - 7.0));
+                if ui.put(r, egui::Button::new(RichText::new("Entrar").size(12.0)).small()).clicked() {
+                    acted = true;
+                    if let Some(exe) = self.claude_exe() {
+                        match contas::open_login(&exe, &account, false) {
+                            Ok(()) => self.notice("O login do Claude abriu num console. Depois de entrar, clique em Atualizar agora.", false),
+                            Err(e) => self.notice(format!("Não abri o login: {e}"), true),
+                        }
+                    }
+                }
+            }
+            let tip = match status.as_ref().map(|s| s.email.as_str()).filter(|e| !e.is_empty()) {
+                Some(email) => format!("{name} · {email}"),
+                None => name.clone(),
+            };
+            let row = row.on_hover_text(tip);
+            if hovered && !active {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if row.clicked() && !acted && !active {
+                self.set_account(&ctx, &account.id);
+            }
+            if removing.as_deref() == Some(account.id.as_str()) {
+                ui.horizontal(|ui| {
+                    ui.add_space(34.0);
+                    ui.label(RichText::new(format!("Remover “{name}” do Rizoma?")).size(12.5).color(c_ink()))
+                        .on_hover_text("A pasta de login fica no disco; dá para adicionar de novo depois.");
+                    if ui.add(egui::Button::new(bold("Remover", 12.5, Color32::WHITE)).fill(CORAL).corner_radius(CONTROL_RADIUS)).clicked() {
+                        self.remove_account(&ctx, &account.id);
+                        ctx.data_mut(|d| d.remove::<String>(remove_id()));
+                    }
+                    if small_btn(ui, "Cancelar").clicked() {
+                        ctx.data_mut(|d| d.remove::<String>(remove_id()));
+                    }
+                });
+            }
+        }
+        if self.ag.adding {
+            self.add_account_steps(ui);
+        }
+    }
+
+    /// "Adicionar conta" em três passos curtos, num cartão abaixo da lista.
+    fn add_account_steps(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let step: AddStep = ctx.data(|d| d.get_temp(add_step_id())).unwrap_or_default();
+        let mut cancel = false;
+        ui.add_space(4.0);
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let n = match step {
+                AddStep::Name => 1,
+                AddStep::Kind => 2,
+                AddStep::Login => 3,
+            };
+            ui.label(RichText::new(format!("Nova conta · passo {n} de 3")).size(12.0).color(c_muted()));
+            match step {
+                AddStep::Name => {
+                    ui.label(bold("Como quer chamar esta conta?", 14.0, c_ink()));
+                    let edit = ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("ex.: Trabalho").desired_width(f32::INFINITY));
+                    if !edit.has_focus() && self.ag.new_account.is_empty() {
+                        edit.request_focus();
+                    }
+                    let ready = !self.ag.new_account.trim().is_empty();
+                    ui.horizontal(|ui| {
+                        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                        if ui.add_enabled(ready, egui::Button::new(bold("Continuar", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() || (enter && ready) {
+                            ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Kind));
+                        }
+                        if small_btn(ui, "Cancelar").clicked() {
+                            cancel = true;
+                        }
+                    });
+                }
+                AddStep::Kind => {
+                    ui.label(bold(format!("Como “{}” paga o Claude?", self.ag.new_account.trim()), 14.0, c_ink()));
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(bold("Assinatura (Pro ou Max)", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
+                            self.add_account(false);
+                            ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Login));
+                        }
+                        if ui.add(egui::Button::new(bold("Console (API)", 13.0, c_ink())).fill(c_paper()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
+                            self.add_account(true);
+                            ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Login));
+                        }
+                        if small_btn(ui, "Voltar").clicked() {
+                            ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Name));
+                        }
+                    });
+                }
+                AddStep::Login => {
+                    ui.label(bold("Entre na sua conta no console que abriu.", 14.0, c_ink()));
+                    ui.label(RichText::new("Quando terminar, volte aqui e clique em Pronto.").size(12.5).color(c_muted()));
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new(bold("Pronto", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
+                            let account = self.account_of(&self.ag.account.clone());
+                            self.ag.status.remove(&account.id);
+                            self.refresh_claude(&ctx, &account);
+                            cancel = true;
+                        }
+                        if small_btn(ui, "Abrir o login de novo").clicked() {
+                            let account = self.account_of(&self.ag.account.clone());
+                            if let Some(exe) = self.claude_exe() {
+                                let _ = contas::open_login(&exe, &account, false);
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        if cancel {
+            self.ag.adding = false;
+            self.ag.new_account.clear();
+            ctx.data_mut(|d| d.remove::<AddStep>(add_step_id()));
+        }
+    }
+
+    /// Tira a conta da lista (a Padrão nunca sai). Se era a ativa, volta para a Padrão.
+    pub(in crate::desktop) fn remove_account(&mut self, ctx: &egui::Context, id: &str) {
+        if !contas::remove(&mut self.ag.accounts, id) {
+            return;
+        }
+        self.save_accounts();
+        self.ag.status.remove(id);
+        // A conversa aberta que usava essa conta cai na Padrão (o `account_of` já faz isso); a escolha global também.
+        if self.ag.account == id {
+            self.set_account(ctx, "padrao");
         }
     }
 
