@@ -110,8 +110,9 @@ impl Desktop {
         self.page = Page::Home;
     }
 
-    fn bot_row(&mut self, ui: &mut Ui, fontes: &Fontes, bot: &BotInfo) {
-        card(ui, |ui| {
+    /// `group`: os cartões de uma mesma linha acompanham o mais alto (ver `card_equal`); `None` deixa cada um com o seu tamanho.
+    fn bot_row(&mut self, ui: &mut Ui, fontes: &Fontes, bot: &BotInfo, group: Option<&str>) {
+        card_with(ui, group, |ui| {
             ui.horizontal(|ui| {
                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
                 let logo = crate::ecosystem::vendor(&bot.model).1;
@@ -231,7 +232,7 @@ impl Desktop {
                             ui.label(RichText::new("Nenhum bot do OpenBot roda neste runtime.").size(13.0).color(c_muted()));
                         }
                         for bot in &bots {
-                            self.bot_row(ui, &fontes, bot);
+                            self.bot_row(ui, &fontes, bot, None);
                             ui.add_space(4.0);
                         }
                     }
@@ -272,7 +273,7 @@ impl Desktop {
                         let bots: Vec<BotInfo> = fontes.bots.iter().filter(|b| b.model == model.id).cloned().collect();
                         ui.label(bold(format!("Bots com este modelo · {}", bots.len()), 16.0, c_ink()));
                         for bot in &bots {
-                            self.bot_row(ui, &fontes, bot);
+                            self.bot_row(ui, &fontes, bot, None);
                             ui.add_space(4.0);
                         }
                     }
@@ -475,10 +476,11 @@ impl Desktop {
             );
             ui.add_space(4.0);
             let subs = real_accounts(&fontes);
-            for row in subs.chunks(2) {
+            for (n, row) in subs.chunks(2).enumerate() {
+                let group = format!("assinaturas-{n}");
                 ui.columns(2, |cols| {
                     for (col, (title, runtime, logo)) in cols.iter_mut().zip(row) {
-                        card(col, |ui| {
+                        card_equal(col, &group, |ui| {
                             ui.horizontal(|ui| {
                                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, *logo, tile, 1.0);
@@ -494,10 +496,11 @@ impl Desktop {
             section_title(ui, "Seus bots", "Os bots do OpenBot, com modelo, esforço, runtime, rotinas e uso de 30 dias. Para configurar, abra em Automações.");
             let columns = if ui.available_width() > 1100.0 { 3 } else { 2 };
             let bots = fontes.bots.clone();
-            for row in bots.chunks(columns) {
+            for (n, row) in bots.chunks(columns).enumerate() {
+                let group = format!("seus-bots-{n}");
                 ui.columns(columns, |cols| {
                     for (col, bot) in cols.iter_mut().zip(row) {
-                        self.bot_row(col, &fontes, bot);
+                        self.bot_row(col, &fontes, bot, Some(&group));
                     }
                 });
                 ui.add_space(6.0);
@@ -531,10 +534,11 @@ impl Desktop {
             section_title(ui, "Ferramentas instaladas", "Só IAs de texto: CLIs de agente e apps de conversa. Os bots ficam logo acima e em Automações.");
             let harnesses = self.harnesses.clone();
             let columns = if ui.available_width() > 1100.0 { 3 } else { 2 };
-            for row in harnesses.chunks(columns) {
+            for (n, row) in harnesses.chunks(columns).enumerate() {
+                let group = format!("ferramentas-{n}");
                 ui.columns(columns, |cols| {
                     for (col, harness) in cols.iter_mut().zip(row) {
-                        card(col, |ui| {
+                        card_equal(col, &group, |ui| {
                             ui.horizontal(|ui| {
                                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&harness.label), tile, 1.0);
