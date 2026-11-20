@@ -347,6 +347,8 @@ impl Desktop {
         }
         for (i, id, at, status, output) in done.into_iter().rev() {
             self.agenda.active.remove(i);
+            let name = self.agenda.cache.as_ref().and_then(|(_, l)| l.iter().find(|a| a.id == id)).map(|a| a.title()).unwrap_or_else(|| "Automação".into());
+            self.notice(format!("Automação «{name}»: {}.", status.label()), status != Status::Ok);
             self.agenda_modify(&id, |a| {
                 a.finish_run(at, now, status, &output);
             });
@@ -367,6 +369,9 @@ impl Desktop {
                 // Como no T3: a ocorrência é pulada, sem enfileirar cópias do pedido.
                 self.note_thread(base, format!("Automação «{}» pulada: a conversa estava ocupada com outro turno.", item.title()));
                 self.record_run(&item.id, Execucao { at_ms: now, end_ms: now, status: Status::Pulada, trigger, thread: id, output: "A conversa estava ocupada com outro turno.".into() });
+                if trigger == Gatilho::Manual {
+                    self.notice("A conversa está ocupada com outro turno. Tente quando ele terminar.", true);
+                }
                 return;
             }
             if !item.model.is_empty() {
@@ -1113,6 +1118,30 @@ mod tests {
         h.get_by_label("Remover").click();
         h.run_steps(3);
         assert_eq!(agenda::load(&dir.join(agenda::FILE)).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tabela_cabe_na_janela_minima() {
+        let dir = temp_dir("estreita");
+        let a = Agendado { id: "a1".into(), name: "Uma automação com um nome comprido o bastante para precisar ser cortado na linha".into(), thread: "t1".into(), prompt: "p".into(), hour: 7, enabled: true, last_ms: now_ms(), ..Default::default() };
+        agenda::save(&dir.join(agenda::FILE), &[a]).unwrap();
+        let mut h = Harness::builder().with_size(vec2(860.0, 620.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app
+        });
+        {
+            let app = h.state_mut();
+            app.agenda.dir_override = Some(dir.clone());
+            app.page = Page::Auto;
+            app.threads.push(conversa("t1", "Conversa"));
+        }
+        h.run_steps(6);
+        for label in ["Executar agora", "Mais ações", "Nova automação"] {
+            let r = h.get_by_label(label).rect();
+            assert!(r.max.x <= 860.5, "{label} fora da janela: {r:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
