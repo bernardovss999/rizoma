@@ -525,6 +525,9 @@ impl Desktop {
             Some("grafo") | Some("modelos") => self.page = Page::Graph,
             Some("automacoes") => self.page = Page::Auto,
             Some("ias") | Some("uso") => self.page = Page::Apps,
+            Some("configuracoes") => self.page = Page::Settings,
+            // Configurações já rolada até a seção Voz (capturas do ditado).
+            Some("voz") => self.abrir_secao_voz(),
             _ => {}
         }
         if let Some(label) = var("RIZOMA_PREVIEW_PICK") {

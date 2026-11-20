@@ -328,4 +328,13 @@ mod tests {
         definir_escuro(false);
         assert_eq!(texto_legivel(c_ink(), mint), CLARA.ink, "no claro o botão continua com a tinta azul-marinho");
     }
+
+    // Bug original: a linha escolhida da paleta de comandos (menta a 45 %) deixava a tinta clara abaixo de 4,5:1 no escuro.
+    #[test]
+    fn linha_ativa_da_paleta_le_no_escuro() {
+        let mint = Color32::from_rgb(98, 242, 221);
+        assert!(contraste(ESCURA.ink, sobre(mint.gamma_multiply(0.45), ESCURA.card)) < 4.5, "o caso do bug");
+        assert!(contraste(ESCURA.ink, sobre(mint.gamma_multiply(0.22), ESCURA.card)) >= 7.0);
+        assert!(contraste(CLARA.ink, sobre(mint.gamma_multiply(0.45), CLARA.card)) >= 7.0, "no claro continua");
+    }
 }

@@ -164,6 +164,8 @@ pub fn preparar(python: &Path, modelo: Option<PathBuf>) -> Result<Config, String
 /// O que o ditado encontrou neste computador, para a seção Voz das Configurações.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Diagnostico {
+    /// O Python que o ditado usa: o primeiro candidato com o faster-whisper, senão o primeiro que roda.
+    pub python_exe: Option<PathBuf>,
     /// Versão do Python (`Python 3.12.10`) ou `None` se não roda.
     pub python: Option<String>,
     /// Versão do faster-whisper, se o pacote importa.
@@ -201,6 +203,23 @@ impl Diagnostico {
     }
 }
 
+/// Confere os Pythons candidatos (o do Rizoma, depois o do PATH), ffmpeg, microfones e curl. O Python do Rizoma pode
+/// ser um runtime sem o faster-whisper enquanto o do sistema tem: vale o primeiro que importa o pacote.
+/// Roda programas: chamar fora da thread da janela.
+pub fn diagnosticar_candidatos(candidatos: &[PathBuf]) -> Diagnostico {
+    let mut primeiro: Option<Diagnostico> = None;
+    for python in candidatos {
+        let d = diagnosticar(python);
+        if d.faster_whisper.is_some() {
+            return d;
+        }
+        if primeiro.is_none() && d.python.is_some() {
+            primeiro = Some(d);
+        }
+    }
+    primeiro.unwrap_or_else(|| diagnosticar(candidatos.first().map(PathBuf::as_path).unwrap_or(Path::new("python"))))
+}
+
 /// Confere Python, faster-whisper, ffmpeg, microfones e curl. Roda programas: chamar fora da thread da janela.
 pub fn diagnosticar(python: &Path) -> Diagnostico {
     let rodar = |exe: &Path, args: &[&str]| {
@@ -222,7 +241,8 @@ pub fn diagnosticar(python: &Path) -> Diagnostico {
         .and_then(|f| rodar(f, &["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]))
         .map(|o| interpretar_dispositivos(&String::from_utf8_lossy(&o.stderr)))
         .unwrap_or_default();
-    Diagnostico { python: python_versao, faster_whisper, ffmpeg, curl: modelos::achar_curl(), microfones }
+    let python_exe = python_versao.as_ref().map(|_| python.to_path_buf());
+    Diagnostico { python_exe, python: python_versao, faster_whisper, ffmpeg, curl: modelos::achar_curl(), microfones }
 }
 
 pub struct Gravacao {
@@ -329,7 +349,7 @@ mod tests {
         let erro = preparar(Path::new("python-que-nao-existe-xyz"), None).unwrap_err();
         assert!(erro.contains("ffmpeg") || erro.contains("faster-whisper"), "{erro}");
         let d = diagnosticar(Path::new("python-que-nao-existe-xyz"));
-        assert_eq!(d.python, None);
+        assert_eq!((d.python.as_deref(), d.python_exe.as_deref()), (None, None));
         let faltas = d.faltas(Path::new("python-que-nao-existe-xyz"));
         assert_eq!(faltas[0].peca, "Python");
         assert!(faltas[0].instrucao.contains("winget install Python"), "instrução clara: {:?}", faltas[0]);
@@ -337,7 +357,7 @@ mod tests {
 
     #[test]
     fn diagnostico_lista_o_que_falta_com_instrucao() {
-        let tudo = Diagnostico { python: Some("Python 3.12".into()), faster_whisper: Some("1.2.1".into()), ffmpeg: Some("ffmpeg.exe".into()), curl: Some("curl.exe".into()), microfones: vec!["Mic".into()] };
+        let tudo = Diagnostico { python_exe: None, python: Some("Python 3.12".into()), faster_whisper: Some("1.2.1".into()), ffmpeg: Some("ffmpeg.exe".into()), curl: Some("curl.exe".into()), microfones: vec!["Mic".into()] };
         assert!(tudo.faltas(Path::new("python")).is_empty());
         let sem_pacote = Diagnostico { faster_whisper: None, ..tudo.clone() };
         let f = sem_pacote.faltas(Path::new("C:/Py/python.exe"));
@@ -348,6 +368,18 @@ mod tests {
         let sem_nada = Diagnostico::default();
         let pecas: Vec<&str> = sem_nada.faltas(Path::new("python")).iter().map(|f| f.peca).collect();
         assert_eq!(pecas, ["Python", "ffmpeg", "curl"]);
+    }
+
+    // Bug original: o ditado só tentava o Python do Rizoma (um runtime sem faster-whisper) mesmo com o do PATH pronto.
+    #[test]
+    fn candidatos_de_python_que_nao_rodam_nao_viram_escolha() {
+        let d = diagnosticar_candidatos(&["python-falso-a-xyz".into(), "python-falso-b-xyz".into()]);
+        assert_eq!((d.python_exe, d.python), (None, None));
+        // Com um Python de verdade na lista, ele é o escolhido mesmo depois de um que não roda.
+        if let Some(real) = diagnosticar(Path::new("python")).python_exe {
+            let d = diagnosticar_candidatos(&["python-falso-a-xyz".into(), real.clone()]);
+            assert_eq!(d.python_exe, Some(real));
+        }
     }
 
     #[test]
