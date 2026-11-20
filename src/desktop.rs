@@ -341,7 +341,11 @@ impl Desktop {
         let context = &cc.egui_ctx;
         install_fonts(context);
         context.set_theme(egui::ThemePreference::Light);
-        context.set_visuals(visuals_for(false));
+        // O tema salvo já na primeira pintura (o padrão agora é o escuro): sem piscar claro ao abrir.
+        let tema_inicial = local.as_ref().ok().map(|l| crate::padroes::load(&l.data_path("padroes.json")).theme).unwrap_or_else(|| crate::tema::PADRAO.into());
+        let escuro_inicial = crate::tema::escuro_para(&tema_inicial, context.system_theme() == Some(egui::Theme::Dark));
+        crate::tema::definir_escuro(escuro_inicial);
+        context.set_visuals(visuals_for(escuro_inicial));
         let mut style = (*context.style()).clone();
         // Densidade do t3code: controles de 28 px, texto de 14 px, 8×6 px entre itens.
         style.spacing.interact_size.y = 28.0;
@@ -1605,7 +1609,8 @@ fn hover_line(hover: f32) -> Color32 {
 
 /// Botão principal: a única superfície com a cor de destaque cheia (como `variant="default"` do t3code).
 fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    animated_button(ui, bold(label, 13.5, c_ink()), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
+    // Texto que se lê sobre a menta nos dois temas (no escuro a tinta é clara e sumia na menta).
+    animated_button(ui, bold(label, 13.5, crate::tema::texto_legivel(c_ink(), MINT)), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
 }
 
 /// Botão contornado neutro (`variant="outline"`).
@@ -1669,7 +1674,8 @@ pub(super) fn effort_track(ui: &mut Ui, current: &str, efforts: &[String]) -> Op
             } else {
                 egui::CornerRadius::ZERO
             };
-            ui.painter().rect_filled(piece, radius, NAVY);
+            // No escuro o azul-marinho sumia no fundo quase preto: o escolhido ganha o neutro claro do t3code.
+            ui.painter().rect_filled(piece, radius, if crate::tema::escuro() { mix(c_bright(), c_ink(), 0.16) } else { NAVY });
         }
         ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { PAPER } else { c_ink() });
         if response.clicked() && pointer.is_some_and(|p| piece.contains(p)) {
@@ -1714,6 +1720,9 @@ fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
 /// Selo pequeno colorido: estado de rotina, de execução ou de plano.
 fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Color32) {
     // `badge` do t3code: 11 px, 4 px de raio, baixo.
+    // As cores de selo são pensadas para o claro (texto `DEEP` sobre menta translúcida); no escuro o texto troca
+    // para a cor que se lê sobre o fundo que de fato aparece.
+    let (fill, color) = crate::tema::selo(fill, color, c_card());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font(11.0, "dm-bold"), color);
     let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(10.0, 3.0), Sense::hover());
     ui.painter().rect_filled(rect, 4, fill);

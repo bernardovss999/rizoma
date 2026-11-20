@@ -3,7 +3,8 @@
 //! O Rizoma desenha com poucas cores nomeadas. As que mudam de um tema para o outro (texto, cartão, linha, fundo da
 //! página) são lidas daqui por `c_ink()`, `c_muted()`, `c_card()`, `c_line()`, `c_paper()` e `c_bright()`; as que não
 //! mudam (menta, verde-água, coral, o azul da barra lateral e o `DEEP` do texto sobre menta) continuam constantes.
-//! O padrão é o claro, o desenho atual.
+//! O padrão é o escuro (pedido do Bernardo para a v0.1.3); `padroes.rs` migra uma vez quem tinha o claro gravado pelo
+//! padrão antigo.
 
 use eframe::egui::Color32;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const MODOS: [&str; 3] = ["light", "dark", "system"];
 
 #[cfg_attr(test, allow(dead_code))]
-static ESCURO: AtomicBool = AtomicBool::new(false);
+static ESCURO: AtomicBool = AtomicBool::new(true);
 
 /// Testes que trocam o tema global (processo único) pegam esta trava para não pisar uns nos outros.
 #[cfg(test)]
@@ -48,26 +49,29 @@ pub const ESCURA: Paleta = Paleta {
     muted: Color32::from_rgb(156, 163, 168),
 };
 
-/// `light`, `dark` ou `system`; qualquer outra coisa (arquivo antigo, editado à mão) vira `light`.
+/// O tema de uma instalação nova e de um valor ausente ou inválido.
+pub const PADRAO: &str = "dark";
+
+/// `light`, `dark` ou `system`; qualquer outra coisa (arquivo antigo, editado à mão) vira o padrão, `dark`.
 pub fn normalizar(modo: &str) -> &'static str {
-    MODOS.iter().copied().find(|m| *m == modo.trim()).unwrap_or("light")
+    MODOS.iter().copied().find(|m| *m == modo.trim()).unwrap_or(PADRAO)
 }
 
 /// Nome em português para a tela de Configurações.
 pub fn rotulo(modo: &str) -> &'static str {
     match normalizar(modo) {
-        "dark" => "Escuro",
+        "light" => "Claro",
         "system" => "Sistema",
-        _ => "Claro",
+        _ => "Escuro",
     }
 }
 
 /// O tema que vale agora: o escolhido, ou o do sistema operacional quando o modo é `system`.
 pub fn escuro_para(modo: &str, sistema_escuro: bool) -> bool {
     match normalizar(modo) {
-        "dark" => true,
+        "light" => false,
         "system" => sistema_escuro,
-        _ => false,
+        _ => true,
     }
 }
 
@@ -113,6 +117,50 @@ pub fn c_ink() -> Color32 {
 }
 pub fn c_muted() -> Color32 {
     ativa().muted
+}
+
+/// A barra lateral e o terminal: o azul-marinho do Rizoma no claro; no escuro, o `--sidebar` do t3code
+/// (`var(--card)`), um cinza quase preto levemente azulado, para não virar um bloco azul ao lado do preto.
+pub fn sidebar(escuro: bool) -> Color32 {
+    if escuro { Color32::from_rgb(16, 19, 23) } else { Color32::from_rgb(4, 44, 62) }
+}
+
+pub fn c_sidebar() -> Color32 {
+    sidebar(escuro())
+}
+
+/// A cor de texto que se lê sobre `fundo`: a pedida, se tem contraste de leitura (4,5:1); senão a tinta do tema, o
+/// azul-escuro fixo ou o branco, o que contrastar mais. As pílulas usavam texto `DEEP` sobre menta translúcida, que no
+/// escuro virava azul-escuro sobre quase preto.
+pub fn texto_legivel(pedida: Color32, fundo: Color32) -> Color32 {
+    if contraste(pedida, fundo) >= 4.5 {
+        return pedida;
+    }
+    let opcoes = [ativa().ink, Color32::from_rgb(7, 28, 45), Color32::WHITE];
+    opcoes.into_iter().max_by(|a, b| contraste(*a, fundo).total_cmp(&contraste(*b, fundo))).unwrap_or(pedida)
+}
+
+/// Fundo e texto de um selo (pílula) que se leem no tema atual. As cores de selo foram pensadas para o claro (texto
+/// `DEEP` sobre menta translúcida); no escuro o fundo translúcido vira um tom médio onde nem texto escuro nem claro
+/// alcança 4,5:1, então o fundo é atenuado até o texto ler, como os `badge` do t3code no `.dark` (cor a 16 %).
+pub fn selo(fill: Color32, texto: Color32, base: Color32) -> (Color32, Color32) {
+    let mut fill = fill;
+    for _ in 0..6 {
+        let fundo = sobre(fill, base);
+        let cor = texto_legivel(texto, fundo);
+        if contraste(cor, fundo) >= 4.5 {
+            return (fill, cor);
+        }
+        fill = fill.gamma_multiply(0.6);
+    }
+    (fill, texto_legivel(texto, sobre(fill, base)))
+}
+
+/// A cor que se vê de `cor` (talvez translúcida, pré-multiplicada como no egui) pintada sobre `base` opaca.
+pub fn sobre(cor: Color32, base: Color32) -> Color32 {
+    let a = cor.a() as f32 / 255.0;
+    let canal = |c: u8, b: u8| (c as f32 + b as f32 * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+    Color32::from_rgb(canal(cor.r(), base.r()), canal(cor.g(), base.g()), canal(cor.b(), base.b()))
 }
 
 /// Cores de apoio que também trocam com o tema (balão do pedido, diff, links, selo do Obsidian).
@@ -199,11 +247,14 @@ pub fn contraste(a: Color32, b: Color32) -> f32 {
 mod tests {
     use super::*;
 
+    // v0.1.3: o padrão mudou de propósito do claro para o escuro (pedido do Bernardo); a paleta clara continua igual.
     #[test]
-    fn padrao_continua_o_tema_claro_atual() {
-        assert_eq!(normalizar(""), "light");
-        assert_eq!(normalizar("azul"), "light");
+    fn padrao_e_o_escuro_e_a_paleta_clara_continua() {
+        assert_eq!(normalizar(""), "dark");
+        assert_eq!(normalizar("azul"), "dark");
+        assert_eq!(normalizar(" light "), "light");
         assert!(!escuro_para("light", true));
+        assert!(escuro_para("", false), "valor ausente vale como escuro");
         // v0.1.2 (D1): neutros do t3code; a tinta azul-marinho do Rizoma continua.
         assert_eq!(CLARA.ink, Color32::from_rgb(7, 28, 45));
         assert_eq!(CLARA.paper, Color32::from_rgb(250, 249, 246));
@@ -215,7 +266,7 @@ mod tests {
         assert!(escuro_para("system", true));
         assert!(!escuro_para("system", false));
         assert!(escuro_para("dark", false));
-        assert_eq!((rotulo("light"), rotulo("dark"), rotulo("system"), rotulo("x")), ("Claro", "Escuro", "Sistema", "Claro"));
+        assert_eq!((rotulo("light"), rotulo("dark"), rotulo("system"), rotulo("x")), ("Claro", "Escuro", "Sistema", "Escuro"));
     }
 
     #[test]
@@ -239,5 +290,42 @@ mod tests {
             }
             assert!(contraste(p.line, p.paper) >= 1.1, "a linha se distingue do fundo");
         }
+    }
+
+    #[test]
+    fn barra_lateral_escura_no_escuro_e_texto_claro_le_nela() {
+        let papel = Color32::from_rgb(248, 244, 237);
+        assert_eq!(sidebar(false), Color32::from_rgb(4, 44, 62), "o claro mantém o azul-marinho");
+        assert!(contraste(papel, sidebar(true)) >= 7.0);
+        assert!(contraste(Color32::from_rgb(148, 188, 196), sidebar(true)) >= 4.5, "texto secundário da barra");
+        assert!(contraste(sidebar(true), ESCURA.paper) < 1.3, "no escuro a barra é neutra, como o --sidebar do t3code");
+    }
+
+    // Bug original: pílulas com texto DEEP sobre menta/coral translúcidos ficavam ilegíveis no fundo escuro.
+    #[test]
+    fn pilulas_translucidas_leem_no_escuro() {
+        let deep = Color32::from_rgb(7, 28, 45);
+        let mint = Color32::from_rgb(98, 242, 221);
+        let coral = Color32::from_rgb(214, 92, 70);
+        let pale = Color32::from_rgb(195, 225, 224);
+        let amber = Color32::from_rgb(214, 160, 40);
+        definir_escuro(true);
+        for fill in [mint.gamma_multiply(0.55), coral.gamma_multiply(0.28)] {
+            assert!(contraste(deep, sobre(fill, ESCURA.card)) < 4.5, "o caso do bug: DEEP sobre {fill:?} no escuro");
+        }
+        for fill in [mint.gamma_multiply(0.55), coral.gamma_multiply(0.28), pale.gamma_multiply(0.6), amber.gamma_multiply(0.3), coral.gamma_multiply(0.22)] {
+            let (f, t) = selo(fill, deep, ESCURA.card);
+            assert!(contraste(t, sobre(f, ESCURA.card)) >= 4.5, "pílula {fill:?}");
+            assert!(f.a() > 0, "o selo continua com cor");
+        }
+        definir_escuro(false);
+        let fill = mint.gamma_multiply(0.55);
+        assert_eq!(selo(fill, deep, CLARA.card), (fill, deep), "no claro o selo continua igual");
+        // Bug original: o botão principal pintava a tinta do tema sobre menta; no escuro, quase branco sobre menta.
+        definir_escuro(true);
+        assert!(contraste(ESCURA.ink, mint) < 2.0, "o caso do bug");
+        assert!(contraste(texto_legivel(c_ink(), mint), mint) >= 7.0, "botão principal no escuro");
+        definir_escuro(false);
+        assert_eq!(texto_legivel(c_ink(), mint), CLARA.ink, "no claro o botão continua com a tinta azul-marinho");
     }
 }

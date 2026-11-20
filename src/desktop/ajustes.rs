@@ -1,5 +1,5 @@
-//! Tela "Configurações" (as settings do T3 Code, `apps/web` settings, adaptadas): aparência com tema claro, escuro ou
-//! do sistema, os padrões das conversas novas (modo, acesso, esforço, modelo por CLI) e os atalhos.
+//! Tela "Configurações" (as settings do T3 Code, `apps/web` settings, adaptadas): aparência com tema escuro (padrão),
+//! claro ou do sistema, a voz (modelos locais do ditado, em `ditado.rs`), os padrões das conversas novas (modo, acesso, esforço, modelo por CLI) e os atalhos.
 //! Tudo grava em arquivos locais do Rizoma (`padroes.json`, `atalhos.json`), sem servidor nem conta.
 
 use super::*;
@@ -44,6 +44,8 @@ impl Desktop {
                     }
                 });
             });
+
+            self.secao_voz(ui, &mut p);
 
             section_title(ui, "Notificações", "Aviso do Windows. Com “só em segundo plano”, a janela em primeiro plano não avisa.");
             card(ui, |ui| {
@@ -327,7 +329,7 @@ mod tests_uso {
         let p = p.normalized();
         assert_eq!(p.prices.len(), 1);
         assert_eq!(p.hidden_models, ["x", "y"]);
-        assert_eq!(p.theme, "light");
+        assert_eq!(p.theme, "dark", "v0.1.3: sem tema gravado, o padrão é o escuro");
         assert!(is_hidden(&p.hidden_models, "x", "z"));
         assert!(!is_hidden(&p.hidden_models, "x", "x"), "o modelo da conversa nunca some");
         assert!(!is_hidden(&p.hidden_models, "w", "z"));

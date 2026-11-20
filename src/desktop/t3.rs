@@ -659,7 +659,7 @@ impl Desktop {
             .show_separator_line(false)
             .default_width(284.0)
             .width_range(236.0..=380.0)
-            .frame(Frame::new().fill(NAVY).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
+            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
             .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
         // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
         let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
@@ -668,7 +668,7 @@ impl Desktop {
             .resizable(false)
             .show_separator_line(false)
             .exact_height(self.t3.term_height)
-            .frame(Frame::new().fill(NAVY).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
+            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
             .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal_abas(ui, &cwd));
         let (diff_min, diff_max) = diff_width_range(ui.available_width());
         egui::SidePanel::right("t3-diff")
@@ -1651,6 +1651,8 @@ impl Desktop {
                                 self.t3.focus_composer = true;
                             }
                         }
+                        // Microfone ao lado do enviar, como o `ComposerSpeechButton` do T3 (lógica em `ditado.rs`).
+                        self.botao_microfone(ui);
                         if let Some(index) = current
                             && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty()
                             && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
