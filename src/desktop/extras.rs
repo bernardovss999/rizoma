@@ -19,9 +19,6 @@ use crate::{gitops, textgen};
 use eframe::egui::{Id, Popup, RectAlign};
 
 /// Os períodos da matriz, como no t3code (24 h, 7, 30 e 90 dias).
-/// Largura útil dos cartões de totais do Uso.
-const STAT_CARD_WIDTH: f32 = 168.0;
-
 pub(super) const PERIODS: [(i64, &str); 4] = [(1, "24 h"), (7, "7 dias"), (30, "30 dias"), (90, "90 dias")];
 
 pub(super) enum Job {
@@ -96,9 +93,6 @@ impl Default for Extras {
     }
 }
 
-fn money(v: f64) -> String {
-    if v >= 100.0 { format!("US$ {v:.0}") } else if v >= 1.0 { format!("US$ {v:.2}") } else { format!("US$ {v:.3}") }
-}
 
 /// O primeiro pedido de uma thread, sem os contextos anexados.
 pub(super) fn first_request(thread: &threads::Thread) -> Option<String> {
@@ -277,6 +271,18 @@ fn one_line(painter: &egui::Painter, text: &str, font: FontId, color: Color32, r
 
 /// Linha de limite no padrão do Claude: rótulo e "81% usado" no alto, barra que enche com o uso e, embaixo,
 /// "Redefine em …" (com o ritmo). Empilhada para o rótulo nunca ficar por cima da barra, em qualquer largura.
+/// Chave da animação da barra. Todo cartão desenhado com `Frame::show` no mesmo pai tem o mesmo `ui.id()`, então
+/// só o id da janela (`seven_day`) fazia a barra do Claude Desktop (0%) disputar a animação com a do Claude (39%) e
+/// ficar parada no meio. Rótulo e valor entram na chave.
+pub(super) fn limit_anim_salt(w: &Window) -> (&'static str, String, String, u32) {
+    ("limite", w.id.clone(), w.label.clone(), limits::used_percent(w))
+}
+
+/// O que a barra mostra: o valor animado, mas zero quando o rótulo diz 0%.
+pub(super) fn bar_shown(animated: f32, used: u32) -> f32 {
+    if used == 0 { 0.0 } else { animated.clamp(0.0, 1.0) }
+}
+
 pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
     let width = ui.available_width();
     let (row, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::hover());
@@ -288,7 +294,9 @@ pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
     painter.galley(pos2(row.left(), row.top() + 2.0), label_galley, c_ink());
     painter.galley(pos2(row.right() - pct_galley.size().x, row.top() + 2.0), pct_galley, c_ink());
     let bar = Rect::from_min_size(pos2(row.left(), row.top() + 25.0), vec2(width, 8.0));
-    let shown = ui.ctx().animate_value_with_time(ui.id().with(("limite", w.id.as_str())), used as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
+    let shown = ui.ctx().animate_value_with_time(ui.id().with(limit_anim_salt(w)), used as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
+    // Nunca barra preenchida com 0%: o rótulo e a barra dizem a mesma coisa.
+    let shown = bar_shown(shown, used);
     let fill = match limits::used_tone(w) {
         2 => CORAL,
         1 => AMBER,
@@ -361,6 +369,8 @@ mod tests {
     }
 
     // Layout: os cartões de totais da página Uso ocupavam a linha inteira (o primeiro gigante, o vizinho cortado).
+    // v0.1.4: os cinco cartões viraram três blocos equivalentes (Claude, Codex, Grok); a regra continua a mesma:
+    // lado a lado e dentro da janela, inclusive na mínima.
     #[test]
     fn cartoes_de_totais_do_uso_ficam_lado_a_lado_e_dentro_da_janela() {
         use egui_kittest::{Harness, kittest::Queryable};
@@ -377,16 +387,16 @@ mod tests {
             harness.state_mut().test_history(rows, prices);
             harness.state_mut().page = Page::Apps;
             harness.run_steps(8);
-            let labels = ["Custo equivalente", "Tokens", "Pedidos", "Entrada no cache", "Economia do cache"];
+            let labels = ["Claude · Custo equivalente", "Codex · Custo equivalente", "Grok · Custo equivalente"];
             let rects: Vec<egui::Rect> = labels
                 .iter()
-                .map(|l| harness.query_all_by_label(l).map(|n| n.rect()).min_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("sem {l}")))
+                .map(|l| harness.query_all_by_label_contains(l).map(|n| n.rect()).min_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("sem {l}")))
                 .collect();
             for (l, r) in labels.iter().zip(&rects) {
                 assert!(r.max.x <= w, "{l} passa da janela de {w}: {r:?} todos: {rects:?}");
-                assert!(r.width() < 200.0, "{l} ficou largo demais: {r:?}");
+                assert!(r.width() < 340.0, "{l} ficou largo demais: {r:?}");
             }
-            assert!(rects[1].min.x > rects[0].max.x, "o cartão vizinho tem de ficar ao lado do primeiro: {rects:?}");
+            assert!(rects[1].min.x > rects[0].max.x && rects[2].min.x > rects[1].max.x, "os blocos ficam lado a lado: {rects:?}");
         }
     }
 

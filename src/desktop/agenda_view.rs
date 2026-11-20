@@ -482,7 +482,7 @@ impl Desktop {
         let list = self.agenda.list(&path);
         let mut acoes: Vec<Acao> = Vec::new();
         ui.horizontal(|ui| {
-            ui.label(display("Automações do Rizoma", 18.0, c_ink()));
+            ui.label(display("Automações do Rizoma", 18.0, c_ink())).on_hover_text("Turnos do próprio Rizoma no horário, com o app aberto. Nada roda sem você criar.");
             let active = list.iter().filter(|a| a.enabled).count();
             if !list.is_empty() {
                 ui.label(RichText::new(format!("{active} ativas de {}", list.len())).size(12.5).color(c_muted()));
@@ -506,7 +506,6 @@ impl Desktop {
                 }
             });
         });
-        ui.label(RichText::new("Turnos do próprio Rizoma no horário, com o app aberto. Nada roda sem você criar.").size(12.5).color(c_muted()));
         ui.add_space(6.0);
         if self.agenda.form.is_some() {
             self.automation_form(ui, &path, &ctx);
@@ -1118,6 +1117,20 @@ mod tests {
         h.get_by_label("Remover").click();
         h.run_steps(3);
         assert_eq!(agenda::load(&dir.join(agenda::FILE)).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // v0.1.4: "Nova automação" fica no topo da aba, antes das rotinas dos bots, e abre o formulário direto.
+    #[test]
+    fn nova_automacao_no_topo_abre_o_formulario() {
+        let dir = temp_dir("novo");
+        let mut h = harness(dir.clone(), |app| app.threads.push(conversa("t1", "Conversa do site")));
+        let novo = h.get_by_label("Nova automação").rect();
+        let bots = h.get_by_label("Rotinas dos bots").rect();
+        assert!(novo.top() < bots.top(), "criar vem antes da lista dos bots");
+        h.get_by_label("Nova automação").click();
+        h.run_steps(4);
+        assert!(h.state().agenda.form.is_some(), "o botão abriu o formulário");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
