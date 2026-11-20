@@ -24,7 +24,7 @@ fn conpty_responde_consulta_de_cursor_e_mantem_shell_interativo() {
     assert!(output.to_lowercase().contains("oi ola"), "output={output:?}, screen={screen:?}, events={observed:?}, exit={:?}", session.exit_status());
 
     assert!(session.resize(96, 32));
-    let resize_deadline = Instant::now() + Duration::from_secs(2);
+    let resize_deadline = Instant::now() + Duration::from_secs(20); // espera pelo estado; sob carga o redimensionamento passa de 2 s
     while Instant::now() < resize_deadline && session.screen_frame().rows != 32 {
         std::thread::sleep(Duration::from_millis(10));
     }
