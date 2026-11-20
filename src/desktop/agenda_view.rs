@@ -116,6 +116,7 @@ impl Form {
         }
         if !a.new_thread {
             a.worktree = false;
+            a.cli.clear();
         }
         Ok(a)
     }
@@ -422,6 +423,13 @@ impl Desktop {
         if let Some(path) = worktree {
             t.worktree_from = std::mem::replace(&mut t.cwd, path);
         }
+        if !item.cli.is_empty() && t.target.label() != item.cli {
+            // Outro agente: a conversa nova fala com o CLI escolhido (sem a conta do Claude da base).
+            t.target = Target::Cli { label: item.cli.clone() };
+            t.account.clear();
+            t.model.clear();
+            t.effort.clear();
+        }
         if !item.model.is_empty() {
             t.model = item.model.clone();
         }
@@ -562,7 +570,7 @@ impl Desktop {
                         Some(i) => {
                             let t = &self.threads[i];
                             let base = if t.title.trim().is_empty() { "conversa sem título" } else { t.title.as_str() };
-                            if a.new_thread { format!("conversa nova de «{base}»{}", if a.worktree { " · worktree" } else { "" }) } else { format!("em «{base}»") }
+                            if a.new_thread { format!("conversa nova de «{base}»{}{}", if a.cli.is_empty() { String::new() } else { format!(" com {}", a.cli) }, if a.worktree { " · worktree" } else { "" }) } else { format!("em «{base}»") }
                         }
                         None => "conversa removida".into(),
                     };
@@ -758,7 +766,9 @@ impl Desktop {
                 (t.id.clone(), label)
             })
             .collect();
-        let cli = self.thread_index(&form.item.thread).map(|i| self.threads[i].target.label().to_owned()).unwrap_or_default();
+        let base_cli = self.thread_index(&form.item.thread).map(|i| self.threads[i].target.label().to_owned()).unwrap_or_default();
+        let clis: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
+        let cli = if form.item.new_thread && !form.item.cli.is_empty() { form.item.cli.clone() } else { base_cli.clone() };
         let models: Vec<String> = self.t3.catalog(&cli).map(|c| c.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
         Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(Margin::same(12)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -792,6 +802,21 @@ impl Desktop {
                     }
                 });
                 ui.end_row();
+                if form.item.new_thread && !clis.is_empty() {
+                    label(ui, "Agente");
+                    let shown = if form.item.cli.is_empty() { format!("O da conversa ({base_cli})") } else { form.item.cli.clone() };
+                    let before = form.item.cli.clone();
+                    egui::ComboBox::from_id_salt("automacao-agente").selected_text(shown).width(220.0).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut form.item.cli, String::new(), format!("O da conversa ({base_cli})"));
+                        for c in &clis {
+                            ui.selectable_value(&mut form.item.cli, c.clone(), c);
+                        }
+                    });
+                    if form.item.cli != before {
+                        form.item.model.clear();
+                    }
+                    ui.end_row();
+                }
                 label(ui, "Modelo");
                 if models.is_empty() {
                     ui.add(egui::TextEdit::singleline(&mut form.item.model).hint_text("o da conversa").desired_width(220.0));
@@ -1131,6 +1156,25 @@ mod tests {
     }
 
     #[test]
+    fn conversa_nova_com_outro_agente_troca_o_cli_e_limpa_o_modelo_da_base() {
+        let dir = temp_dir("agente");
+        let a = Agendado { id: "a1".into(), thread: "t1".into(), prompt: "resuma".into(), enabled: true, new_thread: true, cli: "Codex de teste".into(), last_ms: now_ms(), ..Default::default() };
+        agenda::save(&dir.join(agenda::FILE), std::slice::from_ref(&a)).unwrap();
+        let mut h = harness(dir.clone(), |app| {
+            let mut base = conversa("t1", "Base");
+            base.model = "claude-opus-5-5".into();
+            app.threads.push(base);
+        });
+        let ctx = h.ctx.clone();
+        h.state_mut().fire_automation(&ctx, Disparo { item: a, trigger: Gatilho::Manual });
+        h.run_steps(2);
+        let t = &h.state().threads[1];
+        assert_eq!((t.target.label(), t.model.as_str()), ("Codex de teste", ""));
+        assert_eq!(h.state().threads[0].target.label(), "CLI de teste inexistente", "a base continua com o agente dela");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn conversa_nova_a_cada_execucao_copia_a_base_sem_o_historico() {
         let dir = temp_dir("nova");
         let a = Agendado { id: "a1".into(), name: "Resumo".into(), thread: "t1".into(), prompt: "resuma".into(), enabled: true, new_thread: true, model: "claude-opus-5-5".into(), last_ms: now_ms(), ..Default::default() };
@@ -1149,6 +1193,7 @@ mod tests {
         let saved = agenda::load(&dir.join(agenda::FILE));
         assert_eq!(saved[0].last_run().unwrap().thread, t.id);
         assert_eq!(app.threads[0].messages.len(), 2, "a base fica intacta");
+        assert_eq!(t.target.label(), "CLI de teste inexistente");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -141,6 +141,9 @@ pub struct Agendado {
     /// Modelo da execução (vazio = o da conversa).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
+    /// Com conversa nova: outro agente (rótulo do CLI, ex.: "Codex"). Vazio = o da conversa base.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cli: String,
     #[serde(default = "yes")]
     pub catch_up: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -166,6 +169,7 @@ impl Default for Agendado {
             new_thread: false,
             worktree: false,
             model: String::new(),
+            cli: String::new(),
             catch_up: true,
             runs: Vec::new(),
         }
