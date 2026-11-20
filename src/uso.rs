@@ -129,7 +129,7 @@ pub fn codex_rate_limits(exe: &Path) -> crate::local::Result<Codex> {
         }
     }
     drop(stdin);
-    let _ = child.kill();
+    crate::sessions::kill_tree(child.id());
     let _ = child.wait();
     let value = answer.ok_or(failure)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
