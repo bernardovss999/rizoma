@@ -9,8 +9,8 @@
 
 use super::*;
 use super::paineis::section_title;
-use crate::t3::voz::{self, modelos, Config, Diagnostico, Gravacao};
-use std::sync::{Arc, atomic::Ordering};
+use crate::t3::voz::{self, Config, Diagnostico, ao_vivo::{self, AoVivo, Parcial}, modelos};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 use std::time::Duration;
 
 /// O atalho padrão do ditado (`composer.dictate` em `t3::keys`).
@@ -23,7 +23,8 @@ pub(super) enum Fase {
     #[default]
     Parado,
     Preparando,
-    Gravando(Gravacao),
+    /// Gravando e transcrevendo aos poucos (o texto parcial aparece em cinza no compositor).
+    Gravando(AoVivo),
     Transcrevendo,
 }
 
@@ -103,6 +104,8 @@ pub(super) struct Ditado {
     diagnosticando: bool,
     /// Rolar as Configurações até a seção Voz no próximo quadro.
     pub ir_para_voz: bool,
+    /// O texto que a transcrição ao vivo já mandou (gravando e finalizando).
+    pub parcial: Option<Arc<Mutex<Parcial>>>,
 }
 
 impl Desktop {
@@ -183,7 +186,9 @@ impl Desktop {
         let candidatos = self.candidatos_python();
         let sabe = self.ag.ditado.diagnostico.as_ref().is_some_and(|d| d.faster_whisper.is_some());
         let conhecida = self.ag.ditado.config.clone();
-        let pasta = std::env::temp_dir().join("rizoma-ditado");
+        let pasta = std::env::temp_dir().join("rizoma-ditado").join(crate::threads::now_ms().to_string());
+        let idioma = self.padroes().voice_language;
+        let redesenhar = ctx.clone();
         self.background(
             ctx,
             move || {
@@ -196,12 +201,12 @@ impl Desktop {
                     }
                     None => voz::preparar(&python, Some(pasta_modelo))?,
                 };
-                let wav = pasta.join(format!("ditado-{}.wav", crate::threads::now_ms()));
-                voz::iniciar(&config, &wav).map(|g| (config, g))
+                ao_vivo::iniciar(&config, ao_vivo::Entrada::Microfone, &pasta, &idioma, move || redesenhar.request_repaint()).map(|g| (config, g))
             },
             |d, resultado| match resultado {
                 Ok((config, gravacao)) => {
                     d.ag.ditado.config = Some(config);
+                    d.ag.ditado.parcial = Some(gravacao.parcial());
                     d.ag.ditado.fase = Fase::Gravando(gravacao);
                 }
                 Err(erro) => {
@@ -216,23 +221,16 @@ impl Desktop {
         );
     }
 
-    fn parar_ditado(&mut self, ctx: &egui::Context, gravacao: Gravacao) {
-        let Some(config) = self.ag.ditado.config.clone() else {
-            self.ag.ditado.fase = Fase::Parado;
-            return;
-        };
+    /// Para a gravação: só a cauda é transcrita de novo (o resto já chegou ao vivo); se o modo ao vivo caiu, o WAV
+    /// inteiro é transcrito, como antes.
+    fn parar_ditado(&mut self, ctx: &egui::Context, gravacao: AoVivo) {
         self.ag.ditado.fase = Fase::Transcrevendo;
-        let idioma = self.padroes().voice_language;
         self.background(
             ctx,
-            move || {
-                let wav = gravacao.parar()?;
-                let texto = voz::transcrever(&config, &wav, &idioma);
-                let _ = std::fs::remove_file(&wav);
-                texto
-            },
+            move || gravacao.parar(),
             |d, resultado| {
                 d.ag.ditado.fase = Fase::Parado;
+                d.ag.ditado.parcial = None;
                 match resultado {
                     Ok(texto) if texto.is_empty() => d.notice("Não ouvi nada para transcrever.", false),
                     Ok(texto) => {
@@ -248,13 +246,20 @@ impl Desktop {
         );
     }
 
-    /// A faixa sobre o compositor enquanto o ditado trabalha (ponto vermelho e tempo, como o `RecordingStatus` do T3).
+    /// O texto que a transcrição ao vivo já mandou (confirmado e provisório), enquanto grava ou finaliza.
+    pub(super) fn ditado_parcial(&self) -> Option<Parcial> {
+        self.ag.ditado.parcial.as_ref().map(|p| p.lock().unwrap().clone())
+    }
+
+    /// A faixa sobre o compositor enquanto o ditado trabalha (ponto vermelho e tempo, como o `RecordingStatus` do T3)
+    /// e, logo abaixo, o texto que a transcrição ao vivo já ouviu, em cinza: ele entra no rascunho ao parar.
     pub(super) fn ditado_indicador(&mut self, ui: &mut Ui) {
+        let parcial = self.ditado_parcial();
         let (texto, parar) = match &self.ag.ditado.fase {
             Fase::Parado => return,
             Fase::Preparando => ("Preparando o microfone…".to_owned(), false),
-            Fase::Gravando(g) => (format!("Gravando {}", tempo(g.desde.elapsed().as_secs())), true),
-            Fase::Transcrevendo => ("Transcrevendo…".to_owned(), false),
+            Fase::Gravando(g) => (format!("Gravando {}{}", tempo(g.desde.elapsed().as_secs()), rotulo_ao_vivo(parcial.as_ref())), true),
+            Fase::Transcrevendo => ("Finalizando o texto…".to_owned(), false),
         };
         let mut clicou = false;
         ui.horizontal(|ui| {
@@ -269,6 +274,11 @@ impl Desktop {
                 clicou = true;
             }
         });
+        if let Some(p) = parcial.filter(|p| !p.texto().is_empty()) {
+            ui.add_space(2.0);
+            ui.add(egui::Label::new(texto_parcial(&p, ui.available_width())).wrap());
+            ui.add_space(4.0);
+        }
         ui.ctx().request_repaint_after(Duration::from_millis(250));
         if clicou {
             let ctx = ui.ctx().clone();
@@ -527,6 +537,29 @@ impl Desktop {
     }
 }
 
+/// O que a faixa do ditado diz além do tempo: carregando o modelo, ou que o modo ao vivo caiu (o texto vem ao parar).
+fn rotulo_ao_vivo(parcial: Option<&Parcial>) -> &'static str {
+    match parcial {
+        Some(p) if p.erro.is_some() => " · o texto aparece ao parar",
+        Some(p) if !p.pronto => " · carregando o modelo de voz…",
+        Some(p) if p.texto().is_empty() => " · ouvindo…",
+        _ => "",
+    }
+}
+
+/// O texto ao vivo no tamanho do rascunho e em cinza; a parte provisória (que ainda pode mudar) mais clara e em itálico.
+fn texto_parcial(p: &Parcial, largura: f32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let formato = |cor: Color32, italico: bool| egui::TextFormat { font_id: FontId::proportional(15.5), color: cor, italics: italico, ..Default::default() };
+    job.append(&p.confirmado, 0.0, formato(c_muted(), false));
+    if !p.provisorio.is_empty() {
+        let espaco = if p.confirmado.is_empty() { "" } else { " " };
+        job.append(&format!("{espaco}{}", p.provisorio), 0.0, formato(c_muted().gamma_multiply(0.75), true));
+    }
+    job.wrap.max_width = largura;
+    job
+}
+
 /// O microfone (cápsula, arco e haste), como o `MicIcon` do T3, desenhado com o pincel do egui.
 fn desenhar_microfone(p: &egui::Painter, r: Rect, cor: Color32) {
     let traço = Stroke::new((r.width() * 0.11).max(1.4), cor);
@@ -602,6 +635,30 @@ mod tests {
         assert!(matches!(h.state_mut().page, Page::Settings), "o clique sem modelo abre as Configurações");
         assert!(h.query_all_by_label("Modelos de transcrição").next().is_some());
         assert!(!h.state_mut().ag.ditado.ir_para_voz, "rolou até a seção Voz");
+    }
+
+    /// Pedido do Bernardo (20/11): o ditado só mostrava o texto no fim. Enquanto grava (ou finaliza), o que a
+    /// transcrição ao vivo já ouviu aparece em cinza dentro do compositor, e o rótulo diz o que está acontecendo.
+    #[test]
+    fn texto_ao_vivo_aparece_em_cinza_no_compositor() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = app_em(Page::Home, 1280.0, 850.0);
+        let parcial = Arc::new(Mutex::new(Parcial { confirmado: "Abrir o arquivo".into(), provisorio: "de configuração".into(), pronto: true, atualizacoes: 2, erro: None }));
+        h.state_mut().ag.ditado.parcial = Some(parcial.clone());
+        h.state_mut().ag.ditado.fase = Fase::Transcrevendo;
+        h.run_steps(3);
+        assert!(h.query_all_by_label_contains("Abrir o arquivo de configuração").next().is_some(), "o texto parcial aparece no compositor");
+        assert!(h.query_all_by_label_contains("Finalizando o texto").next().is_some());
+        parcial.lock().unwrap().provisorio = "de configuração do projeto".into();
+        h.run_steps(2);
+        assert!(h.query_all_by_label_contains("de configuração do projeto").next().is_some(), "o texto acompanha a transcrição");
+        assert_eq!(h.state_mut().composer, "", "o rascunho só recebe o texto ao parar");
+        assert_eq!(rotulo_ao_vivo(Some(&Parcial::default())), " · carregando o modelo de voz…");
+        assert_eq!(rotulo_ao_vivo(Some(&Parcial { pronto: true, ..Default::default() })), " · ouvindo…");
+        assert_eq!(rotulo_ao_vivo(Some(&Parcial { erro: Some("caiu".into()), ..Default::default() })), " · o texto aparece ao parar");
+        let job = texto_parcial(&Parcial { confirmado: "a".into(), provisorio: "b".into(), ..Default::default() }, 300.0);
+        assert_eq!(job.text, "a b");
+        assert!(job.sections[1].format.italics, "o provisório fica em itálico");
     }
 
     #[test]

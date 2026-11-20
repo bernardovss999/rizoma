@@ -25,8 +25,9 @@ use std::sync::Arc;
 pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
 pub(super) const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
 pub(super) const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
-/// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px).
-const LANE: f32 = 780.0;
+/// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px e para os
+/// seletores do compositor caberem com o nome).
+const LANE: f32 = 840.0;
 mod cabecalho_chat;
 mod linha_do_tempo;
 mod painel_diff;
@@ -461,27 +462,37 @@ impl Desktop {
                 self.composer_menu(ui, &edit, picked);
                 self.recursos_do_compositor(ui, &edit, menu_open);
                 let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
-                ui.add_space(4.0);
-                // Compacto (pílulas só com ícone) quando a linha inteira, medida no quadro anterior sem compactar, não
-                // cabe: assim o spinner e o clipe nunca cobrem o seletor de acesso (janela de 1024 px, diff aberto).
-                let need_id = Id::new("t3-compositor-precisa");
-                let need: f32 = ui.data(|d| d.get_temp(need_id)).unwrap_or(0.0);
-                let compact = ui.available_width() < need.max(600.0);
-                ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), compact));
+                ui.add_space(6.0);
+                // Os seletores mostram ícone e nome. Em janela estreita encolhem por etapas (modo, acesso e conta viram
+                // só ícone; depois agente e modelo), medindo a linha no quadro anterior: assim o clipe e o microfone
+                // nunca cobrem um seletor (janela de 1024 px com o diff aberto).
+                let need_full_id = Id::new("t3-compositor-precisa");
+                let need_mid_id = Id::new("t3-compositor-precisa-1");
+                let need_full: f32 = ui.data(|d| d.get_temp(need_full_id)).unwrap_or(0.0);
+                let need_mid: f32 = ui.data(|d| d.get_temp(need_mid_id)).unwrap_or(0.0);
+                let nivel = nivel_compacto(ui.available_width(), need_full, need_mid);
+                let compact = nivel >= 1;
+                ui.data_mut(|d| {
+                    d.insert_temp(Id::new(NIVEL_COMPACTO), nivel);
+                    d.insert_temp(Id::new("t3-compacto"), nivel >= 2);
+                    d.insert_temp(Id::new(super::t3::botoes::ECONOMIA).with(1u8), 0.0f32);
+                    d.insert_temp(Id::new(super::t3::botoes::ECONOMIA).with(2u8), 0.0f32);
+                });
                 ui.horizontal(|ui| {
                     let row_left = ui.cursor().min.x;
-                    ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 8.0 };
-                    // Destino: CLI ou bot. Numa thread já aberta ele é fixo.
-                    let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher".into());
-                    // Clicável também numa conversa aberta: aí o menu passa a conversa para outro agente.
-                    let pill = dropdown_pill(ui, &self.logos, target.as_ref().map(target_logo), None, &label, true);
+                    ui.spacing_mut().item_spacing.x = if compact { 2.0 } else { 4.0 };
+                    // Destino: CLI ou bot. Clicável também numa conversa aberta: aí o menu passa a conversa para outro agente.
+                    let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher agente".into());
+                    let lead = target.as_ref().map(|t| Lead::Logo(target_logo(t))).unwrap_or(Lead::Icon(Icon::Bot));
+                    let pill = seletor(ui, &self.logos, lead, &label, 2);
                     if fixed.is_none() {
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
-                            ui.set_min_width(270.0);
-                            ui.label(bold("Agentes de código", 12.0, c_muted()));
+                            ui.set_min_width(290.0);
+                            grupo_menu(ui, "Agentes de código");
                             for destino in destinos_do_seletor(&self.harnesses) {
                                 let on = matches!(&self.target, Some(Target::Cli { label }) if *label == destino.texto);
-                                if ui.add_enabled(destino.enabled, egui::Button::selectable(on, &destino.texto)).clicked() {
+                                let logo = crate::ecosystem::harness_logo(&destino.texto);
+                                if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &destino.texto, "", on, destino.enabled).clicked() {
                                     self.target = Some(Target::Cli { label: destino.texto });
                                     self.t3.model.clear();
                                     self.t3.effort.clear();
@@ -489,17 +500,18 @@ impl Desktop {
                                 }
                             }
                             ui.separator();
-                            ui.label(bold("Agentes do Rizoma", 12.0, c_muted()));
+                            grupo_menu(ui, "Agentes do Rizoma");
                             for agent in self.agents.clone() {
                                 let on = matches!(&self.target, Some(Target::Agent { id, .. }) if *id == agent.id);
-                                if ui.selectable_label(on, format!("{} · {}", agent.name, agent.cli)).clicked() {
+                                let logo = crate::ecosystem::harness_logo(&agent.cli);
+                                if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &agent.name, &agent.cli, on, true).clicked() {
                                     self.target = Some(Target::Agent { id: agent.id, name: agent.name, cli: agent.cli });
                                     self.t3.model.clear();
                                     self.t3.effort.clear();
                                     ui.close();
                                 }
                             }
-                            if ui.button("Criar agente do Rizoma…").clicked() {
+                            if item_menu(ui, &self.logos, Some(Lead::Icon(Icon::Plus)), "Criar agente do Rizoma…", "", false, true).clicked() {
                                 self.t3.agent_draft = true;
                                 if self.t3.agent_cli.is_empty() {
                                     self.t3.agent_cli = "Claude Code".into();
@@ -507,12 +519,13 @@ impl Desktop {
                                 ui.close();
                             }
                             ui.separator();
-                            ui.label(bold("Bots do OpenBot", 12.0, c_muted()));
+                            grupo_menu(ui, "Bots do OpenBot");
                             let bots = self.fontes.as_ref().map(|f| f.bots.clone()).unwrap_or_default();
                             egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                                 for bot in bots {
                                     let on = matches!(&self.target, Some(Target::Bot { id, .. }) if *id == bot.id);
-                                    if ui.selectable_label(on, format!("{} · {}", bot.name, crate::ecosystem::pretty(&bot.model))).clicked() {
+                                    let logo = crate::ecosystem::vendor(&bot.model).1;
+                                    if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &bot.name, &crate::ecosystem::pretty(&bot.model), on, true).clicked() {
                                         self.target = Some(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
                                         ui.close();
                                     }
@@ -523,12 +536,13 @@ impl Desktop {
                         // Trocar de provedor no meio da conversa, levando o histórico (o handoff do t3code).
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(300.0);
-                            ui.label(bold("Passar a conversa para…", 12.0, c_muted()));
-                            ui.label(RichText::new("A próxima mensagem leva o pedido original e as mensagens recentes (até 16 mil bytes).").size(11.5).color(c_muted()));
+                            grupo_menu(ui, "Passar a conversa para…");
+                            ui.label(RichText::new("A próxima mensagem leva o pedido original e as mensagens recentes.").size(12.0).color(c_muted()));
                             let mut pick = None;
                             for destino in destinos_do_seletor(&self.harnesses) {
                                 let on = matches!(&self.threads[index].target, Target::Cli { label } if *label == destino.texto);
-                                if ui.add_enabled(destino.enabled && !on, egui::Button::selectable(on, &destino.texto)).clicked() {
+                                let logo = crate::ecosystem::harness_logo(&destino.texto);
+                                if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &destino.texto, "", on, destino.enabled && !on).clicked() {
                                     pick = Some(Target::Cli { label: destino.texto });
                                 }
                             }
@@ -536,7 +550,8 @@ impl Desktop {
                                 ui.separator();
                                 for agent in self.agents.clone() {
                                     let on = matches!(&self.threads[index].target, Target::Agent { id, .. } if *id == agent.id);
-                                    if ui.add_enabled(!on, egui::Button::selectable(on, format!("{} · {}", agent.name, agent.cli))).clicked() {
+                                    let logo = crate::ecosystem::harness_logo(&agent.cli);
+                                    if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &agent.name, &agent.cli, on, !on).clicked() {
                                         pick = Some(Target::Agent { id: agent.id, name: agent.name, cli: agent.cli });
                                     }
                                 }
@@ -567,18 +582,15 @@ impl Desktop {
                                 .and_then(|c| c.models.iter().find(|m| m.id == self.t3.model).map(|m| m.label.clone()))
                                 .unwrap_or_else(|| crate::t3::models::versioned_label(&self.t3.model, &self.t3.model))
                         };
-                        let mut text = if self.t3.effort.is_empty() {
-                            model_label
+                        // Só o nome do modelo, como o `ProviderModelPicker` do t3code: o esforço fica no menu e na dica.
+                        // Com o esforço junto ("Opus 5.5 · médio") a linha cheia passava de 810 px e tudo virava ícone.
+                        let text = model_label;
+                        let pill = seletor(ui, &self.logos, Lead::Icon(Icon::Cpu), &text, 2);
+                        let pill = if self.t3.effort.is_empty() {
+                            pill
                         } else {
-                            format!("{model_label} · {}", crate::t3::models::effort_label(&self.t3.effort).to_lowercase())
+                            pill.on_hover_text(format!("{text} · esforço {}", crate::t3::models::effort_label(&self.t3.effort).to_lowercase()))
                         };
-                        // A conta faz parte da escolha do modelo, como a instância do provedor no t3code.
-                        let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
-                        if cli == "Claude Code" && !account.is_default() {
-                            text = format!("{text} · {}", account.name);
-                        }
-                        let logo = crate::ecosystem::harness_logo(&cli);
-                        let pill = dropdown_pill(ui, &self.logos, Some(logo), None, &text, true);
                         Popup::menu(&pill)
                             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                             .align(RectAlign::TOP_START)
@@ -586,21 +598,7 @@ impl Desktop {
                             .show(|ui| {
                                 ui.set_min_width(320.0);
                                 ui.set_max_width(380.0);
-                                if cli == "Claude Code" {
-                                    ui.label(bold("Conta do Claude", 12.0, c_muted()));
-                                    for acc in self.ag.accounts.clone() {
-                                        let label = self.ag_title(&acc);
-                                        if ui.selectable_label(acc.id == account.id, label).clicked() {
-                                            self.set_account(ui.ctx(), &acc.id);
-                                        }
-                                    }
-                                    if small_btn(ui, "Gerenciar contas e uso…").clicked() {
-                                        self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
-                                        ui.close();
-                                    }
-                                    ui.separator();
-                                }
-                                ui.label(bold("Modelo", 12.0, c_muted()));
+                                grupo_menu(ui, &format!("Modelo do {cli}"));
                                 let Some(catalog) = &catalog else {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
@@ -611,16 +609,17 @@ impl Desktop {
                                 // Sempre um modelo de verdade (pedido do Bernardo): sem a opção "Padrão do CLI".
                                 let hidden = self.padroes().hidden_models;
                                 let selected = self.t3.model.clone();
-                                egui::ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
+                                let logo = crate::ecosystem::harness_logo(&cli);
+                                egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                                     for model in catalog.models.iter().filter(|m| !crate::padroes::is_hidden(&hidden, &m.id, &selected)) {
-                                        if ui.selectable_label(self.t3.model == model.id, &model.label).on_hover_text(&model.id).clicked() {
+                                        if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &model.label, "", self.t3.model == model.id, true).on_hover_text(&model.id).clicked() {
                                             self.t3.model = model.id.clone();
                                             self.remember_padroes();
                                         }
                                     }
                                 });
                                 ui.separator();
-                                ui.label(bold("Esforço", 12.0, c_muted()));
+                                grupo_menu(ui, "Esforço");
                                 let model = (!self.t3.model.is_empty()).then(|| self.t3.model.clone());
                                 let efforts = catalog.efforts_for(model.as_deref()).to_vec();
                                 if efforts.is_empty() {
@@ -635,90 +634,92 @@ impl Desktop {
                                 }
                                 ui.label(RichText::new(format!("Fonte: {}", catalog.source)).size(11.5).color(c_muted()));
                             });
-                        let mode_label = match self.t3.mode.as_str() {
-                            "plan" => "Planejar",
-                            "create" => "Criar",
-                            _ => "Conversar",
-                        };
-                        let mode_icon = match self.t3.mode.as_str() {
-                            "plan" => Icon::Check,
-                            "create" => Icon::Pencil,
-                            _ => Icon::Chat,
-                        };
-                        let pill = dropdown_pill(ui, &self.logos, None, Some(mode_icon), mode_label, true);
+                        // A conta do Claude tem seletor próprio, com o nome à vista (a instância do provedor no t3code).
+                        if cli == "Claude Code" {
+                            let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
+                            let pill = seletor(ui, &self.logos, Lead::Icon(Icon::User), &account.name, 1);
+                            Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
+                                ui.set_min_width(300.0);
+                                grupo_menu(ui, "Conta do Claude");
+                                for acc in self.ag.accounts.clone() {
+                                    let title = self.ag_title(&acc);
+                                    let (nome, detalhe) = title.split_once(" · ").map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap_or((title.clone(), String::new()));
+                                    if item_menu(ui, &self.logos, Some(Lead::Icon(Icon::User)), &nome, &detalhe, acc.id == account.id, true).clicked() {
+                                        self.set_account(ui.ctx(), &acc.id);
+                                        ui.close();
+                                    }
+                                }
+                                ui.separator();
+                                if item_menu(ui, &self.logos, Some(Lead::Icon(Icon::Bars)), "Gerenciar contas e uso…", "", false, true).clicked() {
+                                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
+                                    ui.close();
+                                }
+                            });
+                        }
+                        let (mode_label, mode_icon) = rotulo_modo(&self.t3.mode);
+                        let pill = seletor(ui, &self.logos, Lead::Icon(mode_icon), mode_label, 1);
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
-                            ui.set_min_width(280.0);
-                            ui.label(bold("Modo", 12.0, c_muted()));
-                            if ui.selectable_label(self.t3.mode == "talk", "Conversar").on_hover_text("O agente responde e trabalha direto.").clicked() {
-                                self.set_mode("talk");
-                                ui.close();
-                            }
-                            if ui.selectable_label(self.t3.mode == "plan", "Planejar").on_hover_text("O agente só propõe um plano, sem alterar nada.").clicked() {
-                                self.set_mode("plan");
-                                ui.close();
-                            }
-                            if ui.selectable_label(self.t3.mode == "create", "Criar").on_hover_text("O agente implementa na pasta e confere.").clicked() {
-                                self.set_mode("create");
-                                ui.close();
+                            ui.set_min_width(300.0);
+                            grupo_menu(ui, "Modo");
+                            for (mode, about) in [
+                                ("talk", "Responde e trabalha direto."),
+                                ("plan", "Só propõe um plano, sem alterar nada."),
+                                ("create", "Implementa na pasta e confere."),
+                            ] {
+                                let (nome, icone) = rotulo_modo(mode);
+                                if item_menu(ui, &self.logos, Some(Lead::Icon(icone)), nome, about, self.t3.mode == mode, true).clicked() {
+                                    self.set_mode(mode);
+                                    ui.close();
+                                }
                             }
                         });
-                        let (perm_label, perm_icon) = if self.t3.mode == "plan" {
-                            ("Só leitura", Icon::Lock)
-                        } else {
-                            match self.access.as_str() {
-                                "full" => ("Acesso total", Icon::Terminal),
-                                "edit" => ("Pode editar", Icon::Pencil),
-                                "approve" => ("Pedir aprovação", Icon::Lock),
-                                _ => ("Só leitura", Icon::Lock),
+                        let (perm_label, perm_icon) = rotulo_acesso(if self.t3.mode == "plan" { "read" } else { &self.access });
+                        let mut pill = seletor(ui, &self.logos, Lead::Icon(perm_icon), perm_label, 1);
+                        if cli == "Claude Code" {
+                            let nomes = self.mcp_ativos(current);
+                            if !nomes.is_empty() {
+                                pill = pill.on_hover_text(format!("{perm_label} · MCP ativos: {}", nomes.join(", ")));
                             }
-                        };
-                        let pill = dropdown_pill(ui, &self.logos, None, Some(perm_icon), perm_label, true);
+                        }
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
-                            ui.set_min_width(320.0);
-                            ui.label(bold("Permissões", 12.0, c_muted()));
+                            ui.set_min_width(330.0);
+                            grupo_menu(ui, "Acesso");
                             if self.t3.mode == "plan" {
                                 ui.label(RichText::new("No modo Planejar o acesso fica em só leitura.").size(12.0).color(c_muted()));
                             }
-                            if ui.selectable_label(self.access == "read", "Só leitura").on_hover_text("O agente lê a pasta e não altera nada.").clicked() {
-                                self.set_access("read");
-                                ui.close();
-                            }
-                            if ui.selectable_label(self.access == "edit", "Pode editar").on_hover_text("O agente pode alterar arquivos da pasta. O diff aparece no fim.").clicked() {
-                                self.set_access("edit");
-                                ui.close();
-                            }
-                            if supports_approval && ui.selectable_label(self.access == "approve", "Pedir aprovação")
-                                .on_hover_text("O provedor pede sua decisão ao chegar a uma ação que exige autorização.").clicked() {
-                                self.set_access("approve");
-                                ui.close();
+                            for (access, about) in [
+                                ("read", "Lê a pasta e não altera nada."),
+                                ("edit", "Altera arquivos da pasta; o diff aparece no fim."),
+                                ("approve", "Pergunta antes de cada ação que exige autorização."),
+                                ("full", "Acesso completo ao computador, fora da pasta."),
+                            ] {
+                                if access == "approve" && !supports_approval {
+                                    continue;
+                                }
+                                let (nome, icone) = rotulo_acesso(access);
+                                if item_menu(ui, &self.logos, Some(Lead::Icon(icone)), nome, about, self.access == access, true).clicked() {
+                                    self.set_access(access);
+                                    ui.close();
+                                }
                             }
                             if current.is_none() {
                                 ui.separator();
                                 ui.checkbox(&mut self.t3.new_worktree, "Usar worktree para esta conversa")
                                     .on_hover_text("Abre uma cópia do último commit numa branch própria.");
                             }
-                            ui.separator();
-                            let mut mcp = self.t3.mcp;
-                            if ui.checkbox(&mut mcp, "Carregar os MCP do Claude")
-                                .on_hover_text("Desligado (padrão) é o modo enxuto: o Claude não carrega os servidores MCP do usuário. Numa tarefa curta medida, isso custou 40% menos e começou mais rápido. Ligue quando a conversa precisar dessas ferramentas.")
-                                .changed()
-                            {
-                                self.t3.mcp = mcp;
-                                if let Some(index) = current {
-                                    self.threads[index].mcp = mcp;
-                                    self.save_threads();
-                                }
+                            if cli == "Claude Code" {
+                                ui.separator();
+                                self.menu_mcp(ui, current);
                             }
                             ui.separator();
                             self.verification_menu(ui, current, running);
-                            if ui.selectable_label(self.access == "full", "Acesso total").on_hover_text("Acesso completo ao computador, fora da pasta. Use com um pedido que você entende. No OpenCode isso é o mesmo que pode editar.").clicked() {
-                                self.set_access("full");
-                                ui.close();
-                            }
                         });
                     }
                     let left_used = ui.cursor().min.x - row_left;
                     let right_used = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // Mede pelo cursor (que anda para a esquerda), não por `min_rect`: este ocupava a sobra da linha e
+                        // a medida passava sempre da largura livre, deixando os seletores só com ícone (captura image.png).
+                        let direita = ui.cursor().max.x;
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
                         if running && !has_text {
@@ -752,26 +753,48 @@ impl Desktop {
                             self.many_button(ui);
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
-                        let clip = round_button(ui, Icon::Clip, 36.0, if open { MINT } else { c_bright() }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar contexto: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
+                        // Clipe de papel (Lucide `Paperclip`) em botão fantasma, como o anexo do compositor do t3code.
+                        let clip = round_button(ui, Icon::Clip, 34.0, if open { MINT } else { c_ink().gamma_multiply(0.06) }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
                         self.ag.clip_rect = Some(clip.rect);
                         if clip.clicked() {
                             self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);
                         }
                         self.context_ring(ui, current);
-                        if !compact {
+                        // O selo de "enviado" é opcional: fica fora da medida (senão a linha cheia nunca cabia e os
+                        // seletores ficavam só com ícone mesmo em 1280 px) e só aparece se ainda sobra lugar.
+                        let medida = direita - ui.cursor().max.x;
+                        if !compact && ui.available_width() > 110.0 {
                             self.sent_badge(ui);
                         }
-                        ui.min_rect().width()
+                        medida
                     }).inner;
-                    if !compact {
-                        let measured = left_used + right_used + 16.0;
-                        if (measured - need).abs() > 1.0 {
-                            ui.data_mut(|d| d.insert_temp(need_id, measured));
-                            ui.ctx().request_discard("compositor mediu a linha");
+                    let medido = left_used + right_used + 16.0;
+                    // Medida de cada nível a partir deste quadro: o nível atual é medido; os mais largos são estimados
+                    // somando o que os seletores compactos economizaram. Antes, a medida cheia do primeiro quadro (com
+                    // "Várias IAs", antes de a conversa abrir) ficava presa e os seletores nunca voltavam a ter nome.
+                    let economia = |p: u8| ui.data(|d| d.get_temp::<f32>(Id::new(super::t3::botoes::ECONOMIA).with(p))).unwrap_or(0.0);
+                    let (cheia, meio) = match nivel {
+                        0 => (Some(medido), None),
+                        1 => (Some(medido + economia(1)), Some(medido)),
+                        _ => (Some(medido + economia(1) + economia(2)), Some(medido + economia(2))),
+                    };
+                    let mut mudou = false;
+                    for (id, nova, antes) in [(need_full_id, cheia, need_full), (need_mid_id, meio, need_mid)] {
+                        if let Some(nova) = nova
+                            && (nova - antes).abs() > 1.0
+                        {
+                            ui.data_mut(|d| d.insert_temp(id, nova));
+                            mudou = true;
                         }
                     }
+                    if mudou {
+                        ui.ctx().request_discard("compositor mediu a linha");
+                    }
                 });
-                ui.data_mut(|d| d.insert_temp(Id::new("t3-compacto"), false));
+                ui.data_mut(|d| {
+                    d.insert_temp(Id::new("t3-compacto"), false);
+                    d.insert_temp(Id::new(NIVEL_COMPACTO), 0u8);
+                });
                 if self.t3.agent_draft {
                     ui.add_space(8.0);
                     self.agent_card(ui);
@@ -804,10 +827,81 @@ impl Desktop {
     // Paleta de comandos
     // ------------------------------------------------------------------------------------------------------------
 
+    /// Os servidores MCP do Claude no menu de acesso: liga/desliga e os nomes dos que entram no turno.
+    fn menu_mcp(&mut self, ui: &mut Ui, current: Option<usize>) {
+        let mut mcp = self.t3.mcp;
+        if ui.checkbox(&mut mcp, "Usar os MCP do Claude")
+            .on_hover_text("Os servidores MCP configurados no seu Claude (e no projeto) entram em cada turno, em qualquer conta.")
+            .changed()
+        {
+            self.t3.mcp = mcp;
+            if let Some(index) = current {
+                self.threads[index].mcp = mcp;
+                self.save_threads();
+            }
+        }
+        if !mcp {
+            ui.label(RichText::new("Modo enxuto: o Claude roda sem servidores MCP.").size(12.0).color(c_muted()));
+            return;
+        }
+        let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
+        let nomes = crate::mcp::servidores_ativos(std::path::Path::new(&self.work_cwd()), &account.dir);
+        if nomes.is_empty() {
+            ui.label(RichText::new("Nenhum servidor MCP configurado no Claude.").size(12.0).color(c_muted()));
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(320.0);
+                ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                icon(ui.painter(), Rect::from_min_size(ui.cursor().min + vec2(0.0, 2.0), Vec2::splat(14.0)), Icon::Plug, c_muted());
+                ui.add_space(18.0);
+                ui.label(RichText::new(format!("{} ativos: {}", nomes.len(), nomes.join(", "))).size(12.0).color(c_muted()));
+            });
+        }
+    }
+
+    /// Os nomes dos MCP que entram no próximo turno do Claude (para a dica do seletor de acesso).
+    fn mcp_ativos(&self, current: Option<usize>) -> Vec<String> {
+        if !self.t3.mcp {
+            return Vec::new();
+        }
+        let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
+        crate::mcp::servidores_ativos(std::path::Path::new(&self.work_cwd()), &account.dir)
+    }
 }
 
 fn passos(n: usize) -> String {
     if n == 1 { "1 passo".into() } else { format!("{n} passos") }
+}
+
+/// Nome e ícone do modo da conversa no seletor do compositor.
+pub(super) fn rotulo_modo(mode: &str) -> (&'static str, Icon) {
+    match mode {
+        "plan" => ("Planejar", Icon::ListChecks),
+        "create" => ("Criar", Icon::Pencil),
+        _ => ("Conversar", Icon::Chat),
+    }
+}
+
+/// Nome e ícone do acesso no seletor do compositor (os do modo de execução do t3code).
+pub(super) fn rotulo_acesso(access: &str) -> (&'static str, Icon) {
+    match access {
+        "full" => ("Acesso total", Icon::LockOpen),
+        "edit" => ("Pode editar", Icon::Pencil),
+        "approve" => ("Pedir aprovação", Icon::Shield),
+        _ => ("Só leitura", Icon::Eye),
+    }
+}
+
+/// Nível de compactação da linha do compositor, pelas larguras medidas no quadro anterior: 0 com todos os nomes,
+/// 1 com modo, acesso e conta só no ícone, 2 com todos só no ícone. Larguras ainda não medidas valem 0.
+pub(super) fn nivel_compacto(livre: f32, precisa_cheia: f32, precisa_meio: f32) -> u8 {
+    if livre >= precisa_cheia.max(560.0) {
+        0
+    } else if livre >= precisa_meio {
+        1
+    } else {
+        2
+    }
 }
 
 #[cfg(test)]
@@ -836,6 +930,22 @@ mod tests {
         assert_eq!(palette_score("xyz", "Nova thread"), None);
         assert_eq!(palette_score("nova xyz", "Nova thread"), None, "toda palavra da busca tem de casar");
         assert!(palette_score("automacoes", "Abrir Automações").is_some(), "sem acento também acha");
+    }
+
+    /// Bug da captura image.png (20/11): numa janela comum a barra do compositor só mostrava ícones minúsculos com
+    /// seta, sem nome. Agora a linha só perde nomes quando não cabe, e por etapas: primeiro modo, acesso e conta.
+    #[test]
+    fn compositor_mostra_nomes_quando_cabe() {
+        assert_eq!(nivel_compacto(780.0, 700.0, 520.0), 0, "780 px livres e 700 pedidos: todos com nome");
+        assert_eq!(nivel_compacto(640.0, 700.0, 520.0), 1, "aperta: modo, acesso e conta viram ícone; agente e modelo ficam");
+        assert_eq!(nivel_compacto(400.0, 700.0, 520.0), 2, "muito estreito: só ícones");
+        assert_eq!(nivel_compacto(800.0, 0.0, 0.0), 0, "antes de medir, começa com os nomes");
+        // O seletor com nome é bem mais largo que o só-ícone, e o só-ícone ainda é um alvo de clique confortável.
+        assert!(seletor_largura(80.0, false) >= 80.0 + 40.0);
+        assert!(seletor_largura(80.0, true) < seletor_largura(80.0, false) - 60.0);
+        assert!(seletor_largura(80.0, true) >= 44.0);
+        assert_eq!(rotulo_acesso("full"), ("Acesso total", Icon::LockOpen));
+        assert_eq!(rotulo_modo("create"), ("Criar", Icon::Pencil));
     }
 
     #[test]
