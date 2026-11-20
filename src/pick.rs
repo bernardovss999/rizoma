@@ -8,10 +8,10 @@ use std::{fs::File, io::{self, Read}, path::Path, process::Command};
 const TEXT_LIMIT: usize = 60_000;
 
 fn dialog(script: &str) -> Option<String> {
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-STA", "-Command", script])
-        .output()
-        .ok()?;
+    // Sem janela de console: o app é de interface e o diálogo do Windows abre por conta própria.
+    let mut command = Command::new("powershell");
+    command.args(["-NoProfile", "-STA", "-Command", script]);
+    let output = crate::local::hidden(&mut command).output().ok()?;
     let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     if text.is_empty() { None } else { Some(text) }
 }

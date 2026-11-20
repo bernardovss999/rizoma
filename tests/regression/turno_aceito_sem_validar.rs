@@ -1,5 +1,7 @@
 use super::*;
 use std::time::Duration;
+// O teto é de 60 s como nos outros testes que sobem o binário de teste como filho: com a suíte inteira em paralelo,
+// o Windows demora a abrir o processo e 10 s estouravam sem haver travamento.
 
 // Bug: uma resposta bem-sucedida do CLI permitia avançar mesmo com o teste falhando.
 #[test]
@@ -11,7 +13,7 @@ fn falha_no_verificador_substitui_o_sucesso_do_provedor() {
     });
     plan.telemetry = true;
     let session = spawn_plan(plan, || {}).unwrap();
-    let events = tests::espera_fim(&session, Duration::from_secs(10));
+    let events = tests::espera_fim(&session, Duration::from_secs(60));
     assert!(matches!(events.iter().find(|e| matches!(e, Event::Verified(_))), Some(Event::Verified(r)) if r.failed()));
     assert!(matches!(events.last(), Some(Event::Done { ok: false, .. })));
     assert_eq!(events.iter().filter(|e| matches!(e, Event::Done { .. })).count(), 1);
@@ -44,7 +46,7 @@ fn verificador_recebe_resposta_no_stdin() {
         ..Default::default()
     });
     let session = spawn_plan(plan, || {}).unwrap();
-    let events = tests::espera_fim(&session, Duration::from_secs(10));
+    let events = tests::espera_fim(&session, Duration::from_secs(60));
     assert!(matches!(events.last(), Some(Event::Done { ok: true, .. })), "{events:?}");
     std::fs::remove_dir_all(root).unwrap();
 }

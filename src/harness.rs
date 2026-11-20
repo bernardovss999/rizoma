@@ -373,7 +373,7 @@ pub fn version_of(exe: &Path) -> String {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if start.elapsed() > std::time::Duration::from_secs(6) => {
-                let _ = child.kill();
+                crate::sessions::kill_tree(child.id());
                 let _ = child.wait();
                 return String::new();
             }

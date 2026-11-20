@@ -397,7 +397,8 @@ fn formatar_hora(t: SystemTime) -> String {
 /// `2026-11-19T13:41:03.689731600Z` ou com offset `+00:00`. Sem fuso, trata como UTC.
 fn parse_tempo(s: &str) -> Option<SystemTime> {
     let s = s.trim();
-    if s.len() < 19 {
+    // Datas válidas são ASCII; texto com acento cairia no meio de um caractere ao fatiar por byte.
+    if s.len() < 19 || !s.is_ascii() {
         return None;
     }
     let ano: i64 = s[0..4].parse().ok()?;
@@ -441,6 +442,15 @@ fn dias_desde_epoch(ano: i64, mes: u32, dia: u32) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    // Bug original: um carimbo com acento ("2026-11-19T13:41:é") derrubava o app ao fatiar `s[0..4]` fora de um limite de caractere.
+    #[test]
+    fn carimbo_com_acento_nao_derruba_o_leitor() {
+        assert!(parse_tempo("2026-11-19T13:41:03Z").is_some());
+        assert!(parse_tempo("20é6-11-19T13:41:03Z").is_none());
+        assert!(parse_tempo("ééééééééééé").is_none());
+        assert!(parse_tempo("2026-11-19T13:41:03.5+0é").is_none());
+    }
+
     use super::*;
 
     const CACHE: &str = r#"{
