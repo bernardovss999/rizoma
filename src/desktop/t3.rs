@@ -16,7 +16,7 @@ use super::icones::{Icon, icon};
 use super::inicio::{destinos_do_seletor, markdown, plan_name, provider_of, target_logo};
 use super::*;
 use crate::t3::diff::{self, FileDiff, LineKind};
-use crate::t3::timeline::{StepKind, duration_label, elapsed_label, relative_time, step_title};
+use crate::t3::timeline::{StepKind, duration_label, elapsed_label, step_title};
 use crate::threads::Role;
 use eframe::egui::{CornerRadius, Id, Key, KeyboardShortcut, Modifiers, Popup, RectAlign};
 use std::collections::HashSet;
@@ -811,6 +811,7 @@ fn passos(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::t3::timeline::relative_time;
 
     #[test]
     fn carimbo_vira_milissegundos_para_o_tempo_relativo() {
