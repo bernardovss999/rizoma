@@ -1,0 +1,155 @@
+//! A paleta de comandos (`CommandPalette.tsx`).
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT (apps/web/src/components/CommandPalette.tsx).
+
+use super::*;
+
+impl Desktop {
+    pub(in crate::desktop) fn palette_items(&self) -> Vec<(&'static str, String, String, Action)> {
+        let mut items = vec![
+            ("Ações", "Nova thread".to_owned(), self.t3.keys.label_for("chat.new"), Action::NewThread),
+            ("Ações", "Alternar o diff".to_owned(), self.t3.keys.label_for("diff.toggle"), Action::ToggleDiff),
+            ("Ações", "Alternar o terminal".to_owned(), self.t3.keys.label_for("terminal.toggle"), Action::ToggleTerminal),
+            ("Ações", "Alternar a barra lateral".to_owned(), self.t3.keys.label_for("sidebar.toggle"), Action::ToggleSidebar),
+            ("Ações", "Atalhos de teclado".to_owned(), "trocar as teclas".to_owned(), Action::Shortcuts),
+            ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
+            ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
+            ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
+            ("Ações", "Abrir Uso".to_owned(), String::new(), Action::Go(4)),
+        ];
+        for harness in self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()) {
+            items.push(("Nova thread com", harness.label.clone(), "agente de código".into(), Action::Target(Target::Cli { label: harness.label.clone() })));
+        }
+        for agent in &self.agents {
+            items.push(("Nova thread com", agent.name.clone(), format!("agente · {}", agent.cli), Action::Target(Target::Agent { id: agent.id.clone(), name: agent.name.clone(), cli: agent.cli.clone() })));
+        }
+        if let Some(fontes) = &self.fontes {
+            for bot in &fontes.bots {
+                items.push(("Nova thread com", bot.name.clone(), "bot do OpenBot".into(), Action::Target(Target::Bot { id: bot.id.clone(), name: bot.name.clone() })));
+            }
+        }
+        let mut order: Vec<usize> = (0..self.threads.len()).collect();
+        order.sort_by(|a, b| self.threads[*b].updated.cmp(&self.threads[*a].updated));
+        for index in order.into_iter().take(40) {
+            let thread = &self.threads[index];
+            items.push(("Threads", thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
+        }
+        for project in &self.projects {
+            items.push(("Nova thread no projeto", project.title.clone(), String::new(), Action::Project(project.id.clone())));
+        }
+        items.extend(self.recurso_palette_items().into_iter().map(|(group, title, hint, recurso)| (group, title, hint, Action::Recurso(recurso))));
+        items
+    }
+
+    pub(in crate::desktop) fn t3_palette(&mut self, ctx: &egui::Context) {
+        let Some(mut palette) = self.t3.palette.take() else {
+            return;
+        };
+        let all = self.palette_items();
+        let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&palette.query, &item.1).map(|score| (score, i))).collect();
+        if !palette.query.trim().is_empty() {
+            matches.sort_by_key(|m| std::cmp::Reverse(m.0));
+        }
+        matches.truncate(60);
+        palette.index = palette.index.min(matches.len().saturating_sub(1));
+        let (up, down, enter, escape) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::Escape),
+            )
+        });
+        if down && palette.index + 1 < matches.len() {
+            palette.index += 1;
+        }
+        if up && palette.index > 0 {
+            palette.index -= 1;
+        }
+        let mut chosen = if enter { matches.get(palette.index).map(|m| m.1) } else { None };
+        let mut close = escape;
+        let screen = ctx.screen_rect();
+        let backdrop = egui::Area::new(Id::new("t3-paleta-fundo")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter().rect_filled(rect, 0, DEEP.gamma_multiply(0.35));
+            response.clicked()
+        });
+        let width = 580.0_f32.min(screen.width() - 40.0);
+        egui::Area::new(Id::new("t3-paleta"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + (screen.height() * 0.12).max(70.0)))
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(c_card())
+                    .stroke(Stroke::new(1.0_f32, c_line()))
+                    .corner_radius(12)
+                    .shadow(Shadow { offset: [0, 14], blur: 36, spread: 0, color: c_ink().gamma_multiply(0.22) })
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 20.0);
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                            icon(ui.painter(), r.shrink(2.0), Icon::Search, c_muted());
+                            let edit = ui.add(
+                                egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(10, 7))
+                                    .frame(false)
+                                    .font(FontId::proportional(16.5))
+                                    .hint_text("Buscar comandos, projetos e threads…")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if palette.focus {
+                                edit.request_focus();
+                                palette.focus = false;
+                            }
+                            if edit.changed() {
+                                palette.index = 0;
+                            }
+                        });
+                        ui.separator();
+                        egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                            if matches.is_empty() {
+                                ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(c_muted()));
+                            }
+                            let mut group = "";
+                            for (position, (_, index)) in matches.iter().enumerate() {
+                                let (item_group, label, hint, _) = &all[*index];
+                                if *item_group != group && palette.query.trim().is_empty() {
+                                    group = item_group;
+                                    ui.add_space(4.0);
+                                    ui.label(bold(group, 12.0, c_muted()));
+                                }
+                                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+                                let active = position == palette.index;
+                                if active || response.hovered() {
+                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(0.45) } else { c_ink().gamma_multiply(0.05) });
+                                }
+                                if active && (up || down) {
+                                    ui.scroll_to_rect(rect, None);
+                                }
+                                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), c_ink());
+                                ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.0), c_muted());
+                                if response.clicked() {
+                                    chosen = Some(*index);
+                                }
+                            }
+                        });
+                        ui.separator();
+                        ui.label(RichText::new("↑ ↓ navegar  ·  Enter escolher  ·  Esc fechar").size(12.0).color(c_muted()));
+                    });
+            });
+        if backdrop.inner {
+            close = true;
+        }
+        if let Some(index) = chosen {
+            let action = all[index].3.clone();
+            self.run_action(ctx, action);
+            self.t3.focus_composer = true;
+            return;
+        }
+        if close {
+            self.t3.focus_composer = true;
+            return;
+        }
+        self.t3.palette = Some(palette);
+    }
+}
