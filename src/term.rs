@@ -347,7 +347,7 @@ impl Session {
 
     /// Copia só a tela visível; o scrollback não é clonado a cada quadro.
     pub fn screen_frame(&self) -> ScreenFrame {
-        let parser = self.screen.lock().expect("buffer do terminal envenenado");
+        let parser = self.screen.lock().unwrap_or_else(|e| e.into_inner());
         let screen = parser.screen();
         let (rows, cols) = screen.size();
         let rows = rows.get();
@@ -528,7 +528,7 @@ pub fn start_session_with(chosen: Option<String>, cwd: &Path, wake: impl Fn() + 
                     let size = PtySize { rows, cols, pixel_width: 0, pixel_height: 0 };
                     let _ = master.resize(size);
                     if let Ok(mut parser) = write_screen.lock() {
-                        parser.set_size(std::num::NonZeroU16::new(rows).unwrap(), std::num::NonZeroU16::new(cols).unwrap());
+                        parser.set_size(std::num::NonZeroU16::new(rows.max(1)).unwrap_or(std::num::NonZeroU16::MIN), std::num::NonZeroU16::new(cols.max(1)).unwrap_or(std::num::NonZeroU16::MIN));
                     }
                     write_changed.store(true, Ordering::Release);
                     write_wake();

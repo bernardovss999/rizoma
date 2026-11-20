@@ -20,8 +20,12 @@ pub(crate) fn run_program(program: &str, cwd: &Path, args: &[&str], stdin: Optio
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     let mut child = hidden(&mut cmd).spawn().map_err(|e| format!("{program} indisponível: {e}"))?;
+    // O texto entra por outra thread: um corpo grande não pode travar enquanto o programa ainda escreve a saída.
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
-        let _ = pipe.write_all(text.as_bytes());
+        let text = text.to_owned();
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(text.as_bytes());
+        });
     }
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     let out = String::from_utf8_lossy(&output.stdout).trim_end().to_string();
@@ -503,6 +507,15 @@ pub(crate) fn remove_tree(dir: &Path, wait: std::time::Duration) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Bug original: o corpo ia ao stdin na thread do chamador, antes de ler a saída; corpo grande travava o programa.
+    #[test]
+    fn corpo_grande_no_stdin_nao_trava_o_programa() {
+        let corpo = "linha de descrição do pedido
+".repeat(200_000);
+        let saida = run_program("git", &std::env::temp_dir(), &["hash-object", "--stdin"], Some(&corpo)).unwrap();
+        assert_eq!(saida.len(), 40, "esperava o hash do conteúdo, veio {saida:?}");
+    }
 
     fn repo() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("rizoma-gitops-{}-{}", std::process::id(), crate::threads::now_ms()));
