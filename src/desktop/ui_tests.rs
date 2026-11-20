@@ -322,8 +322,9 @@ fn configurar_o_projeto_por_clique_vale_para_a_conversa_nova() {
     wheel_until_visible(&mut h, "Salvar");
     h.get_by_label("Salvar").click();
     h.run_steps(6);
-    assert_eq!(h.state().project_config("rizoma").mcp, Some(true));
-    assert!(h.state().t3.mcp, "a conversa nova já nasce com a configuração do projeto");
+    // v0.1.4: os MCP vêm ligados; o clique desliga no projeto (antes ligava a partir do modo enxuto).
+    assert_eq!(h.state().project_config("rizoma").mcp, Some(false));
+    assert!(!h.state().t3.mcp, "a conversa nova já nasce com a configuração do projeto");
 }
 
 #[test]

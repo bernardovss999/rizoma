@@ -141,6 +141,10 @@ impl Message {
     }
 }
 
+fn mcp_ligado() -> bool {
+    true
+}
+
 /// O motivo da reprovação quando o último turno do agente falhou na verificação e ainda não teve autocorreção.
 pub fn autofix_due(thread: &Thread) -> Option<String> {
     if matches!(thread.target, Target::Bot { .. }) {
@@ -224,9 +228,10 @@ pub struct Thread {
     pub verify_command: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub worktree_from: String,
-    /// Carrega os servidores MCP do usuário no Claude. Desligado (o padrão) é o modo enxuto: menos contexto e arranque
-    /// mais rápido.
-    #[serde(default)]
+    /// Carrega os servidores MCP do usuário no Claude (ligado desde a v0.1.4). Desligado é o modo enxuto. A chave
+    /// mudou de `mcp` para `mcp_usuario`: o `false` das versões antigas era o padrão de então, não uma escolha, e as
+    /// conversas antigas passam a carregar os MCP.
+    #[serde(default = "mcp_ligado", rename = "mcp_usuario")]
     pub mcp: bool,
     /// O título já foi gerado por IA (ou escrito pela pessoa): não gera de novo.
     #[serde(default)]
@@ -690,6 +695,22 @@ fn disk_sender() -> &'static mpsc::Sender<DiskMsg> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Pedido do Bernardo (v0.1.4): as conversas gravadas com o `"mcp": false` do padrão antigo carregam os MCP.
+    #[test]
+    fn conversa_antiga_sem_escolha_passa_a_carregar_os_mcp() {
+        let mut nova = thread("t1", "rizoma", "2026-11-20 07:00:00");
+        nova.mcp = false;
+        let mut json = serde_json::to_value(&nova).unwrap();
+        assert_eq!(json["mcp_usuario"], false, "a escolha nova é gravada");
+        let lida: Thread = serde_json::from_value(json.clone()).unwrap();
+        assert!(!lida.mcp, "quem desligou depois da v0.1.4 continua desligado");
+        let obj = json.as_object_mut().unwrap();
+        obj.remove("mcp_usuario");
+        obj.insert("mcp".into(), serde_json::Value::Bool(false));
+        let antiga: Thread = serde_json::from_value(json).unwrap();
+        assert!(antiga.mcp, "o false da versão antiga era o padrão, não uma escolha");
+    }
 
     fn thread(id: &str, project: &str, updated: &str) -> Thread {
         Thread {

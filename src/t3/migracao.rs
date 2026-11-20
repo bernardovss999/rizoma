@@ -553,7 +553,7 @@ fn make_thread(
         queue: Vec::new(),
         verify_command: Vec::new(),
         worktree_from: branch.unwrap_or_default().to_owned(),
-        mcp: false,
+        mcp: true,
         titled: true,
         watch_pr: String::new(),
         watch_fix: false,
