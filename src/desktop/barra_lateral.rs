@@ -204,28 +204,30 @@ impl Desktop {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let width = ui.available_width();
         // Busca: abre a paleta de comandos.
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
+        // Como a barra lateral do t3code: busca e "nova thread" discretas, em linha, sem bloco colorido.
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-        ui.painter().rect_filled(rect, 11, PAPER.gamma_multiply(0.05 + 0.05 * hover));
-        ui.painter().rect_stroke(rect, 11, Stroke::new(1.0_f32, PALE.gamma_multiply(0.35)), StrokeKind::Inside);
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 21.0, rect.center().y), Vec2::splat(15.0)), Icon::Search, PALE);
-        ui.painter().text(pos2(rect.left() + 38.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(15.0), SIDE_MUTED);
-        let kbd = Rect::from_center_size(pos2(rect.right() - 34.0, rect.center().y), vec2(52.0, 24.0));
-        ui.painter().rect_filled(kbd, 6, PAPER.gamma_multiply(0.10));
-        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl+K", font(11.5, "dm-bold"), PALE);
+        ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(0.04 + 0.05 * hover));
+        ui.painter().rect_stroke(rect, 8, Stroke::new(1.0_f32, PALE.gamma_multiply(0.22)), StrokeKind::Inside);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), Icon::Search, PALE);
+        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(13.5), SIDE_MUTED);
+        let kbd = Rect::from_center_size(pos2(rect.right() - 30.0, rect.center().y), vec2(46.0, 20.0));
+        ui.painter().rect_filled(kbd, 5, PAPER.gamma_multiply(0.08));
+        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl+K", FontId::proportional(11.0), PALE);
         if response.on_hover_text("Buscar threads, projetos e comandos").clicked() {
             self.t3.palette = Some(Palette { query: String::new(), index: 0, focus: true });
         }
-        ui.add_space(12.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
+        ui.add_space(6.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-        ui.painter().rect_filled(rect, 12, mix(MINT, MINT_LIGHT, hover));
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(15.0)), Icon::Plus, DEEP);
-        ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(16.0, "dm-bold"), DEEP); // texto fixo sobre menta: c_ink() sumia no escuro
+        ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(0.07 * hover));
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), Icon::SquarePen, PAPER);
+        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(13.5, "dm-bold"), PAPER);
+        ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, "Ctrl+N", FontId::proportional(11.0), PALE.gamma_multiply(0.4 + 0.6 * hover));
         if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
             self.new_thread();
         }
-        ui.add_space(12.0);
+        ui.add_space(10.0);
         self.threads_header(ui, width);
         ui.add_space(4.0);
         let footer = 104.0;
@@ -327,8 +329,8 @@ impl Desktop {
                         if self.t3.foco.marks(&thread.id) {
                             ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), 10, Stroke::new(1.5_f32, MINT), StrokeKind::Inside);
                         }
-                        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 17.0, rect.top() + 17.0), Vec2::splat(15.0)), Icon::Chat, PALE);
-                        let text_x = rect.left() + 34.0;
+                        // Sem ícone de balão em cada linha (o t3code mostra só o título): o recuo alinha com o nome do projeto.
+                        let text_x = rect.left() + 32.0;
                         let max = rect.right() - text_x - 24.0;
                         let target = RenameTarget::Thread(thread.id.clone());
                         let name_rect = Rect::from_min_size(pos2(text_x, rect.top() + 4.0), vec2(max, 24.0));

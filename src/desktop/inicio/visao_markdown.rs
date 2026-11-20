@@ -146,7 +146,8 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                                 ui.painter().text(rect.right_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, format!("{}.", *start + index as u64), FontId::proportional(14.5), c_muted());
                             }
                             None => {
-                                ui.painter().circle_filled(rect.center() - vec2(2.0, 0.0), 2.4, c_ink());
+                                // Na altura do meio da primeira linha do texto (o centro da caixa ficava acima dele).
+                                ui.painter().circle_filled(rect.center() + vec2(-2.0, 2.5), 2.2, c_muted());
                             }
                         }
                         ui.vertical(|ui| {
