@@ -155,7 +155,7 @@ pub(in crate::desktop) fn select_box(ui: &mut Ui, logos: &Logos, logo: Option<cr
     ui.painter().rect_filled(rect, CONTROL_RADIUS, c_bright());
     ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(h)), StrokeKind::Inside);
     if let Some(logo) = logo {
-        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), 1.0);
+        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), 1.0);
     }
     ui.painter().galley(pos2(rect.left() + 14.0 + lead, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(11.0)), Icon::ChevronDown, c_muted());
@@ -171,7 +171,7 @@ pub(in crate::desktop) fn menu_row(ui: &mut Ui, logos: &Logos, logo: Option<crat
     ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, fill);
     let mut x = rect.left() + 10.0;
     if let Some(logo) = logo {
-        crate::ecosystem::draw_logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), 1.0);
+        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), 1.0);
         x += 26.0;
     }
     ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), c_ink());
