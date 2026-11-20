@@ -718,16 +718,50 @@ impl Control {
 }
 
 /// Mata o processo e os filhos dele (os CLIs rodam comandos e servidores MCP como filhos).
+///
+/// No Windows, o `taskkill /T` leva alguns segundos com a máquina carregada. O prazo é de 4 s: passado ele, o
+/// `taskkill` é encerrado e o processo é terminado direto pelo sistema, para o cancelamento nunca ficar preso.
 pub(crate) fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
         let mut kill = Command::new("taskkill");
         kill.args(["/PID", &pid.to_string(), "/T", "/F"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let _ = hidden(&mut kill).status();
+        if let Ok(mut taskkill) = hidden(&mut kill).spawn() {
+            let limite = Clock::now() + Duration::from_secs(4);
+            loop {
+                match taskkill.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) if Clock::now() < limite => thread::sleep(Duration::from_millis(20)),
+                    _ => break,
+                }
+            }
+            let _ = taskkill.kill();
+            let _ = taskkill.wait();
+        }
+        terminar_processo(pid);
     }
     #[cfg(not(windows))]
     {
         let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    }
+}
+
+/// Termina um processo pelo pid, sem tocar nos filhos (o último recurso do `kill_tree`).
+#[cfg(windows)]
+fn terminar_processo(pid: u32) {
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut core::ffi::c_void;
+        fn TerminateProcess(process: *mut core::ffi::c_void, code: u32) -> i32;
+        fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
+    }
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    // SAFETY: chamadas diretas da API do Windows com um pid numérico; o handle aberto é sempre fechado.
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !handle.is_null() {
+            TerminateProcess(handle, 1);
+            CloseHandle(handle);
+        }
     }
 }
 
