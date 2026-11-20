@@ -10,6 +10,8 @@ use std::path::Path;
 
 pub const MODES: [&str; 3] = ["talk", "plan", "create"];
 pub const ACCESS: [&str; 4] = ["read", "edit", "approve", "full"];
+/// v0.1.3: o escuro passou a ser o padrão.
+pub const TEMA_VERSAO: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -24,8 +26,12 @@ pub struct Padroes {
     pub account: String,
     /// Modelo escolhido por CLI ("Claude Code" → "opus").
     pub models: BTreeMap<String, String>,
-    /// Aparência: `light` (padrão), `dark` ou `system`.
+    /// Aparência: `dark` (padrão desde a v0.1.3), `light` ou `system`.
     pub theme: String,
+    /// Versão da migração do tema. Arquivo sem o campo (gravado antes da v0.1.3) tem o `light` do padrão antigo:
+    /// `normalized` troca uma vez para escuro e marca 1; o que a pessoa escolher depois disso vale.
+    #[serde(default)]
+    pub theme_version: u32,
     /// Preços personalizados por modelo, em US$ por milhão de tokens: `[entrada, saída]`.
     pub prices: BTreeMap<String, [f64; 2]>,
     /// Modelos que o seletor não lista (o escolhido na conversa continua aparecendo).
@@ -36,11 +42,15 @@ pub struct Padroes {
     pub exe_paths: BTreeMap<String, String>,
     /// Destino das conversas novas (rótulo do CLI ou do bot); vazio = o primeiro CLI instalado.
     pub default_target: String,
+    /// Modelo de voz escolhido nas Configurações (id do catálogo de `t3::voz_modelos`); vazio = o melhor já baixado.
+    pub voice_model: String,
+    /// Idioma do ditado (`pt`, `en`, `es`…); vazio = o Whisper detecta.
+    pub voice_language: String,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: "light".into(), prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new() }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into() }
     }
 }
 
@@ -59,6 +69,15 @@ impl Padroes {
         }
         self.models.retain(|cli, model| !cli.trim().is_empty() && !model.trim().is_empty());
         self.theme = crate::tema::normalizar(&self.theme).to_owned();
+        if self.theme_version < TEMA_VERSAO {
+            // Migração única: o `light` de um arquivo antigo era o padrão de então, não uma escolha.
+            if self.theme == "light" {
+                self.theme = crate::tema::PADRAO.to_owned();
+            }
+            self.theme_version = TEMA_VERSAO;
+        }
+        self.voice_language = self.voice_language.trim().to_owned();
+        self.voice_model = self.voice_model.trim().to_owned();
         self.prices.retain(|model, p| !model.trim().is_empty() && p.iter().all(|v| v.is_finite() && *v >= 0.0));
         self.hidden_models.retain(|m| !m.trim().is_empty());
         self.hidden_models.sort();
@@ -164,5 +183,45 @@ mod tests {
         assert_eq!(effort_for("xhigh", &e(&["low", "medium", "high"])), "medium");
         assert_eq!(effort_for("medium", &e(&["low", "high"])), "low");
         assert_eq!(effort_for("medium", &[]), "");
+    }
+
+    // v0.1.3: escuro passou a ser o padrão (mudança de propósito); quem tinha o claro do padrão antigo migra uma vez.
+    #[test]
+    fn instalacao_nova_e_valor_invalido_comecam_no_escuro() {
+        let dir = std::env::temp_dir().join(format!("rizoma-padroes-tema-novo-{}", std::process::id()));
+        assert_eq!(load(&dir.join("padroes.json")).theme, "dark");
+        let p: Padroes = serde_json::from_str(r#"{"theme":"roxo","theme_version":1}"#).unwrap();
+        assert_eq!(p.normalized().theme, "dark");
+        let p: Padroes = serde_json::from_str(r#"{"mode":"plan"}"#).unwrap();
+        assert_eq!(p.normalized().theme, "dark", "arquivo sem tema");
+    }
+
+    #[test]
+    fn claro_gravado_pelo_padrao_antigo_migra_uma_vez_e_a_escolha_depois_vale() {
+        let dir = std::env::temp_dir().join(format!("rizoma-padroes-migra-{}", std::process::id()));
+        let path = dir.join("padroes.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Arquivo da v0.1.2: sem `theme_version`, com o `light` que era o padrão.
+        std::fs::write(&path, r#"{"mode":"plan","theme":"light"}"#).unwrap();
+        let p = load(&path);
+        assert_eq!((p.theme.as_str(), p.theme_version, p.mode.as_str()), ("dark", TEMA_VERSAO, "plan"));
+        // A pessoa escolhe Claro depois da migração: grava com a versão nova e continua claro ao reabrir.
+        let mut p = p;
+        p.theme = "light".into();
+        save(&path, &p).unwrap();
+        assert_eq!(load(&path).theme, "light", "a escolha feita depois da migração é respeitada");
+        // Quem tinha escolhido Sistema na versão antiga continua com o que escolheu.
+        std::fs::write(&path, r#"{"theme":"system"}"#).unwrap();
+        assert_eq!(load(&path).theme, "system");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn idioma_do_ditado_comeca_em_portugues() {
+        let p = Padroes::default();
+        assert_eq!((p.voice_language.as_str(), p.voice_model.as_str()), ("pt", ""));
+        let p: Padroes = serde_json::from_str(r#"{"voice_model":" small ","voice_language":""}"#).unwrap();
+        let p = p.normalized();
+        assert_eq!((p.voice_model.as_str(), p.voice_language.as_str()), ("small", ""), "vazio = detectar o idioma");
     }
 }

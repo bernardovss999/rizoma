@@ -739,6 +739,8 @@ impl Desktop {
                                 self.t3.focus_composer = true;
                             }
                         }
+                        // Microfone ao lado do enviar, como o `ComposerSpeechButton` do T3 (lógica em `ditado.rs`).
+                        self.botao_microfone(ui);
                         if let Some(index) = current
                             && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty()
                             && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
