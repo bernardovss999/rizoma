@@ -1,0 +1,304 @@
+//! O envio de um pedido: fila, direcionamento, despacho para o CLI ou bot e lançamento do turno.
+
+use super::*;
+
+impl Desktop {
+    /// Envia o compositor: para a thread aberta ou para uma thread nova. `/comando` roda aqui; com a thread
+    /// trabalhando, a mensagem vai para a fila (como o `queue` do t3code) e sai quando o turno terminar.
+    pub(in crate::desktop) fn send(&mut self, ctx: &egui::Context) {
+        let request = self.composer.trim().to_owned();
+        if request.is_empty() && self.contexts.is_empty() {
+            return;
+        }
+        if request.chars().count() > crate::t3::rascunho::MAX_MESSAGE_CHARS {
+            self.notice(format!("O pedido passa de {} caracteres. Encurte ou divida em mensagens.", crate::t3::rascunho::MAX_MESSAGE_CHARS), true);
+            return;
+        }
+        if let Some((name, arg)) = crate::t3::composer::parse_command(&request)
+            && self.run_command(ctx, &name, &arg)
+        {
+            self.composer.clear();
+            return;
+        }
+        let request = if request.is_empty() { "Leia o contexto anexado.".to_owned() } else { request };
+        let index = match self.current.clone().and_then(|id| self.thread_index(&id)) {
+            Some(index) => index,
+            None => {
+                let Some(target) = self.target.clone() else {
+                    self.notice("Escolha para quem vai o pedido.", true);
+                    return;
+                };
+                let stamp = crate::local::now_stamp();
+                let ready = self.cb.bg.wt_ready.take();
+                let id = match &ready {
+                    Some((id, _)) => id.clone(),
+                    None => format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id()),
+                };
+                let mode = self.work_mode();
+                let mut cwd = self.cwd_da_thread_nova(&request, &id);
+                let mut worktree_from = String::new();
+                if self.t3.new_worktree && !matches!(target, Target::Bot { .. }) {
+                    match ready {
+                        Some((_, path)) => {
+                            worktree_from = cwd;
+                            cwd = path;
+                            self.t3.new_worktree = false;
+                        }
+                        None => {
+                            // O git da pasta (pode estar no Drive) roda em segundo plano; ao terminar, o envio recomeça.
+                            if self.cb.bg.wt_busy {
+                                self.notice("Criando a worktree… aguarde.", false);
+                                return;
+                            }
+                            self.cb.bg.wt_busy = true;
+                            self.notice("Criando a worktree…", false);
+                            let wake = ctx.clone();
+                            self.background(ctx, move || crate::worktree::create(std::path::Path::new(&cwd), &id).map(|p| (id, p.to_string_lossy().into_owned())), move |d, result| {
+                                d.cb.bg.wt_busy = false;
+                                match result {
+                                    Ok(ready) => {
+                                        d.cb.bg.wt_ready = Some(ready);
+                                        d.send(&wake);
+                                    }
+                                    Err(error) => d.notice(error, true),
+                                }
+                            });
+                            return;
+                        }
+                    }
+                }
+                self.threads.push(Thread {
+                    id: id.clone(),
+                    title: threads::title_from(&request),
+                    project: self.project.clone(),
+                    target,
+                    cwd,
+                    worktree_from,
+                    verify_command: std::mem::take(&mut self.t3.new_verify_command),
+                    edit: self.access != "read",
+                    access: self.access.clone(),
+                    mode: mode.clone(),
+                    session: None,
+                    created: stamp.clone(),
+                    updated: stamp,
+                    messages: Vec::new(),
+                    adds: 0,
+                    dels: 0,
+                    effort: self.t3.effort.clone(),
+                    plan: mode == "plan",
+                    model: self.t3.model.clone(),
+                    account: String::new(),
+                    notice_next: String::new(),
+                    queue: Vec::new(),
+                    mcp: self.t3.mcp,
+                    titled: false,
+                    watch_pr: String::new(),
+                    watch_fix: false,
+                    watch_seen: Vec::new(),
+                    pinned: false,
+                    archived: false,
+                    forked_from: String::new(),
+                    group: String::new(),
+                    import_metadata: None,
+                });
+                self.current = Some(id);
+                let index = self.threads.len() - 1;
+                self.request_title(ctx, index, &request);
+                index
+            }
+        };
+        let contexts = std::mem::take(&mut self.contexts);
+        let images = std::mem::take(&mut self.ag.images);
+        self.composer.clear();
+        let running = self.threads[index].running() || self.runs.contains_key(&self.threads[index].id);
+        if running || !self.threads[index].queue.is_empty() {
+            self.threads[index].queue.push(threads::Queued { text: request, contexts, images });
+            self.save_threads();
+            let message = if running { "Na fila: sai quando o turno atual terminar." } else { "Na fila. Use Retomar fila para enviar." };
+            self.notice(message, false);
+            return;
+        }
+        self.dispatch_turn(ctx, index, request, contexts, images);
+    }
+
+    pub(in crate::desktop) fn steer_turn(&mut self, index: usize) {
+        let text = self.composer.trim().to_owned();
+        let thread = &self.threads[index];
+        let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) else { return; };
+        match session.steer(&text) {
+            Ok(()) => {
+                if let Some(message) = self.threads[index].messages.last_mut() {
+                    message.pending_orientation = Some(text);
+                }
+                self.composer.clear();
+                self.save_threads();
+                self.t3.focus_composer = true;
+            }
+            Err(error) => self.notice(error, true),
+        }
+    }
+
+    /// Manda um pedido para a thread `index`: grava a mensagem, tira o ponto de restauração (com edição e git) e
+    /// começa a sessão do CLI ou a entrega ao bot.
+    pub(in crate::desktop) fn dispatch_turn(&mut self, ctx: &egui::Context, index: usize, request: String, contexts: Vec<Context>, images: Vec<String>) {
+        let mentions = crate::t3::composer::mentions(&request);
+        let mut prompt = threads::prompt_with(&request, &contexts, &mentions, &self.threads[index].project);
+        let notice = std::mem::take(&mut self.threads[index].notice_next);
+        if !notice.is_empty() {
+            prompt = format!("{notice}\n\n{prompt}");
+        }
+        let stamp = crate::local::now_stamp();
+        let mut shown = request.clone();
+        for context in &contexts {
+            shown.push_str(&format!("\n\n[Contexto: {} — {}]", context.title, context.source));
+        }
+        for image in &images {
+            shown.push_str(&format!("\n\n[Imagem: {image}]"));
+        }
+        let is_current = self.current.as_deref() == Some(self.threads[index].id.as_str());
+        let screen = threads::TurnSettings { access: self.access.clone(), mode: self.work_mode(), effort: self.t3.effort.clone(), model: self.t3.model.clone() };
+        let settings = threads::turn_settings(is_current, screen, &self.threads[index]);
+        // Troca de modelo no meio da thread: um divisor na linha do tempo, como o `modelSwitch` do t3code.
+        let previous = self.threads[index].messages.iter().rev().find(|m| m.role == Role::Agent && !m.model.is_empty()).map(|m| m.model.clone());
+        if !settings.model.is_empty()
+            && let Some(previous) = previous
+            && !previous.eq_ignore_ascii_case(&settings.model)
+            && crate::t3::models::versioned_label(&previous, "") != crate::t3::models::versioned_label(&settings.model, "")
+        {
+            let label = crate::t3::models::versioned_label(&settings.model, "");
+            self.threads[index].messages.push(Message { role: Role::Note, text: format!("Modelo trocado para {label}"), at: stamp.clone(), ok: Some(true), ..Default::default() });
+        }
+        if matches!(&self.threads[index].target, Target::Cli { label } | Target::Agent { cli: label, .. } if label == "Claude Code") && self.threads[index].account.is_empty() {
+            self.threads[index].account = self.ag.account.clone();
+        }
+        settings.apply(&mut self.threads[index]);
+        // Faixa de palavras pedida (ou a do pedido original, num turno de autocorreção): conferida sem chamar modelo.
+        let words = threads::requested_words(&self.threads[index], &request);
+        self.threads[index].messages.push(Message { role: Role::User, text: shown, at: stamp.clone(), ok: Some(true), ..Default::default() });
+        let idle_ms = self.threads[index].messages.iter().rev().find(|message| message.finished_ms > 0)
+            .map(|message| threads::now_ms().saturating_sub(message.finished_ms));
+        self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, idle_ms, ..Default::default() });
+        self.threads[index].updated = stamp;
+        // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code). O git da pasta (que pode estar
+        // no Drive) roda em segundo plano e o turno só começa depois dele.
+        let editing = !matches!(self.threads[index].target, Target::Bot { .. }) && self.threads[index].access_kind() != "read" && self.threads[index].work_mode() != "plan";
+        if editing {
+            let id = self.threads[index].id.clone();
+            let reference = crate::t3::checkpoint::ref_name(&id, self.threads[index].messages.len());
+            let cwd = PathBuf::from(&self.threads[index].cwd);
+            let wake = ctx.clone();
+            self.background(ctx, move || crate::t3::checkpoint::capture(&cwd, &reference), move |d, point| {
+                let Some(index) = d.thread_index(&id) else { return };
+                if let Ok(Some(point)) = point
+                    && let Some(message) = d.threads[index].messages.last_mut()
+                {
+                    message.checkpoint = point;
+                }
+                d.launch_turn(&wake, index, prompt, images, words, editing);
+            });
+            return;
+        }
+        self.launch_turn(ctx, index, prompt, images, words, editing);
+    }
+
+    /// A segunda metade de `dispatch_turn`: monta o pedido e inicia a sessão do CLI ou a entrega ao bot.
+    pub(in crate::desktop) fn launch_turn(&mut self, ctx: &egui::Context, index: usize, prompt: String, images: Vec<String>, words: Option<(usize, usize)>, editing: bool) {
+        let now = ctx.input(|i| i.time);
+        let thread = &self.threads[index];
+        let launch = match &thread.target {
+            Target::Bot { id, .. } => Ok(("".into(), id.clone(), prompt, String::new(), String::new(), String::new(), true)),
+            Target::Cli { label } => Ok((label.clone(), String::new(), prompt, thread.model.clone(), thread.effort.clone(), String::new(), false)),
+            Target::Agent { id, .. } => match self.agents.iter().find(|agent| &agent.id == id) {
+                Some(agent) => Ok((
+                    agent.cli.clone(),
+                    String::new(),
+                    prompt,
+                    if thread.model.is_empty() { agent.model.clone() } else { thread.model.clone() },
+                    if thread.effort.is_empty() { agent.effort.clone() } else { thread.effort.clone() },
+                    agent.instructions.clone(),
+                    false,
+                )),
+                None => Err("Este agente do Rizoma não está mais salvo.".into()),
+            },
+        };
+        let result: Result<Run> = match launch {
+            Err(error) => Err(error),
+            Ok((_, id, prompt, _, _, _, true)) => match self.local.clone() {
+                Some(local) => Ok(Run {
+                    events: follow_bot(local, id, prompt, ctx.clone()),
+                    session: None,
+                    started: now,
+                    restart_queue: false, pause_queue: false, verifying: false,
+                }),
+                None => Err("Rizoma indisponível.".into()),
+            },
+            Ok((label, _, prompt, model, effort, instructions, false)) => {
+                match self.cli_request(thread, &label, prompt, model, effort, instructions) {
+                    Some(mut request) => {
+                        let wake = ctx.clone();
+                        request.telemetry = true;
+                        if editing || !thread.verify_command.is_empty() || words.is_some() {
+                            request.verification = Some(crate::verify::Checks {
+                                checkpoint: thread.messages.last().map(|m| m.checkpoint.clone()).filter(|s| !s.is_empty()),
+                                command: thread.verify_command.clone(),
+                                words,
+                            });
+                        }
+                        request.images = images.iter().map(PathBuf::from).collect();
+                        // O turno roda num executor fora do app: fechar a janela não para o trabalho
+                        // (`RIZOMA_SEM_EXECUTOR=1` volta a rodar dentro do app).
+                        let run_dir = self.local.as_ref().filter(|_| std::env::var_os("RIZOMA_SEM_EXECUTOR").is_none())
+                            .map(|l| l.data_path("turnos").join(format!("{}-{}", thread.id, thread.messages.len())));
+                        // Gravar o pedido e abrir o processo (com a pasta no Drive) ficam fora da thread da janela.
+                        let (id, title) = (thread.id.clone(), thread.title.clone());
+                        self.background(ctx, move || {
+                            let w = wake.clone();
+                            let started = match run_dir.as_ref().map(|dir| (dir, crate::runner::start(dir, &request, &title, move || w.request_repaint()))) {
+                                Some((dir, Ok(session))) => Ok((session, Some(dir.to_string_lossy().into_owned()))),
+                                _ => sessions::spawn(request, move || wake.request_repaint()).map(|session| (session, None)),
+                            };
+                            started.map_err(|error| error.to_string())
+                        }, move |d, started| {
+                            let Some(index) = d.thread_index(&id) else { return };
+                            match started {
+                                Ok((session, dir)) => {
+                                    let (_, idle) = mpsc::channel();
+                                    d.runs.insert(id, Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false });
+                                    if let Some(dir) = dir
+                                        && let Some(message) = d.threads[index].messages.last_mut()
+                                    {
+                                        message.run_dir = dir;
+                                    }
+                                }
+                                Err(error) => {
+                                    if let Some(message) = d.threads[index].messages.last_mut() {
+                                        message.ok = Some(false);
+                                        message.run_errors += 1;
+                                        message.text = format!("Não consegui começar: {error}");
+                                    }
+                                }
+                            }
+                            d.save_threads();
+                        });
+                        self.save_threads();
+                        return;
+                    }
+                    None => Err(format!("{label} não está instalado neste computador.").into()),
+                }
+            }
+        };
+        match result {
+            Ok(run) => {
+                self.runs.insert(thread.id.clone(), run);
+            }
+            Err(error) => {
+                if let Some(message) = self.threads[index].messages.last_mut() {
+                    message.ok = Some(false);
+                    message.run_errors += 1;
+                    message.text = format!("Não consegui começar: {error}");
+                }
+            }
+        }
+        self.save_threads();
+    }
+}

@@ -31,6 +31,8 @@ pub(super) fn abrir_menu_pedido(ctx: &egui::Context, response: &egui::Response, 
     if ctx.data(|d| d.get_temp::<String>(key)).as_deref() == Some(thread_id) {
         ctx.data_mut(|d| d.remove::<String>(key));
         let at = egui::pos2(response.rect.left() + 24.0, response.rect.bottom());
+        // O egui 0.32 só abre o menu de contexto de um ponto qualquer por `open_popup_at`; o substituto (`Popup`) ancora na resposta.
+        #[allow(deprecated)]
         ctx.memory_mut(|m| m.open_popup_at(egui::Popup::default_response_id(response), Some(at)));
     }
 }
