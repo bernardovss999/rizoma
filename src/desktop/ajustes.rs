@@ -3,7 +3,6 @@
 //! Tudo grava em arquivos locais do Rizoma (`padroes.json`, `atalhos.json`), sem servidor nem conta.
 
 use super::*;
-use super::icones::{Icon, icon};
 use super::paineis::section_title;
 use crate::padroes;
 
@@ -32,33 +31,167 @@ fn dica(texto: &str) -> RichText {
     RichText::new(texto).color(c_muted())
 }
 
+/// Contador de linhas de um [`grupo`]: da segunda em diante cada linha abre com um fio.
+pub(super) struct Linhas(usize);
+
+/// Grupo de ajustes (`SettingsGroup` do T3): um cartão de borda fina, raio de 12 px e sem folga própria; as linhas
+/// ([`linha_controle`], [`linha_pilha`], [`linha_chave`]) levam a folga de 16 × 12 e são separadas por um fio.
+pub(super) fn grupo(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Linhas)) {
+    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CARTAO).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        add(ui, &mut Linhas(0));
+    });
+    ui.add_space(espaco::S);
+}
+
+/// O corpo de uma linha (`SettingsRow`): fio em cima (menos na primeira) e folga de `px-4 py-3`.
+fn linha_corpo<R>(ui: &mut Ui, linhas: &mut Linhas, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if linhas.0 > 0 {
+        let topo = ui.cursor().top();
+        ui.painter().hline(ui.max_rect().x_range(), topo, Stroke::new(1.0_f32, c_line().gamma_multiply(0.8)));
+    }
+    linhas.0 += 1;
+    Frame::new()
+        .inner_margin(margem(espaco::L, espaco::M))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = espaco::XS;
+            add(ui)
+        })
+        .inner
+}
+
+/// Título (14, negrito) e descrição (12,5, cinza) de uma linha.
+fn titulo_e_descricao(ui: &mut Ui, titulo: &str, descricao: &str) {
+    ui.add(egui::Label::new(bold(titulo, tipo::CORPO, c_ink())).wrap());
+    if !descricao.is_empty() {
+        ui.add(egui::Label::new(RichText::new(descricao).size(tipo::SECUNDARIO).color(c_muted())).wrap());
+    }
+}
+
+/// Texto desenhado direto no pintor, sem nó de acessibilidade: o rótulo de uma chave é o da própria chave.
+fn texto_mudo(ui: &mut Ui, texto: &str, fonte: FontId, cor: Color32, largura: f32) {
+    let galley = ui.painter().layout(texto.to_owned(), fonte, cor, largura);
+    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    ui.painter().galley(rect.min, galley, cor);
+}
+
+/// Janela estreita demais para texto e controle lado a lado: o controle desce para baixo do texto (como o T3 abaixo
+/// de 32 rem).
+const LARGURA_LADO_A_LADO: f32 = 460.0;
+
+/// Linha com o texto à esquerda e um controle de `largura` px à direita, centrado na vertical.
+pub(super) fn linha_controle(ui: &mut Ui, linhas: &mut Linhas, titulo: &str, descricao: &str, largura: f32, controle: impl FnOnce(&mut Ui)) {
+    linha_corpo(ui, linhas, |ui| {
+        let total = ui.available_width();
+        if total < LARGURA_LADO_A_LADO {
+            titulo_e_descricao(ui, titulo, descricao);
+            ui.add_space(espaco::XS);
+            ui.horizontal(controle);
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::XXL;
+            ui.vertical(|ui| {
+                ui.set_width((total - largura - espaco::XXL).max(120.0));
+                ui.spacing_mut().item_spacing.y = espaco::XS;
+                titulo_e_descricao(ui, titulo, descricao);
+            });
+            ui.allocate_ui_with_layout(vec2(largura, altura::CONTROLE), Layout::right_to_left(Align::Center), controle);
+        });
+    });
+}
+
+/// Linha com o texto em cima e o controle (seletores, campos) embaixo, na largura toda.
+pub(super) fn linha_pilha(ui: &mut Ui, linhas: &mut Linhas, titulo: &str, descricao: &str, controle: impl FnOnce(&mut Ui)) {
+    linha_corpo(ui, linhas, |ui| {
+        titulo_e_descricao(ui, titulo, descricao);
+        ui.add_space(espaco::XS);
+        controle(ui);
+    });
+}
+
+/// Linha de uma chave (`Switch` do T3). O rótulo de acessibilidade é `rotulo`, o que os testes de interface procuram.
+pub(super) fn linha_chave(ui: &mut Ui, linhas: &mut Linhas, titulo: &str, descricao: &str, rotulo: &str, valor: &mut bool) {
+    linha_corpo(ui, linhas, |ui| {
+        let total = ui.available_width();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::XXL;
+            let texto = (total - CHAVE.x - espaco::XXL).max(120.0);
+            ui.vertical(|ui| {
+                ui.set_width(texto);
+                ui.spacing_mut().item_spacing.y = espaco::XS;
+                texto_mudo(ui, titulo, font(tipo::CORPO, "dm-bold"), c_ink(), texto);
+                if !descricao.is_empty() {
+                    texto_mudo(ui, descricao, font(tipo::SECUNDARIO, "dm"), c_muted(), texto);
+                }
+            });
+            ui.allocate_ui_with_layout(vec2(CHAVE.x, altura::CONTROLE), Layout::right_to_left(Align::Center), |ui| {
+                chave(ui, valor, rotulo);
+            });
+        });
+    });
+}
+
+/// Tamanho da chave: o `Switch` do T3 em `sm:` (polegar de 16 px, trilho de 30 × 18 px).
+pub(super) const CHAVE: Vec2 = vec2(30.0, 18.0);
+
+/// A chave liga/desliga: trilho menta quando ligada, neutro quando desligada, polegar que desliza.
+pub(super) fn chave(ui: &mut Ui, valor: &mut bool, rotulo: &str) -> egui::Response {
+    let (rect, mut resposta) = ui.allocate_exact_size(CHAVE, Sense::click());
+    if resposta.clicked() {
+        *valor = !*valor;
+        resposta.mark_changed();
+    }
+    let ligada = *valor;
+    resposta.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, ligada, rotulo));
+    let t = motion::toggle(ui.ctx(), resposta.id.with("chave"), ligada, 0.2);
+    let hover = motion::toggle(ui.ctx(), resposta.id.with("chave-h"), resposta.hovered(), estado::TRANSICAO);
+    let desligada = mix(c_line(), c_ink(), 0.12 + 0.08 * hover);
+    ui.painter().rect_filled(rect, 255, mix(desligada, MINT, t));
+    if resposta.has_focus() {
+        ui.painter().rect_stroke(rect.expand(2.0), 255, Stroke::new(2.0_f32, MINT), egui::StrokeKind::Outside);
+    }
+    let polegar = CHAVE.y - 4.0;
+    let x = egui::lerp(rect.left() + 2.0 + polegar / 2.0..=rect.right() - 2.0 - polegar / 2.0, t);
+    let cor = if ligada || !crate::tema::escuro() { c_paper() } else { c_muted() };
+    ui.painter().circle_filled(pos2(x, rect.center().y), polegar / 2.0, cor);
+    resposta
+}
+
 impl Desktop {
     pub(super) fn settings_page(&mut self, ui: &mut Ui) {
-        masthead(ui, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.", 1);
-        content(ui, |ui| {
+        // Formulário: coluna de leitura (o "readable" do T3), não a largura inteira da janela.
+        masthead_em(ui, largura::LEITURA, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.");
+        content_em(ui, largura::LEITURA, |ui| {
             let mut p = self.padroes();
             let before = p.clone();
             let cli_names: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
 
             section_title(ui, "Aparência", "Tema do Rizoma. “Sistema” acompanha o claro ou escuro do Windows.");
-            card(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for mode in crate::tema::MODOS {
-                        if chip(ui, crate::tema::rotulo(mode), p.theme == mode).clicked() {
-                            p.theme = mode.to_owned();
+            grupo(ui, |ui, l| {
+                linha_pilha(ui, l, "Tema", "Escuro é o padrão.", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for mode in crate::tema::MODOS {
+                            if chip(ui, crate::tema::rotulo(mode), p.theme == mode).clicked() {
+                                p.theme = mode.to_owned();
+                            }
                         }
-                    }
+                    });
                 });
+                // v0.1.5: a abertura (`entrada.rs`); sem animação ou com menos movimento no Windows, ela não roda.
+                linha_chave(ui, l, "Abertura animada ao abrir o Rizoma", "Um clique ou tecla pula. Sem animação ou com menos movimento no Windows, ela não roda.", "Abertura animada ao abrir o Rizoma (um clique ou tecla pula)", &mut p.abertura);
             });
 
             self.secao_voz(ui, &mut p);
 
             section_title(ui, "Notificações", "Aviso do Windows. Com “só em segundo plano”, a janela em primeiro plano não avisa.");
-            card(ui, |ui| {
-                ui.checkbox(&mut p.notify.terminou, "Quando um turno terminar");
-                ui.checkbox(&mut p.notify.aprovacao, "Quando uma conversa pedir aprovação");
-                ui.checkbox(&mut p.notify.falhou, "Quando um turno falhar");
-                ui.checkbox(&mut p.notify.so_em_segundo_plano, "Só com o app em segundo plano");
+            grupo(ui, |ui, l| {
+                linha_chave(ui, l, "Quando um turno terminar", "", "Quando um turno terminar", &mut p.notify.terminou);
+                linha_chave(ui, l, "Quando uma conversa pedir aprovação", "", "Quando uma conversa pedir aprovação", &mut p.notify.aprovacao);
+                linha_chave(ui, l, "Quando um turno falhar", "", "Quando um turno falhar", &mut p.notify.falhou);
+                linha_chave(ui, l, "Só com o app em segundo plano", "", "Só com o app em segundo plano", &mut p.notify.so_em_segundo_plano);
             });
 
             section_title(ui, "Provedores", "Cada CLI: se está instalado, a versão, a conta lida e o executável. Troque o caminho se o Rizoma achou o errado.");
@@ -70,87 +203,91 @@ impl Desktop {
                     _ => None,
                 });
                 let account = self.provider_account(cli);
-                card(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(bold(cli, 15.0, c_ink()));
+                let detalhe = if found.is_some() {
+                    let version = match versions.get(cli) {
+                        Some(v) if !v.is_empty() => v.to_string(),
+                        Some(_) => "versão não informada".to_owned(),
+                        None => "lendo a versão…".to_owned(),
+                    };
+                    format!("{version} · Conta: {account}")
+                } else {
+                    format!("Conta: {account}")
+                };
+                grupo(ui, |ui, l| {
+                    linha_controle(ui, l, cli, &detalhe, 110.0, |ui| {
                         tag(ui, if found.is_some() { "instalado" } else { "não encontrado" }, if found.is_some() { MINT.gamma_multiply(0.55) } else { CORAL.gamma_multiply(0.28) }, DEEP);
-                        if found.is_some() {
-                            let version = match versions.get(cli) {
-                                Some(v) if !v.is_empty() => v.to_string(),
-                                Some(_) => "versão não informada".to_owned(),
-                                None => "lendo a versão…".to_owned(),
-                            };
-                            ui.label(RichText::new(version).size(12.5).color(c_muted()));
-                        }
                     });
-                    ui.label(RichText::new(format!("Conta: {account}")).size(12.5).color(c_muted()));
-                    ui.label(RichText::new(found.clone().unwrap_or_else(|| "Sem executável. Informe o caminho abaixo.".into())).size(12.0).color(c_muted()));
-                    let id = egui::Id::new(("provedor-caminho", cli));
-                    let mut draft: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| p.exe_paths.get(cli).cloned().unwrap_or_default());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut draft).hint_text(dica("caminho do executável")).desired_width(380.0));
-                        if secondary(ui, "Usar este caminho").clicked() && !draft.trim().is_empty() {
-                            p.exe_paths.insert(cli.to_owned(), draft.trim().to_owned());
+                    let caminho = found.clone().unwrap_or_else(|| "Sem executável. Informe o caminho abaixo.".into());
+                    linha_pilha(ui, l, "Executável", &caminho, |ui| {
+                        let id = egui::Id::new(("provedor-caminho", cli));
+                        let mut draft: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| p.exe_paths.get(cli).cloned().unwrap_or_default());
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut draft).hint_text(dica("caminho do executável")).desired_width(380.0));
+                            if secondary(ui, "Usar este caminho").clicked() && !draft.trim().is_empty() {
+                                p.exe_paths.insert(cli.to_owned(), draft.trim().to_owned());
+                            }
+                            if p.exe_paths.contains_key(cli) && secondary(ui, "Voltar ao encontrado").clicked() {
+                                p.exe_paths.remove(cli);
+                                draft.clear();
+                            }
+                        });
+                        if let Some(path) = p.exe_paths.get(cli) {
+                            let existe = std::path::Path::new(path).is_file();
+                            let note = if existe { "Caminho escolhido por você." } else { "Esse arquivo não existe; o Rizoma ignora o caminho." };
+                            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(if existe { TEAL } else { CORAL }));
                         }
-                        if p.exe_paths.contains_key(cli) && secondary(ui, "Voltar ao encontrado").clicked() {
-                            p.exe_paths.remove(cli);
-                            draft.clear();
-                        }
+                        ui.data_mut(|d| d.insert_temp(id, draft));
                     });
-                    if let Some(path) = p.exe_paths.get(cli) {
-                        let note = if std::path::Path::new(path).is_file() { "Caminho escolhido por você." } else { "Esse arquivo não existe; o Rizoma ignora o caminho." };
-                        ui.label(RichText::new(note).size(12.0).color(if std::path::Path::new(path).is_file() { TEAL } else { CORAL }));
-                    }
-                    ui.data_mut(|d| d.insert_temp(id, draft));
                 });
             }
 
             section_title(ui, "Destino padrão", "Para onde vai a conversa nova. O Início continua deixando trocar a cada conversa.");
-            card(ui, |ui| {
+            grupo(ui, |ui, l| {
                 let mut labels: Vec<String> = self.harnesses.iter().filter(|h| inicio::provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
                 labels.sort();
-                ui.horizontal_wrapped(|ui| {
-                    if chip(ui, "Primeiro instalado", p.default_target.is_empty()).clicked() {
-                        p.default_target.clear();
-                    }
-                    for label in &labels {
-                        if chip(ui, label, &p.default_target == label).clicked() {
-                            p.default_target = label.clone();
+                linha_pilha(ui, l, "Conversa nova", "O primeiro CLI instalado ou um CLI fixo.", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if chip(ui, "Primeiro instalado", p.default_target.is_empty()).clicked() {
+                            p.default_target.clear();
                         }
-                    }
+                        for label in &labels {
+                            if chip(ui, label, &p.default_target == label).clicked() {
+                                p.default_target = label.clone();
+                            }
+                        }
+                    });
                 });
             });
 
             section_title(ui, "Padrões das conversas novas", "Valem para toda conversa nova e mudam quando você escolhe outra coisa no Início.");
-            card(ui, |ui| {
-                ui.label(bold("Modo", 14.0, c_ink()));
-                ui.horizontal_wrapped(|ui| {
-                    for id in padroes::MODES {
-                        if chip(ui, mode_label(id), p.mode == id).clicked() {
-                            p.mode = id.to_owned();
+            grupo(ui, |ui, l| {
+                linha_pilha(ui, l, "Modo", "O que o agente faz por padrão.", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for id in padroes::MODES {
+                            if chip(ui, mode_label(id), p.mode == id).clicked() {
+                                p.mode = id.to_owned();
+                            }
                         }
-                    }
+                    });
                 });
-                ui.add_space(4.0);
-                ui.label(bold("Acesso", 14.0, c_ink()));
-                ui.horizontal_wrapped(|ui| {
-                    for id in padroes::ACCESS {
-                        if chip(ui, access_label(id), p.access == id).clicked() {
-                            p.access = id.to_owned();
+                linha_pilha(ui, l, "Acesso", "O que o agente pode tocar na sua pasta.", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for id in padroes::ACCESS {
+                            if chip(ui, access_label(id), p.access == id).clicked() {
+                                p.access = id.to_owned();
+                            }
                         }
-                    }
+                    });
                 });
-                ui.add_space(4.0);
-                ui.label(bold("Esforço", 14.0, c_ink()));
-                ui.horizontal_wrapped(|ui| {
-                    for (id, label) in EFFORTS {
-                        if chip(ui, label, p.effort == id).on_hover_text(effort_hint(id)).clicked() {
-                            p.effort = id.to_owned();
+                linha_pilha(ui, l, "Esforço", "Quanto o modelo raciocina antes de responder.", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (id, label) in EFFORTS {
+                            if chip(ui, label, p.effort == id).on_hover_text(effort_hint(id)).clicked() {
+                                p.effort = id.to_owned();
+                            }
                         }
-                    }
+                    });
                 });
-                ui.add_space(4.0);
-                ui.label(bold("Modelo por CLI", 14.0, c_ink()));
                 let mut clis: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
                 for k in p.models.keys() {
                     if !clis.contains(k) {
@@ -159,15 +296,14 @@ impl Desktop {
                 }
                 clis.sort();
                 if clis.is_empty() {
-                    ui.label(RichText::new("Os modelos de cada CLI aparecem aqui depois que você abre o Início.").size(13.0).color(c_muted()));
+                    linha_pilha(ui, l, "Modelo por CLI", "Os modelos de cada CLI aparecem aqui depois que você abre o Início.", |_| {});
                 }
                 for cli in clis {
                     let ids: Vec<String> = self.t3.catalog(&cli).map(|c| c.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
                     let current = p.models.get(&cli).cloned().unwrap_or_default();
-                    ui.horizontal(|ui| {
-                        ui.add_sized([150.0, 24.0], egui::Label::new(RichText::new(&cli).size(14.0).color(c_ink())).truncate());
+                    linha_controle(ui, l, &format!("Modelo · {cli}"), "", 220.0, |ui| {
                         let shown = if current.is_empty() { "Padrão do CLI".to_owned() } else { crate::ecosystem::pretty(&current) };
-                        egui::ComboBox::from_id_salt(("ajuste-modelo", &cli)).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt(("ajuste-modelo", &cli)).selected_text(shown).width(200.0).show_ui(ui, |ui| {
                             if ui.selectable_label(current.is_empty(), "Padrão do CLI").clicked() {
                                 p.models.remove(&cli);
                             }
@@ -182,19 +318,15 @@ impl Desktop {
             });
 
             section_title(ui, "Uso", "Preços personalizados (US$ por milhão de tokens) valem sobre a tabela na página Uso; modelos escondidos saem do seletor.");
-            card(ui, |ui| {
-                ui.label(bold("Preços personalizados", 14.0, c_ink()));
+            grupo(ui, |ui, l| {
                 let mut remove = None;
                 for (model, [input, output]) in p.prices.iter_mut() {
-                    ui.horizontal(|ui| {
-                        ui.add_sized([220.0, 24.0], egui::Label::new(RichText::new(model.as_str()).size(13.5).color(c_ink())).truncate());
-                        ui.label(RichText::new("entrada").size(12.5).color(c_muted()));
-                        ui.add(egui::DragValue::new(input).speed(0.05).range(0.0..=10_000.0).prefix("US$ "));
-                        ui.label(RichText::new("saída").size(12.5).color(c_muted()));
-                        ui.add(egui::DragValue::new(output).speed(0.05).range(0.0..=10_000.0).prefix("US$ "));
+                    linha_controle(ui, l, model, "Preço personalizado, US$ por milhão de tokens.", 340.0, |ui| {
                         if small_btn(ui, "Remover").clicked() {
                             remove = Some(model.clone());
                         }
+                        ui.add(egui::DragValue::new(output).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
+                        ui.add(egui::DragValue::new(input).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
                     });
                 }
                 if let Some(model) = remove {
@@ -202,25 +334,30 @@ impl Desktop {
                 }
                 let draft_id = egui::Id::new("preco-novo");
                 let mut draft: (String, f64, f64) = ui.data_mut(|d| d.get_temp(draft_id).unwrap_or_default());
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text(dica("modelo, ex.: claude-opus-5")).desired_width(220.0));
-                    ui.add(egui::DragValue::new(&mut draft.1).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
-                    ui.add(egui::DragValue::new(&mut draft.2).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
-                    if secondary(ui, "Adicionar preço").clicked() && !draft.0.trim().is_empty() {
-                        p.prices.insert(draft.0.trim().to_owned(), [draft.1, draft.2]);
-                        draft = Default::default();
-                    }
+                linha_pilha(ui, l, "Preços personalizados", "Informe o modelo e o preço de entrada e de saída.", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text(dica("modelo, ex.: claude-opus-5")).desired_width(220.0));
+                        ui.add(egui::DragValue::new(&mut draft.1).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
+                        ui.add(egui::DragValue::new(&mut draft.2).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
+                        if secondary(ui, "Adicionar preço").clicked() && !draft.0.trim().is_empty() {
+                            p.prices.insert(draft.0.trim().to_owned(), [draft.1, draft.2]);
+                            draft = Default::default();
+                        }
+                    });
                 });
                 ui.data_mut(|d| d.insert_temp(draft_id, draft));
-                ui.add_space(6.0);
-                ui.label(bold("Modelos no seletor", 14.0, c_ink()));
+            });
+            ui.label(bold("Modelos no seletor", tipo::CORPO, c_ink()));
+            grupo(ui, |ui, l| {
                 let mut any = false;
                 for cli in &cli_names {
                     let Some(catalog) = self.t3.catalog(cli) else { continue };
                     for model in &catalog.models {
                         any = true;
                         let mut shown = !p.hidden_models.contains(&model.id);
-                        if ui.checkbox(&mut shown, format!("{} · {}", cli, model.label)).clicked() {
+                        let nome = format!("{} · {}", cli, model.label);
+                        linha_chave(ui, l, &nome, "", &nome, &mut shown);
+                        if shown == p.hidden_models.contains(&model.id) {
                             if shown {
                                 p.hidden_models.retain(|m| m != &model.id);
                             } else {
@@ -230,21 +367,23 @@ impl Desktop {
                     }
                 }
                 if !any {
-                    ui.label(RichText::new("Os modelos aparecem aqui depois que o Início lê cada CLI.").size(13.0).color(c_muted()));
+                    linha_pilha(ui, l, "Nenhum modelo lido ainda", "Os modelos aparecem aqui depois que o Início lê cada CLI.", |_| {});
                 }
             });
 
             section_title(ui, "Atalhos de teclado", "Os mesmos comandos do T3 Code; troque a tecla de cada um.");
-            card(ui, |ui| {
-                if secondary(ui, "Editar atalhos…").clicked() {
-                    self.t3.keys_open = true;
-                }
+            grupo(ui, |ui, l| {
+                linha_controle(ui, l, "Atalhos", "Cada comando tem a sua tecla.", 140.0, |ui| {
+                    if secondary(ui, "Editar atalhos…").clicked() {
+                        self.t3.keys_open = true;
+                    }
+                });
             });
 
             section_title(ui, "Esta máquina", "Onde ficam os arquivos que esta tela grava.");
-            card(ui, |ui| {
+            grupo(ui, |ui, l| {
                 let dir = self.local.as_ref().map(|l| l.data_path("padroes.json").display().to_string()).unwrap_or_else(|| "sem pasta local nesta sessão".into());
-                ui.label(RichText::new(format!("Padrões e aparência: {dir}")).size(12.5).color(c_muted()));
+                linha_pilha(ui, l, "Padrões e aparência", &dir, |_| {});
             });
 
             if p != before {
@@ -423,3 +562,7 @@ mod tests_provedores {
         assert!(h.state_mut().padroes().notify.falhou, "as outras chaves ficam como estavam");
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/config-chave-de-ajuste-nao-grava.rs"]
+mod config_chave_de_ajuste_nao_grava;

@@ -117,23 +117,23 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
     for block in blocks {
         match block {
             Block::Heading { level, text } => {
-                ui.add_space(6.0);
+                ui.add_space(espaco::LINHA);
                 let size = match level {
                     1 => 20.0,
                     2 => 18.0,
-                    3 => 16.5,
-                    _ => 15.0,
+                    3 => tipo::TITULO_SECAO,
+                    _ => tipo::CORPO,
                 };
                 inline_label_with_links(ui, text, size, true, on_link);
             }
-            Block::Paragraph(text) => inline_label_with_links(ui, text, 15.0, false, on_link),
+            Block::Paragraph(text) => inline_label_with_links(ui, text, tipo::LEITURA, false, on_link),
             Block::List { ordered, start, items } => {
                 let espaco_anterior = ui.spacing().item_spacing.y;
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().item_spacing.y = espaco::XS - 1.0; // o t3code usa 4 px; o teste de compactação da lista (< 25 px por item) segura aqui
                 for (index, item) in items.iter().enumerate() {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        let (rect, _) = ui.allocate_exact_size(vec2(24.0, 21.0), Sense::hover());
+                        let (rect, _) = ui.allocate_exact_size(vec2(espaco::XL - espaco::XS, 21.0), Sense::hover());
                         match item.checked {
                             Some(done) => {
                                 let mark = Rect::from_center_size(rect.center(), Vec2::splat(13.0));
@@ -152,7 +152,7 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                         }
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
-                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.spacing_mut().item_spacing.y = espaco::XXS;
                             blocks_ui_com_espaco(ui, &item.blocks, on_link, ESPACO_NA_LISTA);
                         });
                     });
@@ -160,10 +160,10 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 ui.spacing_mut().item_spacing.y = espaco_anterior;
             }
             Block::CodeBlock { lang, code, .. } => {
-                Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(8).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(raio::CONTROLE).stroke(Stroke::new(1.0_f32, c_line())).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(11.5).color(c_muted()));
+                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(tipo::META).color(c_muted()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if small_btn(ui, "Copiar").clicked() {
                                 ui.ctx().copy_text(code.clone());
@@ -172,7 +172,7 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                         });
                     });
                     egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(13.0).color(c_ink())).selectable(true).extend());
+                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(tipo::MONO).color(c_ink())).selectable(true).extend());
                     });
                 });
             }

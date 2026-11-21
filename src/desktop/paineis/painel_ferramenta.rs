@@ -24,9 +24,9 @@ impl Desktop {
                             let (tile, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                             crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(label), tile, 1.0);
                             ui.vertical(|ui| {
-                                ui.label(display(label, 24.0, c_ink()));
+                                ui.label(display(label, tipo::TITULO_SECAO, c_ink()));
                                 if let Some(node) = &node {
-                                    ui.label(RichText::new(&node.note).size(13.0).color(c_muted()));
+                                    ui.label(RichText::new(&node.note).size(tipo::CONTROLE).color(c_muted()));
                                 }
                             });
                         });
@@ -49,17 +49,17 @@ impl Desktop {
                         });
                         ui.separator();
                         let runtime = harness::runtime_of(label);
-                        ui.label(bold("Conta e assinatura", 16.0, c_ink()));
+                        ui.label(bold("Conta e assinatura", tipo::CORPO, c_ink()));
                         self.subscription_block(ui, &fontes, label, runtime);
                         ui.separator();
-                        ui.label(bold("Modelos", 16.0, c_ink()));
+                        ui.label(bold("Modelos", tipo::CORPO, c_ink()));
                         let links: Vec<_> = eco.edges.iter().filter(|e| eco.harnesses.get(e.harness).is_some_and(|h| &h.label == label)).collect();
                         if links.is_empty() {
-                            ui.label(RichText::new("Sem modelo fixado: usa o padrão da conta ou escolhe dentro do app.").size(13.0).color(c_muted()));
+                            ui.label(RichText::new("Sem modelo fixado: usa o padrão da conta ou escolhe dentro do app.").size(tipo::CONTROLE).color(c_muted()));
                         }
                         for edge in links {
                             let model = &eco.models[edge.model];
-                            ui.label(RichText::new(format!("{} · {} ({})", model.name, model.vendor, edge.label)).size(13.5));
+                            ui.label(RichText::new(format!("{} · {} ({})", model.name, model.vendor, edge.label)).size(tipo::CORPO));
                         }
                         ui.separator();
                         let bots: Vec<BotInfo> = if label == "OpenBot" {
@@ -72,9 +72,9 @@ impl Desktop {
                         } else {
                             format!("Bots do OpenBot neste runtime · {}", bots.len())
                         };
-                        ui.label(bold(title, 16.0, c_ink()));
+                        ui.label(bold(title, tipo::CORPO, c_ink()));
                         if bots.is_empty() {
-                            ui.label(RichText::new("Nenhum bot do OpenBot roda neste runtime.").size(13.0).color(c_muted()));
+                            ui.label(RichText::new("Nenhum bot do OpenBot roda neste runtime.").size(tipo::CONTROLE).color(c_muted()));
                         }
                         for bot in &bots {
                             self.bot_row(ui, &fontes, bot, None);
@@ -91,32 +91,32 @@ impl Desktop {
                             let (tile, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                             crate::ecosystem::draw_logo(ui.painter(), &self.logos, model.logo, tile, 1.0);
                             ui.vertical(|ui| {
-                                ui.label(display(&model.name, 24.0, c_ink()));
-                                ui.label(RichText::new(format!("{} · {}", model.vendor, model.id)).size(13.0).color(c_muted()));
+                                ui.label(display(&model.name, tipo::TITULO_SECAO, c_ink()));
+                                ui.label(RichText::new(format!("{} · {}", model.vendor, model.id)).size(tipo::CONTROLE).color(c_muted()));
                             });
                         });
                         if secondary(ui, "Fechar").clicked() {
                             close = true;
                         }
                         ui.separator();
-                        ui.label(bold("Quem usa", 16.0, c_ink()));
+                        ui.label(bold("Quem usa", tipo::CORPO, c_ink()));
                         for edge in eco.edges.iter().filter(|e| e.model == eco.models.iter().position(|m| m.id == model.id).unwrap_or(usize::MAX)) {
-                            ui.label(RichText::new(format!("{} ({})", eco.harnesses[edge.harness].label, edge.label)).size(13.5));
+                            ui.label(RichText::new(format!("{} ({})", eco.harnesses[edge.harness].label, edge.label)).size(tipo::CORPO));
                         }
                         ui.separator();
                         match fontes.usage_by_model().into_iter().find(|(m, _)| *m == model.id) {
                             Some((_, sum)) => {
-                                ui.label(bold("Uso pelos bots · 30 dias", 16.0, c_ink()));
-                                ui.label(RichText::new(usage_line(&sum)).size(13.0));
-                                ui.label(RichText::new("Estimativa do OpenBot a preço de tabela. Com assinatura, não é o valor cobrado.").size(12.0).color(c_muted()));
+                                ui.label(bold("Uso pelos bots · 30 dias", tipo::CORPO, c_ink()));
+                                ui.label(RichText::new(usage_line(&sum)).size(tipo::CONTROLE));
+                                ui.label(RichText::new("Estimativa do OpenBot a preço de tabela. Com assinatura, não é o valor cobrado.").size(tipo::SECUNDARIO).color(c_muted()));
                             }
                             None => {
-                                ui.label(RichText::new("Nenhum uso deste modelo pelos bots nos últimos 30 dias.").size(13.0).color(c_muted()));
+                                ui.label(RichText::new("Nenhum uso deste modelo pelos bots nos últimos 30 dias.").size(tipo::CONTROLE).color(c_muted()));
                             }
                         }
                         ui.separator();
                         let bots: Vec<BotInfo> = fontes.bots.iter().filter(|b| b.model == model.id).cloned().collect();
-                        ui.label(bold(format!("Bots com este modelo · {}", bots.len()), 16.0, c_ink()));
+                        ui.label(bold(format!("Bots com este modelo · {}", bots.len()), tipo::CORPO, c_ink()));
                         for bot in &bots {
                             self.bot_row(ui, &fontes, bot, None);
                             ui.add_space(4.0);

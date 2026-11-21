@@ -4,6 +4,9 @@
 
 use super::*;
 
+/// Folga entre a borda do menu `@` e `/` e as linhas.
+const LINHA_MENU_FOLGA: f32 = 6.0;
+
 impl Desktop {
     pub(in crate::desktop) fn push_context(&mut self, context: Context) {
         if !self.contexts.iter().any(|c| c.source == context.source) {
@@ -16,7 +19,7 @@ impl Desktop {
         let mut remove_ctx = None;
         let mut remove_img = None;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            ui.spacing_mut().item_spacing = vec2(espaco::LINHA, espaco::LINHA);
             for (i, context) in self.contexts.iter().enumerate() {
                 if removable_chip(ui, Icon::File, &context.title, &context.source) {
                     remove_ctx = Some(i);
@@ -129,7 +132,8 @@ impl Desktop {
         let m = motion::get(&ctx);
         let t = if m.on { motion::ease_drawer(progress(m.now, self.ag.menu_at, 0.18)) } else { 1.0 };
         let width = anchor.width().min(520.0);
-        let height = self.ag.menu.len() as f32 * 40.0 + 14.0;
+        // Linhas de 32 px com 2 de intervalo e 6 de folga em volta (o `Command` do t3code: itens de 8 px de raio).
+        let height = self.ag.menu.len() as f32 * (altura::PADRAO + espaco::XXS) + 2.0 * LINHA_MENU_FOLGA - espaco::XXS;
         let pos = pos2(anchor.left(), anchor.top() - height - 6.0 + 8.0 * (1.0 - t));
         let mut clicked = None;
         egui::Area::new(Id::new("t3-menu-compositor")).order(Order::Foreground).fixed_pos(pos).show(&ctx, |ui| {
@@ -139,25 +143,27 @@ impl Desktop {
                 .stroke(Stroke::new(1.0_f32, c_line()))
                 .corner_radius(CONTROL_RADIUS)
                 .shadow(Shadow { offset: [0, 6], blur: 22, spread: 0, color: c_ink().gamma_multiply(0.14) })
-                .inner_margin(Margin::same(7))
+                .inner_margin(Margin::same(LINHA_MENU_FOLGA as i8))
                 .show(ui, |ui| {
-                    ui.set_width(width - 14.0);
+                    ui.set_width(width - 2.0 * LINHA_MENU_FOLGA);
+                    ui.spacing_mut().item_spacing.y = espaco::XXS;
                     for (i, item) in self.ag.menu.iter().enumerate() {
-                        let (rect, response) = ui.allocate_exact_size(vec2(width - 14.0, 38.0), Sense::click());
+                        let (rect, response) = ui.allocate_exact_size(vec2(width - 2.0 * LINHA_MENU_FOLGA, altura::PADRAO), Sense::click());
                         let on = i == self.ag.menu_index || response.hovered();
                         if on {
-                            ui.painter().rect_filled(rect, 9, MINT_LIGHT.gamma_multiply(0.7));
+                            // Destaque neutro (`bg-accent`), não menta: o mesmo dos itens dos outros menus.
+                            ui.painter().rect_filled(rect, raio::CONTROLE, camada(estado::SELECIONADO, 1.0));
                         }
                         let which = if item.insert.starts_with('/') { Icon::Bolt } else { Icon::File };
-                        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(14.0)), which, if on { c_ink() } else { c_muted() });
-                        let label = ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, &item.label, font(13.5, "dm-bold"), c_ink());
+                        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(icone::PADRAO)), which, if on { c_ink() } else { c_muted() });
+                        let label = ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, &item.label, font(tipo::CONTROLE, "dm-bold"), c_ink());
                         let room = rect.right() - label.right() - 20.0;
                         if room > 40.0 && !item.detail.is_empty() {
                             let mut detail = item.detail.clone();
-                            while detail.chars().count() > 6 && ui.painter().layout_no_wrap(detail.clone(), FontId::proportional(12.0), c_muted()).size().x > room {
+                            while detail.chars().count() > 6 && ui.painter().layout_no_wrap(detail.clone(), FontId::proportional(tipo::SECUNDARIO), c_muted()).size().x > room {
                                 detail = format!("…{}", detail.chars().skip(4).collect::<String>().trim_start_matches('…'));
                             }
-                            ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, detail, FontId::proportional(12.0), c_muted());
+                            ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, detail, FontId::proportional(tipo::SECUNDARIO), c_muted());
                         }
                         if response.clicked() {
                             clicked = Some(item.clone());

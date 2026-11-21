@@ -278,7 +278,7 @@ impl Desktop {
             .collapsible(false)
             .show(ctx, |ui| {
                 if let Some(edit) = editor.review.clone() {
-                    ui.label(bold("Confira antes de enviar", 17.0, c_ink()));
+                    ui.label(display("Confira antes de enviar", tipo::TITULO_SECAO, c_ink()));
                     for line in edit.summary(&editor.routine) {
                         ui.label(RichText::new(format!("•  {line}")).size(14.0));
                     }
@@ -882,7 +882,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             });
         }
         _ => {
-            ui.label(bold(creator.name.trim(), 17.0, c_ink()));
+            ui.label(display(creator.name.trim(), tipo::TITULO_SECAO, c_ink()));
             ui.label(RichText::new(format!("Bot: {}", creator.bot.name)).size(13.5));
             ui.label(RichText::new(format!("Quando: {}", describe_form(&creator.form))).size(13.5));
             if let Some(at) = next_run_minutes(&creator.form, now) {

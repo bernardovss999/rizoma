@@ -2,9 +2,19 @@
 
 use super::*;
 
+#[cfg(test)]
+#[path = "../../../tests/regression/compositor-barra-de-contexto-fina.rs"]
+mod compositor_barra_de_contexto;
+
+#[cfg(test)]
+#[path = "../../../tests/regression/compositor-glifo-de-esforco-do-t3.rs"]
+mod compositor_glifo_de_esforco;
+
+/// Título de um bloco dentro de cartão ou gaveta (Contas do Claude, Limites…): o título de item da biblioteca, 14 px em
+/// negrito. Com 16 px ele empatava com o título de seção da página logo acima do cartão.
 pub(in crate::desktop) fn section_title(ui: &mut Ui, text: &str) {
-    ui.label(display(text, 18.0, c_ink()));
-    ui.add_space(4.0);
+    ui.label(bold(text, tipo::CORPO, c_ink()));
+    ui.add_space(espaco::XS);
 }
 
 pub(in crate::desktop) fn ago(secs: f64) -> String {
@@ -45,18 +55,22 @@ pub(in crate::desktop) fn context_bar(ui: &mut Ui, used: u64, window: u64, model
         return;
     };
     let width = ui.available_width();
-    let (row, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
+    let (row, response) = ui.allocate_exact_size(vec2(width, altura::PEQUENO), Sense::hover());
     let text = format!("{} de {} tokens", limits::tokens_short(used), limits::tokens_short(window));
-    let label = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(13.5), c_ink());
-    let bar = Rect::from_min_max(pos2(row.left(), row.center().y - 4.0), pos2(row.right() - label.size().x - 14.0, row.center().y + 4.0));
+    let label = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(tipo::CONTROLE), c_ink());
+    // Linha de uso do t3code (`ThreadDetailsUsage`): barra de 3 px, trilho `muted-foreground/30`, preenchimento na
+    // tinta a 80% (aviso e erro nas cores deles) e nunca menor que 6 px.
+    let bar = Rect::from_min_max(pos2(row.left(), row.center().y - 1.5), pos2(row.right() - label.size().x - 14.0, row.center().y + 1.5));
     let color = match tone {
         2 => CORAL,
         1 => AMBER,
-        _ => TEAL,
+        _ => c_ink().gamma_multiply(0.8),
     };
     let shown = ui.ctx().animate_value_with_time(ui.id().with("contexto"), pct as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
-    ui.painter().rect_filled(bar, 4, c_line().gamma_multiply(0.55));
-    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, bar.height())), 4, color);
+    ui.painter().rect_filled(bar, 2, c_muted().gamma_multiply(0.3));
+    if shown > 0.0 {
+        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2((bar.width() * shown).max(6.0).min(bar.width()), bar.height())), 2, color);
+    }
     ui.painter().galley(pos2(row.right() - label.size().x, row.center().y - label.size().y / 2.0), label, c_ink());
     response.on_hover_text(format!("{pct:.0}% da janela de contexto · {model}"));
 }
@@ -185,12 +199,15 @@ pub(in crate::desktop) fn menu_row(ui: &mut Ui, logos: &Logos, logo: Option<crat
 pub(in crate::desktop) fn effort_bars(ui: &mut Ui, levels: &[String], current: Option<&str>) {
     let (rect, _) = ui.allocate_exact_size(vec2(30.0, 22.0), Sense::hover());
     let Some(glyph) = crate::t3::models::effort_glyph(levels, current, &[]) else { return };
-    let heights = crate::t3::models::effort_bar_heights(glyph.count, 18);
-    let bw = 4.0;
-    for (i, h) in heights.iter().enumerate() {
-        let x = rect.left() + 2.0 + i as f32 * (bw + 2.0);
-        let r = Rect::from_min_max(pos2(x, rect.bottom() - *h as f32 - 2.0), pos2(x + bw, rect.bottom() - 2.0));
-        ui.painter().rect_filled(r, 1, if i < glyph.filled { TEAL } else { c_line() });
+    // `EffortGlyph` do t3code: caixa de 14 px de altura e `4 * barras - 2` de largura, barras de 2 px a cada 4 px,
+    // a mais alta com 12 px (assentadas a 2 px do fundo); cheias na tinta do texto, as outras a 40%.
+    let (largura, altura_caixa, maior) = (4.0 * glyph.count as f32 - 2.0, 14.0, 12u32);
+    let caixa = Rect::from_center_size(rect.center(), vec2(largura, altura_caixa));
+    for (i, h) in crate::t3::models::effort_bar_heights(glyph.count, maior).iter().enumerate() {
+        let x = caixa.left() + i as f32 * 4.0;
+        let base = caixa.top() + maior as f32;
+        let r = Rect::from_min_max(pos2(x, base - *h as f32), pos2(x + 2.0, base));
+        ui.painter().rect_filled(r, 0.0, if i < glyph.filled { c_ink() } else { c_ink().gamma_multiply(0.4) });
     }
 }
 
@@ -218,11 +235,12 @@ pub(in crate::desktop) fn friendly_next(next_run: &str, now_stamp: &str) -> Stri
 /// Ficha com ícone, nome e um x. Devolve verdadeiro quando o x é clicado.
 pub(in crate::desktop) fn removable_chip(ui: &mut Ui, which: Icon, label: &str, hover: &str) -> bool {
     let text = if label.chars().count() > 28 { format!("{}…", label.chars().take(27).collect::<String>()) } else { label.to_owned() };
-    let galley = ui.painter().layout_no_wrap(text, font(12.5, "dm-bold"), c_ink());
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 52.0, 28.0), Sense::click());
+    let galley = ui.painter().layout_no_wrap(text, font(tipo::SECUNDARIO, "dm-bold"), c_ink());
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 52.0, altura::PEQUENO), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    // Ficha de contexto do t3code (`ContextChip`): superfície neutra, borda fina.
-    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, mix(mix(c_card(), c_ink(), 0.05), mix(c_card(), c_ink(), 0.09), h));
+    // Ficha de contexto do t3code (`ContextChip`): 24 px, raio de 6, superfície neutra, borda fina.
+    ui.painter().rect_filled(rect, raio::LINHA, mix(mix(c_card(), c_ink(), 0.05), mix(c_card(), c_ink(), 0.09), h));
+    ui.painter().rect_stroke(rect, raio::LINHA, Stroke::new(1.0_f32, c_line().gamma_multiply(0.7)), StrokeKind::Inside);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(12.0)), which, c_ink());
     ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     let x = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0));

@@ -3,6 +3,7 @@
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT (apps/web/src/components/DiffPanel.tsx).
 
 use super::*;
+use crate::desktop::commits::{LIMITE_DE_LINHAS, cabecalho_do_arquivo, contagem_mais_menos, largura_da_contagem, linhas_do_arquivo, pintar_contagem};
 
 impl Desktop {
     /// O diff de uma resposta e o total dele, lidos uma vez por versão do texto (não a cada quadro).
@@ -54,31 +55,26 @@ impl Desktop {
         }
         let files = self.t3.diff.files.clone();
         let total = self.t3.diff.total;
+        // Cabeçalho do painel (`DiffPanel`): título de seção, total +/−, atualizar e fechar, todos de 28 px.
         ui.horizontal(|ui| {
-            ui.label(display("Alterações", 23.0, c_ink()));
+            ui.label(display("Alterações", tipo::TITULO_SECAO, c_ink()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                icon(ui.painter(), rect.shrink(7.0), Icon::Close, if response.hovered() { c_ink() } else { c_muted() });
-                if response.on_hover_text("Fechar (Ctrl+D)").clicked() {
+                ui.spacing_mut().item_spacing.x = espaco::LINHA;
+                if botao_de_icone(ui, Icon::Close, "Fechar (Ctrl+D)") {
                     self.t3.diff_open = false;
                 }
-                if self.t3.diff.live {
-                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                    icon(ui.painter(), rect.shrink(6.0), Icon::Refresh, if response.hovered() { c_ink() } else { c_muted() });
-                    if response.on_hover_text("Atualizar o diff").clicked() {
-                        self.refresh_live_diff(ui.ctx(), &cwd);
-                    }
+                if self.t3.diff.live && botao_de_icone(ui, Icon::Refresh, "Atualizar o diff") {
+                    self.refresh_live_diff(ui.ctx(), &cwd);
                 }
                 if !total.is_zero() {
-                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| stat_text(ui, total.additions, total.deletions, 14.0));
+                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::S + espaco::XXS, espaco::XXS)).show(ui, |ui| {
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| contagem_mais_menos(ui, total.additions, total.deletions, tipo::SECUNDARIO));
                     });
                 }
             });
         });
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().item_spacing.x = espaco::LINHA;
             if chip(ui, "Última resposta", !self.t3.diff.live && !self.t3.commits.open).clicked() {
                 self.t3.diff.live = false;
                 self.t3.commits.open = false;
@@ -94,7 +90,7 @@ impl Desktop {
                 ui.spinner();
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(espaco::XS);
         if self.t3_commits_view(ui, &cwd) {
             return;
         }
@@ -108,100 +104,67 @@ impl Desktop {
             } else {
                 "Esta thread ainda não tem diff. Ele aparece quando o agente edita arquivos numa pasta com git."
             };
-            ui.add(egui::Label::new(RichText::new(text).size(13.5).color(c_muted())).wrap());
+            // Vazio: frase curta, cinza e centrada (`DiffPanel`, `text-xs text-muted-foreground/70`).
+            ui.add_space(espaco::XL);
+            ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(text).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
             return;
         }
         let picked = self.t3.diff.picked.clone().filter(|p| files.iter().any(|f| f.path() == p)).unwrap_or_else(|| files[0].path().to_owned());
-        // Árvore de arquivos.
+        // Árvore de arquivos (`ChangedFilesTree`): bloco rebaixado de raio 8, linhas de 28 px.
         let rows = self.t3.diff.rows.clone();
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
-        egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).show(ui, |ui| {
-            for row in &visible {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
-                let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
-                let selected = !row.is_dir && row.path == picked;
-                if selected {
-                    ui.painter().rect_filled(rect, 8, MINT.gamma_multiply(0.45));
-                } else if hover > 0.0 {
-                    ui.painter().rect_filled(rect, 8, c_ink().gamma_multiply(0.05 * hover));
-                }
-                let mut x = rect.left() + 8.0 + row.depth as f32 * 14.0;
-                if row.is_dir {
-                    let closed = self.t3.diff.collapsed.contains(&row.path);
-                    icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(11.0)), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, c_muted());
-                    x += 16.0;
-                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::Folder, c_muted());
-                    if response.clicked() {
-                        if closed {
-                            self.t3.diff.collapsed.remove(&row.path);
-                        } else {
-                            self.t3.diff.collapsed.insert(row.path.clone());
+        Frame::new().fill(camada(estado::HOVER * 0.6, 1.0)).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::XS, espaco::XS)).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for row in &visible {
+                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                    let selected = !row.is_dir && row.path == picked;
+                    if selected {
+                        ui.painter().rect_filled(rect, raio::LINHA, fundo_da_linha_escolhida());
+                    } else if hover > 0.0 {
+                        ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+                    }
+                    let mut x = rect.left() + espaco::S + row.depth as f32 * espaco::M;
+                    if row.is_dir {
+                        let closed = self.t3.diff.collapsed.contains(&row.path);
+                        icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(icone::MINI)), if closed { Icon::ChevronRight } else { Icon::ChevronDown }, c_muted());
+                        x += espaco::L;
+                        icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::Folder, c_muted().gamma_multiply(0.75));
+                        if response.clicked() {
+                            if closed {
+                                self.t3.diff.collapsed.remove(&row.path);
+                            } else {
+                                self.t3.diff.collapsed.insert(row.path.clone());
+                            }
+                        }
+                    } else {
+                        x += espaco::L;
+                        icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted().gamma_multiply(0.85));
+                        if response.clicked() {
+                            self.t3.diff.picked = Some(row.path.clone());
                         }
                     }
-                } else {
-                    x += 16.0;
-                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(14.0)), Icon::File, c_ink());
-                    if response.clicked() {
-                        self.t3.diff.picked = Some(row.path.clone());
+                    // Pasta em cinza e 11,5; arquivo na tinta e 12,5 (`text-2xs` e `text-xs` do T3).
+                    let (tamanho, cor) = if row.is_dir { (tipo::META, mix(c_muted(), c_ink(), hover * 0.6)) } else { (tipo::MONO, c_ink()) };
+                    let largura_stat = row.stat.as_ref().map_or(0.0, |s| largura_da_contagem(ui, s.additions, s.deletions));
+                    let nome_clip = ui.painter().with_clip_rect(Rect::from_min_max(rect.min, pos2(rect.right() - largura_stat - espaco::S, rect.bottom())));
+                    nome_clip.text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &row.name, FontId::monospace(tamanho), cor);
+                    if let Some(stat) = &row.stat {
+                        pintar_contagem(ui, pos2(rect.right() - espaco::S, rect.center().y), stat.additions, stat.deletions);
                     }
                 }
-                ui.painter().text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &row.name, if row.is_dir { FontId::monospace(12.0) } else { FontId::monospace(13.0) }, c_ink());
-                if let Some(stat) = &row.stat {
-                    let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", stat.deletions), FontId::monospace(11.5), crate::tema::c_del_fg());
-                    ui.painter().text(pos2(del.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", stat.additions), FontId::monospace(11.5), crate::tema::c_add_fg());
-                }
-            }
+            });
         });
-        ui.add_space(6.0);
+        ui.add_space(espaco::LINHA);
         // O diff do arquivo escolhido, empilhado (uma coluna), como o padrão do t3code.
         let Some(file) = files.iter().find(|f| f.path() == picked) else {
             return;
         };
-        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).show(ui, |ui| {
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            Frame::new().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    icon(ui.painter(), r, Icon::File, c_ink());
-                    ui.add(egui::Label::new(bold(file.path(), 14.0, c_ink())).truncate());
-                });
-            });
-            if file.binary {
-                ui.label(RichText::new("   Arquivo binário: sem prévia.").size(13.0).color(c_muted()));
-            }
-            egui::ScrollArea::both().id_salt(("t3-diff-linhas", &picked)).auto_shrink([false, true]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                let mono = FontId::monospace(12.5);
-                let mut shown = 0;
-                for hunk in &file.hunks {
-                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(600.0), 22.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 0, c_ink().gamma_multiply(0.04));
-                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &hunk.header, FontId::monospace(11.5), c_muted());
-                    for line in &hunk.lines {
-                        shown += 1;
-                        if shown > 3000 {
-                            break;
-                        }
-                        let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
-                        let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::hover());
-                        let (bg, sign, color) = match line.kind {
-                            LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
-                            LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
-                            LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
-                        };
-                        if bg != Color32::TRANSPARENT {
-                            ui.painter().rect_filled(rect, 0, bg);
-                        }
-                        let number = line.new_no.or(line.old_no).map(|n| n.to_string()).unwrap_or_default();
-                        ui.painter().text(pos2(rect.left() + 46.0, rect.center().y), Align2::RIGHT_CENTER, number, FontId::monospace(11.5), c_muted());
-                        ui.painter().text(pos2(rect.left() + 60.0, rect.center().y), Align2::CENTER_CENTER, sign, mono.clone(), color);
-                        ui.painter().galley(pos2(rect.left() + 76.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
-                    }
-                }
-                if shown > 3000 {
-                    ui.label(RichText::new("   Diff longo: mostrando as primeiras 3.000 linhas.").size(12.5).color(c_muted()));
-                }
-            });
+            cabecalho_do_arquivo(ui, file);
+            linhas_do_arquivo(ui, file, ("t3-diff-linhas", &picked), LIMITE_DE_LINHAS);
         });
     }
 
@@ -216,3 +179,22 @@ impl Desktop {
         self.t3.diff.loading = true;
     }
 }
+
+/// Fundo do arquivo escolhido na árvore do diff: a camada neutra de selecionado (o `accent` do T3), que lê nos dois
+/// temas. Era menta a 45 %: no escuro a tinta clara ficava em 4,7:1, abaixo dos 7:1 do resto do texto principal.
+pub(in crate::desktop) fn fundo_da_linha_escolhida() -> Color32 {
+    camada(estado::SELECIONADO, 1.0)
+}
+
+/// Botão só de ícone do cabeçalho do painel: quadrado de 28 px, ícone de 16 e fundo de hover.
+fn botao_de_icone(ui: &mut Ui, qual: Icon, dica: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(altura::CONTROLE), Sense::click());
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(icone::PADRAO)), qual, mix(c_muted(), c_ink(), hover));
+    response.on_hover_text(dica).clicked()
+}
+
+#[cfg(test)]
+#[path = "../../../tests/regression/arvore_do_diff_ilegivel_no_escuro.rs"]
+mod arvore_do_diff_ilegivel_no_escuro;

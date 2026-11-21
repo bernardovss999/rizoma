@@ -4,6 +4,36 @@
 
 use super::*;
 
+#[cfg(test)]
+#[path = "../../../tests/regression/compositor-fila-tracejada.rs"]
+mod compositor_fila_tracejada;
+
+/// Contorno tracejado de um retângulo de cantos redondos (o `border-dashed` do balão da fila no t3code).
+pub(in crate::desktop) fn contorno_tracejado(painter: &egui::Painter, rect: Rect, raio: f32, stroke: Stroke) {
+    let pontos = pontos_do_contorno(rect.shrink(0.5), raio);
+    painter.extend(egui::Shape::dashed_line(&pontos, stroke, 4.0, 3.0));
+}
+
+/// Os pontos do contorno de um retângulo de cantos redondos, em sentido horário, fechando no primeiro.
+pub(in crate::desktop) fn pontos_do_contorno(rect: Rect, raio: f32) -> Vec<egui::Pos2> {
+    let r = raio.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let cantos = [
+        (pos2(rect.right() - r, rect.top() + r), -std::f32::consts::FRAC_PI_2),
+        (pos2(rect.right() - r, rect.bottom() - r), 0.0),
+        (pos2(rect.left() + r, rect.bottom() - r), std::f32::consts::FRAC_PI_2),
+        (pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI),
+    ];
+    let mut pontos = Vec::new();
+    for (centro, inicio) in cantos {
+        for k in 0..=6 {
+            let a = inicio + std::f32::consts::FRAC_PI_2 * k as f32 / 6.0;
+            pontos.push(centro + vec2(a.cos(), a.sin()) * r);
+        }
+    }
+    pontos.push(pontos[0]);
+    pontos
+}
+
 impl Desktop {
     /// Edita a fila sem usar o compositor nem disparar um turno.
     pub(in crate::desktop) fn queue_ui(&mut self, ui: &mut Ui, index: usize) {
@@ -17,7 +47,10 @@ impl Desktop {
         let mut action = None;
         for (i, queued) in thread.queue.iter().enumerate() {
             let edit = self.ag.queue_edits.get_mut(&id).filter(|(row, _)| *row == i);
-            Frame::new().fill(MINT_LIGHT.gamma_multiply(0.35)).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+            // `QueuedMessage` do t3code: balão sem preenchimento, borda tracejada (`border-muted-foreground/40`), raio de
+            // 16, folga de 12 × 8 e texto cinza; em edição a borda sobe para a cor de destaque.
+            let editando_esta = edit.is_some();
+            let balao = Frame::new().corner_radius(raio::BOLHA).inner_margin(Margin::symmetric(espaco::M as i8, espaco::S as i8)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if let Some((_, draft)) = edit {
                     ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
@@ -33,27 +66,36 @@ impl Desktop {
                     return;
                 }
                 ui.horizontal(|ui| {
-                    ui.label(bold(format!("Na fila {}", i + 1), 12.0, TEAL));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add_enabled(!editing, egui::Button::new("Tirar").small()).clicked() {
+                    ui.label(RichText::new(format!("Na fila {}", i + 1)).size(tipo::META).color(c_muted()));
+                    let text = queued.text.lines().next().unwrap_or_default();
+                    ui.add(egui::Label::new(RichText::new(text).size(tipo::CORPO).color(c_muted())).truncate()).on_hover_text(&queued.text);
+                });
+            });
+            let cor = if editando_esta { MINT } else { c_muted().gamma_multiply(0.4) };
+            contorno_tracejado(ui.painter(), balao.response.rect, raio::BOLHA as f32, Stroke::new(1.0_f32, cor));
+            if !editando_esta {
+                // Ações embaixo e à direita, fantasmas de 24 px (`Button size="xs" variant="ghost-muted"`).
+                ui.add_space(espaco::XS);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = espaco::XXS;
+                    ui.add_enabled_ui(!editing, |ui| {
+                        if super::t3::ghost_button(ui, Icon::Close, "Tirar").clicked() {
                             action = Some(QueueAction::Remove(i));
                         }
-                        if ui.add_enabled(!editing, egui::Button::new("Editar").small()).clicked() {
+                        if super::t3::ghost_button(ui, Icon::Pencil, "Editar").clicked() {
                             action = Some(QueueAction::Edit(i));
                         }
                         if i == 0 {
                             let label = if running { "Enviar agora" } else { "Retomar fila" };
                             let hint = if running { "Interrompe o turno atual e envia esta mensagem." } else { "Envia a primeira mensagem que está na fila." };
-                            if ui.add_enabled(!editing, egui::Button::new(label).small()).on_hover_text(hint).clicked() {
+                            if super::t3::ghost_button(ui, Icon::ArrowUp, label).on_hover_text(hint).clicked() {
                                 action = Some(QueueAction::Send);
                             }
                         }
-                        let text = queued.text.lines().next().unwrap_or_default();
-                        ui.add(egui::Label::new(RichText::new(text).size(13.0)).truncate()).on_hover_text(&queued.text);
                     });
                 });
-            });
-            ui.add_space(4.0);
+            }
+            ui.add_space(espaco::XS);
         }
         let Some(action) = action else { return };
         match action {

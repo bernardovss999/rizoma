@@ -35,7 +35,7 @@ impl Desktop {
 
     pub(in crate::desktop) fn agent_card(&mut self, ui: &mut Ui) {
         card(ui, |ui| {
-            ui.label(bold("Agente do Rizoma", 15.0, c_ink()));
+            ui.label(bold("Agente do Rizoma", tipo::CORPO, c_ink()));
             ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido. O bot do OpenBot continua no OpenBot.").size(12.5).color(c_muted()));
             ui.horizontal(|ui| {
                 ui.label("Nome");
@@ -101,18 +101,20 @@ impl Desktop {
                 ui.vertical(|ui| {
                     ui.set_width(lane);
                     ui.horizontal(|ui| self.sidebar_toggle(ui));
-                    ui.add_space((height * 0.10).clamp(12.0, 90.0));
+                    // O t3code centraliza o compositor na vertical; aqui ele desce um pouco mais que antes (10% da
+                    // altura), para a chamada e o compositor ficarem no terço de cima sem colar no topo.
+                    ui.add_space((height * 0.18).clamp(espaco::M, 180.0));
                     let m = motion::get(ui.ctx());
                     let shown = |delay: f64| if m.on { ease_out_cubic(progress(m.now, self.page_at + delay, 0.55)) } else { 1.0 };
                     // Chamada do t3code (`DraftHeroHeadline`): uma linha, peso normal, sem cor de destaque.
                     let (rect, _) = ui.allocate_exact_size(vec2(lane, 40.0), Sense::hover());
                     let t = shown(0.0);
-                    ui.painter().text(pos2(rect.center().x, rect.center().y + 6.0 * (1.0 - t)), Align2::CENTER_CENTER, "Em que vamos trabalhar?", font(26.0, "dm"), c_ink().gamma_multiply(t));
+                    ui.painter().text(pos2(rect.center().x, rect.center().y + 6.0 * (1.0 - t)), Align2::CENTER_CENTER, "Em que vamos trabalhar?", font(tipo::HEROI, "dm"), c_ink().gamma_multiply(t));
                     let project = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_else(|| self.project.clone());
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(project.clone()).size(13.0).color(c_muted()));
+                        ui.label(RichText::new(project.clone()).size(tipo::CONTROLE).color(c_muted()));
                     });
-                    ui.add_space(14.0);
+                    ui.add_space(espaco::L);
                     self.t3_composer(ui, None);
                     ui.add_space(8.0);
                     self.welcome_card(ui);
@@ -188,13 +190,13 @@ impl Desktop {
                             if let Some(branch) = self.t3.git.get(&self.cwd).cloned().flatten().and_then(|g| g.branch) {
                                 let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                                 icon(ui.painter(), r, Icon::Branch, c_muted());
-                                ui.label(RichText::new(branch).size(13.0).color(c_muted()));
+                                ui.label(RichText::new(branch).size(tipo::CONTROLE).color(c_muted()));
                             }
                         }
                     });
-                    ui.add_space(26.0);
+                    ui.add_space(espaco::XL);
                     self.t3_pulse(ui);
-                    ui.add_space(20.0);
+                    ui.add_space(espaco::XL);
                 });
             });
         });
@@ -207,25 +209,29 @@ impl Desktop {
         };
         ui.columns(3, |columns| {
             card_equal(&mut columns[0], "pulso-inicio", |ui| {
-                ui.label(bold("Assinaturas", 15.0, c_ink()));
+                ui.label(bold("Assinaturas", tipo::CORPO, c_ink()));
+                // Vazio como os outros dois cartões: uma frase, e não só o título com um botão solto.
+                if fontes.subs.claude.is_none() && fontes.subs.desktop.is_none() && fontes.subs.codex.is_none() {
+                    ui.label(RichText::new("Nenhuma assinatura lida neste computador.").size(tipo::CONTROLE).color(c_muted()));
+                }
                 if let Some(claude) = &fontes.subs.claude {
-                    ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(13.0));
+                    ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(tipo::CONTROLE));
                     if let Some(week) = &claude.week {
                         usage_bar(ui, week.pct, ui.available_width());
-                        ui.label(RichText::new(crate::t3::limits::used_in(week.pct, "semana")).size(11.5).color(c_muted()));
+                        ui.label(RichText::new(crate::t3::limits::used_in(week.pct, "semana")).size(tipo::META).color(c_muted()));
                     }
                 }
                 if let Some(desktop) = &fontes.subs.desktop {
-                    ui.label(RichText::new("Claude Desktop").size(13.0));
+                    ui.label(RichText::new("Claude Desktop").size(tipo::CONTROLE));
                     if let Some(five) = &desktop.five {
-                        ui.label(RichText::new(format!("{} · {}", crate::t3::limits::used_in(five.pct, "5 h"), crate::t3::limits::used_in(desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0), "semana"))).size(11.5).color(c_muted()));
+                        ui.label(RichText::new(format!("{} · {}", crate::t3::limits::used_in(five.pct, "5 h"), crate::t3::limits::used_in(desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0), "semana"))).size(tipo::META).color(c_muted()));
                     }
                 }
                 if let Some(codex) = &fontes.subs.codex {
-                    ui.label(RichText::new(format!("ChatGPT · {}", plan_name(&codex.plan))).size(13.0));
+                    ui.label(RichText::new(format!("ChatGPT · {}", plan_name(&codex.plan))).size(tipo::CONTROLE));
                     if let Some(window) = &codex.primary {
                         usage_bar(ui, window.pct, ui.available_width());
-                        ui.label(RichText::new(crate::t3::limits::used_in(window.pct, &fontes::window_name(window, "uso"))).size(11.5).color(c_muted()));
+                        ui.label(RichText::new(crate::t3::limits::used_in(window.pct, &fontes::window_name(window, "uso"))).size(tipo::META).color(c_muted()));
                     }
                 }
                 if small_btn(ui, "Abrir Uso").clicked() {
@@ -233,28 +239,28 @@ impl Desktop {
                 }
             });
             card_equal(&mut columns[1], "pulso-inicio", |ui| {
-                ui.label(bold("Próximas rotinas", 15.0, c_ink()));
+                ui.label(bold("Próximas rotinas", tipo::CORPO, c_ink()));
                 let mut next: Vec<_> = fontes.routines.iter().filter(|r| r.active && !r.next_run.is_empty()).collect();
                 next.sort_by_key(|r| fontes::stamp_key(&r.next_run));
                 if next.is_empty() {
-                    ui.label(RichText::new("Nenhuma rotina ativa com horário.").size(13.0).color(c_muted()));
+                    ui.label(RichText::new("Nenhuma rotina ativa com horário.").size(tipo::CONTROLE).color(c_muted()));
                 }
                 for routine in next.into_iter().take(3) {
-                    ui.add(egui::Label::new(RichText::new(&routine.name).size(13.0)).truncate());
-                    ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(11.5).color(c_muted()));
+                    ui.add(egui::Label::new(RichText::new(&routine.name).size(tipo::CONTROLE)).truncate());
+                    ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(tipo::META).color(c_muted()));
                 }
                 if small_btn(ui, "Abrir Automações").clicked() {
                     self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
                 }
             });
             card_equal(&mut columns[2], "pulso-inicio", |ui| {
-                ui.label(bold("Esteiras · 30 dias", 15.0, c_ink()));
+                ui.label(bold("Esteiras · 30 dias", tipo::CORPO, c_ink()));
                 if fontes.chains.is_empty() {
-                    ui.label(RichText::new("Nenhuma mensagem entre bots.").size(13.0).color(c_muted()));
+                    ui.label(RichText::new("Nenhuma mensagem entre bots.").size(tipo::CONTROLE).color(c_muted()));
                 }
                 for chain in fontes.chains.iter().take(4) {
-                    ui.label(RichText::new(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to))).size(13.0));
-                    ui.label(RichText::new(format!("{} mensagens", chain.count)).size(11.5).color(c_muted()));
+                    ui.label(RichText::new(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to))).size(tipo::CONTROLE));
+                    ui.label(RichText::new(format!("{} mensagens", chain.count)).size(tipo::META).color(c_muted()));
                 }
             });
         });

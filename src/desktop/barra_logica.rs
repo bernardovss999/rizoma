@@ -92,6 +92,11 @@ pub fn age_label(now_ms: u64, stamp: &str) -> Option<String> {
     (then > 0).then(|| relative_time(now_ms, then))
 }
 
+/// Contador da pasta recolhida (`hiddenThreads.length` do t3code): só com a pasta fechada e threads escondidas.
+pub fn hidden_count(collapsed: bool, threads: usize) -> Option<usize> {
+    (collapsed && threads > 0).then_some(threads)
+}
+
 /// Como a lista de cada projeto é ordenada.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Sort {

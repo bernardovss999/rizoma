@@ -36,12 +36,17 @@ impl Desktop {
                 clicked = Some(page);
             }
         }
-        let gear = Rect::from_center_size(pos2(rect.right() - 40.0, rect.center().y), Vec2::splat(36.0));
-        let gear_response = ui.interact(gear, ui.id().with("ajustes"), Sense::click()).on_hover_text("Configurações (Ctrl+,)");
+        // Configurações como botão de ícone do t3code (`icon` de 32 px, fantasma): ligado fica como a aba acesa (fundo
+        // de cartão e borda fina), sem o círculo menta, que disputava com o botão de enviar.
+        let gear = Rect::from_center_size(pos2(rect.right() - 36.0, rect.center().y), Vec2::splat(altura::PADRAO));
+        let gear_response = labeled(ui.interact(gear, ui.id().with("ajustes"), Sense::click()), "Configurações").on_hover_text("Configurações (Ctrl+,)");
         let on = self.page == Page::Settings;
-        ui.painter().rect_filled(gear, 18, if on { MINT } else if gear_response.hovered() { c_bright() } else { c_paper() });
-        ui.painter().rect_stroke(gear, 18, Stroke::new(1.0_f32, if on { MINT } else { c_line() }), StrokeKind::Inside);
-        icon(ui.painter(), gear.shrink(8.0), Icon::Gear, if on { DEEP } else { c_ink() });
+        let hover = motion::toggle(ui.ctx(), ui.id().with("ajustes-hover"), gear_response.hovered() && !on, estado::TRANSICAO);
+        ui.painter().rect_filled(gear, CONTROL_RADIUS, if on { c_card() } else { camada(estado::HOVER, hover) });
+        if on {
+            ui.painter().rect_stroke(gear, CONTROL_RADIUS, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+        }
+        icon(ui.painter(), Rect::from_center_size(gear.center(), Vec2::splat(icone::PADRAO + 2.0)), Icon::Gear, if on { c_ink() } else { mix(c_muted(), c_ink(), 0.55 + 0.45 * hover) });
         if gear_response.clicked() {
             clicked = Some(Page::Settings);
         }

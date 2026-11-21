@@ -54,17 +54,17 @@ impl Desktop {
         let mut remover: Option<String> = None;
         let mut enviar = false;
         let mut ir: Option<usize> = None;
-        Frame::new().fill(PAPER.gamma_multiply(0.05)).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(12).inner_margin(Margin::same(12)).show(ui, |ui| {
+        Frame::new().fill(PAPER.gamma_multiply(0.05)).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CARTAO).inner_margin(margem(espaco::L, espaco::M)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 let titulo = if q.header.is_empty() { "Pergunta do agente".to_owned() } else { q.header.clone() };
-                ui.label(bold(titulo, 12.5, c_muted()));
+                ui.label(bold(titulo, tipo::SECUNDARIO, c_muted()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{} de {} · {respondidas} respondida(s)", estado.atual + 1, perguntas.len())).size(12.0).color(c_muted()));
+                    ui.label(RichText::new(format!("{} de {} · {respondidas} respondida(s)", estado.atual + 1, perguntas.len())).size(tipo::SECUNDARIO).color(c_muted()));
                 });
             });
-            ui.label(bold(q.question.clone(), 14.5, c_ink()));
-            ui.add_space(4.0);
+            ui.label(bold(q.question.clone(), tipo::CORPO, c_ink()));
+            ui.add_space(espaco::XS);
             for opcao in &q.options {
                 let valor = opcao.value.clone().unwrap_or_else(|| opcao.label.clone());
                 let rascunho = estado.rascunhos.iter().find(|(id, _)| *id == q.id).map(|(_, r)| r);
@@ -97,7 +97,7 @@ impl Desktop {
                 });
             }
             if !estado.erro.is_empty() {
-                ui.label(RichText::new(estado.erro.clone()).size(12.5).color(Color32::from_rgb(255, 120, 100)));
+                ui.label(RichText::new(estado.erro.clone()).size(tipo::SECUNDARIO).color(Color32::from_rgb(255, 120, 100)));
             }
             ui.horizontal(|ui| {
                 if perguntas.len() > 1 {

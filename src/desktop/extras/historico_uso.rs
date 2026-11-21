@@ -59,7 +59,7 @@ impl Desktop {
                 if self.ex.loading {
                     ui.spinner();
                 }
-                ui.label(RichText::new(if self.ex.loading { "Lendo as transcrições…" } else { "Sem histórico lido ainda." }).size(13.0).color(c_muted()));
+                ui.label(RichText::new(if self.ex.loading { "Lendo as transcrições…" } else { "Sem histórico lido ainda." }).size(tipo::CONTROLE).color(c_muted()));
             });
             return;
         }
@@ -68,12 +68,12 @@ impl Desktop {
         let m = self.history_matrix();
         self.ex.period = saved;
         let (cost, _) = ledger::matrix_cost(&m, &self.ex.prices);
-        ui.label(RichText::new(format!("{} equivalentes de API · {} tokens · {:.0}% da entrada no cache", fontes::money(cost), fontes::human_tokens(m.total.total()), m.total.cache_hit() * 100.0)).size(13.5).color(c_ink()));
+        ui.label(RichText::new(format!("{} equivalentes de API · {} tokens · {:.0}% da entrada no cache", fontes::money(cost), fontes::human_tokens(m.total.total()), m.total.cache_hit() * 100.0)).size(tipo::CORPO).color(c_ink()));
         for (surface, tokens) in &m.by_surface {
             let c = m.surface_cost.get(surface).copied().unwrap_or(0.0);
-            ui.label(RichText::new(format!("{surface}: {} · {} pedidos", fontes::money(c), int_br(tokens.requests))).size(12.5).color(c_muted()));
+            ui.label(RichText::new(format!("{surface}: {} · {} pedidos", fontes::money(c), int_br(tokens.requests))).size(tipo::SECUNDARIO).color(c_muted()));
         }
-        if ui.add(egui::Label::new(RichText::new("Ver a matriz completa").size(13.0).color(TEAL).underline()).sense(Sense::click())).clicked() {
+        if ui.add(egui::Label::new(RichText::new("Ver a matriz completa").size(tipo::CONTROLE).color(TEAL).underline()).sense(Sense::click())).clicked() {
             self.page = Page::Apps;
             self.close_overlay(&ui.ctx().clone());
         }
@@ -84,14 +84,16 @@ impl Desktop {
         let ctx = ui.ctx().clone();
         self.refresh_history(&ctx, false);
         ui.horizontal_wrapped(|ui| {
-            ui.label(display("Histórico de uso", 25.0, c_ink()));
+            ui.label(display("Histórico de uso", tipo::TITULO_SECAO, c_ink()));
+            // Períodos no mesmo `chip` neutro das outras telas (antes `selectable_label` em menta, sem borda, e o
+            // seletor de máquina num terceiro estilo).
             for (i, (_, label)) in PERIODS.iter().enumerate() {
-                if ui.selectable_label(self.ex.period == i, *label).clicked() {
+                if chip(ui, label, self.ex.period == i).clicked() {
                     self.ex.period = i;
                 }
             }
             let host_label = if self.ex.host.is_empty() { "Todas as máquinas".to_owned() } else { self.ex.host.clone() };
-            let pill = ui.button(host_label);
+            let pill = secondary(ui, host_label);
             let hosts: Vec<String> = {
                 let mut h: Vec<String> = self.ex.rows.iter().map(|r| r.host.clone()).collect();
                 h.sort();
@@ -119,12 +121,12 @@ impl Desktop {
         let when = self.ex.loaded_at.map(|at| format!("lido há {}", ago(ctx.input(|i| i.time) - at))).unwrap_or_else(|| "lendo…".into());
         let period = PERIODS[self.ex.period.min(PERIODS.len() - 1)];
         let since = if period.0 == 1 { "Últimas 24 horas".to_owned() } else { format!("Últimos {}", period.1) };
-        ui.label(RichText::new(format!("{since} · custo equivalente de API · {when}")).size(12.5).color(c_muted())).on_hover_text(format!(
+        ui.label(RichText::new(format!("{since} · custo equivalente de API · {when}")).size(tipo::SECUNDARIO).color(c_muted())).on_hover_text(format!(
             "Lido das transcrições do Claude Code (todas as contas), do Codex e do Grok deste computador.\nCusto equivalente = preço de tabela da API (LiteLLM), não a fatura da assinatura.\n{} MB novos em {:.1} s.",
             self.ex.read / 1_000_000, self.ex.scan_secs
         ));
         if !self.ex.note.is_empty() {
-            ui.label(RichText::new(&self.ex.note).size(13.0).color(CORAL));
+            ui.label(RichText::new(&self.ex.note).size(tipo::CONTROLE).color(CORAL));
         }
         // Pasta compartilhada: junta várias máquinas. Fica num controle pequeno; a explicação vai no hover.
         ui.horizontal_wrapped(|ui| {
@@ -175,11 +177,11 @@ impl Desktop {
             }
         });
         if !unpriced.is_empty() {
-            ui.label(RichText::new(format!("Sem preço conhecido: {}", unpriced.iter().map(|m| model_name(m)).collect::<Vec<_>>().join(", "))).size(12.0).color(c_muted()));
+            ui.label(RichText::new(format!("Sem preço conhecido: {}", unpriced.iter().map(|m| model_name(m)).collect::<Vec<_>>().join(", "))).size(tipo::SECUNDARIO).color(c_muted()));
         }
         // A tabela modelo × conta: uma linha por modelo, números à direita, custo na célula e tokens no hover.
         ui.add_space(12.0);
-        ui.label(bold("Por modelo", 15.0, c_ink())).on_hover_text("Clique num modelo para ver a quebra por tipo de token e a tendência diária.");
+        ui.label(bold("Por modelo", tipo::CORPO, c_ink())).on_hover_text("Clique num modelo para ver a quebra por tipo de token e a tendência diária.");
         ui.add_space(4.0);
         let columns: Vec<String> = m.accounts.iter().map(|a| account_short(a)).collect();
         let name_w = 190.0;
@@ -250,14 +252,14 @@ impl Desktop {
         });
         // Por entrada: headless × interativo (futin/claude-agents-dashboard#143).
         ui.add_space(12.0);
-        ui.label(bold("Por entrada", 15.0, c_ink())).on_hover_text("O mesmo modelo pode gastar mais da janela da assinatura pelo caminho headless (claude -p, o do Rizoma) do que pelo interativo. A janela não aparece nas transcrições; aqui ficam os tokens e o custo de cada caminho.");
+        ui.label(bold("Por entrada", tipo::CORPO, c_ink())).on_hover_text("O mesmo modelo pode gastar mais da janela da assinatura pelo caminho headless (claude -p, o do Rizoma) do que pelo interativo. A janela não aparece nas transcrições; aqui ficam os tokens e o custo de cada caminho.");
         egui::Grid::new("uso-entradas").striped(true).spacing(vec2(24.0, 5.0)).show(ui, |ui| {
             for h in ["Entrada", "Custo", "Pedidos", "Tokens", "Cache"] {
-                ui.label(RichText::new(h).size(12.5).color(c_muted()));
+                ui.label(RichText::new(h).size(tipo::SECUNDARIO).color(c_muted()));
             }
             ui.end_row();
             for (surface, t) in &m.by_surface {
-                ui.label(RichText::new(surface).size(13.0));
+                ui.label(RichText::new(surface).size(tipo::CONTROLE));
                 ui.label(fontes::money(m.surface_cost.get(surface).copied().unwrap_or(0.0)));
                 ui.label(int_br(t.requests));
                 ui.label(fontes::human_tokens(t.total()));
@@ -271,7 +273,7 @@ impl Desktop {
             Some(model) if m.by_model.contains_key(model) => (model.clone(), m.by_model[model].clone(), m.by_model_day.get(model).cloned().unwrap_or_default()),
             _ => ("Todos os modelos".to_owned(), m.total.clone(), m.by_day.clone()),
         };
-        ui.label(bold(format!("Quebra · {}", model_name(&title)), 15.0, c_ink()));
+        ui.label(bold(format!("Quebra · {}", model_name(&title)), tipo::CORPO, c_ink()));
         let model_for_price = self.ex.picked.clone();
         let rate = model_for_price.as_deref().and_then(|k| prices.rate(k));
         egui::Grid::new("uso-quebra").spacing(vec2(18.0, 4.0)).show(ui, |ui| {
@@ -282,9 +284,9 @@ impl Desktop {
                 ("Saída", tokens.output, rate.map(|r| r.output)),
                 ("Raciocínio (dentro da saída)", tokens.reasoning, None),
             ] {
-                ui.label(RichText::new(label).size(13.0));
+                ui.label(RichText::new(label).size(tipo::CONTROLE));
                 ui.label(fontes::human_tokens(value));
-                ui.label(RichText::new(per.map(|p| format!("{} por milhão", fontes::money(p * 1e6))).unwrap_or_default()).size(12.0).color(c_muted()));
+                ui.label(RichText::new(per.map(|p| format!("{} por milhão", fontes::money(p * 1e6))).unwrap_or_default()).size(tipo::SECUNDARIO).color(c_muted()));
                 ui.end_row();
             }
         });
@@ -292,7 +294,7 @@ impl Desktop {
             && let Some(c) = prices.cost(model, &tokens)
             && tokens.total() > 0
         {
-            ui.label(RichText::new(format!("{} por milhão de tokens no total, {:.1}% de entrada no cache.", fontes::money(c / tokens.total() as f64 * 1e6), tokens.cache_hit() * 100.0)).size(12.5).color(c_muted()));
+            ui.label(RichText::new(format!("{} por milhão de tokens no total, {:.1}% de entrada no cache.", fontes::money(c / tokens.total() as f64 * 1e6), tokens.cache_hit() * 100.0)).size(tipo::SECUNDARIO).color(c_muted()));
         }
         // Barras por dia.
         let values: Vec<(String, f64)> = days
@@ -409,7 +411,7 @@ pub(in crate::desktop) fn pct_br(fraction: f64) -> String {
 fn provider_block(ui: &mut Ui, width: f32, sum: &ProviderSum) {
     Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
         ui.set_width(width - 28.0);
-        ui.label(bold(sum.name, 15.0, c_ink()));
+        ui.label(bold(sum.name, tipo::CORPO, c_ink()));
         ui.add_space(4.0);
         let rows: [(&str, String, &str); 4] = if sum.has_data {
             [
@@ -431,7 +433,7 @@ fn provider_block(ui: &mut Ui, width: f32, sum: &ProviderSum) {
             }
         }
         if !sum.has_data {
-            ui.label(RichText::new("Sem dados neste período.").size(12.0).color(c_muted()));
+            ui.label(RichText::new("Sem dados neste período.").size(tipo::SECUNDARIO).color(c_muted()));
         }
     });
 }

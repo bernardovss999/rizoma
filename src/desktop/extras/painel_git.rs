@@ -48,36 +48,36 @@ impl Desktop {
             if self.ex.git.busy.is_some() || self.ex.git.note.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Lendo o Git da pasta…").size(14.0).color(c_muted()));
+                    ui.label(RichText::new("Lendo o Git da pasta…").size(tipo::CORPO).color(c_muted()));
                 });
             } else {
-                ui.label(RichText::new(&self.ex.git.note).size(14.0).color(CORAL));
+                ui.label(RichText::new(&self.ex.git.note).size(tipo::CORPO).color(CORAL));
             }
             return;
         };
         let branch = status.branch.clone().unwrap_or_else(|| "(HEAD destacado)".into());
         section_title(ui, "Ramo");
         ui.horizontal_wrapped(|ui| {
-            ui.label(bold(&branch, 16.0, c_ink()));
+            ui.label(bold(&branch, tipo::CORPO, c_ink()));
             if let Some(up) = &status.upstream {
-                ui.label(RichText::new(format!("→ {up} · {} à frente · {} atrás", status.ahead, status.behind)).size(13.0).color(c_muted()));
+                ui.label(RichText::new(format!("→ {up} · {} à frente · {} atrás", status.ahead, status.behind)).size(tipo::CONTROLE).color(c_muted()));
             } else {
-                ui.label(RichText::new("sem ramo remoto ainda").size(13.0).color(c_muted()));
+                ui.label(RichText::new("sem ramo remoto ainda").size(tipo::CONTROLE).color(c_muted()));
             }
             if status.on_default() {
-                ui.label(RichText::new("· ramo principal").size(13.0).color(AMBER));
+                ui.label(RichText::new("· ramo principal").size(tipo::CONTROLE).color(AMBER));
             }
         });
         divider(ui);
         section_title(ui, &format!("Alterações ({})", status.changed.len()));
         if status.changed.is_empty() {
-            ui.label(RichText::new("Nada para commit.").size(13.5).color(c_muted()));
+            ui.label(RichText::new("Nada para commit.").size(tipo::CORPO).color(c_muted()));
         } else {
             egui::ScrollArea::vertical().id_salt("git-alteracoes").max_height(110.0).show(ui, |ui| {
                 for (code, path) in status.changed.iter().take(200) {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{code:>2}")).monospace().size(12.5).color(TEAL));
-                        ui.label(RichText::new(path).size(13.0).color(c_ink()));
+                        ui.label(RichText::new(format!("{code:>2}")).monospace().size(tipo::SECUNDARIO).color(TEAL));
+                        ui.label(RichText::new(path).size(tipo::CONTROLE).color(c_ink()));
                     });
                 }
             });
@@ -122,12 +122,12 @@ impl Desktop {
         divider(ui);
         section_title(ui, "Pull request");
         if !status.has_remote || !status.gh {
-            ui.label(RichText::new(if !status.has_remote { "Sem o remoto origin: o PR fica indisponível." } else { "Instale e entre no GitHub CLI (gh) para abrir PR por aqui." }).size(13.0).color(c_muted()));
+            ui.label(RichText::new(if !status.has_remote { "Sem o remoto origin: o PR fica indisponível." } else { "Instale e entre no GitHub CLI (gh) para abrir PR por aqui." }).size(tipo::CONTROLE).color(c_muted()));
         } else {
             let base = status.default_branch.clone().unwrap_or_else(|| "main".into());
             if status.on_default() {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("O PR precisa de um ramo próprio:").size(13.0).color(c_muted()));
+                    ui.label(RichText::new("O PR precisa de um ramo próprio:").size(tipo::CONTROLE).color(c_muted()));
                     ui.add(egui::TextEdit::singleline(&mut self.ex.git.branch).margin(Margin::symmetric(10, 7)).hint_text("feat/nome-curto").desired_width(220.0));
                     if outline_button(ui, Some(Icon::Branch), "Criar ramo", false).clicked() && busy.is_none() && !self.ex.git.branch.trim().is_empty() {
                         let name = format!("rizoma/{}", gitops::sanitize_branch(&self.ex.git.branch));
@@ -149,7 +149,7 @@ impl Desktop {
                             Job::GitPr(result)
                         });
                     }
-                    ui.label(RichText::new(format!("base: {base}")).size(12.5).color(c_muted()));
+                    ui.label(RichText::new(format!("base: {base}")).size(tipo::SECUNDARIO).color(c_muted()));
                 });
                 ui.add(egui::TextEdit::singleline(&mut self.ex.git.pr_title).margin(Margin::symmetric(10, 7)).hint_text("Título do PR").desired_width(f32::INFINITY));
                 ui.add(egui::TextEdit::multiline(&mut self.ex.git.pr_body).hint_text("## Summary\n- …\n\n## Testing\n- …").desired_rows(5).desired_width(f32::INFINITY));
@@ -163,7 +163,7 @@ impl Desktop {
                         });
                     }
                     if !status.changed.is_empty() {
-                        ui.label(RichText::new("Faça o commit das alterações antes do PR.").size(12.5).color(c_muted()));
+                        ui.label(RichText::new("Faça o commit das alterações antes do PR.").size(tipo::SECUNDARIO).color(c_muted()));
                     }
                 });
             }
@@ -172,7 +172,7 @@ impl Desktop {
         self.github_section(ui, status.gh && status.has_remote, &base);
         if !self.ex.git.pr_url.is_empty() {
             let url = self.ex.git.pr_url.clone();
-            if ui.link(RichText::new(&url).size(13.5)).clicked() {
+            if ui.link(RichText::new(&url).size(tipo::CORPO)).clicked() {
                 let _ = std::process::Command::new("explorer.exe").arg(&url).spawn();
             }
         }
@@ -180,9 +180,9 @@ impl Desktop {
         ui.horizontal(|ui| {
             if let Some(what) = self.ex.git.busy {
                 ui.spinner();
-                ui.label(RichText::new(what).size(13.0).color(c_muted()));
+                ui.label(RichText::new(what).size(tipo::CONTROLE).color(c_muted()));
             } else if !self.ex.git.note.is_empty() {
-                ui.label(RichText::new(&self.ex.git.note).size(13.0).color(if self.ex.git.error { CORAL } else { TEAL }));
+                ui.label(RichText::new(&self.ex.git.note).size(tipo::CONTROLE).color(if self.ex.git.error { CORAL } else { TEAL }));
             }
         });
     }

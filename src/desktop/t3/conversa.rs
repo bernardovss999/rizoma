@@ -8,10 +8,10 @@ impl Desktop {
     pub(in crate::desktop) fn t3_chat(&mut self, ui: &mut Ui, index: usize) {
         let thread = self.threads[index].clone();
         let git = self.t3.git.get(&thread.cwd).cloned().flatten();
-        // Cabeçalho do t3code (`ChatHeader`): título de 15 px, linha de contexto cinza de 12 px e borda fina embaixo.
+        // Cabeçalho do t3code (`ChatHeader`): título de 15 px, linha de contexto cinza e borda fina embaixo.
         egui::TopBottomPanel::top("t3-cabecalho")
             .show_separator_line(true)
-            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 20, right: 16, top: 8, bottom: 6 }))
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: (espaco::XL - espaco::XS) as i8, right: espaco::L as i8, top: espaco::S as i8, bottom: espaco::LINHA as i8 }))
             .show_inside(ui, |ui| {
                 // Uma linha só, como no T3: o título fica com pelo menos `HEADER_TITLE_MIN` e os botões que não cabem
                 // vão para o menu "…".
@@ -30,7 +30,8 @@ impl Desktop {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let title_room = (buttons.left() - ui.cursor().min.x - 16.0).max(80.0);
                         ui.set_max_width(title_room);
-                        ui.add(egui::Label::new(bold(&thread.title, 15.0, c_ink())).truncate());
+                        // Título da conversa: o degrau de leitura em negrito (fora do teto de `bold`, que é dos cartões).
+                        ui.add(egui::Label::new(RichText::new(&thread.title).font(font(tipo::LEITURA, "dm-bold")).color(c_ink())).truncate());
                         let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
                         let mut parts = vec![project];
                         match &thread.target {
@@ -46,13 +47,13 @@ impl Desktop {
                             }
                             Target::Bot { .. } => parts.push("bot do OpenBot".into()),
                         }
-                        ui.add(egui::Label::new(RichText::new(parts.join("  ·  ")).size(12.0).color(c_muted())).truncate());
+                        ui.add(egui::Label::new(RichText::new(parts.join("  ·  ")).size(tipo::META).color(c_muted())).truncate());
                     });
                 });
             });
         egui::TopBottomPanel::bottom("t3-compositor")
             .show_separator_line(false)
-            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 0, right: 0, top: 4, bottom: 14 }))
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 0, right: 0, top: espaco::XS as i8, bottom: (espaco::M + espaco::XXS) as i8 }))
             .show_inside(ui, |ui| {
                 let full = ui.available_width();
                 let lane = (full - 40.0).min(LANE);
@@ -98,22 +99,25 @@ impl Desktop {
         let Some(session) = self.runs.get(&id).and_then(|run| run.session.as_ref()) else { return; };
         let Some(approval) = session.approval() else {
             if self.runs.get(&id).is_some_and(|run| run.verifying) {
-                ui.label(bold("Verificando o resultado…", 12.0, TEAL));
+                ui.label(bold("Verificando o resultado…", tipo::SECUNDARIO, TEAL));
             }
             return;
         };
         let mut decision = None;
-        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(12).show(ui, |ui| {
+        // Pedido de aprovação como o `ComposerPendingApprovalActions` do t3code: cartão acima do compositor, o comando
+        // em mono e a ação principal destacada (antes os dois botões tinham o mesmo peso).
+        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CARTAO).inner_margin(margem(espaco::L, espaco::M)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(bold(format!("Autorizar {}?", approval.tool), 14.0, c_ink()));
+            ui.label(bold(format!("Autorizar {}?", approval.tool), tipo::CORPO, c_ink()));
             egui::ScrollArea::vertical().id_salt((&id, &approval.id)).max_height(140.0).show(ui, |ui| {
-                ui.label(RichText::new(&approval.detail).monospace().size(12.0));
+                ui.label(RichText::new(&approval.detail).monospace().size(tipo::MONO));
             });
             ui.horizontal(|ui| {
-                if ui.button("Autorizar uma vez").clicked() { decision = Some(true); }
-                if ui.button("Recusar").clicked() { decision = Some(false); }
+                if primary(ui, "Autorizar uma vez").clicked() { decision = Some(true); }
+                if secondary(ui, "Recusar").clicked() { decision = Some(false); }
             });
         });
+        ui.add_space(espaco::S);
         if let Some(decision) = decision
             && let Err(error) = session.decide(&approval.id, decision)
         { self.notice(error, true); }

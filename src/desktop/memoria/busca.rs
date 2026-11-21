@@ -22,13 +22,15 @@ impl Desktop {
                 self.hits = None;
             }
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            // O botão com a altura do campo (antes 28 px ao lado de um campo de 38, desalinhado).
+            ui.spacing_mut().interact_size.y = edit.rect.height();
             if (primary(ui, "Buscar").clicked() || enter) && !self.query.trim().is_empty() {
                 let query = self.query.clone();
                 self.search(ui.ctx(), query);
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Procurar em").size(13.0).color(c_muted()));
+            ui.label(RichText::new("Procurar em").size(tipo::CONTROLE).color(c_muted()));
             for (scope, label) in [(0, "Obsidian e AI Memory"), (1, "Só Obsidian"), (2, "Só AI Memory")] {
                 if chip(ui, label, self.mem_scope == scope).clicked() {
                     self.mem_scope = scope;
@@ -36,7 +38,7 @@ impl Desktop {
             }
         });
         let how = self.semantic_line();
-        ui.label(RichText::new(format!("{how} Enter busca também dentro do texto completo.")).size(12.5).color(c_muted()));
+        ui.label(RichText::new(format!("{how} Enter busca também dentro do texto completo.")).size(tipo::SECUNDARIO).color(c_muted()));
     }
 
     /// O que é cada fonte e em que estado está, em uma linha. Com busca ou nota aberta, vira uma faixa compacta.

@@ -10,21 +10,24 @@ use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, 
 
 fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
     card_equal(ui, "stat", |ui| {
-        ui.label(display(value, 30.0, c_ink()));
-        ui.label(bold(label, 14.0, c_ink()));
+        // Número grande do T3 (`UsageLimitsPooled`): o maior texto do cartão, acima do rótulo.
+        ui.label(bold(value, tipo::TITULO_PAGINA, c_ink()));
+        ui.label(bold(label, tipo::CORPO, c_ink()));
         if !note.is_empty() {
-            ui.label(RichText::new(note).size(12.0).color(c_muted()));
+            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
         }
     });
 }
 
+/// Título de seção de uma página (`SettingsSection` do T3): 16 px em negrito, abaixo dos 20 px do título da página,
+/// com a nota em cinza logo embaixo e 16 px de folga em cima.
 pub(super) fn section_title(ui: &mut Ui, title: &str, note: &str) {
-    ui.add_space(14.0);
-    ui.label(display(title, 25.0, c_ink()));
+    ui.add_space(espaco::L);
+    ui.label(display(title, tipo::TITULO_SECAO, c_ink()));
     if !note.is_empty() {
-        ui.label(RichText::new(note).size(13.0).color(c_muted()));
+        ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
     }
-    ui.add_space(4.0);
+    ui.add_space(espaco::XS);
 }
 
 fn status_tag(ui: &mut Ui, status: &str) {
@@ -49,7 +52,7 @@ fn usage_line(sum: &UsageSum) -> String {
 }
 
 fn totals_lines(ui: &mut Ui, totals: &Totals) {
-    ui.label(RichText::new(format!("{} sessões nos últimos 30 dias", totals.sessions)).size(13.5));
+    ui.label(RichText::new(format!("{} sessões nos últimos 30 dias", totals.sessions)).size(tipo::CORPO));
     ui.label(
         RichText::new(format!(
             "{} de entrada · {} de saída · custo registrado {}",
@@ -57,18 +60,18 @@ fn totals_lines(ui: &mut Ui, totals: &Totals) {
             human_tokens(totals.output),
             money(totals.cost)
         ))
-        .size(13.0)
+        .size(tipo::CONTROLE)
         .color(c_muted()),
     );
     if !totals.models.is_empty() {
         let names = model_names(&totals.models);
-        ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(12.5).color(c_muted()));
+        ui.label(RichText::new(format!("Modelos: {}", names.join(", "))).size(tipo::SECUNDARIO).color(c_muted()));
     }
     if !totals.providers.is_empty() {
-        ui.label(RichText::new(format!("Cobrança por: {}", totals.providers.join(", "))).size(12.5).color(c_muted()));
+        ui.label(RichText::new(format!("Cobrança por: {}", totals.providers.join(", "))).size(tipo::SECUNDARIO).color(c_muted()));
     }
     if !totals.last_at.is_empty() {
-        ui.label(RichText::new(format!("Último uso: {}", totals.last_at)).size(12.5).color(c_muted()));
+        ui.label(RichText::new(format!("Último uso: {}", totals.last_at)).size(tipo::SECUNDARIO).color(c_muted()));
     }
 }
 
@@ -139,7 +142,7 @@ impl Desktop {
                 let logo = crate::ecosystem::vendor(&bot.model).1;
                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, logo, tile, 1.0);
                 ui.vertical(|ui| {
-                    ui.label(bold(&bot.name, 15.0, c_ink()));
+                    ui.label(bold(&bot.name, tipo::CORPO, c_ink()));
                     let mut line = vec![crate::ecosystem::pretty(&bot.model)];
                     if !bot.effort.is_empty() {
                         line.push(format!("esforço {}", bot.effort));
@@ -147,16 +150,16 @@ impl Desktop {
                     if !bot.provider.is_empty() {
                         line.push(format!("runtime {}", bot.provider));
                     }
-                    ui.label(RichText::new(line.join(" · ")).size(12.5).color(c_muted()));
+                    ui.label(RichText::new(line.join(" · ")).size(tipo::SECUNDARIO).color(c_muted()));
                 });
             });
             if !bot.title.is_empty() {
-                ui.label(RichText::new(&bot.title).size(12.5).color(c_muted()));
+                ui.label(RichText::new(&bot.title).size(tipo::SECUNDARIO).color(c_muted()));
             }
             let routines = fontes.routines_of(&bot.id);
             if !routines.is_empty() {
                 let active = routines.iter().filter(|r| r.active).count();
-                ui.label(RichText::new(format!("{} rotinas, {active} ativas", routines.len())).size(12.5).strong());
+                ui.label(RichText::new(format!("{} rotinas, {active} ativas", routines.len())).size(tipo::SECUNDARIO).strong());
                 for routine in routines.iter().take(5) {
                     ui.label(
                         RichText::new(format!(
@@ -165,13 +168,13 @@ impl Desktop {
                             describe_schedule(&routine.schedule),
                             if routine.active { "" } else { " · pausada" }
                         ))
-                        .size(12.0)
+                        .size(tipo::SECUNDARIO)
                         .color(c_muted()),
                     );
                 }
             }
             if let Some((_, sum)) = fontes.usage_by_bot().into_iter().find(|(id, _)| *id == bot.id) {
-                ui.label(RichText::new(format!("30 dias: {}", usage_line(&sum))).size(12.0).color(c_muted()));
+                ui.label(RichText::new(format!("30 dias: {}", usage_line(&sum))).size(tipo::SECUNDARIO).color(c_muted()));
             }
             if small_btn(ui, "Conversar no Início").clicked() {
                 self.talk_to(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });

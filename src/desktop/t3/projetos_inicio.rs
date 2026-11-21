@@ -13,12 +13,15 @@ impl Desktop {
         let cwd = current.map(|i| self.threads[i].cwd.clone()).unwrap_or_else(|| self.cwd.clone());
         self.poll_git(ui.ctx(), &cwd);
         // Barra lateral, terminal e diff deslizam ao abrir e fechar (a duração vem de `style.animation_time`).
+        // Largura do t3code (256 px). O máximo acompanha a janela: na mínima (860 px) a barra não passa de ~30% e a
+        // conversa fica com o resto (antes 284 px fixos, um terço da janela).
+        let janela = ui.ctx().screen_rect().width();
         egui::SidePanel::left("t3-barra")
             .resizable(true)
             .show_separator_line(false)
-            .default_width(284.0)
-            .width_range(236.0..=380.0)
-            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: 14, right: 12, top: 16, bottom: 8 }))
+            .default_width(largura::BARRA_LATERAL)
+            .width_range(largura::BARRA_LATERAL_MIN..=largura_maxima_da_barra(janela))
+            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: espaco::M as i8, right: espaco::M as i8, top: espaco::M as i8, bottom: espaco::S as i8 }))
             .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
         // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
         let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
@@ -80,5 +83,25 @@ impl Desktop {
                 project.title.clone_from(title);
             }
         }
+    }
+}
+
+/// O máximo da barra lateral numa janela de `janela` px: 30% dela, entre o mínimo e o máximo da biblioteca. O egui
+/// encaixa a largura guardada nessa faixa a cada quadro, então a barra encolhe sozinha quando a janela encolhe.
+pub(in crate::desktop) fn largura_maxima_da_barra(janela: f32) -> f32 {
+    (janela * 0.30).clamp(largura::BARRA_LATERAL_MIN, largura::BARRA_LATERAL_MAX)
+}
+
+#[cfg(test)]
+mod testes_da_barra {
+    use super::*;
+
+    #[test]
+    fn barra_lateral_cede_espaco_na_janela_minima() {
+        let minima = largura_maxima_da_barra(860.0);
+        assert!(minima >= largura::BARRA_LATERAL, "o padrão do T3 cabe na janela mínima: {minima}");
+        assert!(860.0 - minima >= 600.0, "a conversa fica com pelo menos 600 px na janela mínima: {minima}");
+        assert_eq!(largura_maxima_da_barra(1920.0), largura::BARRA_LATERAL_MAX, "janela grande: o máximo de sempre");
+        assert_eq!(largura_maxima_da_barra(300.0), largura::BARRA_LATERAL_MIN, "nunca abaixo do mínimo");
     }
 }

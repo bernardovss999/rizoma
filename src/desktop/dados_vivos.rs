@@ -189,10 +189,7 @@ impl Desktop {
         };
         let mut eco = ecosystem::build(&self.harnesses, &bots, &self.cli_models);
         if self.fontes.as_ref().is_none_or(|f| f.bots.is_empty()) {
-            eco.warning = Some(format!(
-                "Não li os bots do OpenBot agora. Eles vêm do inventário de {}.",
-                self.inventory.checked
-            ));
+            eco.warning = Some(aviso_sem_bots(&self.inventory.checked));
         }
         eco
     }
@@ -368,3 +365,18 @@ impl Desktop {
         );
     }
 }
+
+/// O aviso do mapa de modelos quando nenhum bot foi lido agora; `inventario` é a data do inventário instalado (vazia
+/// quando não há inventário: aí a frase não promete uma data que não existe).
+pub(in crate::desktop) fn aviso_sem_bots(inventario: &str) -> String {
+    let inventario = inventario.trim();
+    if inventario.is_empty() {
+        "Não li os bots do OpenBot agora. Este computador ainda não tem o inventário deles.".into()
+    } else {
+        format!("Não li os bots do OpenBot agora. Eles vêm do inventário de {inventario}.")
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/regression/aviso_de_bots_com_inventario_vazio.rs"]
+mod aviso_de_bots_com_inventario_vazio;

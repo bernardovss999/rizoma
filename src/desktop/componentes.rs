@@ -1,6 +1,11 @@
-//! Componentes visuais comuns a todas as páginas (botões, cartões, marcas, cabeçalho de página).
+//! Componentes visuais comuns a todas as páginas (botões, cartões, marcas, cabeçalho de página). Os números vêm da
+//! biblioteca de padrões (`estilo.rs`).
 
 use super::*;
+
+#[cfg(test)]
+#[path = "../../tests/regression/titulos_de_pagina_secao_e_cartao_do_mesmo_tamanho.rs"]
+mod titulos_de_pagina_secao_e_cartao_do_mesmo_tamanho;
 
 /// Dá nome de botão a um controle desenhado à mão: leitores de tela e os testes de clique (`egui_kittest`) o acham
 /// pelo rótulo.
@@ -14,18 +19,23 @@ pub(in crate::desktop) fn font(size: f32, name: &str) -> FontId {
     FontId::new(size, FontFamily::Name(name.into()))
 }
 
-/// Título de seção. As chamadas antigas pedem 18–30 px em Space Grotesk; no ritmo do t3code (títulos de 14–18 px,
-/// peso médio) a escala é comprimida aqui, num lugar só: 18 → 16 px, 25 → 17 px, 30 → 17,6 px; até 15 px fica igual.
+/// Título de seção. As chamadas antigas pedem 18–30 px; na biblioteca (`estilo.rs`) todo pedido a partir de 18 px é
+/// o título de seção (16 px, abaixo do título da página) e os menores encaixam no degrau mais próximo.
 pub(in crate::desktop) fn display_size(size: f32) -> f32 {
-    size.min(14.0 + size * 0.12)
+    if size >= 18.0 { tipo::TITULO_SECAO } else { degrau(size).min(tipo::TITULO_SECAO) }
 }
 
 pub(in crate::desktop) fn display(text: impl Into<String>, size: f32, color: Color32) -> RichText {
     RichText::new(text).font(font(display_size(size), "dm-bold")).color(color)
 }
 
+/// Texto em negrito dentro de cartões, listas e controles, num degrau da escala (`estilo::degrau`). Abaixo de 19 px o
+/// negrito fica no máximo no corpo (14 px): título de cartão e de item é 14 em negrito, sempre abaixo do título de seção
+/// (16, `section_title`) e do de página (20, `masthead`). Até a v0.1.4 os cartões pediam 16–17 px e saíam do tamanho
+/// dos títulos de seção e de página. Títulos acima de 18 px (página, número grande) ficam no degrau pedido.
 pub(in crate::desktop) fn bold(text: impl Into<String>, size: f32, color: Color32) -> RichText {
-    RichText::new(text).font(font(size, "dm-bold")).color(color)
+    let tamanho = if size < 19.0 { degrau(size).min(tipo::CORPO) } else { degrau(size) };
+    RichText::new(text).font(font(tamanho, "dm-bold")).color(color)
 }
 
 /// Selo “ao vivo”: pisca quando um arquivo vigiado acabou de mudar.
@@ -40,7 +50,7 @@ pub(in crate::desktop) fn live_badge(ui: &mut Ui, app: &Desktop) {
         (Some(fontes), false) => format!("ao vivo · lido às {}", fontes.read_at.rsplit(' ').next().unwrap_or("")),
         (None, _) => "lendo as fontes…".into(),
     };
-    ui.label(RichText::new(text).size(13.0).color(if fresh { TEAL } else { c_muted() }));
+    ui.label(RichText::new(text).size(tipo::CONTROLE).color(if fresh { TEAL } else { c_muted() }));
     if fresh {
         ui.ctx().request_repaint();
     }
@@ -57,8 +67,8 @@ pub(in crate::desktop) fn animated_button(ui: &mut Ui, text: RichText, fill: (Co
     response
 }
 
-/// Raio dos controles (`--control-radius` do t3code: 0.5rem).
-pub(super) const CONTROL_RADIUS: u8 = 8;
+/// Raio dos controles (`--control-radius` do t3code: 0.5rem), o `raio::CONTROLE` da biblioteca.
+pub(super) const CONTROL_RADIUS: u8 = raio::CONTROLE;
 /// Borda de um controle sob o mouse: a linha neutra escurece um pouco, sem trocar de cor.
 pub(in crate::desktop) fn hover_line(hover: f32) -> Color32 {
     mix(c_line(), mix(c_line(), c_ink(), 0.35), hover)
@@ -67,34 +77,34 @@ pub(in crate::desktop) fn hover_line(hover: f32) -> Color32 {
 /// Botão principal: a única superfície com a cor de destaque cheia (como `variant="default"` do t3code).
 pub(in crate::desktop) fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
     // Texto que se lê sobre a menta nos dois temas (no escuro a tinta é clara e sumia na menta).
-    animated_button(ui, bold(label, 13.5, crate::tema::texto_legivel(c_ink(), MINT)), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
+    animated_button(ui, bold(label, tipo::CONTROLE, crate::tema::texto_legivel(c_ink(), MINT)), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
 }
 
 /// Botão contornado neutro (`variant="outline"`).
 pub(in crate::desktop) fn secondary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    animated_button(ui, bold(label, 13.0, c_ink()), (c_card(), c_bright()), Some((c_line(), mix(c_line(), c_ink(), 0.35))), CONTROL_RADIUS)
+    animated_button(ui, bold(label, tipo::CONTROLE, c_ink()), (c_card(), c_bright()), Some((c_line(), mix(c_line(), c_ink(), 0.35))), CONTROL_RADIUS)
 }
 
-/// Botão pequeno no mesmo desenho do `secondary` (fundo de cartão, borda fina, cantos redondos), com 28 px de altura.
-/// Substitui o `small_button` do egui, que saía chapado, cinza e com 17 px, diferente dos demais botões da linha.
+/// Botão pequeno no mesmo desenho do `secondary` (fundo de cartão, borda fina, mesmo raio e mesma altura), para os
+/// botões de uma linha de cartão. Substitui o `small_button` do egui, que saía chapado, cinza e com 17 px.
 pub(in crate::desktop) fn small_btn(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
     // Sem `ui.scope`: dentro de uma linha que quebra, o escopo encolheria o botão para a largura que sobrou.
     let id = ui.next_auto_id().with("botao-pequeno");
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.15);
     let response = ui.add(
-        egui::Button::new(bold(label, 12.5, c_ink()))
+        egui::Button::new(bold(label, tipo::CONTROLE, c_ink()))
             .fill(mix(c_card(), c_bright(), hover))
             .stroke(Stroke::new(1.0_f32, hover_line(hover)))
-            .corner_radius(CONTROL_RADIUS - 2)
+            .corner_radius(CONTROL_RADIUS)
             .min_size(vec2(0.0, SMALL_BUTTON_HEIGHT)),
     );
     motion::remember_hover(&ctx, id, response.hovered());
     response
 }
 
-/// Altura dos botões pequenos.
-pub(super) const SMALL_BUTTON_HEIGHT: f32 = 28.0;
+/// Altura dos botões pequenos (`altura::CONTROLE`).
+pub(super) const SMALL_BUTTON_HEIGHT: f32 = altura::CONTROLE;
 
 /// Opção: a seleção acende em menta e o hover clareia, os dois com transição.
 /// Trilho único de esforço, no estilo do seletor do Claude: o trecho escolhido inverte a cor.
@@ -163,12 +173,13 @@ pub(in crate::desktop) fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.14);
     // Como o `toggle` do t3code: o selecionado ganha fundo neutro e borda tinta, sem cor de destaque.
     let rest = mix(c_card(), c_bright(), hover);
+    // Mesma altura e mesmo raio dos botões da linha (antes 26 px e raio 6, desalinhado ao lado de um botão).
     let response = ui.add(
-        egui::Button::new(bold(label, 12.5, mix(c_muted(), c_ink(), on.max(hover))))
+        egui::Button::new(bold(label, tipo::CONTROLE, mix(c_muted(), c_ink(), on.max(hover))))
             .fill(mix(rest, mix(c_card(), c_ink(), 0.07), on))
             .stroke(Stroke::new(1.0_f32, mix(hover_line(hover), mix(c_line(), c_ink(), 0.55), on)))
-            .corner_radius(CONTROL_RADIUS - 2)
-            .min_size(vec2(0.0, 26.0)),
+            .corner_radius(CONTROL_RADIUS)
+            .min_size(vec2(0.0, altura::CONTROLE)),
     );
     motion::remember_hover(&ctx, id, response.hovered());
     response
@@ -176,13 +187,13 @@ pub(in crate::desktop) fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui
 
 /// Selo pequeno colorido: estado de rotina, de execução ou de plano.
 pub(in crate::desktop) fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Color32) {
-    // `badge` do t3code: 11 px, 4 px de raio, baixo.
+    // `badge` do t3code: 11 px, 4 px de raio, 18 px de altura.
     // As cores de selo são pensadas para o claro (texto `DEEP` sobre menta translúcida); no escuro o texto troca
     // para a cor que se lê sobre o fundo que de fato aparece.
     let (fill, color) = crate::tema::selo(fill, color, c_card());
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), font(11.0, "dm-bold"), color);
-    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(10.0, 3.0), Sense::hover());
-    ui.painter().rect_filled(rect, 4, fill);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font(tipo::SELO, "dm-bold"), color);
+    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 2.0 * espaco::LINHA, (galley.size().y + espaco::XS).max(18.0)), Sense::hover());
+    ui.painter().rect_filled(rect, raio::SELO, fill);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
@@ -198,14 +209,39 @@ pub(in crate::desktop) fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
     ui.painter().rect_filled(filled, 3, color);
 }
 
+/// O corpo de uma página: uma coluna centralizada de até `largura::PAGINA`, com margem mínima de 24 px, alinhada com
+/// o cabeçalho (`masthead`). Antes ia de ponta a ponta: em 1600 px um cartão com três opções ocupava 1552 px.
 pub(in crate::desktop) fn content(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    content_em(ui, largura::PAGINA, add);
+}
+
+/// `content` com outra largura máxima (Configurações usa a coluna de leitura, `largura::LEITURA`).
+pub(in crate::desktop) fn content_em(ui: &mut Ui, max: f32, add: impl FnOnce(&mut Ui)) {
     let enter = motion::get(ui.ctx()).enter;
-    Frame::new().fill(c_paper()).inner_margin(Margin::symmetric(24, 16)).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
+    ui.add_space(espaco::L);
+    em_coluna(ui, max, |ui| {
         ui.multiply_opacity(enter);
         ui.add_space(8.0 * (1.0 - enter));
         add(ui);
     });
+    ui.add_space(espaco::XL);
+}
+
+/// Desenha `add` numa coluna centralizada de até `max` px (`estilo::coluna`), com o espaçamento normal dentro dela.
+pub(in crate::desktop) fn em_coluna<R>(ui: &mut Ui, max: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let (recuo, largura) = coluna(ui.available_width(), max);
+    let spacing = ui.spacing().item_spacing;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(recuo);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = spacing;
+            ui.set_width(largura);
+            add(ui)
+        })
+        .inner
+    })
+    .inner
 }
 
 pub(in crate::desktop) fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
@@ -240,12 +276,13 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
     let id = ui.next_auto_id().with("card");
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.18);
-    // Cartão do t3code: borda de 1 px, raio de 8 px, sem sombra; o hover só escurece a borda.
+    // Cartão de grupo do t3code (`SettingsGroup`): borda de 1 px, raio de 12 px, folga de 16 × 12, sem sombra; o hover
+    // só escurece a borda.
     let response = Frame::new()
         .fill(c_card())
         .stroke(Stroke::new(1.0_f32, hover_line(hover * 0.6)))
-        .corner_radius(CONTROL_RADIUS)
-        .inner_margin(Margin::symmetric(12, 10))
+        .corner_radius(raio::CARTAO)
+        .inner_margin(margem(espaco::L, espaco::M))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             // Dentro de `ui.columns` o layout é justificado e o egui espaçaria as letras do texto quebrado.
@@ -298,25 +335,30 @@ pub(in crate::desktop) fn masthead_title(title: &str, accent: &str) -> (String, 
     }
 }
 
-/// Cabeçalho de página no desenho do t3code (`WorkspacePageHeader`): título de 17 px, complemento e subtítulo em
-/// cinza, linha fina embaixo. Sem faixa escura, onda pontilhada nem pictograma (era o "herói" de 160 px).
+/// Cabeçalho de página no desenho do t3code (`WorkspacePageHeader` + `WorkspacePageContainer`): título de 20 px em
+/// negrito, complemento e subtítulo em cinza, na mesma coluna centralizada do conteúdo e sem fio embaixo (o T3 separa
+/// por espaço). Até a v0.1.4 o título tinha 17 px, o mesmo tamanho dos títulos de seção, e não marcava a página.
 pub(in crate::desktop) fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, _icon: usize) {
-    let width = ui.available_width();
+    masthead_em(ui, largura::PAGINA, title, accent, subtitle);
+}
+
+/// `masthead` alinhado a uma coluna de outra largura (a mesma passada a `content_em`).
+pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent: &str, subtitle: &str) {
     let (title, accent) = masthead_title(title, accent);
-    let response = Frame::new().fill(c_paper()).inner_margin(Margin { left: 24, right: 24, top: 14, bottom: 10 }).show(ui, |ui| {
-        ui.set_min_width((width - 48.0).max(0.0));
+    ui.add_space(espaco::M + espaco::XXS);
+    em_coluna(ui, max, |ui| {
+        ui.spacing_mut().item_spacing.y = espaco::XXS;
+        // Sem a altura mínima de controle: a linha do título mede só o texto.
+        ui.spacing_mut().interact_size.y = 0.0;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.label(bold(title, 17.0, c_ink()));
+            ui.spacing_mut().item_spacing.x = espaco::S;
+            ui.label(bold(title, tipo::TITULO_PAGINA, c_ink()));
             if !accent.is_empty() {
-                ui.label(RichText::new(accent).size(14.0).color(c_muted()));
+                ui.label(RichText::new(accent).size(tipo::CORPO).color(c_muted()));
             }
         });
         if !subtitle.is_empty() {
-            ui.add_space(-2.0);
-            ui.label(RichText::new(subtitle).size(12.5).color(c_muted()));
+            ui.label(RichText::new(subtitle).size(tipo::SECUNDARIO).color(c_muted()));
         }
     });
-    let r = response.response.rect;
-    ui.painter().hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, c_line()));
 }

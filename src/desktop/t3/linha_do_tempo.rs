@@ -4,6 +4,11 @@
 
 use super::*;
 
+/// Espaço entre mensagens (o padrão de 16 px do `MessagesTimeline` do t3code; antes 14).
+const ENTRE_MENSAGENS: f32 = espaco::L;
+/// Disco com o logo de quem respondeu.
+const AVATAR: f32 = 28.0;
+
 impl Desktop {
     /// A conversa, como a timeline do t3code (`MessagesTimeline`): só as mensagens perto da área visível são
     /// desenhadas; as outras ocupam a altura medida da última vez. A thread não é mais copiada inteira a cada quadro:
@@ -51,7 +56,7 @@ impl Desktop {
                                 && (y + height < wanted.top() || y > wanted.bottom())
                             {
                                 ui.allocate_space(vec2(lane, height));
-                                ui.add_space(14.0);
+                                ui.add_space(ENTRE_MENSAGENS);
                                 continue;
                             }
                             drawn += 1;
@@ -63,13 +68,14 @@ impl Desktop {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
-                                    Role::User => self.user_bubble(ui, &message, lane, if run_started.is_none() { Some(at) } else { None }),
+                                    Role::User => self.user_bubble(ui, &message, lane, &key, if run_started.is_none() { Some(at) } else { None }),
                                     Role::Note => {
-                                        // Aviso do sistema (ex.: "Conversa passada de X para Y"): quebra a linha dentro da coluna.
+                                        // Aviso do sistema (ex.: "Conversa passada de X para Y"), como o `TimelineSystemDivider`
+                                        // do t3code: fio fino e texto cinza pequeno; quebra a linha dentro da coluna.
                                         ui.horizontal_top(|ui| {
                                             let (r, _) = ui.allocate_exact_size(vec2((lane * 0.12).min(56.0), 18.0), Sense::hover());
                                             ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, c_line()));
-                                            ui.add(egui::Label::new(RichText::new(&message.text).italics().size(13.0).color(c_muted())).wrap());
+                                            ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::SECUNDARIO).color(c_muted())).wrap());
                                         });
                                     }
                                     Role::Agent => self.agent_message(ui, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
@@ -78,7 +84,7 @@ impl Desktop {
                             if t >= 1.0 {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
-                            ui.add_space(14.0);
+                            ui.add_space(ENTRE_MENSAGENS);
                         }
                         ui.add_space(6.0);
                     });
@@ -87,41 +93,60 @@ impl Desktop {
         self.t3.drawn = drawn;
     }
 
-    /// A mensagem de quem pede: bolha à direita, com no máximo 80% da coluna.
+    /// A mensagem de quem pede, como o `TimelineUserMessageRow` do t3code: bolha à direita, até 80% da coluna, raio de
+    /// 16 px e só o texto dentro. A hora e "Editar" ficam embaixo da bolha, em cinza. Até a v0.1.4 iam dentro dela, em
+    /// cor de link, e uma frase curta virava uma bolha com o dobro da altura.
     /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
-    pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, editable: Option<usize>) {
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: 16, ne: 16, sw: 16, se: 6 }).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                ui.set_max_width(lane * 0.8 - 28.0);
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&message.text).size(15.0).color(c_ink())).wrap().selectable(true));
-                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        ui.label(RichText::new(clock(&message.at)).size(11.5).color(crate::tema::c_link()));
-                        if let Some(at) = editable
-                            && labeled(ui.add(egui::Button::new(RichText::new("Editar").size(11.5).color(crate::tema::c_link())).frame(false)), "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
-                        {
-                            self.start_edit(at);
-                        }
-                    });
+    pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, key: &str, editable: Option<usize>) {
+        // Como o t3code (`group-hover:opacity-100`): a hora e "Editar" só aparecem com o mouse sobre a mensagem.
+        let visivel = revelar(ui, key, false);
+        let linha = ui.scope(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                let r = raio::BOLHA;
+                Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: r, ne: r, sw: r, se: raio::LINHA }).inner_margin(margem(espaco::M + espaco::XXS, espaco::S + espaco::XXS)).show(ui, |ui| {
+                    ui.set_max_width(lane * 0.8 - 28.0);
+                    ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
+                });
+            });
+            ui.add_space(-espaco::XXS);
+            // Dentro de um `horizontal` (altura da linha): direto na coluna, o `Align::Center` centralizava na altura
+            // ilimitada da rolagem e mandava a linha para longe, esticando a conversa.
+            ui.horizontal(|ui| {
+                ui.multiply_opacity(visivel);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = espaco::XS;
+                    ui.add_space(espaco::XS);
+                    ui.label(RichText::new(clock(&message.at)).size(tipo::META).color(c_muted()));
+                    if let Some(at) = editable
+                        && ghost_button_rotulado(ui, Icon::Pencil, "Editar", "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
+                    {
+                        self.start_edit(at);
+                    }
                 });
             });
         });
+        lembrar(ui, key, linha.response.rect);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(in crate::desktop) fn agent_message(&mut self, ui: &mut Ui, thread: &Thread, at: usize, message: &crate::threads::Message, last: bool, lane: f32, running: Option<f64>) {
         let key = format!("{}#{at}", thread.id);
         let live = running.is_some() && message.ok.is_none();
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-            ui.painter().circle_filled(tile.center(), 18.0, MINT);
+        let visivel = revelar(ui, &key, last);
+        let fila = ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::M;
+            // Quem respondeu (o Rizoma conversa com vários agentes): logo do agente num disco neutro de 28 px. O T3 não
+            // tem avatar; aqui ele fica, mas discreto: o disco menta de 36 px disputava com o botão de enviar, a única
+            // superfície cheia de menta.
+            let (tile, _) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::hover());
+            ui.painter().circle_filled(tile.center(), AVATAR / 2.0, c_bright());
+            ui.painter().circle_stroke(tile.center(), AVATAR / 2.0 - 0.5, Stroke::new(1.0_f32, c_line()));
             crate::desktop::icones::logo(ui.painter(), &self.logos, target_logo(&thread.target), tile.shrink(6.0), 1.0);
             ui.vertical(|ui| {
-                ui.set_width(lane - 48.0);
+                ui.set_width(lane - AVATAR - espaco::M);
                 ui.horizontal(|ui| {
-                    ui.label(bold(thread.target.label(), 15.5, c_ink()));
-                    ui.label(RichText::new(clock(&message.at)).size(12.5).color(c_muted()));
+                    ui.label(bold(thread.target.label(), tipo::CORPO, c_ink()));
+                    ui.label(RichText::new(clock(&message.at)).size(tipo::META).color(c_muted()));
                     if message.ok == Some(false) {
                         tag(ui, "com erro", CORAL.gamma_multiply(0.22), DEEP);
                     }
@@ -136,7 +161,7 @@ impl Desktop {
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
                 if self.t3.rec.tools.shows_thinking_label(live) {
-                    ui.label(RichText::new("Pensando…").size(13.5).color(c_muted()));
+                    ui.label(RichText::new("Pensando…").size(tipo::CORPO).color(c_muted()));
                 }
                 if self.t3.rec.tools.shows_group(steps, live, message.ok) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
@@ -152,14 +177,16 @@ impl Desktop {
                     } else {
                         format!("Trabalhou · {}", passos(steps))
                     };
-                    let galley = ui.painter().layout_no_wrap(label, FontId::proportional(13.5), c_ink());
-                    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 48.0, 32.0), Sense::click());
-                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                    ui.painter().rect_filled(rect, CONTROL_RADIUS, mix(c_card(), c_bright(), hover));
-                    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, mix(c_line(), TEAL, hover)), StrokeKind::Inside);
-                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(12.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, c_ink());
+                    // Linha "Trabalhou por…" do `TimelineWorkGroupRows` do t3code: fantasma, seta e texto cinza que vira
+                    // tinta no hover (antes era um botão contornado de 32 px que pesava mais que a resposta).
+                    let galley = ui.painter().layout_no_wrap(label, FontId::proportional(tipo::CORPO), c_muted());
+                    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 36.0, altura::PEQUENO), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+                    let cor = mix(c_muted(), c_ink(), if open { 0.5 + 0.5 * hover } else { hover });
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), Vec2::splat(icone::MINI)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, cor);
                     let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 3.0) as f32).sin().abs() } else { 1.0 };
-                    ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0), galley, c_ink().gamma_multiply(shine));
+                    ui.painter().galley_with_override_text_color(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, if live { c_ink().gamma_multiply(shine) } else { cor });
                     if response.clicked() {
                         let (set, other) = if live { (&mut self.t3.closed_groups, open) } else { (&mut self.t3.open_groups, !open) };
                         if other {
@@ -174,14 +201,14 @@ impl Desktop {
                             let (name, detail) = tool.split_once(" · ").unwrap_or((tool.as_str(), ""));
                             let active = live && i + 1 == steps;
                             let (kind, title) = step_title(name, detail, active);
-                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 25.0), Sense::hover());
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(14.0)), step_icon(kind), c_muted());
+                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), Sense::hover());
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(icone::PADRAO)), step_icon(kind), c_muted());
                             let mut title = title;
                             let max = rect.width() - 44.0;
-                            while title.chars().count() > 8 && ui.painter().layout_no_wrap(title.clone(), FontId::proportional(13.5), c_muted()).size().x > max {
+                            while title.chars().count() > 8 && ui.painter().layout_no_wrap(title.clone(), FontId::proportional(tipo::CORPO), c_muted()).size().x > max {
                                 title = format!("{}…", title.chars().take(title.chars().count().saturating_sub(4)).collect::<String>().trim_end());
                             }
-                            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(13.5), if active { c_ink() } else { c_muted() });
+                            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(tipo::CORPO), if active { c_ink() } else { c_muted() });
                             if !detail.is_empty() {
                                 response.on_hover_text(detail);
                             }
@@ -193,7 +220,7 @@ impl Desktop {
                 self.todos_ui(ui, message);
                 if message.text.is_empty() && live {
                     if steps == 0 && message.thinking.is_empty() {
-                        ui.label(RichText::new("Esperando a primeira resposta…").size(14.0).color(c_muted()));
+                        ui.label(RichText::new("Esperando a primeira resposta…").size(tipo::CORPO).color(c_muted()));
                     }
                 } else {
                     let context = ui.ctx().clone();
@@ -223,16 +250,18 @@ impl Desktop {
                     }
                 }
                 if !paths.is_empty() {
-                    ui.add_space(6.0);
-                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                    // Cartão de arquivos alterados (`ChangedFilesTree` do t3code): raio de 8, cabeçalho de 13 px em
+                    // negrito, linhas de 28 px com o caminho em mono.
+                    ui.add_space(espaco::LINHA);
+                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                            icon(ui.painter(), r, Icon::File, c_ink());
-                            ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, 15.0, c_ink()));
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(icone::PADRAO), Sense::hover());
+                            icon(ui.painter(), r, Icon::File, c_muted());
+                            ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, tipo::CONTROLE, c_ink()));
                             let total = diff_total;
                             if !total.is_zero() {
-                                stat_text(ui, total.additions, total.deletions, 12.5);
+                                stat_text(ui, total.additions, total.deletions, tipo::META);
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if !files.is_empty() && ghost_button(ui, Icon::Branch, "Abrir diff").clicked() {
@@ -243,14 +272,14 @@ impl Desktop {
                         });
                         for path in paths.iter().take(14) {
                             let stat = files.iter().find(|f| f.path() == path).map(|f| (f.additions, f.deletions));
-                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 27.0), Sense::click());
-                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
-                            ui.painter().rect_filled(rect, 7, c_ink().gamma_multiply(0.05 * hover));
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(14.0)), Icon::File, c_muted());
-                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(13.0), c_ink());
+                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
+                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                            ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted());
+                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(tipo::MONO), c_ink());
                             if let Some((adds, dels)) = stat {
-                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(12.5), crate::tema::c_del_fg());
-                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(12.5), crate::tema::c_add_fg());
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(tipo::META), crate::tema::c_del_fg());
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(tipo::META), crate::tema::c_add_fg());
                             }
                             if response.clicked() && stat.is_some() {
                                 self.t3.diff_open = true;
@@ -259,14 +288,17 @@ impl Desktop {
                             }
                         }
                         if paths.len() > 14 {
-                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(12.5).color(c_muted()));
+                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(tipo::SECUNDARIO).color(c_muted()));
                         }
                     });
                 }
                 if message.ok.is_some() {
-                    ui.add_space(2.0);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.add_space(espaco::XXS);
+                    // Regressão v0.1.5: a linha não quebrava e, na janela mínima, o uso do turno saía da coluna. Agora
+                    // quebra como a linha de meta do t3code (`TimelineAssistantRows`), sem cortar nada.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.multiply_opacity(visivel);
+                        ui.spacing_mut().item_spacing = vec2(espaco::XXS, espaco::XXS);
                         if ghost_button(ui, Icon::Copy, "Copiar").clicked() {
                             ui.ctx().copy_text(message.text.clone());
                             self.notice("Resposta copiada.", false);
@@ -293,12 +325,35 @@ impl Desktop {
                             self.revert_button(ui, index, at);
                         }
                         if !message.usage.is_empty() {
-                            ui.add_space(8.0);
-                            ui.label(RichText::new(&message.usage).size(12.0).color(c_muted()));
+                            ui.add_space(espaco::S);
+                            ui.label(RichText::new(&message.usage).size(tipo::META).color(c_muted()));
                         }
                     });
                 }
             });
         });
+        lembrar(ui, &key, fila.response.rect);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/acoes_da_resposta_saem_da_coluna_em_860.rs"]
+mod acoes_da_resposta_saem_da_coluna_em_860;
+
+/// Quanto das ações de uma mensagem aparece (0 a 1): o t3code as esconde (`opacity-0`) e mostra no hover da mensagem
+/// (`group-hover`) ou com o foco dentro. Usa o retângulo da mensagem no quadro anterior (veja [`lembrar`]); `sempre`
+/// as deixa à vista (a última resposta, para quem não sabe que dá para passar o mouse).
+fn revelar(ui: &Ui, chave: &str, sempre: bool) -> f32 {
+    let id = Id::new(("acoes-visiveis", chave));
+    let dentro = ui.data(|d| d.get_temp::<Rect>(id)).zip(ui.input(|i| i.pointer.hover_pos())).is_some_and(|(r, p)| r.contains(p));
+    motion::toggle(ui.ctx(), id.with("t"), sempre || dentro, 0.2)
+}
+
+/// Guarda onde a mensagem ficou, para o [`revelar`] do quadro seguinte.
+fn lembrar(ui: &Ui, chave: &str, rect: Rect) {
+    ui.data_mut(|d| d.insert_temp(Id::new(("acoes-visiveis", chave)), rect));
+}
+
+#[cfg(test)]
+#[path = "../../../tests/regression/chat-acoes-da-mensagem-so-no-hover.rs"]
+mod chat_acoes_da_mensagem_so_no_hover;

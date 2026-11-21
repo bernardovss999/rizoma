@@ -36,7 +36,12 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+/// A abertura animada, do app abrindo até o Início (`desktop/entrada/`).
+mod entrada;
 pub(in crate::desktop) use componentes::*;
+/// v0.1.5: a biblioteca de padrões (espaços, tipos, raios, alturas, larguras e estados) que todas as telas usam.
+mod estilo;
+pub(in crate::desktop) use estilo::{altura, camada, coluna, degrau, espaco, estado, icone, largura, margem, raio, tipo};
 #[cfg(test)]
 mod ui_tests;
 
@@ -273,6 +278,8 @@ struct Desktop {
     pending: Option<mpsc::Receiver<Result<Outcome>>>,
     /// `RIZOMA_SESSOES_ISOLADAS=1`: as sessões dos CLIs não carregam hooks, MCP nem instruções globais.
     isolated: bool,
+    /// A abertura animada, enquanto está na tela (`entrada.rs`).
+    entrada: Option<entrada::Entrada>,
     #[cfg(feature = "preview")]
     screenshot: Option<captura_previa::Captura>,
     #[cfg(feature = "preview")]
@@ -307,6 +314,8 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
         "Rizoma",
         options,
         Box::new(move |cc| {
+            // A abertura só roda no início comum (sem página pedida, nota passada nem Agendador).
+            let abertura_normal = start.is_empty() && pass_note.is_none();
             let mut app = Desktop::new(cc, local, pass_note);
             match start.as_str() {
                 "graph" => app.page = Page::Graph,
@@ -314,6 +323,9 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
                 // Aberto pelo Agendador do Windows: dispara o pendente sem tomar a tela.
                 "agendado" => cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
                 _ => {}
+            }
+            if abertura_normal {
+                app.abrir_entrada(&cc.egui_ctx);
             }
             Ok(Box::new(app))
         }),
@@ -336,6 +348,7 @@ fn install_fonts(context: &egui::Context) {
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
         family.insert(0, "dm".into());
     }
+    entrada::instalar_fontes(&mut fonts);
     context.set_fonts(fonts);
 }
 
@@ -354,15 +367,16 @@ impl Desktop {
         crate::tema::definir_escuro(escuro_inicial);
         context.set_visuals(visuals_for(escuro_inicial));
         let mut style = (*context.style()).clone();
-        // Densidade do t3code: controles de 28 px, texto de 14 px, 8×6 px entre itens.
-        style.spacing.interact_size.y = 28.0;
-        style.spacing.item_spacing = vec2(8.0, 6.0);
-        style.spacing.button_padding = vec2(10.0, 4.0);
-        style.spacing.menu_margin = Margin::same(6);
-        style.text_styles.insert(egui::TextStyle::Body, FontId::proportional(14.0));
-        style.text_styles.insert(egui::TextStyle::Button, FontId::proportional(13.5));
-        style.text_styles.insert(egui::TextStyle::Small, FontId::proportional(11.5));
-        style.text_styles.insert(egui::TextStyle::Heading, FontId::proportional(15.5));
+        // Densidade do t3code, pelos papéis da biblioteca (`estilo.rs`): controles de 28 px, texto de 14 px e 8×6 px
+        // entre itens.
+        style.spacing.interact_size.y = altura::CONTROLE;
+        style.spacing.item_spacing = vec2(espaco::S, espaco::LINHA);
+        style.spacing.button_padding = vec2(espaco::M - espaco::XXS, espaco::XS);
+        style.spacing.menu_margin = Margin::same(espaco::LINHA as i8);
+        style.text_styles.insert(egui::TextStyle::Body, FontId::proportional(tipo::CORPO));
+        style.text_styles.insert(egui::TextStyle::Button, FontId::proportional(tipo::CONTROLE));
+        style.text_styles.insert(egui::TextStyle::Small, FontId::proportional(tipo::META));
+        style.text_styles.insert(egui::TextStyle::Heading, FontId::proportional(tipo::TITULO_SECAO));
         // Painéis, menus e recolhíveis do egui no ritmo do t3code (`duration-200`); sem animação, na hora.
         style.animation_time = if std::env::var_os("RIZOMA_SEM_ANIMACAO").is_some() { 0.0 } else { 0.2 };
         context.set_style(style);
@@ -486,6 +500,7 @@ impl Desktop {
             pending: None,
             saving: false,
             isolated: std::env::var_os("RIZOMA_SESSOES_ISOLADAS").is_some(),
+            entrada: None,
             #[cfg(feature = "preview")]
             screenshot: std::env::var_os("RIZOMA_PREVIEW").map(|path| captura_previa::Captura::new(path.into())),
             #[cfg(feature = "preview")]
@@ -632,6 +647,8 @@ impl Desktop {
         let now = ctx.input(|input| input.time);
         let focused = ctx.input(|input| input.focused);
         self.apply_theme(ctx);
+        // A abertura fica por cima de tudo e segura teclado e cliques; o resto do quadro (dados, Início) segue por baixo.
+        self.quadro_entrada(ctx, now);
         self.poll_avisos(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
             self.page = Page::Settings;
@@ -1023,7 +1040,7 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
     // Menus e janelas: raio de 8/12 px e sombra curta, como `menu.tsx` e `dialog.tsx` do t3code.
     let sombra = if escuro { Color32::BLACK } else { paleta.ink };
     visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
-    visuals.window_corner_radius = egui::CornerRadius::same(12);
+    visuals.window_corner_radius = egui::CornerRadius::same(raio::CARTAO);
     visuals.popup_shadow = Shadow { offset: [0, 6], blur: 18, spread: 0, color: sombra.gamma_multiply(if escuro { 0.45 } else { 0.14 }) };
     visuals.window_shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: sombra.gamma_multiply(if escuro { 0.55 } else { 0.18 }) };
     visuals

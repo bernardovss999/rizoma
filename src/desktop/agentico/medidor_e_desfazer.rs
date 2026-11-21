@@ -59,23 +59,27 @@ impl Desktop {
         let Some(last) = self.threads[i].messages.iter().rev().find(|m| m.role == Role::Agent && m.context_used > 0) else { return };
         let window = if last.context_window > 0 { last.context_window } else { limits::default_context_window(&last.model).unwrap_or(0) };
         let Some((pct, tone)) = limits::context_level(last.context_used, window) else { return };
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+        // Controle fantasma de 28 px (`ComposerControl` do t3code): a camada neutra no hover e o anel no meio.
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(altura::CONTROLE), Sense::click());
+        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+        ui.painter().rect_filled(rect, raio::CONTROLE, camada(estado::HOVER, hover));
         let shown = ui.ctx().animate_value_with_time(response.id.with("v"), pct as f32, if motion::get(ui.ctx()).on { 0.5 } else { 0.0 });
+        // Como a barra de uso do T3: neutro até 80%, depois aviso e erro.
         let color = match tone {
             2 => CORAL,
             1 => AMBER,
-            _ => TEAL,
+            _ => c_ink().gamma_multiply(0.8),
         };
         let c = rect.center();
-        ui.painter().circle_stroke(c, 10.0, Stroke::new(3.0_f32, c_line().gamma_multiply(0.7)));
+        ui.painter().circle_stroke(c, 7.0, Stroke::new(2.0_f32, c_muted().gamma_multiply(0.3)));
         let steps = 40;
         let end = shown / 100.0 * std::f32::consts::TAU;
         let points: Vec<egui::Pos2> = (0..=steps).map(|k| {
             let a = -std::f32::consts::FRAC_PI_2 + end * k as f32 / steps as f32;
-            c + vec2(a.cos(), a.sin()) * 10.0
+            c + vec2(a.cos(), a.sin()) * 7.0
         }).collect();
         if shown > 0.5 {
-            ui.painter().add(egui::Shape::line(points, Stroke::new(3.0_f32, color)));
+            ui.painter().add(egui::Shape::line(points, Stroke::new(2.0_f32, color)));
         }
         let response = response.on_hover_text(format!(
             "Contexto: {:.0}% usado · {} de {} tokens{}",

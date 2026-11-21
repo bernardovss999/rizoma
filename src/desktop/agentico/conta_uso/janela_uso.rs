@@ -140,9 +140,9 @@ impl Desktop {
                             ui.horizontal(|ui| {
                                 let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                                 icon(ui.painter(), r, Icon::Refresh, c_muted());
-                                ui.label(RichText::new(text).size(13.0).color(c_muted()));
+                                ui.label(RichText::new(text).size(tipo::CONTROLE).color(c_muted()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(13.0).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
+                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(tipo::CONTROLE).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
                                         self.page = Page::Apps;
                                         close = true;
                                     }
@@ -199,7 +199,7 @@ impl Desktop {
         let selected = self.current_account();
         self.accounts_list(ui, &selected);
         if !compact {
-            ui.label(RichText::new("Trocar a conta de uma conversa abre uma sessão nova nela.").size(12.0).color(c_muted()));
+            ui.label(RichText::new("Trocar a conta de uma conversa abre uma sessão nova nela.").size(tipo::SECUNDARIO).color(c_muted()));
         }
         divider(ui);
 
@@ -268,7 +268,7 @@ impl Desktop {
                 }
             });
             let note = if running { "Vale a partir da próxima mensagem; o turno atual continua no modelo dele." } else { "Vale a partir da próxima mensagem, na mesma conversa." };
-            ui.label(RichText::new(note).size(12.0).color(c_muted()));
+            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
             divider(ui);
         }
 
@@ -292,22 +292,22 @@ impl Desktop {
                             ("Raciocínio na saída", details.reasoning),
                         ] {
                             if let Some(value) = value {
-                                ui.label(RichText::new(format!("{label}  {}", fontes::human_tokens(value))).size(12.0).color(c_muted()));
+                                ui.label(RichText::new(format!("{label}  {}", fontes::human_tokens(value))).size(tipo::SECUNDARIO).color(c_muted()));
                             }
                         }
                     });
                 }
                 ui.horizontal_wrapped(|ui| {
                     let attempts = format!("{} passos · {} falhas de ferramenta · {} erros do turno", last.tools.len(), last.tool_failures, last.run_errors);
-                    ui.label(RichText::new(attempts).size(12.0).color(c_muted()));
+                    ui.label(RichText::new(attempts).size(tipo::SECUNDARIO).color(c_muted()));
                     if let Some(ms) = last.idle_ms {
-                        ui.label(RichText::new(format!("Após {} de pausa", crate::t3::timeline::duration_label(ms))).size(12.0).color(c_muted()));
+                        ui.label(RichText::new(format!("Após {} de pausa", crate::t3::timeline::duration_label(ms))).size(tipo::SECUNDARIO).color(c_muted()));
                     }
                     if let Some(ms) = last.first_text_ms {
-                        ui.label(RichText::new(format!("Primeiro texto em {:.2} s", ms as f64 / 1000.0)).size(12.0).color(c_muted()));
+                        ui.label(RichText::new(format!("Primeiro texto em {:.2} s", ms as f64 / 1000.0)).size(tipo::SECUNDARIO).color(c_muted()));
                     }
                     if last.secs > 0.0 {
-                        ui.label(RichText::new(format!("Turno em {:.2} s", last.secs)).size(12.0).color(c_muted()));
+                        ui.label(RichText::new(format!("Turno em {:.2} s", last.secs)).size(tipo::SECUNDARIO).color(c_muted()));
                     }
                 });
                 if let Some(result) = &last.verification {
@@ -342,14 +342,14 @@ impl Desktop {
                 section_title(ui, "Uso por modelo nesta thread");
                 egui::Grid::new(("uso-modelos", &thread.id)).num_columns(4).spacing(vec2(14.0, 4.0)).show(ui, |ui| {
                     for m in &by_model {
-                        ui.label(bold(crate::t3::models::versioned_label(&m.model, ""), 13.0, c_ink()));
-                        let input = ui.label(RichText::new(format!("{} entrada", limits::tokens_short(m.input_tokens))).size(12.5).color(c_muted()));
+                        ui.label(bold(crate::t3::models::versioned_label(&m.model, ""), tipo::CORPO, c_ink()));
+                        let input = ui.label(RichText::new(format!("{} entrada", limits::tokens_short(m.input_tokens))).size(tipo::SECUNDARIO).color(c_muted()));
                         if let Some(details) = &m.details {
                             let count = |n: Option<u64>| n.map(fontes::human_tokens).unwrap_or_else(|| "indisponível".into());
                             input.on_hover_text(format!("Sem leitura de cache {}\nCache lido {}\nCache gravado {}", count(details.uncached), count(details.cache_read), count(details.cache_write)));
                         }
-                        ui.label(RichText::new(format!("{} saída", limits::tokens_short(m.output_tokens))).size(12.5).color(c_muted()));
-                        ui.label(RichText::new(fontes::money(m.cost_usd)).size(12.5).color(c_muted())).on_hover_text("Preço de tabela que o CLI informa. Na assinatura, o que conta são os limites.");
+                        ui.label(RichText::new(format!("{} saída", limits::tokens_short(m.output_tokens))).size(tipo::SECUNDARIO).color(c_muted()));
+                        ui.label(RichText::new(fontes::money(m.cost_usd)).size(tipo::SECUNDARIO).color(c_muted())).on_hover_text("Preço de tabela que o CLI informa. Na assinatura, o que conta são os limites.");
                         ui.end_row();
                     }
                 });
@@ -367,7 +367,7 @@ impl Desktop {
         }
         if windows.is_empty() {
             let note = self.ag.limits_note.get(&key).cloned().unwrap_or_else(|| if self.ag.loading.contains(&key) { "Lendo o uso da conta…".into() } else { "Sem leitura ainda. Clique em Atualizar agora.".into() });
-            ui.label(RichText::new(note).size(12.5).color(c_muted()));
+            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
         } else {
             limits_card(ui, &windows, now_secs, TEAL);
         }
@@ -377,7 +377,7 @@ impl Desktop {
             section_title(ui, &format!("ChatGPT / Codex · {}", plan_name(&codex.plan)));
             limits_card(ui, &codex_windows(&codex), now_secs, TEAL);
             let source = if codex.live { "da conta, agora" } else { "do último turno gravado" };
-            ui.label(RichText::new(format!("lido {source} · {}", codex.at)).size(11.5).color(c_muted()));
+            ui.label(RichText::new(format!("lido {source} · {}", codex.at)).size(tipo::META).color(c_muted()));
         }
         // Claude Desktop: o último ponto de `plan-usage-history.json` (só percentuais, gravado pelo próprio app).
         if let Some(fontes) = self.fontes.as_ref() {
@@ -388,11 +388,11 @@ impl Desktop {
                     let list = desktop_windows(&desktop);
                     limits_card(ui, &list, now_secs, TEAL);
                     let when = if desktop.fetched_at.is_empty() { "data desconhecida".to_owned() } else { desktop.fetched_at.clone() };
-                    ui.label(RichText::new(format!("última leitura do app · {when}")).size(11.5).color(c_muted()))
+                    ui.label(RichText::new(format!("última leitura do app · {when}")).size(tipo::META).color(c_muted()))
                         .on_hover_text("O Claude Desktop grava o uso dele de tempos em tempos. Se o app está fechado há horas, o número pode estar velho.");
                 }
                 None => {
-                    ui.label(RichText::new("Sem leitura: o Claude Desktop não gravou uso neste computador.").size(12.5).color(c_muted()));
+                    ui.label(RichText::new("Sem leitura: o Claude Desktop não gravou uso neste computador.").size(tipo::SECUNDARIO).color(c_muted()));
                 }
             }
         }
@@ -485,7 +485,7 @@ impl Desktop {
                 let mut right = rect.right() - 8.0;
                 if !account.is_default() {
                     let r = Rect::from_min_max(pos2(right - 72.0, rect.top() + 7.0), pos2(right, rect.bottom() - 7.0));
-                    if ui.put(r, egui::Button::new(RichText::new("Remover").size(12.0)).small()).clicked() {
+                    if ui.put(r, egui::Button::new(RichText::new("Remover").size(tipo::SECUNDARIO)).small()).clicked() {
                         ctx.data_mut(|d| d.insert_temp(remove_id(), account.id.clone()));
                         acted = true;
                     }
@@ -495,7 +495,7 @@ impl Desktop {
             }
             if plan == "Sem login" {
                 let r = Rect::from_min_max(pos2(rect.right() - (if active { 130.0 } else { 240.0 }), rect.top() + 7.0), pos2(rect.right() - (if active { 70.0 } else { 172.0 }), rect.bottom() - 7.0));
-                if ui.put(r, egui::Button::new(RichText::new("Entrar").size(12.0)).small()).clicked() {
+                if ui.put(r, egui::Button::new(RichText::new("Entrar").size(tipo::SECUNDARIO)).small()).clicked() {
                     acted = true;
                     if let Some(exe) = self.claude_exe() {
                         match contas::open_login(&exe, &account, false) {
@@ -519,7 +519,7 @@ impl Desktop {
             if removing.as_deref() == Some(account.id.as_str()) {
                 ui.horizontal(|ui| {
                     ui.add_space(34.0);
-                    ui.label(RichText::new(format!("Remover “{name}” do Rizoma?")).size(12.5).color(c_ink()))
+                    ui.label(RichText::new(format!("Remover “{name}” do Rizoma?")).size(tipo::SECUNDARIO).color(c_ink()))
                         .on_hover_text("A pasta de login fica no disco; dá para adicionar de novo depois.");
                     if ui.add(egui::Button::new(bold("Remover", 12.5, Color32::WHITE)).fill(CORAL).corner_radius(CONTROL_RADIUS)).clicked() {
                         self.remove_account(&ctx, &account.id);
@@ -549,10 +549,10 @@ impl Desktop {
                 AddStep::Kind => 2,
                 AddStep::Login => 3,
             };
-            ui.label(RichText::new(format!("Nova conta · passo {n} de 3")).size(12.0).color(c_muted()));
+            ui.label(RichText::new(format!("Nova conta · passo {n} de 3")).size(tipo::SECUNDARIO).color(c_muted()));
             match step {
                 AddStep::Name => {
-                    ui.label(bold("Como quer chamar esta conta?", 14.0, c_ink()));
+                    ui.label(bold("Como quer chamar esta conta?", tipo::CORPO, c_ink()));
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.ag.new_account).margin(Margin::symmetric(10, 7)).hint_text("ex.: Trabalho").desired_width(f32::INFINITY));
                     if !edit.has_focus() && self.ag.new_account.is_empty() {
                         edit.request_focus();
@@ -560,7 +560,7 @@ impl Desktop {
                     let ready = !self.ag.new_account.trim().is_empty();
                     ui.horizontal(|ui| {
                         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                        if ui.add_enabled(ready, egui::Button::new(bold("Continuar", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() || (enter && ready) {
+                        if ui.add_enabled(ready, egui::Button::new(bold("Continuar", tipo::CORPO, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() || (enter && ready) {
                             ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Kind));
                         }
                         if small_btn(ui, "Cancelar").clicked() {
@@ -569,13 +569,13 @@ impl Desktop {
                     });
                 }
                 AddStep::Kind => {
-                    ui.label(bold(format!("Como “{}” paga o Claude?", self.ag.new_account.trim()), 14.0, c_ink()));
+                    ui.label(bold(format!("Como “{}” paga o Claude?", self.ag.new_account.trim()), tipo::CORPO, c_ink()));
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(bold("Assinatura (Pro ou Max)", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
+                        if ui.add(egui::Button::new(bold("Assinatura (Pro ou Max)", tipo::CORPO, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
                             self.add_account(false);
                             ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Login));
                         }
-                        if ui.add(egui::Button::new(bold("Console (API)", 13.0, c_ink())).fill(c_paper()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
+                        if ui.add(egui::Button::new(bold("Console (API)", tipo::CORPO, c_ink())).fill(c_paper()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS)).on_hover_text("Conta cobrada por uso no Anthropic Console.").clicked() {
                             self.add_account(true);
                             ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Login));
                         }
@@ -585,10 +585,10 @@ impl Desktop {
                     });
                 }
                 AddStep::Login => {
-                    ui.label(bold("Entre na sua conta no console que abriu.", 14.0, c_ink()));
-                    ui.label(RichText::new("Quando terminar, volte aqui e clique em Pronto.").size(12.5).color(c_muted()));
+                    ui.label(bold("Entre na sua conta no console que abriu.", tipo::CORPO, c_ink()));
+                    ui.label(RichText::new("Quando terminar, volte aqui e clique em Pronto.").size(tipo::SECUNDARIO).color(c_muted()));
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(bold("Pronto", 13.0, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
+                        if ui.add(egui::Button::new(bold("Pronto", tipo::CORPO, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
                             let account = self.account_of(&self.ag.account.clone());
                             self.ag.status.remove(&account.id);
                             self.refresh_claude(&ctx, &account);

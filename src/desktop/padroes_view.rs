@@ -43,10 +43,10 @@ impl Desktop {
     pub(super) fn resolve_model(&mut self, cli: &str) {
         let Some(catalog) = self.t3.catalog(cli).cloned() else { return };
         let current = self.current.as_ref().and_then(|c| self.threads.iter().position(|t| &t.id == c));
-        if self.t3.model.is_empty() {
-            let saved = self.padroes().models.get(cli).cloned();
-            let ids: Vec<String> = catalog.models.iter().map(|m| m.id.clone()).collect();
-            if let Some(model) = padroes::model_for(saved.as_deref(), catalog.default_model.as_deref(), &ids) {
+        let saved = self.padroes().models.get(cli).cloned();
+        let ids: Vec<String> = catalog.models.iter().map(|m| m.id.clone()).collect();
+        if let Some(model) = padroes::modelo_ao_trocar_de_agente(&self.t3.model, saved.as_deref(), catalog.default_model.as_deref(), &ids) {
+            if model != self.t3.model {
                 self.t3.model = model.clone();
                 if let Some(i) = current {
                     self.threads[i].model = model;

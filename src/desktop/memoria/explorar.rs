@@ -5,8 +5,8 @@ use super::*;
 impl Desktop {
     /// Sem busca: três passos curtos e as notas mexidas por último.
     pub(in crate::desktop) fn memoria_empty(&mut self, ui: &mut Ui, docs: &[crate::acervo::Doc]) {
-        ui.label(bold("Como usar", 16.0, c_ink()));
-        ui.add_space(4.0);
+        ui.label(display("Como usar", tipo::TITULO_SECAO, c_ink()));
+        ui.add_space(espaco::XS);
         let steps = [
             ("1", "Procure", "Digite uma palavra ou uma frase. A busca olha nas duas fontes ao mesmo tempo."),
             ("2", "Leia", "Clique num resultado para ler a nota aqui, sem sair da página."),
@@ -24,8 +24,8 @@ impl Desktop {
                 ui.add_space(4.0);
             }
         }
-        ui.add_space(10.0);
-        ui.label(bold("Notas mexidas por último", 16.0, c_ink()));
+        ui.add_space(espaco::L);
+        ui.label(display("Notas mexidas por último", tipo::TITULO_SECAO, c_ink()));
         let mut recent: Vec<&crate::acervo::Doc> = docs.iter().filter(|d| !matches!(d.kind.as_str(), "registro" | "fonte-importada")).collect();
         recent.sort_by(|a, b| b.mtime.cmp(&a.mtime));
         if recent.is_empty() {

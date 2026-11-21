@@ -290,7 +290,8 @@ impl Desktop {
     pub(super) fn botao_microfone(&mut self, ui: &mut Ui) {
         let tem_modelo = !self.instalados().is_empty();
         let estado = estado_mic(self.ag.ditado.fase.vista(), tem_modelo, self.ag.ditado.erro.as_deref());
-        let tamanho = 36.0;
+        // Do tamanho do clipe ao lado (`altura::PADRAO`), como os botões de ícone do compositor do t3code.
+        let tamanho = altura::PADRAO;
         let (rect, resposta) = ui.allocate_exact_size(Vec2::splat(tamanho), Sense::click());
         let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), 0.12);
         let p = ui.painter();

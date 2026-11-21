@@ -7,7 +7,15 @@ use super::barra_logica::{self as logica, Sort, Status};
 use eframe::egui::Key;
 use std::collections::HashMap;
 
+fn font_secondary() -> FontId {
+    FontId::proportional(tipo::SECUNDARIO)
+}
+
 const VIOLET: Color32 = Color32::from_rgb(176, 150, 250);
+/// Recuo dos rótulos de seção e dos textos de vazio (o `--sidebar-row-content-inset` do t3code: 10 + 2 de borda).
+const RECUO: f32 = espaco::M;
+/// Linha de thread em duas linhas (título de 14 px e meta de 11,5 px): a de 32 px do T3 mais a linha de meta.
+const LINHA_DA_THREAD: f32 = altura::PADRAO + espaco::L;
 
 /// Estado da barra lateral que não é das threads: ordenação, filtro e a última visita a cada thread
 /// (em memória: ao abrir o app, nada aparece como "não lida").
@@ -155,17 +163,19 @@ impl Desktop {
 
     /// Linha "Threads" com a ordenação e o filtro, como o cabeçalho de threads da barra lateral do t3code.
     fn threads_header(&mut self, ui: &mut Ui, width: f32) {
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
-        ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, "Threads", font(12.5, "dm-bold"), SIDE_MUTED);
-        let size = Vec2::splat(24.0);
+        // Cabeçalho de seção do t3code (`CollapsibleSectionHeader`): 28 px, rótulo pequeno em negrito cinza e os botões
+        // de ícone de 24 px à direita.
+        let (rect, _) = ui.allocate_exact_size(vec2(width, altura::CONTROLE), Sense::hover());
+        ui.painter().text(pos2(rect.left() + RECUO, rect.center().y), Align2::LEFT_CENTER, "Threads", font(tipo::SECUNDARIO, "dm-bold"), SIDE_MUTED);
+        let size = Vec2::splat(altura::PEQUENO);
         let filter_rect = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), size);
         let sort_rect = Rect::from_center_size(pos2(rect.right() - 42.0, rect.center().y), size);
         let filter_hit = ui.interact(filter_rect, ui.id().with("filtrar"), Sense::click());
         let sort_hit = ui.interact(sort_rect, ui.id().with("ordenar"), Sense::click());
         let open = self.t3.side.filter.is_some();
         for (hit, rect, which, on) in [(&filter_hit, filter_rect, Icon::Search, open), (&sort_hit, sort_rect, Icon::Sort, false)] {
-            let hover = motion::toggle(ui.ctx(), hit.id.with("h"), hit.hovered(), 0.12);
-            ui.painter().rect_filled(rect, 7, PAPER.gamma_multiply(0.08 * hover + if on { 0.1 } else { 0.0 }));
+            let hover = motion::toggle(ui.ctx(), hit.id.with("h"), hit.hovered(), estado::TRANSICAO);
+            ui.painter().rect_filled(rect, raio::LINHA, PAPER.gamma_multiply(0.08 * hover + if on { 0.1 } else { 0.0 }));
             icon(ui.painter(), rect.shrink(5.0), which, if hit.hovered() || on { PAPER } else { PALE });
         }
         if labeled(filter_hit.clone(), "Filtrar threads").on_hover_text("Filtrar threads").clicked() {
@@ -204,32 +214,33 @@ impl Desktop {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let width = ui.available_width();
         // Busca: abre a paleta de comandos.
-        // Como a barra lateral do t3code: busca e "nova thread" discretas, em linha, sem bloco colorido.
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
-        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-        ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(0.04 + 0.05 * hover));
-        ui.painter().rect_stroke(rect, 8, Stroke::new(1.0_f32, PALE.gamma_multiply(0.22)), StrokeKind::Inside);
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), Icon::Search, PALE);
-        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(13.5), SIDE_MUTED);
-        let kbd = Rect::from_center_size(pos2(rect.right() - 30.0, rect.center().y), vec2(46.0, 20.0));
-        ui.painter().rect_filled(kbd, 5, PAPER.gamma_multiply(0.08));
-        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl+K", FontId::proportional(11.0), PALE);
+        // Como a barra lateral do t3code (`SidebarThreadHeader`): busca e "nova thread" de 32 px, discretas, em linha,
+        // sem bloco colorido; a tecla de atalho num `kbd` de 20 px.
+        let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+        ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.04 + 0.05 * hover));
+        ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, PALE.gamma_multiply(0.22)), StrokeKind::Inside);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), Icon::Search, PALE);
+        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(tipo::CONTROLE + 0.5), SIDE_MUTED);
+        let kbd = Rect::from_center_size(pos2(rect.right() - 30.0, rect.center().y), vec2(46.0, altura::MICRO));
+        ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.08));
+        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl+K", FontId::proportional(tipo::SELO), PALE);
         if response.on_hover_text("Buscar threads, projetos e comandos").clicked() {
             self.t3.palette = Some(Palette { query: String::new(), index: 0, focus: true });
         }
-        ui.add_space(6.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
-        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-        ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(0.07 * hover));
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), Icon::SquarePen, PAPER);
-        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(13.5, "dm-bold"), PAPER);
-        ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, "Ctrl+N", FontId::proportional(11.0), PALE.gamma_multiply(0.4 + 0.6 * hover));
+        ui.add_space(espaco::LINHA);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+        ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07 * hover));
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), Icon::SquarePen, PAPER);
+        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(tipo::CORPO, "dm-bold"), PAPER);
+        ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, "Ctrl+N", FontId::proportional(tipo::SELO), PALE.gamma_multiply(0.4 + 0.6 * hover));
         if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
             self.new_thread();
         }
-        ui.add_space(10.0);
+        ui.add_space(espaco::M);
         self.threads_header(ui, width);
-        ui.add_space(4.0);
+        ui.add_space(espaco::XS);
         let footer = 104.0;
         let mut action = None;
         let mut delete = None;
@@ -249,21 +260,32 @@ impl Desktop {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let width = ui.available_width();
+                // Vazio do t3code: frase curta e cinza, com folga, alinhada ao recuo dos nomes.
+                let vazio = |ui: &mut Ui, texto: &str| {
+                    // `px-2 py-6 text-center text-xs text-muted-foreground/60` do t3code: centrada, com 24 px acima e abaixo.
+                    ui.add_space(espaco::XL);
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(0.0);
+                        ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(SIDE_MUTED.gamma_multiply(0.8))).wrap());
+                    });
+                    ui.add_space(espaco::XL);
+                };
                 if self.threads.is_empty() {
-                    ui.add(egui::Label::new(RichText::new("Nenhuma thread ainda. Escreva um pedido ao lado para começar.").size(13.5).color(SIDE_MUTED)).wrap());
+                    vazio(ui, "Nenhuma thread ainda. Escreva um pedido ao lado para começar.");
                 }
                 if self.threads.iter().any(|t| !t.archived) && groups.is_empty() && found.is_some() {
-                    ui.add(egui::Label::new(RichText::new("Nenhuma thread combina com a busca.").size(13.5).color(SIDE_MUTED)).wrap());
+                    vazio(ui, "Nenhuma thread combina com a busca.");
                 }
                 for (project, list) in groups {
                     let title = self.t3.project_titles.get(&project).cloned()
                         .or_else(|| self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()))
                         .unwrap_or_else(|| project.clone());
                     let closed = self.t3.collapsed.contains(&project);
-                    let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
-                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 * hover));
-                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(16.0)), Icon::Folder, PAPER);
+                    // Pasta de projeto do t3code (`SidebarProjectFolderHeader`): 32 px, ícone de 16, nome de 14 px.
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                    ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.06 * hover));
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(icone::PADRAO)), Icon::Folder, PALE);
                     let name_rect = Rect::from_min_max(
                         pos2(rect.left() + 32.0, rect.top() + 5.0),
                         pos2(rect.right() - 51.0, rect.bottom() - 5.0),
@@ -275,7 +297,7 @@ impl Desktop {
                     );
                     if !editing {
                         ui.painter().with_clip_rect(name_rect).text(
-                            name_rect.left_center(), Align2::LEFT_CENTER, &title, font(15.0, "dm-bold"), PAPER,
+                            name_rect.left_center(), Align2::LEFT_CENTER, &title, font(tipo::CORPO, "dm-bold"), PAPER.gamma_multiply(0.9),
                         );
                     }
                     let response = labeled(response, &title);
@@ -285,14 +307,21 @@ impl Desktop {
                             ui.close();
                         }
                     });
-                    let plus = Rect::from_center_size(pos2(rect.right() - 38.0, rect.center().y), Vec2::splat(22.0));
+                    let plus = Rect::from_center_size(pos2(rect.right() - 38.0, rect.center().y), Vec2::splat(altura::PEQUENO));
                     let plus_hit = ui.interact(plus, response.id.with("mais"), Sense::click());
                     if hover > 0.0 || plus_hit.hovered() {
                         icon(ui.painter(), plus.shrink(4.0), Icon::Plus, PALE.gamma_multiply(hover.max(if plus_hit.hovered() { 1.0 } else { 0.0 })));
                     }
+                    // Pasta recolhida: quantas threads ficaram escondidas, no lugar do "+" que só aparece no hover
+                    // (o `hiddenThreads.length` do `SidebarProjectFolderHeader`).
+                    if let Some(count) = logica::hidden_count(closed, list.len())
+                        && hover == 0.0 && !plus_hit.hovered()
+                    {
+                        ui.painter().text(pos2(rect.right() - 30.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), font_secondary(), SIDE_MUTED);
+                    }
                     icon(
                         ui.painter(),
-                        Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(13.0)),
+                        Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(icone::MINI)),
                         if closed { Icon::ChevronRight } else { Icon::ChevronDown },
                         PALE,
                     );
@@ -321,31 +350,31 @@ impl Desktop {
                         let running = self.runs.contains_key(&thread.id);
                         let approval = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()).is_some_and(|s| s.approval().is_some());
                         let status = logica::status_of(thread, running, approval, self.t3.side.seen.get(&thread.id).copied());
-                        let (rect, response) = ui.allocate_exact_size(vec2(width, 48.0), Sense::click());
-                        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                        let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click());
+                        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         if selected || hover > 0.0 {
-                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 10, PAPER.gamma_multiply(if selected { 0.12 } else { 0.06 * hover }));
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, PAPER.gamma_multiply(if selected { 0.12 } else { 0.06 * hover }));
                         }
                         if self.t3.foco.marks(&thread.id) {
-                            ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), 10, Stroke::new(1.5_f32, MINT), StrokeKind::Inside);
+                            ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, Stroke::new(1.5_f32, MINT), StrokeKind::Inside);
                         }
                         // Sem ícone de balão em cada linha (o t3code mostra só o título): o recuo alinha com o nome do projeto.
                         let text_x = rect.left() + 32.0;
-                        let max = rect.right() - text_x - 24.0;
+                        let max = rect.right() - text_x - 24.0 - if thread.pinned { 16.0 } else { 0.0 };
                         let target = RenameTarget::Thread(thread.id.clone());
                         let name_rect = Rect::from_min_size(pos2(text_x, rect.top() + 4.0), vec2(max, 24.0));
                         let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
                             &mut self.t3.rename, &mut accepted_name);
                         if !editing {
                             let mut name = thread.title.clone();
-                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(14.0), PAPER).size().x > max {
+                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(tipo::CORPO), PAPER).size().x > max {
                                 name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
                             }
-                            let font = if status == Status::Unread { font(14.0, "dm-bold") } else { FontId::proportional(14.0) };
+                            let font = if status == Status::Unread { font(tipo::CORPO, "dm-bold") } else { FontId::proportional(tipo::CORPO) };
                             ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, font, PAPER);
                         }
                         // Segunda linha: estado (colorido), "Fixada", idade (só com data) e o +/- ou o destino.
-                        let small = FontId::proportional(12.0);
+                        let small = FontId::proportional(tipo::META);
                         let y = rect.top() + 34.0;
                         let mut x = text_x;
                         let part = |ui: &Ui, x: &mut f32, text: &str, color: Color32| {
@@ -358,18 +387,15 @@ impl Desktop {
                         if let Some(label) = status.label() {
                             part(ui, &mut x, label, status_color(status).unwrap_or(SIDE_MUTED));
                         }
-                        if thread.pinned {
-                            part(ui, &mut x, "Fixada", SIDE_MUTED);
-                        }
                         if let Some(age) = logica::age_label(now_ms, &thread.updated) {
                             part(ui, &mut x, &age, SIDE_MUTED);
                         }
                         if thread.adds + thread.dels > 0 {
                             if x > text_x {
-                                x = ui.painter().text(pos2(x + 5.0, y), Align2::LEFT_CENTER, "·", FontId::proportional(12.0), SIDE_MUTED).right() + 5.0;
+                                x = ui.painter().text(pos2(x + 5.0, y), Align2::LEFT_CENTER, "·", FontId::proportional(tipo::META), SIDE_MUTED).right() + 5.0;
                             }
-                            let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(11.5), ADD_SIDE);
-                            ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(11.5), DEL_SIDE);
+                            let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(tipo::META), ADD_SIDE);
+                            ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(tipo::META), DEL_SIDE);
                         } else {
                             part(ui, &mut x, thread.target.label(), SIDE_MUTED);
                         }
@@ -393,6 +419,10 @@ impl Desktop {
                             if !running && labeled(archive_hit, "Arquivar").clicked() {
                                 mark = Some((thread.id.clone(), "arquivar"));
                             }
+                        }
+                        if thread.pinned && !row_hover {
+                            // Fixada: o alfinete de 12 px, cinza, na linha do título (`pinIndicator` do `SidebarThreadRow`).
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 30.0, rect.top() + 17.0), Vec2::splat(icone::MINI)), Icon::Pin, SIDE_MUTED.gamma_multiply(0.65));
                         }
                         if let Some(color) = status_color(status) {
                             if status == Status::Working {
@@ -440,11 +470,11 @@ impl Desktop {
                 if !archived.is_empty() {
                     const KEY: &str = "__arquivadas_aberto__";
                     let open = self.t3.collapsed.contains(KEY);
-                    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 * hover));
-                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, format!("Arquivadas ({})", archived.len()), font(13.5, "dm-bold"), SIDE_MUTED);
-                    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(13.0)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, PALE);
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, altura::CONTROLE), Sense::click());
+                    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                    ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.06 * hover));
+                    ui.painter().text(pos2(rect.left() + RECUO, rect.center().y), Align2::LEFT_CENTER, format!("Arquivadas ({})", archived.len()), font(tipo::SECUNDARIO, "dm-bold"), SIDE_MUTED);
+                    icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(icone::MINI)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, PALE);
                     if labeled(response, "Arquivadas").clicked() {
                         if open {
                             self.t3.collapsed.remove(KEY);
@@ -455,19 +485,19 @@ impl Desktop {
                     if open {
                         for index in archived {
                             let thread = &self.threads[index];
-                            let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, PAPER.gamma_multiply(0.06 * hover));
+                            let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+                            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, PAPER.gamma_multiply(0.06 * hover));
                             let target = RenameTarget::Thread(thread.id.clone());
                             let name_rect = rect.shrink2(vec2(16.0, 3.0));
                             let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
                                 &mut self.t3.rename, &mut accepted_name);
                             if !editing {
                                 let mut name = thread.title.clone();
-                                while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(13.5), SIDE_MUTED).size().x > rect.width() - 28.0 {
+                                while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(tipo::CONTROLE), SIDE_MUTED).size().x > rect.width() - 28.0 {
                                     name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
                                 }
-                                ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), SIDE_MUTED);
+                                ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(tipo::CONTROLE), SIDE_MUTED);
                             }
                             let response = labeled(response, &thread.title);
                             if !editing && response.clicked() {
@@ -497,13 +527,15 @@ impl Desktop {
         let width = ui.available_width();
         let (line, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
         ui.painter().line_segment([pos2(line.left() + 4.0, line.center().y), pos2(line.right() - 4.0, line.center().y)], Stroke::new(1.0_f32, PALE.gamma_multiply(0.25)));
+        // Itens do rodapé no desenho do `SidebarMenuButton` do t3code: 32 px, ícone de 16 e texto de 14 px (antes 15 px,
+        // maior que o título das threads logo acima).
         for (which, label, overlay) in [(Icon::Gear, "Automações", super::agentico::Overlay::Automacao), (Icon::Bars, "Uso", super::agentico::Overlay::Uso)] {
-            let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
+            let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
             let on = self.ag.overlay == Some(overlay);
-            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-            ui.painter().rect_filled(rect, 9, if on { MINT.gamma_multiply(0.22) } else { PAPER.gamma_multiply(0.07 * hover) });
-            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0)), which, PAPER);
-            ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(15.0), PAPER);
+            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+            ui.painter().rect_filled(rect, CONTROL_RADIUS, if on { MINT.gamma_multiply(0.22) } else { PAPER.gamma_multiply(0.07 * hover) });
+            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), which, PALE);
+            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(tipo::CORPO), PAPER);
             if labeled(response, label).clicked() {
                 self.open_overlay(ui.ctx(), overlay);
             }
@@ -515,7 +547,7 @@ impl Desktop {
             Some(f) => format!("ao vivo · {} bots · {} rotinas ativas", f.bots.len(), f.routines.iter().filter(|r| r.active).count()),
             None => "lendo o ecossistema…".into(),
         };
-        ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), SIDE_MUTED);
+        ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(tipo::META), SIDE_MUTED);
         if let Some(edit) = accepted_name {
             self.save_sidebar_name(ui.ctx(), edit);
         }
@@ -539,3 +571,7 @@ impl Desktop {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/lateral-pasta-recolhida-mostra-contagem.rs"]
+mod pasta_recolhida;

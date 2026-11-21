@@ -15,7 +15,7 @@ impl Desktop {
                 self.page = Page::Graph;
             }
         });
-        ui.add_space(6.0);
+        ui.add_space(espaco::LINHA);
     }
 
     pub(in crate::desktop) fn automations(&mut self, ui: &mut Ui) {
@@ -24,16 +24,16 @@ impl Desktop {
             self.bots_sections(ui);
             // 1. O que está acontecendo: rodando agora e o que falhou, cada um leva à lista filtrada.
             self.automation_status_strip(ui);
-            ui.add_space(10.0);
+            ui.add_space(espaco::M);
             // 2. As automações do Rizoma (criar, rodar, pausar, editar).
             self.agenda_area(ui);
-            ui.add_space(18.0);
+            ui.add_space(espaco::XL);
             // 3. As rotinas dos bots, uma linha por rotina, com as ações na própria linha.
             self.bot_routines_list(ui);
             self.changes_panel(ui);
             // 4. O resto (números, mapa das esteiras, workflows) fica recolhido.
-            ui.add_space(14.0);
-            egui::CollapsingHeader::new(RichText::new("Esteiras, números e workflows").size(14.0).color(c_muted())).id_salt("auto-detalhes").default_open(false).show(ui, |ui| {
+            ui.add_space(espaco::L);
+            egui::CollapsingHeader::new(RichText::new("Esteiras, números e workflows").size(tipo::CORPO).color(c_muted())).id_salt("auto-detalhes").default_open(false).show(ui, |ui| {
                 self.automation_details(ui);
             });
         });
@@ -53,9 +53,9 @@ impl Desktop {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let running = if running_local == 0 { "Nada rodando agora".to_owned() } else { format!("{running_local} rodando agora") };
-            ui.label(RichText::new(running).size(13.5).color(if running_local > 0 { TEAL } else { c_muted() }));
+            ui.label(RichText::new(running).size(tipo::CONTROLE).color(if running_local > 0 { TEAL } else { c_muted() }));
             ui.label(RichText::new("·").color(c_muted()));
-            ui.label(RichText::new(format!("{active} de {total} rotinas ativas")).size(13.5).color(c_muted()));
+            ui.label(RichText::new(format!("{active} de {total} rotinas ativas")).size(tipo::CONTROLE).color(c_muted()));
             ui.label(RichText::new("·").color(c_muted()));
             let fail_text = match failing {
                 0 => "nenhuma falha em 7 dias".to_owned(),
@@ -63,11 +63,11 @@ impl Desktop {
                 n => format!("{n} com falha"),
             };
             if failing > 0 {
-                if ui.add(egui::Label::new(RichText::new(fail_text).size(13.5).color(CORAL).underline()).sense(Sense::click())).on_hover_text("Mostrar só as rotinas com falha").clicked() {
+                if ui.add(egui::Label::new(RichText::new(fail_text).size(tipo::CONTROLE).color(CORAL).underline()).sense(Sense::click())).on_hover_text("Mostrar só as rotinas com falha").clicked() {
                     self.auto_filter = 3;
                 }
             } else {
-                ui.label(RichText::new(fail_text).size(13.5).color(c_muted()));
+                ui.label(RichText::new(fail_text).size(tipo::CONTROLE).color(c_muted()));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 live_badge(ui, self);
@@ -78,7 +78,7 @@ impl Desktop {
     /// As rotinas dos bots do OpenBot numa lista densa: estado, nome, agenda, próxima, última e as ações.
     fn bot_routines_list(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(display("Rotinas dos bots", 18.0, c_ink()));
+            ui.label(display("Rotinas dos bots", tipo::TITULO_SECAO, c_ink()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if secondary(ui, "Abrir o OpenBot").clicked() {
                     self.open_harness(&ui.ctx().clone(), "OpenBot");
@@ -88,7 +88,7 @@ impl Desktop {
         let Some(fontes) = self.fontes.clone() else {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Lendo o OpenBot…").size(13.0).color(c_muted()));
+                ui.label(RichText::new("Lendo o OpenBot…").size(tipo::CONTROLE).color(c_muted()));
             });
             return;
         };
@@ -126,7 +126,7 @@ impl Desktop {
                 1 => "Nenhuma rotina ativa.",
                 _ => "Os bots do OpenBot ainda não têm rotinas. Crie uma pelo OpenBot ou converse com um bot.",
             };
-            ui.label(RichText::new(empty).size(13.0).color(c_muted()));
+            ui.label(RichText::new(empty).size(tipo::CONTROLE).color(c_muted()));
         }
     }
 
@@ -147,13 +147,13 @@ impl Desktop {
             let name_w = (width - actions_w - side_w - 16.0).max(160.0);
             ui.allocate_ui_with_layout(vec2(name_w, 40.0), Layout::top_down(Align::LEFT), |ui| {
                 ui.set_width(name_w);
-                ui.add(egui::Label::new(bold(&routine.name, 13.5, if routine.active { c_ink() } else { c_muted() })).truncate()).on_hover_text(&routine.instruction);
-                ui.add(egui::Label::new(RichText::new(format!("{} · {}", bot.name, describe_schedule(&routine.schedule))).size(12.0).color(c_muted())).truncate());
+                ui.add(egui::Label::new(bold(&routine.name, tipo::CORPO, if routine.active { c_ink() } else { c_muted() })).truncate()).on_hover_text(&routine.instruction);
+                ui.add(egui::Label::new(RichText::new(format!("{} · {}", bot.name, describe_schedule(&routine.schedule))).size(tipo::SECUNDARIO).color(c_muted())).truncate());
             });
             ui.allocate_ui_with_layout(vec2(side_w, 40.0), Layout::top_down(Align::LEFT), |ui| {
                 ui.set_width(side_w);
                 let next = if !routine.active { "pausada".to_owned() } else if routine.next_run.is_empty() { "sem próxima".to_owned() } else { format!("próxima {}", routine.next_run) };
-                ui.add(egui::Label::new(RichText::new(next).size(12.5).color(c_ink())).truncate());
+                ui.add(egui::Label::new(RichText::new(next).size(tipo::SECUNDARIO).color(c_ink())).truncate());
                 let last = if routine.last_status.is_empty() { "nunca rodou".to_owned() } else { format!("última: {}", status_pt(&routine.last_status)) };
                 let tone = match status_ok(&routine.last_status) {
                     Some(false) => CORAL,
@@ -169,7 +169,7 @@ impl Desktop {
                 if !routine.last_output.is_empty() {
                     tip.push_str(&format!("\nResultado: {}", routine.last_output));
                 }
-                ui.add(egui::Label::new(RichText::new(last).size(12.0).color(tone)).truncate()).on_hover_text(tip);
+                ui.add(egui::Label::new(RichText::new(last).size(tipo::SECUNDARIO).color(tone)).truncate()).on_hover_text(tip);
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let (more_rect, more) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
@@ -245,9 +245,9 @@ impl Desktop {
             ui.add_space(6.0);
             for chain in fontes.chains.iter().take(12) {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to)), 14.0, c_ink()));
+                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to)), tipo::CORPO, c_ink()));
                     tag(ui, &format!("{} mensagens", chain.count), PALE.gamma_multiply(0.7), DEEP);
-                    ui.label(RichText::new(format!("última {}", chain.last_at)).size(12.5).color(c_muted()));
+                    ui.label(RichText::new(format!("última {}", chain.last_at)).size(tipo::SECUNDARIO).color(c_muted()));
                 })
                 .response
                 .on_hover_text(&chain.sample);
@@ -259,18 +259,18 @@ impl Desktop {
                         "Nenhuma cadeia configurada · {} destinos externos.",
                         fontes.destinations
                     ))
-                    .size(13.0)
+                    .size(tipo::CONTROLE)
                     .color(c_muted()),
                 );
             }
             for link in &fontes.flow_links {
                 let routine = fontes.routines.iter().find(|r| r.id == link.routine_id).map(|r| r.name.clone()).unwrap_or_default();
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&link.from), fontes.bot_label(&link.to)), 14.0, c_ink()));
+                    ui.label(bold(format!("{}{ARROW}{}", fontes.bot_label(&link.from), fontes.bot_label(&link.to)), tipo::CORPO, c_ink()));
                     if !routine.is_empty() {
                         tag(ui, &routine, PALE.gamma_multiply(0.7), DEEP);
                     }
-                    ui.label(RichText::new(&link.instruction).size(12.5).color(c_muted()));
+                    ui.label(RichText::new(&link.instruction).size(tipo::SECUNDARIO).color(c_muted()));
                 });
             }
             sub_title(ui, "Workflows", "Os fluxos visuais do OpenBot.");
@@ -280,7 +280,7 @@ impl Desktop {
             for flow in &fontes.workflows {
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(bold(&flow.title, 15.0, c_ink()));
+                        ui.label(bold(&flow.title, tipo::CORPO, c_ink()));
                         tag(ui, &format!("{} nós", flow.nodes), PALE.gamma_multiply(0.7), DEEP);
                         status_tag(ui, &flow.last_status);
                     });
@@ -291,11 +291,11 @@ impl Desktop {
                     if !flow.next_run.is_empty() {
                         line.push(format!("próxima {}", flow.next_run));
                     }
-                    ui.label(RichText::new(line.join(" · ")).size(13.0).color(c_muted()));
+                    ui.label(RichText::new(line.join(" · ")).size(tipo::CONTROLE).color(c_muted()));
                     let agents: Vec<&str> = flow.agents.iter().map(|a| fontes.bot_name(a)).collect();
                     ui.label(
                         RichText::new(if agents.is_empty() { "Sem bot ligado: só o gatilho.".to_owned() } else { format!("Bots: {}", agents.join(", ")) })
-                            .size(12.5)
+                            .size(tipo::SECUNDARIO)
                             .color(c_muted()),
                     );
                 });
@@ -311,8 +311,8 @@ impl Desktop {
                         } else {
                             tag(ui, "pausada", c_line().gamma_multiply(0.7), c_muted());
                         }
-                        ui.label(bold(&routine.name, 14.0, c_ink()));
-                        ui.label(RichText::new(format!("{} · {}", routine.channel, describe_schedule(&routine.schedule))).size(12.5).color(c_muted()));
+                        ui.label(bold(&routine.name, tipo::CORPO, c_ink()));
+                        ui.label(RichText::new(format!("{} · {}", routine.channel, describe_schedule(&routine.schedule))).size(tipo::SECUNDARIO).color(c_muted()));
                     });
                 }
             }
@@ -323,7 +323,7 @@ impl Desktop {
 /// Título pequeno dentro da área recolhida; a explicação vai no hover.
 fn sub_title(ui: &mut Ui, title: &str, note: &str) {
     ui.add_space(12.0);
-    ui.label(bold(title, 15.0, c_ink())).on_hover_text(note);
+    ui.label(bold(title, tipo::CORPO, c_ink())).on_hover_text(note);
     ui.add_space(2.0);
 }
 

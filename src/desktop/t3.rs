@@ -26,8 +26,8 @@ pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
 pub(super) const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
 pub(super) const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px e para os
-/// seletores do compositor caberem com o nome).
-const LANE: f32 = 840.0;
+/// seletores do compositor caberem com o nome): `largura::CONVERSA` da biblioteca.
+const LANE: f32 = largura::CONVERSA;
 mod cabecalho_chat;
 mod linha_do_tempo;
 mod painel_diff;
@@ -53,12 +53,14 @@ pub(super) fn diff_width_range(available: f32) -> (f32, f32) {
 }
 /// Largura mínima reservada ao título no cabeçalho da conversa; o que sobra é dos botões.
 pub(super) const HEADER_TITLE_MIN: f32 = 200.0;
-const HEADER_GAP: f32 = 8.0;
-/// Largura do botão "…" do cabeçalho.
-const HEADER_MORE: f32 = 30.0;
+const HEADER_GAP: f32 = espaco::S;
+/// Largura do botão "…" do cabeçalho: quadrado da altura dos controles (`icon-sm` do t3code).
+const HEADER_MORE: f32 = altura::CONTROLE;
 /// Altura e fonte das pílulas do cabeçalho e do compositor (`size="sm"` do t3code: 28 px, 13 px).
-const PILL_HEIGHT: f32 = 28.0;
-const PILL_FONT: f32 = 13.0;
+const PILL_HEIGHT: f32 = altura::CONTROLE;
+const PILL_FONT: f32 = tipo::CONTROLE;
+/// Diâmetro do botão de enviar e de parar do compositor (o `ComposerPrimaryActions` do t3code tem 32–36 px).
+const ENVIAR: f32 = 36.0;
 
 /// As ações do cabeçalho da conversa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,16 +141,16 @@ pub(super) fn header_fit(room: f32, widths: &[f32]) -> usize {
 
 /// Largura de uma pílula do cabeçalho com este rótulo (a mesma conta de `pill_button`).
 fn pill_width(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), font(PILL_FONT, "dm-bold"), c_ink()).size().x + 40.0
+    ui.painter().layout_no_wrap(label.to_owned(), botoes::fonte_fantasma(), c_ink()).size().x + 40.0
 }
 
-/// O botão "…" do cabeçalho (mais ações).
+/// O botão "…" do cabeçalho (mais ações): quadrado fantasma, como os botões de ícone do `ChatHeader` do t3code.
 fn more_button(ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(HEADER_MORE, PILL_HEIGHT), Sense::click());
-    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, mix(c_card(), c_bright(), hover));
-    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(hover)), StrokeKind::Inside);
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), Icon::More, c_ink());
+    let aberto = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, estado::TRANSICAO);
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, camada(estado::HOVER, hover));
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(icone::PADRAO)), Icon::More, mix(c_muted(), c_ink(), 0.6 + 0.4 * hover));
     labeled(response, "Mais ações").on_hover_text("Mais ações")
 }
 
@@ -422,10 +424,11 @@ impl Desktop {
         let composer_rect = Frame::new()
             .fill(c_card())
             .stroke(Stroke::new(1.0_f32, c_line()))
-            // `--shadow-composer` do t3code: sombra curta, quase só a borda.
-            .corner_radius(14)
+            // `--shadow-composer` do t3code: sombra curta, quase só a borda; raio de 16 px como o `ComposerSurface`.
+            .corner_radius(raio::BOLHA)
             .shadow(Shadow { offset: [0, 1], blur: 3, spread: 0, color: c_ink().gamma_multiply(0.06) })
-            .inner_margin(Margin { left: 16, right: 12, top: 12, bottom: 10 })
+            // Folga do `ComposerSurface`: 16 px à esquerda (o texto), 8 à direita e embaixo (o rodapé de controles).
+            .inner_margin(Margin { left: espaco::L as i8, right: espaco::S as i8, top: (espaco::M + espaco::XXS) as i8, bottom: espaco::S as i8 })
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if !self.contexts.is_empty() || !self.ag.images.is_empty() {
@@ -451,7 +454,7 @@ impl Desktop {
                         .hint_text(RichText::new(hint).color(c_muted()))
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
-                        .font(FontId::proportional(15.5))
+                        .font(FontId::proportional(tipo::LEITURA))
                         .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
                 );
                 if self.t3.focus_composer && self.t3.palette.is_none() {
@@ -720,10 +723,13 @@ impl Desktop {
                         // Mede pelo cursor (que anda para a esquerda), não por `min_rect`: este ocupava a sobra da linha e
                         // a medida passava sempre da largura livre, deixando os seletores só com ícone (captura image.png).
                         let direita = ui.cursor().max.x;
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        // Grupo da direita do `ComposerFooterControls` do t3code: botões de 32 px a 4 px um do outro e o
+                        // enviar redondo de 36 px na ponta (era 40, com o clipe de 34 e o microfone de 36 desalinhados).
+                        // Os 10 px poupados fazem agente e modelo caberem com nome na janela mínima.
+                        ui.spacing_mut().item_spacing.x = espaco::XS;
                         let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
                         if running && !has_text {
-                            if round_button(ui, Icon::Stop, 40.0, CORAL, Color32::WHITE, true).on_hover_text("Parar").clicked()
+                            if round_button(ui, Icon::Stop, ENVIAR, CORAL, Color32::WHITE, true).on_hover_text("Parar").clicked()
                                 && let Some(index) = current
                             {
                                 self.stop_run(index);
@@ -731,7 +737,7 @@ impl Desktop {
                         } else {
                             let ready = has_text && target.is_some();
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
-                            let clicked = round_button(ui, Icon::Send, 40.0, MINT, DEEP, ready).on_hover_text(tip).clicked();
+                            let clicked = round_button(ui, Icon::Send, ENVIAR, MINT, DEEP, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
                                 self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {
@@ -754,7 +760,7 @@ impl Desktop {
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
                         // Clipe de papel (Lucide `Paperclip`) em botão fantasma, como o anexo do compositor do t3code.
-                        let clip = round_button(ui, Icon::Clip, 34.0, if open { MINT } else { c_ink().gamma_multiply(0.06) }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
+                        let clip = round_button(ui, Icon::Clip, altura::PADRAO, if open { MINT } else { c_ink().gamma_multiply(0.06) }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
                         self.ag.clip_rect = Some(clip.rect);
                         if clip.clicked() {
                             self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);

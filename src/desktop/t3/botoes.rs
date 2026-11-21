@@ -4,17 +4,32 @@
 
 use super::*;
 
-/// Botão em pílula com ícone e rótulo (cabeçalho da conversa).
+#[cfg(test)]
+#[path = "../../../tests/regression/compositor-seletor-do-compositor-sem-seta.rs"]
+mod compositor_seletor_sem_seta;
+
+#[cfg(test)]
+#[path = "../../../tests/regression/compositor-botao-enviar-e-parar.rs"]
+mod compositor_botao_enviar_e_parar;
+
+/// Fonte dos controles fantasma (cabeçalho da conversa, seletores do compositor): peso normal. Os botões com fundo ou
+/// borda (`primary`, `secondary`, `small_btn`, `chip`) ficam em negrito; o fantasma é a ação quieta (`ghost` do T3).
+pub(in crate::desktop) fn fonte_fantasma() -> FontId {
+    font(PILL_FONT, "dm")
+}
+
+/// Botão com ícone e rótulo do cabeçalho da conversa: fantasma, como os `Toggle variant="ghost" size="sm"` do
+/// `ChatHeader` do t3code. Sem borda; o hover acende uma camada neutra e o ligado (diff ou terminal aberto) fica com a
+/// camada de selecionado. Até a v0.1.4 eram cinco caixas contornadas em fila.
 pub(in crate::desktop) fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(PILL_FONT, "dm-bold"), c_ink());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), fonte_fantasma(), c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, PILL_HEIGHT), Sense::click());
-    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    // `Button variant="outline" size="sm"` do t3code; ligado = fundo neutro (`data-pressed:bg-accent`), não menta.
-    let fill = if active { mix(c_card(), c_ink(), 0.08) } else { mix(c_card(), c_bright(), hover) };
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, fill);
-    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(hover.max(if active { 1.0 } else { 0.0 }))), StrokeKind::Inside);
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), Vec2::splat(14.0)), which, c_ink());
-    ui.painter().galley(pos2(rect.left() + 30.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+    let fundo = if active { camada(estado::SELECIONADO, 1.0 + 0.4 * hover) } else { camada(estado::HOVER, hover) };
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
+    let cor = if active { c_ink() } else { mix(c_muted(), c_ink(), 0.6 + 0.4 * hover) };
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PEQUENO)), which, cor);
+    ui.painter().galley_with_override_text_color(pos2(rect.left() + 29.0, rect.center().y - galley.size().y / 2.0), galley, cor);
     labeled(response, label)
 }
 
@@ -22,22 +37,23 @@ pub(in crate::desktop) fn pill_button(ui: &mut Ui, which: Icon, label: &str, act
 pub(in crate::desktop) fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option<crate::ecosystem::Logo>, which: Option<Icon>, label: &str, enabled: bool) -> egui::Response {
     // Com pouco espaço (painel de diff aberto), a pílula mostra só o ícone e o rótulo vai para a dica.
     let compact = ui.data(|d| d.get_temp::<bool>(Id::new("t3-compacto"))).unwrap_or(false) && (logo.is_some() || which.is_some());
-    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, font(PILL_FONT, "dm-bold"), c_ink());
+    let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, fonte_fantasma(), c_ink());
     let lead = if logo.is_some() || which.is_some() { 22.0 } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + lead + 34.0, PILL_HEIGHT), if enabled { Sense::click() } else { Sense::hover() });
-    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, estado::TRANSICAO);
     // Controles do compositor do t3code: botão fantasma, o hover só acende um fundo neutro.
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, c_ink().gamma_multiply(0.06 * hover));
+    let apertado = response.is_pointer_button_down_on() && enabled;
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, if apertado { camada(estado::PRESSIONADO, 1.0) } else { camada(estado::HOVER, hover) });
     let mut x = rect.left() + 9.0;
     if let Some(logo) = logo {
-        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)), 1.0);
+        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(icone::PADRAO)), 1.0);
         x += lead;
     } else if let Some(which) = which {
-        icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(13.0)), which, c_muted());
+        icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), which, c_muted());
         x += lead;
     }
     let text = if enabled { mix(c_muted(), c_ink(), 0.6 + 0.4 * hover) } else { c_muted() };
-    ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
+    ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley, text);
     if enabled {
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0)), Icon::ChevronDown, c_muted());
     }
@@ -50,8 +66,8 @@ pub(in crate::desktop) fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option
 pub(in crate::desktop) const NIVEL_COMPACTO: &str = "t3-compacto-nivel";
 /// Soma, por prioridade, da largura que os seletores compactos deixaram de usar no quadro atual.
 pub(in crate::desktop) const ECONOMIA: &str = "t3-seletor-economia";
-const SELETOR_ALTURA: f32 = 32.0;
-const SELETOR_FONTE: f32 = 13.0;
+/// Controle "sm" do compositor do t3code (`ComposerControl`): 28 px de altura.
+const SELETOR_ALTURA: f32 = altura::CONTROLE;
 
 /// O que vai à esquerda do nome num seletor do compositor.
 #[derive(Clone, Copy)]
@@ -62,8 +78,13 @@ pub(in crate::desktop) enum Lead {
 
 /// Largura de um seletor com o nome visível ou só com o ícone (a mesma conta do desenho; usada nos testes).
 pub(in crate::desktop) fn seletor_largura(texto: f32, compacto: bool) -> f32 {
-    if compacto { 8.0 + 18.0 + 4.0 + 10.0 + 6.0 } else { 8.0 + 18.0 + 6.0 + texto + 4.0 + 10.0 + 6.0 }
+    // `ComposerControl` do t3code: `px-2` (8), ícone de 16 (numa faixa de 18), `gap-1.5` (6) e o nome; sem seta (o
+    // gatilho do `ProviderModelPicker` não tem).
+    if compacto { SELETOR_ICONE_SO } else { 8.0 + 18.0 + 6.0 + texto + 8.0 }
 }
+
+/// Largura do seletor só com ícone (um pouco mais que um quadrado de 28, para o alvo de clique).
+const SELETOR_ICONE_SO: f32 = 44.0;
 
 /// Seletor do compositor, como os do `ChatComposer`/`ProviderModelPicker` do t3code: botão fantasma com ícone, nome
 /// legível e seta. Em janela estreita encolhe por etapas: primeiro os de `prioridade` 1 (modo, acesso, conta) viram só
@@ -71,7 +92,7 @@ pub(in crate::desktop) fn seletor_largura(texto: f32, compacto: bool) -> f32 {
 pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label: &str, prioridade: u8) -> egui::Response {
     let nivel = ui.data(|d| d.get_temp::<u8>(Id::new(NIVEL_COMPACTO))).unwrap_or(0);
     let compacto = nivel >= prioridade;
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(SELETOR_FONTE, "dm-bold"), c_ink());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), fonte_fantasma(), c_ink());
     let largura = seletor_largura(galley.size().x, compacto);
     if compacto {
         // Quanto este seletor economizou sem o nome: a linha re-estima a largura cheia sem ficar presa numa medida velha.
@@ -81,39 +102,46 @@ pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label:
     }
     let (rect, response) = ui.allocate_exact_size(vec2(largura, SELETOR_ALTURA), Sense::click());
     let aberto = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, 0.12);
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, c_ink().gamma_multiply(0.07 * hover));
-    let centro = pos2(rect.left() + 8.0 + 9.0, rect.center().y);
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, estado::TRANSICAO);
+    // `hover:bg-accent data-pressed:bg-accent`; apertado (sem menu aberto), a camada de pressionado.
+    let apertado = response.is_pointer_button_down_on() && !aberto;
+    let fundo = if apertado { camada(estado::PRESSIONADO, 1.0) } else { camada(estado::HOVER, hover) };
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
+    let x_icone = if compacto { rect.center().x } else { rect.left() + 8.0 + 9.0 };
+    let centro = pos2(x_icone, rect.center().y);
     match lead {
-        Lead::Logo(logo) => crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(centro, Vec2::splat(18.0)), 1.0),
-        Lead::Icon(which) => icon(ui.painter(), Rect::from_center_size(centro, Vec2::splat(16.0)), which, mix(c_muted(), c_ink(), 0.35 + 0.5 * hover)),
+        // `size-4` (16 px) para o logo e para o ícone.
+        Lead::Logo(logo) => crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(centro, Vec2::splat(icone::PADRAO)), 1.0),
+        Lead::Icon(which) => icon(ui.painter(), Rect::from_center_size(centro, Vec2::splat(icone::PADRAO)), which, mix(c_muted(), c_ink(), 0.35 + 0.5 * hover)),
     }
+    // O nome em tinta (como o `text-foreground/80` do T3), que sobe para a tinta cheia no hover.
     let texto = mix(c_muted(), c_ink(), 0.75 + 0.25 * hover);
-    let mut seta = rect.left() + 8.0 + 18.0 + 4.0 + 5.0;
     if !compacto {
         let x = rect.left() + 8.0 + 18.0 + 6.0;
-        seta = x + galley.size().x + 4.0 + 5.0;
-        ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, texto);
+        ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley, texto);
     }
-    icon(ui.painter(), Rect::from_center_size(pos2(seta, rect.center().y + 0.5), Vec2::splat(11.0)), Icon::ChevronDown, c_muted());
     let response = labeled(response, label);
     if compacto { response.on_hover_text(label) } else { response }
 }
 
-/// Título de um grupo num menu do compositor (`MenuGroupLabel` do t3code).
+/// Título de um grupo num menu do compositor (`MenuGroupLabel` do t3code: 12 px, peso médio, cinza).
 pub(in crate::desktop) fn grupo_menu(ui: &mut Ui, titulo: &str) {
-    ui.add_space(2.0);
-    ui.label(RichText::new(titulo).size(11.5).color(c_muted()));
-    ui.add_space(1.0);
+    // `px-2 py-1.5`: o título alinha com o texto dos itens (recuo de 8) e respira em cima e embaixo.
+    ui.add_space(espaco::XS);
+    ui.horizontal(|ui| {
+        ui.add_space(espaco::S);
+        ui.label(bold(titulo, tipo::META, c_muted()));
+    });
+    ui.add_space(espaco::XXS);
 }
 
 /// Item de menu com ícone, nome, descrição curta em cinza e o visto quando escolhido (`MenuRadioItem` do t3code).
 pub(in crate::desktop) fn item_menu(ui: &mut Ui, logos: &Logos, lead: Option<Lead>, nome: &str, detalhe: &str, marcado: bool, ativo: bool) -> egui::Response {
     let largura = ui.available_width().max(220.0);
-    let altura = if detalhe.is_empty() { 32.0 } else { 44.0 };
+    let altura = if detalhe.is_empty() { altura::PADRAO } else { altura::LINHA_DUPLA };
     let (rect, response) = ui.allocate_exact_size(vec2(largura, altura), if ativo { Sense::click() } else { Sense::hover() });
-    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && ativo, 0.1);
-    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, c_ink().gamma_multiply(0.08 * hover));
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && ativo, estado::TRANSICAO);
+    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::SELECIONADO, hover));
     let cor = if ativo { c_ink() } else { c_muted() };
     let mut x = rect.left() + 10.0;
     if let Some(lead) = lead {
@@ -125,41 +153,89 @@ pub(in crate::desktop) fn item_menu(ui: &mut Ui, logos: &Logos, lead: Option<Lea
         x += 26.0;
     }
     let fim = rect.right() - 30.0;
-    let nome_g = ui.painter().layout(nome.to_owned(), FontId::proportional(13.5), cor, fim - x);
+    let nome_g = ui.painter().layout(nome.to_owned(), FontId::proportional(tipo::CORPO), cor, fim - x);
     ui.painter().galley(pos2(x, rect.top() + 16.0 - nome_g.size().y / 2.0), nome_g, cor);
     if !detalhe.is_empty() {
         let mut d = detalhe.to_owned();
-        while d.chars().count() > 8 && ui.painter().layout_no_wrap(d.clone(), FontId::proportional(12.0), c_muted()).size().x > fim - x {
+        while d.chars().count() > 8 && ui.painter().layout_no_wrap(d.clone(), FontId::proportional(tipo::META), c_muted()).size().x > fim - x {
             d = format!("{}…", d.chars().take(d.chars().count().saturating_sub(4)).collect::<String>().trim_end_matches('…'));
         }
-        ui.painter().text(pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, d, FontId::proportional(12.0), c_muted());
+        ui.painter().text(pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, d, FontId::proportional(tipo::META), c_muted());
     }
     if marcado {
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.top() + 16.0), Vec2::splat(14.0)), Icon::Check, c_ink());
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.top() + 16.0), Vec2::splat(icone::PEQUENO)), Icon::Check, c_ink());
     }
     labeled(response, nome)
 }
 
-/// Botão redondo só com ícone.
+/// Botão redondo só com ícone: o enviar e o parar do `ComposerPrimaryActions` do t3code (círculo, sombra curta,
+/// cresce 5% no hover e encolhe ao apertar; desabilitado vira a camada neutra com ícone cinza). O clipe de anexo é o
+/// controle fantasma do rodapé (`botao_icone_fantasma`).
 pub(in crate::desktop) fn round_button(ui: &mut Ui, which: Icon, size: f32, fill: Color32, color: Color32, enabled: bool) -> egui::Response {
+    if which == Icon::Clip {
+        // `fill` opaco = ligado (a janela de anexos aberta); a camada fraca de antes é só "desligado".
+        return botao_icone_fantasma(ui, which, size, fill.a() == 255, enabled);
+    }
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
-    let press = if response.is_pointer_button_down_on() { 0.94 } else { 1.0 + 0.05 * hover };
-    ui.painter().circle_filled(rect.center(), size / 2.0 * press, if enabled { mix(fill, Color32::WHITE, hover * 0.18) } else { c_line().gamma_multiply(0.7) });
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.44)), which, if enabled { color } else { c_muted() });
+    let press = if response.is_pointer_button_down_on() && enabled { 0.94 } else { 1.0 + 0.05 * hover };
+    let raio = size / 2.0 * press;
+    // Parar: `bg-destructive/90`; o enviar mantém a cor cheia.
+    let cheio = if which == Icon::Stop { fill.gamma_multiply(0.9) } else { fill };
+    if enabled {
+        // `shadow-xs`: sombra de 1 px da própria cor, a 24%.
+        ui.painter().circle_filled(rect.center() + vec2(0.0, 1.0), raio + 0.5, fill.gamma_multiply(0.24));
+        ui.painter().circle_filled(rect.center(), raio, mix(cheio, Color32::WHITE, hover * 0.18));
+    } else {
+        // `disabled:bg-foreground/12 disabled:text-muted-foreground`.
+        ui.painter().circle_filled(rect.center(), raio, camada(0.12, 1.0));
+    }
+    let cor = if enabled { color } else { c_muted() };
+    if which == Icon::Stop {
+        // O quadrado de 12 px com cantos de 1,5 do T3, em vez do glifo cheio.
+        ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::splat(icone::MINI)), 1.5, cor);
+    } else {
+        // `size-4` fixo (16 px); em botões menores, metade do diâmetro.
+        let lado = if size >= 30.0 { icone::PADRAO } else { size * 0.5 };
+        icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(lado)), which, cor);
+    }
     labeled(response, which.name())
 }
 
-/// Botão pequeno sem moldura, com ícone e texto (ações de uma mensagem).
+/// Botão quadrado só com ícone, fantasma (`ComposerControl` do t3code, ícone de 16 px): sem fundo em repouso, a
+/// camada neutra no hover e a de selecionado quando `ligado`.
+pub(in crate::desktop) fn botao_icone_fantasma(ui: &mut Ui, which: Icon, size: f32, ligado: bool, enabled: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, estado::TRANSICAO);
+    let fundo = if response.is_pointer_button_down_on() && enabled {
+        camada(estado::PRESSIONADO, 1.0)
+    } else if ligado {
+        camada(estado::SELECIONADO, 1.0 + 0.4 * hover)
+    } else {
+        camada(estado::HOVER, hover)
+    };
+    ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
+    let cor = if enabled { mix(c_muted(), c_ink(), if ligado { 1.0 } else { 0.35 + 0.65 * hover }) } else { c_muted().gamma_multiply(estado::DESABILITADO) };
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(icone::PADRAO)), which, cor);
+    labeled(response, which.name())
+}
+
+/// Botão pequeno sem moldura, com ícone e texto (ações de uma mensagem): o `Button size="xs" variant="ghost-muted"`
+/// do t3code, 24 px, cinza que vira tinta no hover. Até a v0.1.4 o texto ficava cinza mesmo no hover.
 pub(in crate::desktop) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(12.5), c_muted());
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, 24.0), Sense::click());
-    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, c_ink().gamma_multiply(0.07 * hover));
+    ghost_button_rotulado(ui, which, label, label)
+}
+
+/// `ghost_button` com um rótulo de acessibilidade mais longo que o texto visível ("Editar" → "Editar este pedido").
+pub(in crate::desktop) fn ghost_button_rotulado(ui: &mut Ui, which: Icon, label: &str, rotulo: &str) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(tipo::SECUNDARIO), c_muted());
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, altura::PEQUENO), Sense::click());
+    let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
     let color = mix(c_muted(), c_ink(), hover);
-    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), which, color);
-    ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
-    labeled(response, label)
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(icone::MINI)), which, color);
+    ui.painter().galley_with_override_text_color(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    labeled(response, rotulo)
 }
 
 /// `+N −N` em verde e vermelho.

@@ -49,11 +49,13 @@ pub struct Padroes {
     /// v0.1.4: os servidores MCP do usuário entram em cada turno do Claude (também nas contas extras). Desligar é o
     /// modo enxuto. Arquivo antigo sem o campo fica ligado.
     pub mcp: bool,
+    /// v0.1.5: a abertura animada ao abrir o app (Configurações › Aparência). Arquivo antigo sem o campo fica ligado.
+    pub abertura: bool,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true, abertura: true }
     }
 }
 
@@ -114,15 +116,22 @@ pub fn is_hidden(hidden: &[String], id: &str, selected: &str) -> bool {
     id != selected && hidden.iter().any(|h| h == id)
 }
 
+/// Ao trocar de agente, o modelo atual só permanece se esse CLI o lista. Senão cai no último modelo
+/// deste CLI, no padrão que ele declara, ou no primeiro da lista.
+pub fn modelo_ao_trocar_de_agente(atual: &str, saved: Option<&str>, cli_default: Option<&str>, available: &[String]) -> Option<String> {
+    if !atual.is_empty() && available.iter().any(|id| id == atual) {
+        return Some(atual.to_owned());
+    }
+    model_for(saved, cli_default, available)
+}
+
 /// O modelo concreto de uma conversa nova: o último escolhido neste CLI, senão o padrão que o CLI declara,
 /// senão o primeiro da lista. `None` só quando o CLI não lista modelo nenhum.
 pub fn model_for(saved: Option<&str>, cli_default: Option<&str>, available: &[String]) -> Option<String> {
-    let known = |id: &str| available.iter().any(|m| m == id);
-    saved
-        .filter(|id| !id.is_empty() && (available.is_empty() || known(id)))
-        .or(cli_default.filter(|id| !id.is_empty()))
-        .map(str::to_owned)
-        .or_else(|| available.first().cloned())
+    let known = |id: &str| !id.is_empty() && available.iter().any(|m| m == id);
+    // Lista vazia não devolve o id salvo: ele pode ser de outro CLI (GPT 6.2 gravado na chave do Claude
+    // enquanto o catálogo ainda não chegou) e o seletor mostrava esse nome.
+    saved.filter(|id| known(id)).or(cli_default.filter(|id| known(id))).map(str::to_owned).or_else(|| available.first().cloned())
 }
 
 /// O esforço que vale para o modelo: o pedido se ele aceita; senão Médio; senão o primeiro; vazio se não há ajuste.
@@ -177,6 +186,22 @@ mod tests {
         assert_eq!(model_for(Some("sumiu"), Some("opus"), &list).as_deref(), Some("opus"));
         assert_eq!(model_for(None, None, &list).as_deref(), Some("opus"));
         assert_eq!(model_for(None, None, &[]), None);
+        // Bug: trocar de Codex (GPT 6.2) para Claude deixava o GPT 6.2 no seletor.
+        let claude = ["claude-opus-5-5".into(), "claude-sonnet-5-5".into()];
+        assert_eq!(
+            modelo_ao_trocar_de_agente("gpt-6.2", None, Some("claude-sonnet-5-5"), &claude).as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+        assert_eq!(
+            modelo_ao_trocar_de_agente("claude-opus-5-5", None, Some("claude-sonnet-5-5"), &claude).as_deref(),
+            Some("claude-opus-5-5")
+        );
+        // Catálogo vazio, ou GPT gravado na chave deste CLI: não devolver GPT 6.2.
+        assert_eq!(modelo_ao_trocar_de_agente("", Some("gpt-6.2"), Some("gpt-6.2"), &[]), None);
+        assert_eq!(
+            modelo_ao_trocar_de_agente("", Some("gpt-6.2"), Some("gpt-6.2"), &claude).as_deref(),
+            Some("claude-opus-5-5")
+        );
     }
 
     #[test]
