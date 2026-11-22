@@ -29,6 +29,9 @@ const LANE: f32 = largura::CONVERSA;
 mod cabecalho_chat;
 mod linha_do_tempo;
 pub(in crate::desktop) mod atividade_ui;
+
+mod fade_lista;
+mod meta_uso;
 mod painel_diff;
 mod paleta;
 mod nova_conversa;

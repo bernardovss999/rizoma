@@ -63,25 +63,40 @@ impl Desktop {
                     ui.label(RichText::new(format!("{} de {} · {respondidas} respondida(s)", estado.atual + 1, perguntas.len())).size(tipo::SECUNDARIO).color(c_muted()));
                 });
             });
-            ui.label(bold(q.question.clone(), tipo::CORPO, c_ink()));
+            let rtl = crate::t3::polimento::direcao::do_texto(&q.question) == Some(crate::t3::polimento::direcao::Lado::Rtl);
+            ui.with_layout(Layout::top_down(if rtl { Align::Max } else { Align::Min }), |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(bold(q.question.clone(), tipo::CORPO, c_ink()));
+            });
             ui.add_space(espaco::XS);
-            for opcao in &q.options {
+            for (indice, opcao) in q.options.iter().enumerate() {
                 let valor = opcao.value.clone().unwrap_or_else(|| opcao.label.clone());
                 let rascunho = estado.rascunhos.iter().find(|(id, _)| *id == q.id).map(|(_, r)| r);
                 let marcada = pergunta::opcao_marcada(&q, rascunho, &valor);
                 let texto = if opcao.description.is_empty() { opcao.label.clone() } else { format!("{} — {}", opcao.label, opcao.description) };
-                if ui.selectable_label(marcada, texto).clicked() {
-                    let novo = pergunta::alternar_opcao(&q, estado.rascunho(&q.id), &valor);
-                    *estado.rascunho(&q.id) = novo;
-                }
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(marcada, texto).clicked() {
+                        let novo = pergunta::alternar_opcao(&q, estado.rascunho(&q.id), &valor);
+                        *estado.rascunho(&q.id) = novo;
+                    }
+                    if let Some(tecla) = crate::t3::polimento::atalho::rotulo(indice) {
+                        ui.label(RichText::new(tecla.to_string()).size(tipo::META).color(c_muted()));
+                    }
+                });
             }
+            let mut foco_texto = false;
             if q.aceita_resposta_livre() {
                 let mut texto = estado.rascunho(&q.id).personalizada.clone().unwrap_or_default();
                 let edicao = ui.add(egui::TextEdit::singleline(&mut texto).hint_text("Ou escreva a sua resposta…").desired_width(f32::INFINITY));
+                foco_texto = edicao.has_focus();
                 if edicao.changed() {
                     let novo = pergunta::definir_personalizada(&q, estado.rascunho(&q.id), &texto);
                     *estado.rascunho(&q.id) = novo;
                 }
+            }
+            if !foco_texto && let Some(indice) = digito_apertado(ui) && let Some(valor) = crate::t3::polimento::atalho::valor(&q.options, indice) {
+                let novo = pergunta::alternar_opcao(&q, estado.rascunho(&q.id), &valor);
+                *estado.rascunho(&q.id) = novo;
             }
             if q.aceita_anexos() {
                 ui.horizontal_wrapped(|ui| {
@@ -157,4 +172,18 @@ impl Desktop {
         }
         self.ag.perguntas_ui.insert(thread_id, estado);
     }
+}
+
+/// 1–9 escolhem a opção, como no T3. Ctrl, Alt e a tecla de comando não disparam.
+fn digito_apertado(ui: &egui::Ui) -> Option<usize> {
+    const TECLAS: [egui::Key; 9] = [
+        egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5,
+        egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9,
+    ];
+    ui.input_mut(|i| {
+        if i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt {
+            return None;
+        }
+        TECLAS.iter().position(|tecla| i.consume_key(egui::Modifiers::NONE, *tecla))
+    })
 }

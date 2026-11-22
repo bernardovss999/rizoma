@@ -79,6 +79,7 @@ impl Desktop {
                         self.t3_composer(ui, Some(index));
                     });
                 });
+                ui.data_mut(|d| d.insert_temp(super::fade_lista::id_altura(), ui.min_rect().height()));
             });
         // v0.1.6: abrir outra conversa vira a página (a mesma folha, outro capítulo da conversa).
         let folha = movimento::folha_por_chave(ui.ctx(), Id::new("t3-folha-da-conversa"), Id::new(&thread.id).value());
