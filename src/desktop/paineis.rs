@@ -10,6 +10,7 @@ mod terminal_links;
 mod diff_extra;
 mod painel_direito;
 mod diff_lado;
+mod arquivos_extra;
 pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 pub(in crate::desktop) use terminal_links::{abrir_link, is_activation, link_na_coluna};
 pub(in crate::desktop) use diff_lado::{caixa_de_comentario, linhas_lado_a_lado};
