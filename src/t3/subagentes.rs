@@ -36,6 +36,9 @@ impl Status {
 pub struct Subagent {
     /// O id da chamada que disparou o subagente (`tool_use.id` do Claude, `item.id` do Codex).
     pub id: String,
+    /// Conversa filha, aberta por "Abrir conversa do subagente".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub thread_id: String,
     /// O tipo do subagente (`subagent_type`) ou a descrição curta.
     pub name: String,
     #[serde(skip_serializing_if = "String::is_empty")]

@@ -57,6 +57,7 @@ impl Desktop {
                         ui.set_width(lane);
                         ui.add_space(10.0);
                         self.group_tabs(ui, index);
+                        self.faixa_eventos(ui, index);
                         if count == 0 {
                             ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));                        }
                         for at in 0..count {
@@ -86,16 +87,8 @@ impl Desktop {
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
                                     Role::User => self.user_bubble(ui, &message, lane, &key, if run_started.is_none() { Some(at) } else { None }),
-                                    Role::Note => {
-                                        // Aviso do sistema (ex.: "Conversa passada de X para Y"), como o `TimelineSystemDivider`
-                                        // do t3code: fio fino e texto cinza pequeno; quebra a linha dentro da coluna.
-                                        ui.horizontal_top(|ui| {
-                                            let (r, _) = ui.allocate_exact_size(vec2((lane * 0.12).min(56.0), 18.0), Sense::hover());
-                                            ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, c_line()));
-                                            ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::SECUNDARIO).color(c_muted())).wrap());
-                                        });
-                                    }
-                                    Role::Agent => self.agent_message(ui, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
+                                    Role::Note => self.divisor_de_nota(ui, &message.text),
+                                    Role::Agent => self.agent_message(ui, index, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
                                 }
                             });
                             if achados.contains(&at) {
@@ -187,7 +180,7 @@ impl Desktop {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::desktop) fn agent_message(&mut self, ui: &mut Ui, thread: &Thread, at: usize, message: &crate::threads::Message, last: bool, lane: f32, running: Option<f64>) {
+    pub(in crate::desktop) fn agent_message(&mut self, ui: &mut Ui, thread_index: usize, thread: &Thread, at: usize, message: &crate::threads::Message, last: bool, lane: f32, running: Option<f64>) {
         let key = format!("{}#{at}", thread.id);
         let live = running.is_some() && message.ok.is_none();
         let visivel = revelar(ui, &key, last);
@@ -301,7 +294,9 @@ impl Desktop {
                     }
                     ui.add_space(4.0);
                 }
+                self.linhas_de_evento(ui, thread_index, at, message);
                 self.subagents_ui(ui, &key, message, live);
+                self.resto_da_fatia(ui, thread_index, at, message);
                 self.todos_ui(ui, message);
                 if message.text.is_empty() && live {
                     if steps == 0 && message.thinking.is_empty() {
