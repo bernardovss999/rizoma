@@ -176,6 +176,10 @@ impl Default for Role {
     }
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
     pub id: String,
@@ -251,6 +255,15 @@ pub struct Thread {
     /// Arquivada: sai da lista lateral (e da navegação por atalho) e fica na seção "Arquivadas".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// Concluída sem arquivar: vai para a seção "Concluídas" da lista lateral.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settled: bool,
+    /// Adiada até este instante (ms desde 1970, relógio local); 0 = não adiada.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub snoozed_until: u64,
+    /// Marcada como não lida pela pessoa (menu da thread).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marked_unread: bool,
     /// Id da conversa de onde esta foi bifurcada (vazio nas demais).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub forked_from: String,
@@ -277,6 +290,9 @@ impl Thread {
         fork.id = id;
         fork.session = None;
         fork.queue.clear();
+        fork.settled = false;
+        fork.snoozed_until = 0;
+        fork.marked_unread = false;
         fork.watch_pr.clear();
         fork.watch_fix = false;
         fork.watch_seen.clear();
@@ -743,6 +759,9 @@ mod tests {
             watch_seen: Vec::new(),
             pinned: false,
             archived: false,
+            settled: false,
+            snoozed_until: 0,
+            marked_unread: false,
             forked_from: String::new(),
             group: String::new(),
             import_metadata: None,

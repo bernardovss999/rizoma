@@ -27,6 +27,19 @@ pub(super) struct SideState {
     focus_filter: bool,
     /// Data (ms) da última vez em que a pessoa viu cada thread.
     seen: HashMap<String, u64>,
+    /// Voltar/avançar, visões fechadas, seleção múltipla, aviso de desfazer, preferências (`atalhos.rs`, `navegacao.rs`).
+    pub(super) nav: crate::t3::navegacao::NavHistory,
+    pub(super) closed: crate::t3::navegacao::ClosedViews,
+    pub(super) sel: crate::t3::navegacao::Selection,
+    pub(super) undo: Option<crate::t3::navegacao::UndoNotice>,
+    pub(super) prefs: crate::t3::navegacao::Prefs,
+    pub(super) prefs_loaded: bool,
+    pub(super) was_diff: bool,
+    pub(super) was_term: bool,
+    /// Threads à espera da confirmação de "Apagar".
+    pub(super) confirm: Option<Vec<String>>,
+    /// Projeto que está sendo arrastado para reordenar.
+    pub(super) dragging: Option<String>,
 }
 
 impl SideState {
@@ -122,6 +135,108 @@ fn toggle_group(collapsed: &mut std::collections::HashSet<String>, project: &str
 }
 
 impl Desktop {
+    /// Fixar, arquivar, concluir, adiar e marcar como lida: uma ou várias threads, com o aviso de desfazer.
+    fn apply_mark(&mut self, ctx: &egui::Context, ids: &[String], what: &str) {
+        use crate::t3::navegacao::{ClosedView, UndoKind, UndoNotice};
+        let now = ctx.input(|i| i.time);
+        let mut done: Vec<String> = Vec::new();
+        for id in ids {
+            let running = self.runs.contains_key(id);
+            let Some(thread) = self.threads.iter_mut().find(|t| t.id == *id) else { continue };
+            match what {
+                "lida" => {
+                    thread.marked_unread = false;
+                    self.t3.side.seen.insert(id.clone(), logica::stamp_to_ms(&thread.updated));
+                }
+                "naolida" => thread.marked_unread = true,
+                "concluir" => {
+                    thread.settled = true;
+                    done.push(id.clone());
+                }
+                "reabrir" => thread.settled = false,
+                "acordar" => thread.snoozed_until = 0,
+                "arquivar" if running => continue,
+                _ => {
+                    self.mark_thread(id, what);
+                    if what == "arquivar" {
+                        self.t3.side.closed.remember(ClosedView::Thread(id.clone()));
+                        done.push(id.clone());
+                    }
+                    continue;
+                }
+            }
+        }
+        if !done.is_empty() {
+            let kind = if what == "arquivar" { UndoKind::Archived } else { UndoKind::Settled };
+            self.t3.side.undo = Some(UndoNotice::new(kind, done, now));
+        }
+        self.t3.side.sel.remove(&[]);
+        self.save_threads();
+    }
+
+    fn undo_last(&mut self, ctx: &egui::Context) {
+        use crate::t3::navegacao::UndoKind;
+        let Some(notice) = self.t3.side.undo.take() else { return };
+        for id in &notice.ids {
+            match notice.kind {
+                UndoKind::Archived => self.mark_thread(id, "desarquivar"),
+                UndoKind::Settled => {
+                    if let Some(thread) = self.threads.iter_mut().find(|t| t.id == *id) {
+                        thread.settled = false;
+                    }
+                }
+                UndoKind::Snoozed => {
+                    if let Some(thread) = self.threads.iter_mut().find(|t| t.id == *id) {
+                        thread.snoozed_until = 0;
+                    }
+                }
+            }
+        }
+        self.save_threads();
+        ctx.request_repaint();
+    }
+
+    /// A confirmação de "Apagar" (uma ou várias threads).
+    fn undo_and_confirm(&mut self, ctx: &egui::Context) {
+        let Some(ids) = self.t3.side.confirm.clone() else { return };
+        let title = ids.first().and_then(|id| self.threads.iter().find(|t| t.id == *id)).map(|t| t.title.clone()).unwrap_or_default();
+        let mut decision: Option<bool> = None;
+        egui::Window::new("Apagar thread").title_bar(false).collapsible(false).resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.set_max_width(320.0);
+                ui.add(egui::Label::new(RichText::new(crate::t3::navegacao::delete_confirmation(ids.len(), &title)).size(tipo::CORPO)).wrap());
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Apagar").clicked() {
+                        decision = Some(true);
+                    }
+                    if ui.button("Cancelar").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        decision = Some(false);
+                    }
+                });
+            });
+        match decision {
+            Some(true) => {
+                for id in &ids {
+                    if let Some(run) = self.runs.remove(id)
+                        && let Some(session) = &run.session
+                    {
+                        session.cancel();
+                    }
+                }
+                self.threads.retain(|t| !ids.contains(&t.id));
+                if self.current.as_ref().is_some_and(|id| ids.contains(id)) {
+                    self.current = None;
+                }
+                self.t3.side.sel.remove(&ids);
+                self.t3.side.confirm = None;
+                self.save_threads();
+            }
+            Some(false) => self.t3.side.confirm = None,
+            None => {}
+        }
+    }
+
     fn save_sidebar_name(&mut self, ctx: &egui::Context, edit: Rename) {
         let title = edit.draft.trim();
         if title.is_empty() {
@@ -247,12 +362,20 @@ impl Desktop {
         let mut accepted_name = None;
         // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
         let mut mark: Option<(String, &'static str)> = None;
+        let mut batch_mark: Option<(Vec<String>, &'static str)> = None;
+        let mut batch_delete: Option<Vec<String>> = None;
+        let mut snooze: Option<(String, &'static str)> = None;
+        let mut pin_project: Option<String> = None;
+        let mut copy_project: Option<String> = None;
+        let mut move_project: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let current_id = self.current.clone();
         self.t3.side.observe(&self.threads, current_id.as_deref());
         let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
         let found = logica::search(&self.threads, &query);
-        let groups = logica::groups(&self.threads, sort, &query);
+        let groups = logica::groups_with(&self.threads, sort, &query, &self.t3.side.prefs, now_ms);
+        let ordered: Vec<String> = groups.iter().flat_map(|(_, list)| list.iter().map(|i| self.threads[*i].id.clone())).collect();
+        let project_order: Vec<String> = groups.iter().map(|(p, _)| p.clone()).collect();
         egui::ScrollArea::vertical()
             .id_salt("t3-threads")
             .max_height((ui.available_height() - footer).max(120.0))
@@ -282,9 +405,12 @@ impl Desktop {
                         .unwrap_or_else(|| project.clone());
                     let closed = self.t3.collapsed.contains(&project);
                     // Pasta de projeto do t3code (`SidebarProjectFolderHeader`): 32 px, ícone de 16, nome de 14 px.
-                    let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click_and_drag());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                     ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.06 * hover));
+                    if self.t3.side.dragging.as_deref().is_some_and(|from| from != project) && response.hovered() {
+                        ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.5_f32, PALE.gamma_multiply(0.6)), StrokeKind::Inside);
+                    }
                     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(icone::PADRAO)), Icon::Folder, PALE);
                     let name_rect = Rect::from_min_max(
                         pos2(rect.left() + 32.0, rect.top() + 5.0),
@@ -301,12 +427,39 @@ impl Desktop {
                         );
                     }
                     let response = labeled(response, &title);
+                    let project_pinned = self.t3.side.prefs.is_pinned(&project);
                     response.context_menu(|ui| {
+                        if ui.button("Nova thread neste projeto").clicked() {
+                            action = Some(Action::Project(project.clone()));
+                            ui.close();
+                        }
+                        if ui.button(if project_pinned { "Desafixar projeto" } else { "Fixar projeto no topo" }).clicked() {
+                            pin_project = Some(project.clone());
+                            ui.close();
+                        }
                         if ui.add_enabled(!self.t3.project_title_busy, egui::Button::new("Renomear")).clicked() {
                             self.t3.rename = Some(Rename::start(target, &title));
                             ui.close();
                         }
+                        if ui.button("Copiar caminho da pasta").clicked() {
+                            copy_project = Some(project.clone());
+                            ui.close();
+                        }
                     });
+                    if project_pinned {
+                        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 62.0, rect.center().y), Vec2::splat(icone::MINI)), Icon::Pin, SIDE_MUTED.gamma_multiply(0.65));
+                    }
+                    // Arrastar a pasta sobre outra reordena os projetos (`Sidebar.drag.ts`).
+                    if response.drag_started() && !editing {
+                        self.t3.side.dragging = Some(project.clone());
+                    }
+                    if let Some(from) = self.t3.side.dragging.clone()
+                        && from != project
+                        && ui.input(|i| i.pointer.any_released())
+                        && ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| rect.contains(pos))
+                    {
+                        move_project = Some((from, project.clone()));
+                    }
                     let plus = Rect::from_center_size(pos2(rect.right() - 38.0, rect.center().y), Vec2::splat(altura::PEQUENO));
                     let plus_hit = ui.interact(plus, response.id.with("mais"), Sense::click());
                     if hover > 0.0 || plus_hit.hovered() {
@@ -344,16 +497,31 @@ impl Desktop {
                     if closed {
                         continue;
                     }
+                    let mut last_section = crate::t3::navegacao::Section::Active;
                     for index in list {
                         let thread = &self.threads[index];
+                        let section = logica::section_of_thread(thread, now_ms);
+                        if section != last_section && matches!(section, crate::t3::navegacao::Section::Snoozed | crate::t3::navegacao::Section::Settled) {
+                            let (rect, _) = ui.allocate_exact_size(vec2(width, altura::CONTROLE - 4.0), Sense::hover());
+                            ui.painter().text(pos2(rect.left() + RECUO + 8.0, rect.center().y), Align2::LEFT_CENTER, section.label(), font(tipo::META, "dm-bold"), SIDE_MUTED.gamma_multiply(0.8));
+                        }
+                        last_section = section;
                         let selected = self.current.as_deref() == Some(thread.id.as_str());
+                        let multi = self.t3.side.sel.contains(&thread.id);
                         let running = self.runs.contains_key(&thread.id);
                         let approval = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()).is_some_and(|s| s.approval().is_some());
-                        let status = logica::status_of(thread, running, approval, self.t3.side.seen.get(&thread.id).copied());
+                        let mut status = logica::status_of(thread, running, approval, self.t3.side.seen.get(&thread.id).copied());
+                        if thread.marked_unread && status == Status::Ready {
+                            status = Status::Unread;
+                        }
                         let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click());
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
+                        }
+                        if multi {
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, crate::tema::papeis_lateral().selecao);
+                            ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, Stroke::new(1.0_f32, PALE.gamma_multiply(0.5)), StrokeKind::Inside);
                         }
                         if self.t3.foco.marks(&thread.id) {
                             ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, Stroke::new(1.5_f32, crate::tema::papeis_lateral().foco), StrokeKind::Inside);
@@ -436,12 +604,40 @@ impl Desktop {
                         }
                         let response = labeled(response, &thread.title);
                         if !editing && response.clicked() && mark.is_none() {
-                            action = Some(Action::OpenThread(thread.id.clone()));
+                            let modifiers = ui.input(|i| i.modifiers);
+                            if modifiers.command {
+                                self.t3.side.sel.toggle(&thread.id);
+                            } else if modifiers.shift {
+                                self.t3.side.sel.range_to(&thread.id, &ordered);
+                            } else {
+                                self.t3.side.sel.clear();
+                                action = Some(Action::OpenThread(thread.id.clone()));
+                            }
                         }
                         let id = thread.id.clone();
                         let (pinned, busy) = (thread.pinned, running);
                         super::atalhos::abrir_menu_pedido(ui.ctx(), &response, &id);
+                        let batch: Vec<String> = if multi && self.t3.side.sel.len() > 1 { self.t3.side.sel.keys.iter().cloned().collect() } else { Vec::new() };
+                        let unread = thread.marked_unread || status == Status::Unread;
                         response.context_menu(|ui| {
+                            if !batch.is_empty() {
+                                ui.label(RichText::new(format!("{} threads selecionadas", batch.len())).size(tipo::SECUNDARIO).color(SIDE_MUTED));
+                                for (label, what) in [("Fixar", "fixar"), ("Desafixar", "desafixar"), ("Marcar como lidas", "lida"), ("Marcar como não lidas", "naolida"), ("Concluir", "concluir"), ("Arquivar", "arquivar")] {
+                                    if ui.button(label).clicked() {
+                                        batch_mark = Some((batch.clone(), what));
+                                        ui.close();
+                                    }
+                                }
+                                if ui.button(format!("Apagar {} threads", batch.len())).clicked() {
+                                    batch_delete = Some(batch.clone());
+                                    ui.close();
+                                }
+                                if ui.button("Limpar seleção").clicked() {
+                                    self.t3.side.sel.clear();
+                                    ui.close();
+                                }
+                                return;
+                            }
                             if ui.button("Renomear").clicked() {
                                 self.t3.rename = Some(Rename::start(target, &thread.title));
                                 ui.close();
@@ -450,10 +646,43 @@ impl Desktop {
                                 mark = Some((id.clone(), if pinned { "desafixar" } else { "fixar" }));
                                 ui.close();
                             }
+                            if ui.button(if unread { "Marcar como lida" } else { "Marcar como não lida" }).clicked() {
+                                mark = Some((id.clone(), if unread { "lida" } else { "naolida" }));
+                                ui.close();
+                            }
+                            if section == crate::t3::navegacao::Section::Snoozed {
+                                if ui.button("Acordar agora").clicked() {
+                                    mark = Some((id.clone(), "acordar"));
+                                    ui.close();
+                                }
+                            } else {
+                                ui.menu_button("Adiar", |ui| {
+                                    for preset in crate::t3::navegacao::snooze_presets(now_ms, crate::t3::navegacao::weekday_of(now_ms)) {
+                                        if ui.button(preset.label).clicked() {
+                                            snooze = Some((id.clone(), preset.id));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                            if ui.button(if thread.settled { "Reabrir (tirar de concluídas)" } else { "Concluir sem arquivar" }).clicked() {
+                                mark = Some((id.clone(), if thread.settled { "reabrir" } else { "concluir" }));
+                                ui.close();
+                            }
                             if ui.add_enabled(!busy, egui::Button::new("Arquivar")).on_disabled_hover_text("Espere o turno terminar para arquivar.").clicked() {
                                 mark = Some((id.clone(), "arquivar"));
                                 ui.close();
                             }
+                            ui.separator();
+                            if ui.button("Copiar ID da thread").clicked() {
+                                ui.ctx().copy_text(id.clone());
+                                ui.close();
+                            }
+                            if !thread.cwd.is_empty() && ui.button("Copiar caminho da pasta").clicked() {
+                                ui.ctx().copy_text(thread.cwd.clone());
+                                ui.close();
+                            }
+                            ui.separator();
                             if ui.button("Apagar esta thread do Rizoma").clicked() {
                                 delete = Some(id.clone());
                                 ui.close();
@@ -522,6 +751,23 @@ impl Desktop {
                     ui.add_space(8.0);
                 }
             });
+        if let Some(notice) = self.t3.side.undo.clone() {
+            let now = ui.input(|i| i.time);
+            if notice.expired(now) {
+                self.t3.side.undo = None;
+            } else {
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO), Sense::hover());
+                ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07));
+                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, notice.text(), FontId::proportional(tipo::SECUNDARIO), PAPER);
+                let button = Rect::from_center_size(pos2(rect.right() - 36.0, rect.center().y), vec2(60.0, altura::PEQUENO));
+                let hit = ui.interact(button, ui.id().with("desfazer"), Sense::click());
+                ui.painter().text(button.center(), Align2::CENTER_CENTER, "Desfazer", font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { PAPER } else { PALE });
+                if labeled(hit, "Desfazer").clicked() {
+                    self.undo_last(ui.ctx());
+                }
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+            }
+        }
         // Rodapé: atalhos para as outras áreas e o estado ao vivo.
         let width = ui.available_width();
         let (line, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
@@ -550,21 +796,48 @@ impl Desktop {
         if let Some(edit) = accepted_name {
             self.save_sidebar_name(ui.ctx(), edit);
         }
+        let ctx = ui.ctx().clone();
         if let Some((id, what)) = mark {
-            self.mark_thread(&id, what);
+            self.apply_mark(&ctx, &[id], what);
+        }
+        if let Some((ids, what)) = batch_mark {
+            self.apply_mark(&ctx, &ids, what);
+        }
+        if let Some((id, preset)) = snooze {
+            let shown = crate::t3::navegacao::snooze_presets(now_ms, crate::t3::navegacao::weekday_of(now_ms));
+            if let Some(picked) = crate::t3::navegacao::pick_snooze(&shown, preset, now_ms) {
+                if let Some(thread) = self.threads.iter_mut().find(|t| t.id == id) {
+                    thread.snoozed_until = picked.wake_ms;
+                }
+                self.t3.side.undo = Some(crate::t3::navegacao::UndoNotice::new(crate::t3::navegacao::UndoKind::Snoozed, vec![id], ctx.input(|i| i.time)));
+                self.save_threads();
+            } else {
+                self.notice("Esse horário já passou. Escolha outro.", true);
+            }
         }
         if let Some(id) = delete {
-            if let Some(run) = self.runs.remove(&id)
-                && let Some(session) = &run.session
-            {
-                session.cancel();
-            }
-            self.threads.retain(|t| t.id != id);
-            if self.current.as_deref() == Some(id.as_str()) {
-                self.current = None;
-            }
-            self.save_threads();
+            self.t3.side.confirm = Some(vec![id]);
         }
+        if let Some(ids) = batch_delete {
+            self.t3.side.confirm = Some(ids);
+        }
+        if let Some(project) = pin_project {
+            self.t3.side.prefs.toggle_pin(&project);
+            self.save_nav_prefs();
+        }
+        if let Some(project) = copy_project
+            && let Some(thread) = self.threads.iter().find(|t| t.project == project && !t.cwd.is_empty())
+        {
+            ctx.copy_text(thread.cwd.clone());
+        }
+        if let Some((from, to)) = move_project {
+            self.t3.side.prefs.move_project(&project_order, &from, &to);
+            self.save_nav_prefs();
+        }
+        if ui.input(|i| i.pointer.any_released()) {
+            self.t3.side.dragging = None;
+        }
+        self.undo_and_confirm(&ctx);
         if let Some(action) = action {
             self.run_action(ui.ctx(), action);
         }

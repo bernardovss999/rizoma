@@ -3,6 +3,7 @@
 //! conflitos, arquivo) fica em `t3::atalhos`; aqui só a leitura das teclas do egui e o desenho.
 
 use super::*;
+use super::t3::Action;
 use eframe::egui::{Key, Modifiers};
 use crate::t3::atalhos::{CONFIGURABLE, key_string};
 
@@ -65,6 +66,139 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
         }
     };
     Some((modifiers, key))
+}
+
+/// Navegação do t3code: voltar/avançar, reabrir a visão fechada, salto por número, fixar e nova thread por atalho
+/// (`navigationHistory.ts`, `ReopenClosedViewShortcut.tsx`, `threadJumpIndexFromCommand`).
+impl Desktop {
+    /// Lê as preferências da navegação (`navegacao.json`) na primeira vez e registra o lugar e as visões fechadas.
+    pub(super) fn nav_sync(&mut self) {
+        let side = &mut self.t3.side;
+        if !side.prefs_loaded {
+            side.prefs_loaded = true;
+            if let Some(local) = &self.local
+                && let Ok(raw) = std::fs::read_to_string(local.data_path("navegacao.json"))
+            {
+                side.prefs = crate::t3::navegacao::Prefs::parse(&raw);
+            }
+        }
+        side.nav.visit(self.current.clone());
+        if let Some(thread) = self.current.clone().and_then(|id| self.threads.iter_mut().find(|t| t.id == id))
+            && thread.marked_unread
+        {
+            thread.marked_unread = false;
+        }
+        let side = &mut self.t3.side;
+        use crate::t3::navegacao::ClosedView;
+        if side.was_diff && !self.t3.diff_open {
+            side.closed.remember(ClosedView::Diff);
+        }
+        if side.was_term && !self.t3.term_open {
+            side.closed.remember(ClosedView::Terminal);
+        }
+        side.was_diff = self.t3.diff_open;
+        side.was_term = self.t3.term_open;
+    }
+
+    pub(super) fn save_nav_prefs(&self) {
+        let Some(local) = &self.local else { return };
+        let (path, json) = (local.data_path("navegacao.json"), self.t3.side.prefs.to_json());
+        thread::spawn(move || {
+            let _ = std::fs::write(path, json);
+        });
+    }
+
+    /// Voltar ou avançar no histórico das threads abertas.
+    pub(super) fn nav_step(&mut self, forward: bool) {
+        let ids: std::collections::HashSet<String> = self.threads.iter().filter(|t| !t.archived).map(|t| t.id.clone()).collect();
+        let place = if forward { self.t3.side.nav.forward(|id| ids.contains(id)) } else { self.t3.side.nav.back(|id| ids.contains(id)) };
+        match place {
+            Some(Some(id)) => self.open_thread(&id),
+            Some(None) => self.new_thread(),
+            None => {}
+        }
+    }
+
+    /// `view.reopenClosed`: a visão fechada mais recente (diff, terminal ou thread arquivada).
+    pub(super) fn reopen_closed(&mut self) {
+        use crate::t3::navegacao::ClosedView;
+        let (open_diff, open_term) = (self.t3.diff_open, self.t3.term_open);
+        let existing: std::collections::HashSet<String> = self.threads.iter().map(|t| t.id.clone()).collect();
+        let view = self.t3.side.closed.pop(|view| match view {
+            ClosedView::Diff => !open_diff,
+            ClosedView::Terminal => !open_term,
+            ClosedView::Thread(id) => existing.contains(id),
+        });
+        match view {
+            Some(ClosedView::Diff) => self.t3.diff_open = true,
+            Some(ClosedView::Terminal) => {
+                self.t3.term_open = true;
+                self.t3.abas.focus = true;
+            }
+            Some(ClosedView::Thread(id)) => {
+                self.mark_thread(&id, "desarquivar");
+                self.open_thread(&id);
+            }
+            None => {}
+        }
+    }
+
+    /// Os atalhos de navegação. Roda antes da leitura geral dos atalhos (consome a tecla que reconhece).
+    pub(super) fn nav_keys(&mut self, ctx: &egui::Context) {
+        self.nav_sync();
+        if self.t3.keys_capture.is_some() {
+            return;
+        }
+        const COMMANDS: &[&str] = &[
+            "navigation.back", "navigation.forward", "view.reopenClosed", "thread.pin", "chat.newLocal",
+            "chat.newWithoutProject", "thread.copyReference",
+            "thread.jump.1", "thread.jump.2", "thread.jump.3", "thread.jump.4", "thread.jump.5",
+            "thread.jump.6", "thread.jump.7", "thread.jump.8", "thread.jump.9",
+        ];
+        let keys = self.t3.keys.clone();
+        let mut hit: Option<&str> = None;
+        ctx.input_mut(|i| {
+            for command in COMMANDS {
+                let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| egui_binding(&s)) else { continue };
+                if i.consume_key(modifiers, key) {
+                    hit = Some(command);
+                    break;
+                }
+            }
+        });
+        let Some(command) = hit else { return };
+        match command {
+            "navigation.back" => self.nav_step(false),
+            "navigation.forward" => self.nav_step(true),
+            "view.reopenClosed" => self.reopen_closed(),
+            "thread.pin" => {
+                if let Some(thread) = self.current.clone().and_then(|id| self.threads.iter().find(|t| t.id == id)) {
+                    let what = if thread.pinned { "desafixar" } else { "fixar" };
+                    let id = thread.id.clone();
+                    self.mark_thread(&id, what);
+                }
+            }
+            "chat.newLocal" => {
+                let project = self.project.clone();
+                self.run_action(ctx, Action::Project(project));
+            }
+            "chat.newWithoutProject" => self.run_action(ctx, Action::Project(String::new())),
+            "thread.copyReference" => {
+                if let Some(thread) = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)) {
+                    ctx.copy_text(format!("{} ({})", thread.title, thread.id));
+                }
+            }
+            jump => {
+                if let Some(index) = crate::t3::navegacao::jump_index(jump) {
+                    let order = super::barra_logica::visible_order(&self.threads, self.t3.side.sort);
+                    if let Some(id) = order.get(index).cloned() {
+                        self.open_thread(&id);
+                    }
+                }
+            }
+        }
+        ctx.request_repaint();
+    }
 }
 
 impl Desktop {
