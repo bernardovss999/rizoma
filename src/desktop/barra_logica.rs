@@ -40,6 +40,18 @@ impl Status {
     }
 }
 
+/// Rótulo de acessibilidade da linha (T3 `resolveSidebarRowAccessibility`): título, estado e se está fixada.
+pub fn row_label(title: &str, status: Status, pinned: bool) -> String {
+    let mut label = title.to_owned();
+    if let Some(state) = status.label() {
+        label = format!("{label}, {}", state.to_lowercase());
+    }
+    if pinned {
+        label.push_str(", fixada");
+    }
+    label
+}
+
 /// Entradas do estado: o que a janela sabe da thread agora.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StatusInput {

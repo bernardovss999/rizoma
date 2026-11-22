@@ -763,7 +763,7 @@ impl Desktop {
                                 ui.painter().circle_filled(dot, 4.0, color);
                             }
                         }
-                        let response = labeled(response, &thread.title);
+                        let response = labeled(response, &super::barra_logica::row_label(&thread.title, status, thread.pinned));
                         if !editing && response.clicked() && mark.is_none() {
                             let modifiers = ui.input(|i| i.modifiers);
                             if modifiers.command {
