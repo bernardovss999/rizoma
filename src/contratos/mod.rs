@@ -13,6 +13,7 @@ pub mod anexos;
 pub mod atalho_evento;
 pub mod atalhos;
 pub mod atraso;
+pub mod prazo;
 pub mod ativos;
 pub mod base;
 pub mod cliente;
