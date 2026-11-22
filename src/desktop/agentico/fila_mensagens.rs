@@ -141,7 +141,7 @@ impl Desktop {
             self.ag.queue_ready.insert(id.to_owned());
             return;
         }
-        let next = self.threads[index].queue.remove(0);
+        let Some(next) = self.threads[index].take_next_queued() else { return };
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
     }
 }

@@ -29,6 +29,8 @@ struct State {
     pending: BTreeMap<String, (Approval, Value)>,
     steer: Option<(String, String)>,
     sequence: u64,
+    /// Teto do T3: 1000 eventos ou 8 MiB. Depois de estourar, o turno falha e não volta a aceitar.
+    orcamento: crate::servico::stream::Orcamento,
 }
 
 impl State {
@@ -103,6 +105,15 @@ impl Live {
     }
 
     pub fn steer(&self, text: &str) -> Result<(), String> {
+        let (caps, provedor) = match self.provider {
+            Provider::ClaudeCode => (crate::servico::comando::do_claude(), "claude"),
+            Provider::Codex => (crate::servico::comando::do_codex(), "codex"),
+            _ => (crate::servico::comando::do_grok(), "grok"),
+        };
+        if let Err(recusa) = crate::servico::comando::decidir_desvio(caps, false) {
+            let texto = crate::servico::erros::mensagem_de_capacidade(&recusa.capacidade, provedor).unwrap_or(recusa.detalhe);
+            return Err(texto);
+        }
         let mut state = self.state();
         if !state.can_steer() || text.trim().is_empty() {
             return Err("Aguarde o provedor ou resolva o pedido de aprovação.".into());
@@ -227,6 +238,12 @@ impl Driver {
     }
 
     pub fn line(&mut self, live: &Live, line: &str) -> Vec<Event> {
+        {
+            let mut state = live.state();
+            if let Err(msg) = state.orcamento.reter(line.len()) {
+                return state.end(vec![Event::Done { ok: false, summary: msg }]);
+            }
+        }
         let Ok(frame) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
         };

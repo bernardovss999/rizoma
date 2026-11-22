@@ -329,6 +329,51 @@ impl Thread {
         true
     }
 
+    /// Entra no fim da fila com hora e ordem, para a entrega seguir o T3.
+    pub fn enqueue(&mut self, mut item: Queued) {
+        if item.ordinal == 0 {
+            item.ordinal = self.queue.iter().map(|q| q.ordinal).max().unwrap_or(0).saturating_add(1);
+        }
+        if item.requested_at_ms == 0 {
+            item.requested_at_ms = now_ms() as i64;
+        }
+        self.queue.push(item);
+    }
+
+    /// A próxima da fila na ordem de entrega do T3: conclusões e mensagens intercaladas pela hora.
+    pub fn take_next_queued(&mut self) -> Option<Queued> {
+        let itens: Vec<crate::servico::fila::ItemFila> = self.queue.iter().enumerate().map(|(indice, item)| {
+            crate::servico::fila::ItemFila { indice, automatico: item.automatic, pedido_em_ms: item.requested_at_ms, ordem: item.ordinal }
+        }).collect();
+        let indice = crate::servico::fila::indice_da_proxima(&itens)?;
+        Some(self.queue.remove(indice))
+    }
+
+    /// Restaurar arquivos numa worktree isolada só segue se nenhuma outra conversa viva usa a mesma pasta.
+    /// Sem worktree, o desfazer da v0.1.6 continua valendo na pasta do projeto.
+    pub fn pode_restaurar_arquivos(&self, todas: &[Thread]) -> Result<(), &'static str> {
+        if self.worktree_from.is_empty() {
+            return Ok(());
+        }
+        let outras: Vec<crate::servico::checkpoint::OutraConversa<'_>> = todas
+            .iter()
+            .filter(|t| t.id != self.id && !t.archived)
+            .map(|t| crate::servico::checkpoint::OutraConversa {
+                id: t.id.as_str(),
+                apagada: false,
+                pasta: Some(t.cwd.as_str()),
+                pastas_de_checkpoint: &[],
+                sessoes_vivas: &[],
+                chat_lateral_ocioso_sem_toque: false,
+            })
+            .collect();
+        if crate::servico::checkpoint::restauracao_isolada(Some(&self.cwd), &self.cwd, &outras) {
+            Ok(())
+        } else {
+            Err(crate::servico::checkpoint::MENSAGEM_PASTA_COMPARTILHADA)
+        }
+    }
+
     pub fn running(&self) -> bool {
         self.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_none())
     }
@@ -417,6 +462,14 @@ pub struct Queued {
     pub text: String,
     pub contexts: Vec<Context>,
     pub images: Vec<String>,
+    /// Conclusão automática de um subagente: intercala com as mensagens da pessoa pela hora do pedido.
+    #[serde(default)]
+    pub automatic: bool,
+    #[serde(default)]
+    pub requested_at_ms: i64,
+    /// Ordem dentro do próprio grupo (mensagens ou conclusões). Zero nas filas antigas: a ordem do vetor vale.
+    #[serde(default)]
+    pub ordinal: u64,
 }
 
 /// Uma nota levada do Acervo ou do AI Memory como contexto da mensagem.
@@ -710,6 +763,22 @@ mod tests {
         obj.insert("mcp".into(), serde_json::Value::Bool(false));
         let antiga: Thread = serde_json::from_value(json).unwrap();
         assert!(antiga.mcp, "o false da versão antiga era o padrão, não uma escolha");
+    }
+
+    // Worktree compartilhada não restaura arquivos (CheckpointRestoreSafety do T3).
+    #[test]
+    fn worktree_compartilhada_nao_restaura_arquivos() {
+        let mut dona = thread("a", "p", "2026-11-22 10:00:00");
+        dona.cwd = "/proj/wt".into();
+        dona.worktree_from = "/proj".into();
+        let mut vizinha = thread("b", "p", "2026-11-22 10:00:00");
+        vizinha.cwd = "/proj/wt/src".into();
+        let sozinha = [dona.clone()];
+        assert!(dona.pode_restaurar_arquivos(&sozinha).is_ok());
+        let juntas = [dona.clone(), vizinha];
+        assert!(dona.pode_restaurar_arquivos(&juntas).is_err());
+        dona.worktree_from.clear();
+        assert!(dona.pode_restaurar_arquivos(&juntas).is_ok());
     }
 
     fn thread(id: &str, project: &str, updated: &str) -> Thread {
