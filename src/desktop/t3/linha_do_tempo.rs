@@ -274,25 +274,61 @@ impl Desktop {
                                 }
                             });
                         });
-                        for path in paths.iter().take(14) {
-                            let stat = files.iter().find(|f| f.path() == path).map(|f| (f.additions, f.deletions));
+                        let entradas: Vec<(String, Option<diff::Stat>)> = paths
+                            .iter()
+                            .map(|path| (path.clone(), files.iter().find(|f| f.path() == path).filter(|f| !f.binary).map(|f| diff::Stat { additions: f.additions, deletions: f.deletions })))
+                            .collect();
+                        let linhas = crate::t3::arquivos_alterados::linhas(&entradas);
+                        let estado_id = Id::new(("arquivos-fechados", &key));
+                        let mut fechadas: HashSet<String> = ui.data(|d| d.get_temp(estado_id)).unwrap_or_default();
+                        if linhas.iter().any(|l| l.is_dir) {
+                            ui.horizontal(|ui| {
+                                if ghost_button(ui, Icon::ChevronDown, "Expandir tudo").clicked() {
+                                    fechadas.clear();
+                                }
+                                if ghost_button(ui, Icon::ChevronRight, "Recolher tudo").clicked() {
+                                    fechadas = crate::t3::arquivos_alterados::todas_as_pastas(&linhas);
+                                }
+                            });
+                        }
+                        for linha in diff::visible_rows(&linhas, &fechadas).into_iter().take(80) {
                             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                             ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted());
-                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(tipo::MONO), c_ink());
-                            if let Some((adds, dels)) = stat {
-                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(tipo::META), crate::tema::c_del_fg());
-                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(tipo::META), crate::tema::c_add_fg());
+                            let x = rect.left() + 12.0 + linha.depth as f32 * 14.0;
+                            if linha.is_dir {
+                                let aberta = !fechadas.contains(&linha.path);
+                                icon(ui.painter(), Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(icone::PEQUENO)), if aberta { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
+                            } else {
+                                icon(ui.painter(), Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted());
                             }
-                            if response.clicked() && stat.is_some() {
-                                self.t3.diff_open = true;
-                                self.t3.diff.live = false;
-                                self.t3.diff.picked = Some(path.clone());
+                            let mut nome = linha.name.clone();
+                            let reserva = if linha.stat.is_some() { 110.0 } else { 20.0 };
+                            let maximo = (rect.right() - x - 16.0 - reserva).max(40.0);
+                            while nome.chars().count() > 8 && ui.painter().layout_no_wrap(nome.clone(), FontId::monospace(tipo::MONO), c_ink()).size().x > maximo {
+                                let corte = nome.chars().count() / 2;
+                                nome = format!("…{}", nome.chars().skip(nome.chars().count() - corte + 1).collect::<String>());
+                            }
+                            ui.painter().text(pos2(x + 16.0, rect.center().y), Align2::LEFT_CENTER, nome, FontId::monospace(tipo::MONO), if linha.is_dir { c_muted() } else { c_ink() });
+                            if let Some(stat) = linha.stat {
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", diff::compact_count(stat.deletions as u64)), FontId::monospace(tipo::META), crate::tema::c_del_fg());
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", diff::compact_count(stat.additions as u64)), FontId::monospace(tipo::META), crate::tema::c_add_fg());
+                            }
+                            if response.clicked() {
+                                if linha.is_dir {
+                                    if !fechadas.remove(&linha.path) {
+                                        fechadas.insert(linha.path.clone());
+                                    }
+                                } else if linha.stat.is_some() {
+                                    self.t3.diff_open = true;
+                                    self.t3.diff.live = false;
+                                    self.t3.diff.picked = Some(linha.path.clone());
+                                }
                             }
                         }
-                        if paths.len() > 14 {
-                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(tipo::SECUNDARIO).color(c_muted()));
+                        ui.data_mut(|d| d.insert_temp(estado_id, fechadas));
+                        if linhas.len() > 80 {
+                            ui.label(RichText::new(format!("mais {} no diff completo", linhas.len() - 80)).size(tipo::SECUNDARIO).color(c_muted()));
                         }
                     });
                 }
