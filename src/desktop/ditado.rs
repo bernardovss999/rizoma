@@ -910,7 +910,8 @@ impl Desktop {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = espaco::XS;
                             let rotulo: String = alvo.rotulo.chars().take(40).collect();
-                            if ui.add(egui::Button::new(RichText::new(rotulo).size(tipo::CONTROLE).color(c_ink())).frame(false).min_size(vec2(0.0, altura::CONTROLE))).on_hover_text("Voltar ao rascunho").clicked() {
+                            let r = ui.add(egui::Button::new(RichText::new(rotulo).size(tipo::CONTROLE).color(c_ink())).frame(false).min_size(vec2(0.0, altura::CONTROLE)));
+                            if labeled(r, "Voltar ao rascunho que está ditando").on_hover_text("Voltar ao rascunho").clicked() {
                                 voltar = true;
                             }
                             pedido = self.pilula(ui, &estado, false);
@@ -1212,12 +1213,16 @@ impl Desktop {
         subtitulo(ui, "Transcrição");
         grupo(ui, |ui| {
             linha(ui, "Transcrever com", "Onde sua fala vira texto. O áudio nunca sai deste computador.", |ui| {
-                let atual = if prefs.ligado() { "Este computador" } else { "Desligado" };
+                let atual = match prefs.escolha {
+                    Escolha::Local { .. } => "Este computador",
+                    Escolha::Desligado => "Desligado",
+                    Escolha::Nenhuma => "Não escolhido",
+                };
                 let r = egui::ComboBox::from_id_salt("ditado-destino").selected_text(atual).show_ui(ui, |ui| {
                     if ui.selectable_label(prefs.ligado(), "Este computador").clicked() && !prefs.ligado() {
                         prefs.ligar();
                     }
-                    if ui.selectable_label(!prefs.ligado(), "Desligado").clicked() {
+                    if ui.selectable_label(prefs.escolha == Escolha::Desligado, "Desligado").clicked() {
                         prefs.escolha = Escolha::Desligado;
                     }
                 });
@@ -1762,10 +1767,14 @@ fn interruptor(ui: &mut Ui, valor: &mut bool, nome: &str) -> egui::Response {
         resp.mark_changed();
     }
     let t = motion::toggle(ui.ctx(), resp.id.with("liga"), *valor, estado::TRANSICAO);
-    let trilho = mix(c_line(), c_ink(), t);
+    // O `Switch` do T3: desligado = trilho do campo e bolinha clara; ligado = trilho na tinta e bolinha no fundo.
+    let escuro = crate::tema::escuro();
+    let trilho_desligado = if escuro { mix(c_card(), c_ink(), 0.22) } else { Color32::from_gray(212) };
+    let bolinha_desligada = if escuro { c_ink() } else { Color32::WHITE };
+    let trilho = mix(trilho_desligado, c_ink(), t);
     ui.painter().rect_filled(rect, 9, trilho);
     let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
-    ui.painter().circle_filled(pos2(x, rect.center().y), 7.0, mix(c_card(), c_card(), t));
+    ui.painter().circle_filled(pos2(x, rect.center().y), 7.0, mix(bolinha_desligada, crate::tema::c_sobre_destaque(), t));
     if resp.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), 11, Stroke::new(1.5_f32, c_foco()), StrokeKind::Outside);
     }

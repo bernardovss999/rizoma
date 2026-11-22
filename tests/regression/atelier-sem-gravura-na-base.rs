@@ -50,6 +50,12 @@ fn regressao_v016_toda_folha_tem_a_faixa_de_gravura_na_base() {
     assert_eq!(caixa_da_oficina(1000.0, img), Some(vec2(OFICINA_MAX, OFICINA_MAX * 793.0 / 1983.0)));
     assert_eq!(caixa_da_oficina(500.0, img), Some(vec2(500.0, 500.0 * 793.0 / 1983.0)), "responsiva à largura");
     assert_eq!(caixa_da_oficina(200.0, img), None);
+    // Cabe no que resta da janela: encolhe inteira até a altura visível, sem corte; janela baixa demais rola.
+    let natural = caixa_da_oficina(1000.0, img).unwrap();
+    assert_eq!(caixa_da_oficina_visivel(1000.0, img, 2000.0), Some(natural));
+    let cabe = caixa_da_oficina_visivel(1000.0, img, 200.0).unwrap();
+    assert!((cabe.y - 200.0).abs() < 0.01 && (cabe.x / cabe.y - 1983.0 / 793.0).abs() < 0.01, "{cabe:?}");
+    assert_eq!(caixa_da_oficina_visivel(1000.0, img, OFICINA_ALTURA_MIN - 1.0), Some(natural));
 }
 
 #[test]

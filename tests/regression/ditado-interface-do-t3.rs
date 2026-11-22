@@ -175,8 +175,7 @@ fn indicador_global_aparece_quando_o_compositor_sai_da_tela() {
     gravando(h.state_mut());
     h.run_steps(3);
     assert!(h.query_all_by_label("Concluir o ditado").next().is_some(), "a pílula aparece no indicador global");
-    let voltar = h.query_all_by_label("Conversa nova").next().expect("o nome do rascunho para voltar");
-    voltar.click();
+    h.get_by_label("Voltar ao rascunho que está ditando").click();
     h.run_steps(3);
     assert!(matches!(h.state_mut().page, Page::Home), "voltar leva ao rascunho");
 }
@@ -187,7 +186,9 @@ fn navegador_de_modelos_tem_selos_filtro_ordem_e_comparacao() {
     let mut h = app_em(Page::Settings, 1280.0, 7000.0);
     h.state_mut().ag.ditado.instalados = Some(Vec::new());
     h.run_steps(2);
-    for label in ["Recomendado", "Mais rápido", "Mais preciso", "Só os baixados", "Ordenar os modelos", "Comparar modelos"] {
+    // Os selos (Recomendado, Mais rápido, Mais preciso) são pintados como selo, sem nó de acessibilidade; a regra deles
+    // está em `modelos::tests::selos_busca_e_ordem_dos_modelos`.
+    for label in ["Só os baixados", "Ordenar os modelos", "Comparar modelos", "Whisper base", "Whisper large-v3 turbo"] {
         assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
     }
     h.get_by_label("Só os baixados").click();

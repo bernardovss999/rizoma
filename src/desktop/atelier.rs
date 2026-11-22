@@ -126,7 +126,7 @@ pub(in crate::desktop) fn cores_do_tema(escuro: bool) -> Cores {
         foco: p.foco,
         forca_da_faixa: if escuro { 0.34 } else { 0.5 },
         // v0.1.7: quase liso como o fundo do T3 (a interface "amadora" vinha em parte do papel marmorizado).
-        grao: if escuro { 0.012 } else { 0.02 },
+        grao: if escuro { 0.006 } else { 0.02 },
     }
 }
 
@@ -537,12 +537,26 @@ pub(in crate::desktop) fn caixa_da_oficina(largura: f32, imagem: Vec2) -> Option
     Some(vec2(w, w * imagem.y / imagem.x))
 }
 
+/// Abaixo desta altura visível a oficina não encolhe mais para caber: fica no tamanho natural, mais abaixo na rolagem.
+pub(in crate::desktop) const OFICINA_ALTURA_MIN: f32 = 150.0;
+
+/// A caixa da oficina que cabe em `visivel` px de altura até o pé da janela: a natural, se couber; senão, encolhida
+/// inteira (proporção da imagem) até a altura visível, para não aparecer cortada pela borda de baixo.
+pub(in crate::desktop) fn caixa_da_oficina_visivel(largura: f32, imagem: Vec2, visivel: f32) -> Option<Vec2> {
+    let natural = caixa_da_oficina(largura, imagem)?;
+    if natural.y <= visivel || visivel < OFICINA_ALTURA_MIN {
+        return Some(natural);
+    }
+    Some(vec2(visivel * imagem.x / imagem.y, visivel))
+}
+
 /// A oficina inteira, sem corte e na proporção dela, ocupando a largura da coluna no estado vazio do Início, na cor de
-/// gravura do tema. Ocupa o espaço no layout (a página rola se faltar altura).
+/// gravura do tema. Encolhe para caber no que resta da janela; ocupa o espaço no layout.
 pub(in crate::desktop) fn oficina_inteira(ui: &mut Ui) {
     let Some(oficina) = na_placa(ui.ctx(), Imagem::Oficina) else { return };
     let [w, h] = oficina.textura.size();
-    let Some(tamanho) = caixa_da_oficina(ui.available_width(), vec2(w as f32, h as f32)) else { return };
+    let visivel = ui.clip_rect().bottom() - ui.cursor().top() - espaco::L;
+    let Some(tamanho) = caixa_da_oficina_visivel(ui.available_width(), vec2(w as f32, h as f32), visivel) else { return };
     let c = cores();
     let m = motion::get(ui.ctx());
     let chegada = if m.on { ease_out_cubic(progress(m.now, oficina.chegou, 0.6)) } else { 1.0 };
