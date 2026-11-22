@@ -69,7 +69,9 @@ fn recusa_o_que_o_rastreador_nao_declarou_antes_de_mexer_na_ficha() {
 
     let nada = atualizar(&mut list, &registro, &local, Mudanca::default(), 3).unwrap_err();
     assert_eq!(nada.to_string(), "Nada para mudar.");
-    let etiquetas = atualizar(&mut list, &registro, &local, Mudanca { labels: Some(vec!["bug".into()]), ..Default::default() }, 3).unwrap_err();
+    // O quadro local passou a ter etiquetas (issues_extras); a recusa vale para rastreador que não as declarou.
+    let sem_etiquetas = Registro::from_trackers(vec![Rastreador { kind: "local", nome: "Rizoma", host: LOCAL_HOST, standalone: false, caps: Capacidades { create: true, comment: true, edit: true, set_state: true, ..Default::default() } }]);
+    let etiquetas = atualizar(&mut list, &sem_etiquetas, &local, Mudanca { labels: Some(vec!["bug".into()]), ..Default::default() }, 3).unwrap_err();
     assert!(matches!(etiquetas, ErroIssue::NaoSuportado { oque: "etiquetas", .. }));
     assert!(atualizar(&mut list, &registro, &local, Mudanca { title: Some("  ".into()), ..Default::default() }, 3).is_err());
     atualizar(&mut list, &registro, &local, Mudanca { title: Some(" Novo título ".into()), ..Default::default() }, 4).unwrap();

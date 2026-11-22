@@ -10,9 +10,11 @@ use super::*;
 use crate::contratos::issues::{self, Category, Issue, ListState};
 use crate::contratos::issues_servico::{self as servico, ConversaRef, Mudanca, OperacaoGh};
 use crate::contratos::issue_apresentacao::{self as apresentar, Glifo, Tom};
+use crate::contratos::issues_extras::{self as extras_mod, Campo};
 use std::sync::{Arc, Mutex};
 
 type Vindas = std::result::Result<(String, Vec<(u64, String, String, String)>), String>;
+type Candidatos = std::result::Result<(String, Vec<String>, Vec<String>), String>;
 type Escrita = (String, OperacaoGh, Arc<Mutex<Option<std::result::Result<String, String>>>>);
 
 /// `IssueStateGlyph`: círculo com ponto (aberta), com visto (concluída) ou cortado (fechada sem concluir), 16 px.
@@ -61,6 +63,14 @@ struct IssuesUi {
     ordem: crate::contratos::ganchos::OrdemAoAbrir,
     /// A escrita no GitHub em andamento (a cópia local muda só quando a `gh` aceita).
     escrita: Option<Escrita>,
+    nova_etiqueta: String,
+    novo_responsavel: String,
+    /// Etiquetas e responsáveis do repositório (`candidates`), lidos uma vez por repositório pela `gh`.
+    candidatos_gh: Option<(String, Vec<String>, Vec<String>)>,
+    lendo_candidatos: Option<Arc<Mutex<Option<Candidatos>>>>,
+    /// Os modelos de `.github/ISSUE_TEMPLATE` da pasta da conversa aberta (`templates`).
+    modelos: Option<(String, Vec<extras_mod::Modelo>)>,
+    modelo_etiquetas: Vec<String>,
 }
 
 impl Default for IssuesUi {
@@ -79,6 +89,12 @@ impl Default for IssuesUi {
             github: None,
             ordem: Default::default(),
             escrita: None,
+            nova_etiqueta: String::new(),
+            novo_responsavel: String::new(),
+            candidatos_gh: None,
+            lendo_candidatos: None,
+            modelos: None,
+            modelo_etiquetas: Vec::new(),
         }
     }
 }
@@ -119,6 +135,25 @@ fn iniciar_gh(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path, key
     st.escrita = Some((key.to_owned(), op, slot));
 }
 
+/// Lê pela `gh` as etiquetas e os responsáveis possíveis do repositório.
+fn ler_candidatos(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path, repo: &str) {
+    let slot: Arc<Mutex<Option<Candidatos>>> = Arc::default();
+    let (saida, wake, cwd, repo) = (slot.clone(), ctx.clone(), dir.to_path_buf(), repo.to_owned());
+    let _ = std::thread::Builder::new().name("issues-candidatos".into()).spawn(move || {
+        let etiquetas = crate::gitops::run_program("gh", &cwd, &["label", "list", "--repo", &repo, "--json", "name", "--limit", "100"], None);
+        let pessoas = crate::gitops::run_program("gh", &cwd, &["api", &format!("repos/{repo}/assignees")], None);
+        let feito = match (etiquetas, pessoas) {
+            (Err(e), _) => Err(e),
+            (Ok(l), p) => Ok((repo, extras_mod::ler_etiquetas_gh(&l), p.map(|p| extras_mod::ler_responsaveis_gh(&p)).unwrap_or_default())),
+        };
+        if let Ok(mut s) = saida.lock() {
+            *s = Some(feito);
+        }
+        wake.request_repaint();
+    });
+    st.lendo_candidatos = Some(slot);
+}
+
 fn do_github(issue: &Issue) -> bool {
     issue.tracker == "github"
 }
@@ -151,6 +186,17 @@ impl Desktop {
         let registro = servico::registro_padrao();
         let now = now_ms();
         let (mut mudou, mut mudou_links) = (false, false);
+        let extras_path = dir.join(extras_mod::FILE);
+        let mut extras = extras_mod::load(&extras_path);
+        let mut mudou_extras = false;
+        let lidos = st.lendo_candidatos.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut s| s.take()));
+        if let Some(resultado) = lidos {
+            st.lendo_candidatos = None;
+            match resultado {
+                Ok(c) => st.candidatos_gh = Some(c),
+                Err(erro) => st.nota = servico::tracker_detail(&erro),
+            }
+        }
 
         // Resultado da leitura do GitHub em segundo plano.
         let chegou = st.github.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut s| s.take()));
@@ -174,6 +220,11 @@ impl Desktop {
             st.escrita = None;
             match resultado.map_err(|e| servico::tracker_detail(&e)).and_then(|_| servico::aplicar_gh(&mut list, &registro, &key, &op, now).map_err(|e| e.to_string())) {
                 Ok(()) => {
+                    match &op {
+                        OperacaoGh::Etiqueta { nome, acrescentar } => mudou_extras |= extras_mod::alterar(&mut extras, &key, Campo::Etiqueta, nome, *acrescentar),
+                        OperacaoGh::Responsavel { login, acrescentar } => mudou_extras |= extras_mod::alterar(&mut extras, &key, Campo::Responsavel, login, *acrescentar),
+                        _ => {}
+                    }
                     st.nota = format!("{key} atualizada no GitHub.");
                     st.comentario.clear();
                     st.editando = None;
@@ -260,14 +311,32 @@ impl Desktop {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(falta as u64));
                 }
                 if pode {
-                    let alternar = if issue.category == Category::Open { "Fechar" } else { "Reabrir" };
-                    if small_btn(ui, alternar).clicked() {
-                        let proxima = if issue.category == Category::Open { Category::Closed } else { Category::Open };
+                    // Aberta: fechar como concluída ou como não planejada (o T3 separa os dois); fechada: reabrir.
+                    let mut escolha: Option<OperacaoGh> = None;
+                    if issue.category == Category::Open {
+                        ui.menu_button(RichText::new("Fechar issue").size(12.0), |ui| {
+                            if ui.button("Como concluída").clicked() {
+                                escolha = Some(OperacaoGh::Fechar);
+                                ui.close();
+                            }
+                            if ui.button("Como não planejada").clicked() {
+                                escolha = Some(OperacaoGh::FecharNaoPlanejada);
+                                ui.close();
+                            }
+                        });
+                    } else if small_btn(ui, "Reabrir").clicked() {
+                        escolha = Some(OperacaoGh::Reabrir);
+                    }
+                    if let Some(op) = escolha {
                         if do_github(issue) {
-                            let op = if proxima == Category::Closed { OperacaoGh::Fechar } else { OperacaoGh::Reabrir };
                             iniciar_gh(&mut st, ui.ctx(), dir, &issue.key, op);
                         } else {
-                            match servico::mudar_estado(&mut list, &registro, &issue.key, proxima, now) {
+                            let feito = match op {
+                                OperacaoGh::FecharNaoPlanejada => servico::fechar_nao_planejada(&mut list, &registro, &issue.key, now),
+                                OperacaoGh::Fechar => servico::mudar_estado(&mut list, &registro, &issue.key, Category::Closed, now),
+                                _ => servico::mudar_estado(&mut list, &registro, &issue.key, Category::Open, now),
+                            };
+                            match feito {
                                 Ok(()) => mudou = true,
                                 Err(e) => st.nota = e.to_string(),
                             }
@@ -319,6 +388,65 @@ impl Desktop {
                     }
                 }
                 ui.add_space(4.0);
+                let caps = registro.get(&servico::key_of_issue(issue).tracker).map(|t| t.caps).unwrap_or_default();
+                if do_github(issue)
+                    && st.lendo_candidatos.is_none()
+                    && st.candidatos_gh.as_ref().map(|c| c.0.as_str()) != Some(issue.scope.as_str())
+                    && !issue.scope.is_empty()
+                {
+                    let repo = issue.scope.clone();
+                    ler_candidatos(&mut st, ui.ctx(), dir, &repo);
+                }
+                for (campo, ligado, titulo) in [(Campo::Etiqueta, caps.labels, "Etiquetas"), (Campo::Responsavel, caps.assignees, "Responsáveis")] {
+                    if !ligado {
+                        continue;
+                    }
+                    let atuais = extras.get(&issue.key).map(|e| if campo == Campo::Etiqueta { e.labels.clone() } else { e.assignees.clone() }).unwrap_or_default();
+                    let do_repo = st.candidatos_gh.as_ref().filter(|c| do_github(issue) && c.0 == issue.scope).map(|c| if campo == Campo::Etiqueta { c.1.clone() } else { c.2.clone() }).unwrap_or_default();
+                    let possiveis: Vec<String> = extras_mod::candidatos(&extras, campo, &do_repo).into_iter().filter(|c| !atuais.iter().any(|a| a.eq_ignore_ascii_case(c))).collect();
+                    let mut mudanca: Option<(String, bool)> = None;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(titulo).size(12.0).color(c_muted()));
+                        if atuais.is_empty() {
+                            ui.label(RichText::new("nenhum").size(12.0).color(c_muted()));
+                        }
+                        for a in &atuais {
+                            let rotulo = if campo == Campo::Responsavel { format!("@{a}  ×") } else { format!("{a}  ×") };
+                            if pode && small_btn(ui, rotulo).on_hover_text("Tirar").clicked() {
+                                mudanca = Some((a.clone(), false));
+                            }
+                        }
+                        if pode {
+                            let texto = if campo == Campo::Etiqueta { &mut st.nova_etiqueta } else { &mut st.novo_responsavel };
+                            let dica = if campo == Campo::Etiqueta { "etiqueta" } else { "login" };
+                            let campo_txt = ui.add(egui::TextEdit::singleline(texto).hint_text(dica).desired_width(110.0));
+                            let enter = campo_txt.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if (small_btn(ui, "Acrescentar").clicked() || enter) && !texto.trim().is_empty() {
+                                mudanca = Some((std::mem::take(texto), true));
+                            }
+                            if !possiveis.is_empty() {
+                                ui.menu_button(RichText::new("Escolher").size(12.0), |ui| {
+                                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                                        for c in &possiveis {
+                                            if ui.button(c).clicked() {
+                                                mudanca = Some((c.clone(), true));
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                });
+                            }
+                        }
+                    });
+                    if let Some((valor, acrescentar)) = mudanca {
+                        if do_github(issue) {
+                            let op = if campo == Campo::Etiqueta { OperacaoGh::Etiqueta { nome: valor, acrescentar } } else { OperacaoGh::Responsavel { login: valor, acrescentar } };
+                            para_gh = Some(op);
+                        } else {
+                            mudou_extras |= extras_mod::alterar(&mut extras, &issue.key, campo, &valor, acrescentar);
+                        }
+                    }
+                }
                 if !issue.comments.is_empty() {
                     ui.label(bold(format!("Comentários ({})", issue.comments.len()), 12.5, c_ink()));
                     for c in &issue.comments {
@@ -383,6 +511,26 @@ impl Desktop {
 
         ui.add_space(6.0);
         ui.label(bold("Nova issue", 13.5, c_ink()));
+        let pasta_modelos = self.current.as_deref().and_then(|c| self.thread_index(c)).map(|i| self.threads[i].cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| dir.to_string_lossy().into_owned());
+        if st.modelos.as_ref().map(|m| m.0.as_str()) != Some(pasta_modelos.as_str()) {
+            st.modelos = Some((pasta_modelos.clone(), extras_mod::modelos(std::path::Path::new(&pasta_modelos))));
+        }
+        let modelos = st.modelos.as_ref().map(|m| m.1.clone()).unwrap_or_default();
+        if !modelos.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Modelo").size(12.0).color(c_muted()));
+                for m in &modelos {
+                    let dica = if m.sobre.is_empty() { m.arquivo.clone() } else { m.sobre.clone() };
+                    if small_btn(ui, &m.nome).on_hover_text(dica).clicked() {
+                        if st.titulo.trim().is_empty() {
+                            st.titulo = m.titulo.clone();
+                        }
+                        st.corpo = m.corpo.clone();
+                        st.modelo_etiquetas = m.etiquetas.clone();
+                    }
+                }
+            });
+        }
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut st.titulo).hint_text("Título").desired_width(220.0));
             ui.add(egui::TextEdit::singleline(&mut st.url).hint_text("https://linear.app/espaço/issue/EQUIPE-1").desired_width(320.0));
@@ -400,7 +548,10 @@ impl Desktop {
                     let thread = self.default_automation_thread();
                     let project = self.thread_index(&thread).map(|i| self.threads[i].project.clone()).unwrap_or_default();
                     match issues::create(&mut list, &st.titulo, &st.corpo, &st.url, &thread, &project, now) {
-                        Ok(_) => {
+                        Ok(nova) => {
+                            for e in std::mem::take(&mut st.modelo_etiquetas) {
+                                mudou_extras |= extras_mod::alterar(&mut extras, &nova, Campo::Etiqueta, &e, true);
+                            }
                             st.titulo.clear();
                             st.corpo.clear();
                             st.url.clear();
@@ -417,6 +568,9 @@ impl Desktop {
         }
         if mudou && let Err(erro) = issues::save(&path, &list) {
             st.nota = format!("Não consegui gravar as issues: {erro}");
+        }
+        if mudou_extras && let Err(erro) = extras_mod::save(&extras_path, &extras) {
+            st.nota = format!("Não consegui gravar as etiquetas: {erro}");
         }
         if mudou_links && let Err(erro) = servico::save_links(&links_path, &links) {
             st.nota = format!("Não consegui gravar as ligações: {erro}");
@@ -488,6 +642,69 @@ mod tests {
         h.run_steps(4);
         assert_eq!(h.state().current.as_deref(), Some("t1"));
         assert!(h.state().page == Page::Home, "o link abre a conversa");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn etiqueta_escolhida_fechar_como_nao_planejada_e_modelo_de_issue() {
+        let dir = std::env::temp_dir().join(format!("rizoma-issues-extras-ui-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(dir.join(".github").join("ISSUE_TEMPLATE")).unwrap();
+        std::fs::write(dir.join(".github/ISSUE_TEMPLATE/bug.md"), "---
+name: Relato de bug
+about: Algo quebrou
+title: \"[bug] \"
+labels: bug
+---
+## Passos
+").unwrap();
+        let mut list = Vec::new();
+        let alvo = issues::create(&mut list, "Menu não fecha", "", "", "t1", "rizoma", 1).unwrap();
+        let outra = issues::create(&mut list, "Outra", "", "", "t1", "rizoma", 2).unwrap();
+        // Fechada: não aparece na lista de abertas, mas a etiqueta dela ainda vira candidata.
+        issues::set_category(&mut list, &outra, Category::Closed, 2);
+        issues::save(&dir.join(issues::FILE), &list).unwrap();
+        let mut extras = extras_mod::Mapa::new();
+        extras_mod::alterar(&mut extras, &outra, Campo::Etiqueta, "interface", true);
+        extras_mod::save(&dir.join(extras_mod::FILE), &extras).unwrap();
+
+        let mut h = Harness::builder().with_size(egui::vec2(1280.0, 2600.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app
+        });
+        {
+            let app = h.state_mut();
+            app.agenda.dir_override = Some(dir.clone());
+            app.page = Page::Auto;
+            app.threads.push(conversa("t1", "Conversa de origem", "2026-11-01T00:00:00Z"));
+        }
+        h.run_steps(6);
+        h.get_by_label("Menu não fecha").click();
+        h.run_steps(4);
+        h.get_by_label("Etiquetas");
+        h.get_by_label("Responsáveis");
+        h.query_all_by_label("Escolher").next().expect("menu de etiquetas").click();
+        h.run_steps(3);
+        h.get_by_label("interface").click();
+        h.run_steps(4);
+        let gravadas = extras_mod::load(&dir.join(extras_mod::FILE));
+        assert_eq!(gravadas[&alvo].labels, ["interface"], "a etiqueta escolhida foi gravada");
+
+        h.get_by_label("Fechar issue").click();
+        h.run_steps(3);
+        h.get_by_label("Como não planejada").click();
+        h.run_steps(4);
+        let lista = issues::load(&dir.join(issues::FILE));
+        let fechada = lista.iter().find(|i| i.key == alvo).unwrap();
+        assert_eq!((fechada.category, fechada.state.as_str()), (Category::Closed, "Não planejada"));
+
+        h.get_by_label("Relato de bug").click();
+        h.run_steps(3);
+        h.get_by_label("Criar issue").click();
+        h.run_steps(4);
+        let lista = issues::load(&dir.join(issues::FILE));
+        let nova = lista.iter().find(|i| i.title == "[bug]").expect("issue criada pelo modelo");
+        assert_eq!(nova.body, "## Passos");
+        assert_eq!(extras_mod::load(&dir.join(extras_mod::FILE))[&nova.key].labels, ["bug"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

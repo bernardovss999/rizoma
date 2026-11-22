@@ -21,6 +21,7 @@ pub mod ganchos;
 pub mod git;
 pub mod issue_apresentacao;
 pub mod issues;
+pub mod issues_extras;
 pub mod issues_servico;
 pub mod links_pedido;
 pub mod metadados;
