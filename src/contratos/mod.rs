@@ -102,6 +102,7 @@ pub mod gatilho_pr;
 pub mod ancora_pr;
 pub mod caminhos;
 pub mod direcao_texto;
+pub mod formato_uso;
 #[cfg(test)]
 mod testes;
 
