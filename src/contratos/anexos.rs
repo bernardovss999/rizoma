@@ -100,6 +100,29 @@ pub fn is_supported_image_mime_type(mime_type: &str) -> bool {
     )
 }
 
+pub const MAX_ATTACHMENTS: usize = 100;
+pub const MAX_TOTAL_IMAGE_BYTES: u64 = 80 * 1024 * 1024;
+
+/// Teto do `getProviderAttachmentLimitError`: vídeo não entra na soma; arquivo com MIME de imagem entra.
+pub fn provider_attachment_limit_error(attachments: &[ChatAttachment]) -> Option<&'static str> {
+    if attachments.len() > MAX_ATTACHMENTS {
+        return Some(
+            "You can attach up to 100 files per message or question response.",
+        );
+    }
+    let image_bytes = attachments.iter().fold(0u64, |total, attachment| {
+        let counts = attachment.kind == "image"
+            || is_supported_image_mime_type(&attachment.mime_type);
+        total.saturating_add(if counts { attachment.size_bytes } else { 0 })
+    });
+    if image_bytes > MAX_TOTAL_IMAGE_BYTES {
+        return Some(
+            "Images can total up to 80 MiB per message or question response. Use smaller images or send fewer at once.",
+        );
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
