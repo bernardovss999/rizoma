@@ -17,6 +17,7 @@ pub mod navegador;
 pub mod preview;
 pub mod provedor;
 pub mod projeto;
+pub mod revisao;
 pub mod segredo;
 pub mod tabela_ids;
 pub mod tarefa;

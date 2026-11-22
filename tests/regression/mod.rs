@@ -48,3 +48,6 @@ mod referencia_de_segredo_forca_sensivel;
 mod login_futuro_nao_derruba_o_estado;
 mod chave_de_metadado_com_surrogate_solto;
 mod imagens_passam_de_80_mib;
+mod opcao_nova_de_revisao_sai_da_lista;
+mod filtro_me_da_revisao;
+mod vigia_antiga_de_revisao_sem_checks;
