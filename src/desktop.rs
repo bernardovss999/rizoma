@@ -23,6 +23,7 @@ mod ditado;
 mod recursos;
 mod padroes_view;
 mod subagentes_view;
+mod eventos_da_conversa_view;
 mod varias_ias_view;
 mod editar_view;
 pub(crate) mod ajustes;

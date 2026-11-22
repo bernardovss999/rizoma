@@ -32,6 +32,7 @@ pub mod prompt_links;
 pub mod rascunho;
 pub mod scratch;
 pub mod subagentes;
+pub mod eventos_da_conversa;
 pub mod triage;
 pub mod varias_ias;
 pub mod timeline;
