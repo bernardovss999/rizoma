@@ -82,6 +82,14 @@ struct IssuesUi {
     linear_chave: String,
     linear_equipe: String,
     linear: Option<Arc<Mutex<Option<ResultadoLinear>>>>,
+    /// `useLiveRefresh`: relê GitHub/Linear a cada 5 min enquanto alguém mexe nesta tela.
+    releitura: crate::contratos::ganchos_tempo::ReleituraViva,
+    /// `useCommitOnBlur` da equipe do Linear (grava em `issues-ui.json` ao sair do campo).
+    equipe_campo: crate::contratos::ganchos_tempo::RascunhoAoSair,
+    /// `useDelayedStatus`: o aviso de trabalho em andamento só aparece depois de 400 ms.
+    status: Option<crate::contratos::atraso::DelayedStatus<String>>,
+    /// As preferências da tela já foram lidas do armazém local.
+    carregado: bool,
 }
 
 impl Default for IssuesUi {
@@ -109,6 +117,10 @@ impl Default for IssuesUi {
             linear_chave: String::new(),
             linear_equipe: String::new(),
             linear: None,
+            releitura: Default::default(),
+            equipe_campo: Default::default(),
+            status: None,
+            carregado: false,
         }
     }
 }
@@ -253,6 +265,20 @@ impl Desktop {
         let registro = servico::registro_padrao();
         let now = now_ms();
         let (mut mudou, mut mudou_links) = (false, false);
+        // `useLocalStorage`: filtro e equipe do Linear ficam no armazém local da pasta.
+        let armazem = crate::contratos::armazem_local::ArmazemLocal::new(dir.join("issues-ui.json"));
+        if !st.carregado {
+            st.carregado = true;
+            match armazem.ler::<String>("filtro").ok().flatten().as_deref() {
+                Some("closed") => st.filtro = ListState::Closed,
+                Some("all") => st.filtro = ListState::All,
+                Some("open") => st.filtro = ListState::Open,
+                _ => {}
+            }
+            if let Ok(Some(e)) = armazem.ler::<String>("linearEquipe") {
+                st.linear_equipe = e;
+            }
+        }
         let extras_path = dir.join(extras_mod::FILE);
         let mut extras = extras_mod::load(&extras_path);
         let mut mudou_extras = false;
@@ -322,8 +348,66 @@ impl Desktop {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
 
+        // `useLiveRefresh`: com issues do GitHub ou do Linear na lista, relê a cada 5 min enquanto alguém mexe aqui.
+        {
+            use crate::contratos::ganchos_tempo::INTERVALO_PADRAO_MS;
+            if ui.input(|i| i.pointer.is_moving() || !i.events.is_empty()) {
+                st.releitura.interagiu(now);
+            }
+            if !st.releitura.habilitada("issues") {
+                st.releitura.habilitar("issues", now, Some(INTERVALO_PADRAO_MS), false, true);
+            }
+            if !st.releitura.avancar(now, true).is_empty() {
+                let cwd = self.current.as_deref().and_then(|c| self.thread_index(c)).map(|i| self.threads[i].cwd.clone()).filter(|c| !c.is_empty());
+                if st.github.is_none()
+                    && list.iter().any(|i| i.tracker == "github")
+                    && let Some(cwd) = cwd
+                {
+                    let slot: Arc<Mutex<Option<Vindas>>> = Arc::default();
+                    let (saida, wake) = (slot.clone(), ui.ctx().clone());
+                    let _ = std::thread::Builder::new().name("issues-github".into()).spawn(move || {
+                        let lido = ler_github(std::path::PathBuf::from(cwd));
+                        if let Ok(mut s) = saida.lock() {
+                            *s = Some(lido);
+                        }
+                        wake.request_repaint();
+                    });
+                    st.github = Some(slot);
+                }
+                let linear_ok = std::env::var("LINEAR_API_KEY").is_ok_and(|k| !k.trim().is_empty()) || crate::contratos::linear_api::arquivo_do_cofre(dir).is_file();
+                if st.linear.is_none() && linear_ok && !st.linear_equipe.trim().is_empty() && list.iter().any(|i| i.tracker == "linear") {
+                    let equipe = st.linear_equipe.trim().to_uppercase();
+                    iniciar_linear(&mut st, ui.ctx(), dir, None, equipe);
+                }
+            }
+            if let Some(proximo) = st.releitura.proximo_disparo() {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis((proximo - now).clamp(1_000, INTERVALO_PADRAO_MS) as u64));
+            }
+        }
+        // `useDelayedStatus`: o aviso de trabalho em andamento não pisca em leituras rápidas.
+        let trabalho = if st.github.is_some() {
+            Some("Lendo o GitHub…".to_owned())
+        } else if st.linear.is_some() {
+            Some("Falando com o Linear…".to_owned())
+        } else if st.escrita.is_some() || st.lendo_candidatos.is_some() {
+            Some("Enviando…".to_owned())
+        } else {
+            None
+        };
+        {
+            use crate::contratos::atraso::*;
+            let passou = st.status.as_ref().and_then(delayed_status_deadline).is_some_and(|d| d <= now);
+            let proximo = step_delayed_status(st.status.take(), "issues", trabalho, passou, STATUS_SHOW_DELAY_MS, now);
+            if let Some(d) = delayed_status_deadline(&proximo) {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis((d - now).max(16) as u64));
+            }
+            st.status = Some(proximo);
+        }
         ui.horizontal(|ui| {
             ui.label(display("Issues", 18.0, c_ink()));
+            if let Some(texto) = st.status.as_ref().and_then(|s| crate::contratos::atraso::shown_delayed_status(s, "issues")) {
+                ui.label(RichText::new(texto).size(12.0).color(c_muted()));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let cwd = self.current.as_deref().and_then(|c| self.thread_index(c)).map(|i| self.threads[i].cwd.clone()).filter(|c| !c.is_empty());
                 let ocupado = st.github.is_some();
@@ -358,7 +442,23 @@ impl Desktop {
             ui.label(RichText::new("Linear").size(12.5).color(c_ink()));
             let ocupado = st.linear.is_some();
             if linear_ligado {
-                ui.add(egui::TextEdit::singleline(&mut st.linear_equipe).hint_text("Equipe (ENG)").desired_width(90.0));
+                let salvo = st.linear_equipe.clone();
+                let mut texto = st.equipe_campo.mostrado(&salvo).to_owned();
+                let campo = ui.add(egui::TextEdit::singleline(&mut texto).hint_text("Equipe (ENG)").desired_width(90.0));
+                if campo.gained_focus() {
+                    st.equipe_campo.focar(&salvo);
+                }
+                if campo.changed() {
+                    st.equipe_campo.mudar(&salvo, &texto, Some(&|_: &str, novo: &str| novo.trim().to_uppercase()));
+                }
+                if campo.lost_focus()
+                    && let Some(nova) = st.equipe_campo.sair(&salvo)
+                {
+                    st.linear_equipe = nova.clone();
+                    if let Err(e) = armazem.gravar("linearEquipe", &nova) {
+                        st.nota = e.to_string();
+                    }
+                }
                 let rotulo = if ocupado { "Lendo o Linear…" } else { "Trazer do Linear" };
                 let pode = !ocupado && !st.linear_equipe.trim().is_empty();
                 if ui.add_enabled(pode, egui::Button::new(RichText::new(rotulo).size(12.5))).on_disabled_hover_text("Escreva a chave da equipe, como ENG.").clicked() {
@@ -383,6 +483,14 @@ impl Desktop {
                 let n = issues::list_filtered(&list, estado).len();
                 if ui.selectable_label(st.filtro == estado, format!("{rotulo} {n}")).clicked() {
                     st.filtro = estado;
+                    let nome = match estado {
+                        ListState::Open => "open",
+                        ListState::Closed => "closed",
+                        ListState::All => "all",
+                    };
+                    if let Err(e) = armazem.gravar("filtro", &nome) {
+                        st.nota = e.to_string();
+                    }
                     st.mostrar = servico::DEFAULT_LIST_LIMIT;
                 }
             }
@@ -852,6 +960,40 @@ labels: bug
         h.get_by_label("Desconectar").click();
         h.run_steps(4);
         assert!(!crate::contratos::linear_api::arquivo_do_cofre(&dir).exists(), "desconectar apaga o cofre");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn filtro_escolhido_fica_guardado_e_volta_na_proxima_abertura() {
+        let dir = std::env::temp_dir().join(format!("rizoma-issues-filtro-ui-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut list = Vec::new();
+        let fechada = issues::create(&mut list, "Já resolvida", "", "", "", "", 1).unwrap();
+        issues::set_category(&mut list, &fechada, Category::Closed, 2);
+        issues::create(&mut list, "Ainda aberta", "", "", "", "", 3).unwrap();
+        issues::save(&dir.join(issues::FILE), &list).unwrap();
+        let abrir = |dir: &std::path::Path| {
+            let mut h = Harness::builder().with_size(egui::vec2(1280.0, 2000.0)).build_eframe(|cc| {
+                let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+                app.motion_on = false;
+                app
+            });
+            h.state_mut().agenda.dir_override = Some(dir.to_path_buf());
+            h.state_mut().page = Page::Auto;
+            h.run_steps(6);
+            h
+        };
+        let mut h = abrir(&dir);
+        assert!(h.query_by_label("Já resolvida").is_none(), "começa nas abertas");
+        h.get_by_label("Fechadas 1").click();
+        h.run_steps(4);
+        h.get_by_label("Já resolvida");
+        let armazem = crate::contratos::armazem_local::ArmazemLocal::new(dir.join("issues-ui.json"));
+        assert_eq!(armazem.ler::<String>("filtro").unwrap().as_deref(), Some("closed"));
+        drop(h);
+        // Outra abertura do app (memória do egui vazia) volta no filtro guardado.
+        let h = abrir(&dir);
+        h.get_by_label("Já resolvida");
+        assert!(h.query_by_label("Ainda aberta").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
