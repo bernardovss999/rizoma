@@ -388,7 +388,7 @@ pub fn build_turn(sent_ms: u64, events: &[(u64, Event)]) -> Turn {
                 }
                 pending_text.push_str(text);
             }
-            Event::Tool { name, detail } => {
+            Event::Tool { name, detail, .. } => {
                 flush_note(&mut steps, &mut pending_text, pending_at);
                 let (kind, title) = step_title(name, detail, false);
                 steps.push(Step { kind, title, detail: detail.clone(), at_ms: *at, files: Vec::new() });
@@ -706,9 +706,9 @@ mod tests {
             &[
                 ev(500, Event::Started { session_id: "t".into() }),
                 ev(4_000, Event::Text("Vou criar `nota.txt`.".into())),
-                ev(5_000, Event::Tool { name: "Comando".into(), detail: "$nota = Join-Path (Get-Location) 'nota.txt'".into() }),
+                ev(5_000, Event::Tool { name: "Comando".into(), detail: "$nota = Join-Path (Get-Location) 'nota.txt'".into(), output: String::new(), truncated: false }),
                 ev(6_000, Event::FileChange { path: "C:\\proj\\nota.txt".into() }),
-                ev(7_000, Event::Tool { name: "Read".into(), detail: "C:\\proj\\nota.txt".into() }),
+                ev(7_000, Event::Tool { name: "Read".into(), detail: "C:\\proj\\nota.txt".into(), output: String::new(), truncated: false }),
                 ev(40_000, Event::Text("\n\nfeito".into())),
                 ev(42_000, Event::Done { ok: true, summary: "feito".into() }),
             ],
@@ -727,7 +727,7 @@ mod tests {
 
     #[test]
     fn rotulo_do_grupo_enquanto_trabalha_cancelado_e_com_falha() {
-        let base = vec![ev(1_000, Event::Tool { name: "Bash".into(), detail: "cargo build".into() })];
+        let base = vec![ev(1_000, Event::Tool { name: "Bash".into(), detail: "cargo build".into(), output: String::new(), truncated: false })];
         let rodando = build_turn(0, &base);
         assert_eq!(rodando.work_label(12_400).as_deref(), Some("Trabalhando há 12s · 1 passo"));
         assert_eq!(rodando.live_step().map(|s| s.title.as_str()), Some("Rodou cargo"));

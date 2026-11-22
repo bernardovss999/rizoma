@@ -588,7 +588,7 @@ impl Desktop {
                     send(Event::Done { ok: false, summary: String::new() });
                 }
                 Ok(delivery) => {
-                    send(Event::Tool { name: "OpenBot".into(), detail: "rodando".into() });
+                    send(Event::Tool { name: "OpenBot".into(), detail: "rodando".into(), output: String::new(), truncated: false });
                     for _ in 0..1080 {
                         thread::sleep(Duration::from_millis(2500));
                         let Ok(state) = local.openbot_delivery(&agent, &delivery) else { continue };

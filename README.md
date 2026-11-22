@@ -18,6 +18,8 @@ Ditado por voz igual ao do T3 Code (pílula de gravação com tempo e onda, pré
 
 Conversa no padrão do T3 Code v0.1.11: realce de código, alertas, tabelas, busca na conversa, `<details>`, notas de rodapé, âncoras e chips de imagem e menção.
 
+Na conversa, o passo de comando mostra o `$`, o realce e a saída. O passo que falha fica em vermelho, com os ícones de pull request, navegador, aparelho, computador, código, tarefa e raio. O limite de uso diz o horário. A edição mostra o diff daquele arquivo. O plano proposto vira um cartão (expandir, copiar, baixar, salvar, implementar). O subagente ganha uma dica com o estado e o tempo. A compactação mostra os tokens de antes e de depois. A aprovação pendente entra na linha do tempo, com "Sempre nesta sessão". A verificação aparece como selo na resposta.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.

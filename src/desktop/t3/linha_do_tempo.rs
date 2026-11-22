@@ -268,38 +268,28 @@ impl Desktop {
                     if open {
                         let skip = steps.saturating_sub(60);
                         for (i, tool) in message.tools.iter().enumerate().skip(skip) {
-                            let (name, detail) = tool.split_once(" · ").unwrap_or((tool.as_str(), ""));
-                            let active = live && i + 1 == steps;
-                            let (kind, title) = step_title(name, detail, active);
-                            let passo_id = Id::new(("passo-aberto", &key, i));
-                            let aberto: bool = ui.data(|d| d.get_temp(passo_id)).unwrap_or(false);
-                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), if detail.is_empty() { Sense::hover() } else { Sense::click() });
-                            if response.clicked() {
-                                ui.data_mut(|d| d.insert_temp(passo_id, !aberto));
-                            }
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(icone::PADRAO)), step_icon(kind), c_muted());
-                            let mut title = title;
-                            let max = rect.width() - 44.0;
-                            while title.chars().count() > 8 && ui.painter().layout_no_wrap(title.clone(), FontId::proportional(tipo::CORPO), c_muted()).size().x > max {
-                                title = format!("{}…", title.chars().take(title.chars().count().saturating_sub(4)).collect::<String>().trim_end());
-                            }
-                            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(tipo::CORPO), if active { c_ink() } else { c_muted() });
-                            if !detail.is_empty() {
-                                if aberto {
-                                    Frame::new().fill(c_card()).corner_radius(raio::LINHA).inner_margin(margem(espaco::S, espaco::XS)).show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.add(egui::Label::new(RichText::new(detail).font(FontId::monospace(tipo::MONO)).color(c_ink())).wrap().selectable(true));
-                                        if crate::t3::timeline::is_usage_limit(detail) {
-                                            ui.label(RichText::new("Limite de uso atingido. Tente de novo depois do reinício do limite.").size(tipo::SECUNDARIO).color(c_aviso()));
-                                        }
-                                    });
-                                } else {
-                                    response.on_hover_text(detail);
-                                }
-                            }
+                            let ativo = live && i + 1 == steps;
+                            self.passo_de_atividade(ui, &key, i, tool, message.atividade.get(i), ativo, &message.diff);
+                        }
+                    } else {
+                        if message.tool_failures > 0 {
+                            ui.label(RichText::new(crate::t3::atividade_blocos::FALHA_DA_FERRAMENTA).size(tipo::SECUNDARIO).color(c_perigo()));
+                        }
+                        if let Some(aviso) = message.tools.iter().find_map(|tool| {
+                            let (_, detail) = tool.split_once(" · ").unwrap_or((tool.as_str(), ""));
+                            crate::t3::atividade_blocos::texto_limite(detail)
+                        }) {
+                            ui.label(RichText::new(aviso).size(tipo::SECUNDARIO).color(c_aviso()));
                         }
                     }
                     ui.add_space(4.0);
+                }
+                self.linha_de_compactacao(ui, message);
+                self.cartao_de_plano(ui, &key, message, &thread.cwd);
+                self.linha_de_aprovacao(ui, &thread.id);
+                if let Some(v) = &message.verification {
+                    let falhou = v.failed();
+                    tag(ui, &crate::t3::atividade_blocos::selo_verificacao(v), if falhou { c_perigo().gamma_multiply(0.22) } else { c_bright() }, if falhou { c_perigo() } else { c_ink() });
                 }
                 self.subagents_ui(ui, &key, message, live);
                 self.todos_ui(ui, message);

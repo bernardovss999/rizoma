@@ -118,6 +118,15 @@ pub struct Message {
     /// Metadados originais de uma conversa importada (anexos e contexto do T3, por exemplo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_metadata: Option<serde_json::Value>,
+    /// Passos com saída, falha e corte. Paralelo a `tools`; vazio nas conversas antigas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub atividade: Vec<crate::t3::atividade_blocos::Passo>,
+    /// Markdown do plano proposto neste turno.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plano: String,
+    /// Compactação de contexto vista neste turno (antes → depois).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compactacao: Option<crate::t3::atividade_blocos::Compactacao>,
 }
 
 impl Message {
@@ -138,6 +147,9 @@ impl Message {
         self.models.clear();
         self.context_used = 0;
         self.ok = None;
+        self.atividade.clear();
+        self.plano.clear();
+        self.compactacao = None;
     }
 }
 

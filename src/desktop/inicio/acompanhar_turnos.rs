@@ -44,7 +44,10 @@ impl Desktop {
                         }
                     }
                     Event::FirstText(ms) => message.first_text_ms = Some(ms),
-                    Event::ToolFailure => message.tool_failures += 1,
+                    Event::ToolFailure => {
+                        message.tool_failures += 1;
+                        crate::t3::atividade_blocos::marcar_falha(&mut message.atividade);
+                    }
                     Event::Verified(result) => message.verification = Some(result),
                     Event::TurnDiff(diff) => {
                         let count = crate::t3::diff::total(&crate::t3::diff::parse_unified(&diff));
@@ -77,9 +80,24 @@ impl Desktop {
                         }
                         message.text.push_str(&text);
                     }
-                    Event::Tool { name, detail } => {
-                        let line = if detail.is_empty() { name } else { format!("{name} · {detail}") };
-                        message.tools.push(line);
+                    Event::Tool { name, detail, output, truncated } => {
+                        if crate::t3::atividade_blocos::eh_plano(&name) {
+                            let texto = if output.is_empty() { detail.clone() } else { output.clone() };
+                            if !texto.trim().is_empty() {
+                                message.plano = texto;
+                            }
+                        }
+                        crate::t3::atividade_blocos::notar_ferramenta_compactacao(&mut message.compactacao, &name, &detail);
+                        if message.compactacao.is_none() && !output.is_empty() {
+                            crate::t3::atividade_blocos::notar_ferramenta_compactacao(&mut message.compactacao, &name, &output);
+                        }
+                        let antes = message.atividade.len();
+                        crate::t3::atividade_blocos::registrar(&mut message.atividade, &name, &detail, &output, truncated);
+                        let fundiu = message.atividade.len() == antes;
+                        if !crate::t3::atividade_blocos::so_saida(&name, &detail) && !fundiu {
+                            let line = if detail.is_empty() { name } else { format!("{name} · {detail}") };
+                            message.tools.push(line);
+                        }
                     }
                     event @ (Event::Subagent { .. } | Event::SubagentStep { .. } | Event::SubagentDone { .. }) => {
                         crate::t3::subagentes::apply(&mut message.subagents, &event, threads::now_ms());
@@ -137,6 +155,9 @@ impl Desktop {
                     Event::Todo(list) => message.todos = list,
                     Event::Question(list) => message.questions = list,
                     Event::Context { model, used } => {
+                        if let Some(c) = crate::t3::atividade_blocos::compactou(message.context_used, used) {
+                            message.compactacao = Some(c);
+                        }
                         message.context_used = used;
                         if !model.is_empty() {
                             message.model = model;
