@@ -36,6 +36,7 @@ mod botoes;
 pub(in crate::desktop) use botoes::*;
 mod acoes_e_atalhos;
 mod conversa;
+mod estado_ui;
 /// Largura do cabeçalho da conversa a partir da qual os botões ficam ao lado do título.
 /// Com o diff aberto numa janela estreita, a barra lateral recua para a conversa não ficar espremida.
 pub(super) fn sidebar_yields_to_diff(window_width: f32, diff_open: bool) -> bool {
@@ -206,6 +207,8 @@ pub(super) struct T3State {
     closed_groups: HashSet<String>,
     /// Busca na conversa (Ctrl+F): aberta, consulta, achado atual e pedido de rolar até ele.
     pub(super) busca: (bool, String, usize, bool),
+    /// Banners, minimapa, visita, anúncio e rewind (`estado_ui.rs`).
+    pub(super) estado: estado_ui::Estado,
     /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
     pub keys: crate::t3::atalhos::Custom,
     pub keys_open: bool,
@@ -288,6 +291,7 @@ impl Default for T3State {
             open_groups: HashSet::new(),
             closed_groups: HashSet::new(),
             busca: (false, String::new(), 0, false),
+            estado: Default::default(),
             keys: Default::default(),
             keys_open: false,
             keys_capture: None,

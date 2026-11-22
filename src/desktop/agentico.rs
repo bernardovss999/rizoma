@@ -119,6 +119,12 @@ impl Agentic {
     pub fn idle(&self) -> bool {
         self.loading.is_empty() && self.files_loading.is_empty()
     }
+
+    /// O próximo reset de uso da conta, em segundos Unix. `None` sem janela futura.
+    pub(super) fn reset_de_uso_ms(&self, conta: &str) -> Option<i64> {
+        let agora = utc_now();
+        self.limits.get(conta)?.iter().filter_map(|w| w.resets_at).filter(|t| *t > agora).min()
+    }
 }
 
 pub(super) const COMPOSER_ID: &str = "t3-compositor";
