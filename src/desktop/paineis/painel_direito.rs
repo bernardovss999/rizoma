@@ -16,16 +16,20 @@ pub(in crate::desktop) enum AbaDireita {
     Arquivos,
     Previa,
     Scripts,
+    Git,
+    Prs,
 }
 
 impl AbaDireita {
-    pub(in crate::desktop) const TODAS: [AbaDireita; 4] = [AbaDireita::Alteracoes, AbaDireita::Arquivos, AbaDireita::Previa, AbaDireita::Scripts];
+    pub(in crate::desktop) const TODAS: [AbaDireita; 6] = [AbaDireita::Alteracoes, AbaDireita::Arquivos, AbaDireita::Previa, AbaDireita::Scripts, AbaDireita::Git, AbaDireita::Prs];
     pub(in crate::desktop) fn rotulo(self) -> &'static str {
         match self {
             AbaDireita::Alteracoes => "Alterações",
             AbaDireita::Arquivos => "Arquivos",
             AbaDireita::Previa => "Prévia",
             AbaDireita::Scripts => "Scripts",
+            AbaDireita::Git => "Git",
+            AbaDireita::Prs => "PRs",
         }
     }
 }
@@ -112,6 +116,73 @@ struct EstadoArquivos {
     raiz: String,
 }
 
+#[derive(Default)]
+struct EstadoGit {
+    cwd: String,
+    ramos: Vec<crate::gitops::Branch>,
+    worktrees: Vec<crate::gitops::Worktree>,
+    prs: Vec<crate::gitops::PrItem>,
+    nota: String,
+    carregando: bool,
+    pedido_prs: String,
+}
+
+type GitCompartilhado = Arc<Mutex<EstadoGit>>;
+
+fn estado_git(ui: &Ui) -> GitCompartilhado {
+    let id = Id::new("t3-git-estado");
+    ui.ctx().data_mut(|d| {
+        d.get_temp::<GitCompartilhado>(id).unwrap_or_else(|| {
+            let novo: GitCompartilhado = Arc::new(Mutex::new(EstadoGit::default()));
+            d.insert_temp(id, novo.clone());
+            novo
+        })
+    })
+}
+
+fn travar(estado: &GitCompartilhado) -> std::sync::MutexGuard<'_, EstadoGit> {
+    estado.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Lê ramos e worktrees (e, se pedido, os PRs) fora da thread da janela.
+fn carregar_git(estado: &GitCompartilhado, ctx: &egui::Context, cwd: &str, com_prs: bool) {
+    {
+        let mut e = travar(estado);
+        if e.carregando {
+            return;
+        }
+        if e.cwd != cwd {
+            *e = EstadoGit { cwd: cwd.to_owned(), ..Default::default() };
+        }
+        e.carregando = true;
+        if com_prs {
+            e.pedido_prs = cwd.to_owned();
+        }
+    }
+    let (estado, ctx, dir) = (estado.clone(), ctx.clone(), PathBuf::from(cwd));
+    std::thread::spawn(move || {
+        let ramos = crate::gitops::branches(&dir);
+        let worktrees = crate::gitops::worktrees(&dir);
+        let prs = if com_prs { Some(crate::gitops::pr_list(&dir)) } else { None };
+        let mut e = travar(&estado);
+        e.nota.clear();
+        match ramos {
+            Ok(r) => e.ramos = r,
+            Err(erro) => e.nota = erro,
+        }
+        if let Ok(w) = worktrees {
+            e.worktrees = w;
+        }
+        match prs {
+            Some(Ok(p)) => e.prs = p,
+            Some(Err(erro)) => e.nota = erro,
+            None => {}
+        }
+        e.carregando = false;
+        ctx.request_repaint();
+    });
+}
+
 fn coletar(dir: &Path, nivel: usize, estado: &mut EstadoArquivos, saida: &mut Vec<(Entrada, usize)>) {
     let itens = estado.cache.entry(dir.to_path_buf()).or_insert_with(|| listar(dir)).clone();
     for item in itens {
@@ -128,7 +199,7 @@ impl Desktop {
     pub(in crate::desktop) fn t3_painel_direito(&mut self, ui: &mut Ui, index: usize) {
         let id = Id::new("t3-aba-direita");
         let mut aba: AbaDireita = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = espaco::LINHA;
             for candidata in AbaDireita::TODAS {
                 if chip(ui, candidata.rotulo(), aba == candidata).clicked() {
@@ -144,7 +215,109 @@ impl Desktop {
             AbaDireita::Arquivos => self.t3_arquivos(ui, &cwd),
             AbaDireita::Previa => self.t3_previa(ui, &cwd, index),
             AbaDireita::Scripts => self.t3_scripts(ui, &cwd),
+            AbaDireita::Git => self.t3_git(ui, &cwd, index),
+            AbaDireita::Prs => self.t3_prs(ui, &cwd),
         }
+    }
+
+    fn t3_git(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
+        let estado = estado_git(ui);
+        if travar(&estado).cwd != cwd {
+            carregar_git(&estado, ui.ctx(), cwd, false);
+        }
+        egui::ScrollArea::vertical().id_salt("t3-git-rolagem").auto_shrink([false, false]).show(ui, |ui| {
+            self.git_embutido(ui, index);
+            ui.add_space(espaco::M);
+            ui.horizontal(|ui| {
+                ui.label(display("Ramos", tipo::TITULO_SECAO, c_ink()));
+                if ui.small_button("Atualizar").clicked() {
+                    carregar_git(&estado, ui.ctx(), cwd, false);
+                }
+            });
+            let (ramos, worktrees, nota) = {
+                let e = travar(&estado);
+                (e.ramos.clone(), e.worktrees.clone(), e.nota.clone())
+            };
+            let mut trocar: Option<String> = None;
+            for ramo in &ramos {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(if ramo.current { "●" } else { " " }).size(tipo::META).color(c_ink()));
+                    ui.label(RichText::new(&ramo.name).size(tipo::MONO).color(if ramo.current { c_ink() } else { c_muted() }));
+                    if let Some(up) = &ramo.upstream {
+                        ui.label(RichText::new(up).size(tipo::META).color(c_muted()));
+                    }
+                    if !ramo.current && ui.small_button("Trocar").clicked() {
+                        trocar = Some(ramo.name.clone());
+                    }
+                });
+            }
+            if let Some(nome) = trocar {
+                let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                std::thread::spawn(move || {
+                    let resultado = crate::gitops::checkout(&dir, &nome);
+                    let mut e = travar(&estado2);
+                    e.nota = match resultado {
+                        Ok(n) => format!("Agora no ramo {n}."),
+                        Err(erro) => erro,
+                    };
+                    e.cwd.clear();
+                    ctx2.request_repaint();
+                });
+            }
+            ui.add_space(espaco::S);
+            ui.label(display("Worktrees", tipo::TITULO_SECAO, c_ink()));
+            for wt in &worktrees {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(wt.branch.as_deref().unwrap_or("(sem ramo)")).size(tipo::MONO).color(c_ink()));
+                    ui.label(RichText::new(&wt.path).size(tipo::META).color(c_muted()));
+                    if ui.small_button("Abrir").clicked() {
+                        abrir_no_sistema(Path::new(&wt.path));
+                    }
+                });
+            }
+            if !nota.is_empty() {
+                ui.label(RichText::new(nota).size(tipo::SECUNDARIO).color(c_muted()));
+            }
+        });
+    }
+
+    fn t3_prs(&mut self, ui: &mut Ui, cwd: &str) {
+        let estado = estado_git(ui);
+        let pedir = travar(&estado).pedido_prs != cwd;
+        ui.horizontal(|ui| {
+            ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
+            if ui.small_button("Atualizar").clicked() || pedir {
+                carregar_git(&estado, ui.ctx(), cwd, true);
+            }
+        });
+        let (prs, nota, carregando) = {
+            let e = travar(&estado);
+            (e.prs.clone(), e.nota.clone(), e.carregando)
+        };
+        if carregando {
+            ui.spinner();
+        }
+        if prs.is_empty() && !carregando {
+            ui.add_space(espaco::XL);
+            let texto = if nota.is_empty() { "Nenhum pull request. É preciso ter o gh instalado e um remoto no GitHub." } else { nota.as_str() };
+            ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
+            return;
+        }
+        egui::ScrollArea::vertical().id_salt("t3-prs-rolagem").auto_shrink([false, false]).show(ui, |ui| {
+            for pr in &prs {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("#{}", pr.number)).size(tipo::MONO).color(c_muted()));
+                    ui.label(RichText::new(&pr.title).size(tipo::CORPO).color(c_ink()));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{} · {} · {}", pr.state, pr.branch, pr.author)).size(tipo::META).color(c_muted()));
+                    if ui.small_button("Abrir").clicked() {
+                        abrir_no_sistema(Path::new(&pr.url));
+                    }
+                });
+                ui.add_space(espaco::XS);
+            }
+        });
     }
 
     fn t3_arquivos(&mut self, ui: &mut Ui, cwd: &str) {
@@ -298,5 +471,17 @@ mod testes {
         assert!(matches!(icone_do_arquivo("index.html"), Icon::Globe));
         assert!(matches!(icone_do_arquivo("Cargo.toml"), Icon::Gear));
         assert!(matches!(icone_do_arquivo("main.rs"), Icon::File));
+    }
+}
+
+#[cfg(test)]
+mod testes_abas {
+    use super::*;
+
+    // Recurso novo: o painel direito tem Alterações, Arquivos, Prévia, Scripts, Git e PRs (RightPanel do T3).
+    #[test]
+    fn painel_direito_tem_as_seis_abas_com_rotulo_unico() {
+        let rotulos: HashSet<_> = AbaDireita::TODAS.iter().map(|a| a.rotulo()).collect();
+        assert_eq!(rotulos.len(), 6);
     }
 }
