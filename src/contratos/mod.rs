@@ -17,6 +17,7 @@ pub mod execucao;
 pub mod filesystem;
 pub mod ganchos;
 pub mod git;
+pub mod issue_apresentacao;
 pub mod issues;
 pub mod issues_servico;
 pub mod links_pedido;
