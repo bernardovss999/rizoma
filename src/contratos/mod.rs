@@ -32,6 +32,7 @@ pub mod projeto;
 pub mod projeto_remover;
 pub mod projeto_t3;
 pub mod registro_acp;
+pub mod relogio;
 pub mod revisao;
 pub mod segredo;
 pub mod servidor;
