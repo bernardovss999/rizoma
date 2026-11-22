@@ -66,8 +66,25 @@ pub(in crate::desktop) fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], s
 }
 
 pub(in crate::desktop) fn inline_label_with_links(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, on_link: &mut dyn FnMut(&str)) {
-    // ENCAIXE: c-polimento — um galley só, em vez de um Label por estilo.
-    super::paragrafo_fluido::mostrar(ui, inlines, size, strong, on_link);
+    // Integração v0.1.7: texto simples flui num galley só (c-polimento); link, chip de arquivo/thread, <kbd> e <br>
+    // passam pelo desenho de chips do a-markdown (`markdown_vista::empurrar`).
+    if precisa_de_widgets(inlines) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            push_inline_widgets(ui, inlines, size, strong, false, false, on_link);
+        });
+    } else {
+        super::paragrafo_fluido::mostrar(ui, inlines, size, strong, on_link);
+    }
+}
+
+fn precisa_de_widgets(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|i| match i {
+        Inline::Link { .. } => true,
+        Inline::Text(t) => t.contains('<'),
+        Inline::Bold(v) | Inline::Italic(v) | Inline::Strike(v) => precisa_de_widgets(v),
+        _ => false,
+    })
 }
 
 /// O Markdown das respostas, no desenho do t3code: títulos, parágrafos, listas aninhadas e de tarefas, blocos de

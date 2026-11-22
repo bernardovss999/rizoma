@@ -173,6 +173,14 @@ fn bolha_mostra_origem_steer_anexo_link_e_responder() {
     h.state_mut().threads.push(thread);
     h.state_mut().open_thread("t-selecao");
     h.run_steps(8);
+    // v0.1.7 (integração com a-estado): turnos antigos ficam recolhidos como no T3; abre a dobra antes de conferir.
+    let tem_dobra = match h.query_all_by_label_contains("antigo").next() {
+        Some(dobra) => { dobra.click(); true }
+        None => false,
+    };
+    if tem_dobra {
+        h.run_steps(8);
+    }
     let tem = |texto: &str| h.query_all_by_label_contains(texto).next().is_some();
     assert!(tem("Você"), "a bolha da pessoa leva o rótulo Você");
     assert!(tem("Automação"));

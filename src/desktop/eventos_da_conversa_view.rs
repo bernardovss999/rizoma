@@ -92,7 +92,7 @@ impl Desktop {
             ui.label(RichText::new("Imagens vistas").size(tipo::SECUNDARIO).color(c_muted()));
             ui.horizontal_wrapped(|ui| {
                 for caminho in &imagens {
-                    self.miniatura(ui, &cwd, caminho);
+                    self.miniatura_do_evento(ui, &cwd, caminho);
                 }
             });
         }
@@ -168,7 +168,7 @@ impl Desktop {
         }
     }
 
-    fn miniatura(&mut self, ui: &mut Ui, cwd: &str, caminho: &str) {
+    fn miniatura_do_evento(&mut self, ui: &mut Ui, cwd: &str, caminho: &str) {
         let absoluto = if std::path::Path::new(caminho).is_absolute() {
             std::path::PathBuf::from(caminho)
         } else {
