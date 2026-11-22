@@ -6,6 +6,10 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.7 — 22/11/2026
+
+A conversa chega mais perto do T3 Code: markdown com código, tabelas, alertas, detalhes, notas e imagens; busca na conversa; parágrafo que flui e seleciona por cima dos estilos; fade no topo da lista e folga para o compositor; detalhe de cache e raciocínio no hover da meta do turno; atalhos 1–9 na pergunta do agente; matriz, somatório, texto da direita para a esquerda, código por recuo de 4 espaços e cartão de vídeo.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.
