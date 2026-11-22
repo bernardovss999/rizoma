@@ -63,6 +63,7 @@ pub enum Block {
 
 /// Lê o texto inteiro em blocos.
 pub fn parse(text: &str) -> Vec<Block> {
+    let text = super::markdown_notas::aplicar(text);
     let lines: Vec<String> = text
         .split('\n')
         .map(|l| {
