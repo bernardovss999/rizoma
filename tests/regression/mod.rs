@@ -77,3 +77,4 @@ mod releitura_viva_respeita_piso_e_ocio;
 mod copiar_nao_troca_o_texto_puro;
 mod conversa_nova_nao_pisa_no_rascunho;
 mod armazem_local_tenta_de_novo;
+mod menu_da_conversa_respeita_permissao;
