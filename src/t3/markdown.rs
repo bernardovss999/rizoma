@@ -55,10 +55,15 @@ pub enum Block {
     Quote(Vec<Block>),
     Table { header: Vec<Vec<Inline>>, align: Vec<Align>, rows: Vec<Vec<Vec<Inline>>> },
     Rule,
+    /// `<details><summary>..</summary>..</details>`: recolhível, fechado por padrão.
+    Details { summary: String, open: bool, body: Vec<Block> },
+    /// `![alt](url)` sozinho em um parágrafo.
+    Image { alt: String, url: String },
 }
 
 /// Lê o texto inteiro em blocos.
 pub fn parse(text: &str) -> Vec<Block> {
+    let text = super::markdown_notas::aplicar(text);
     let lines: Vec<String> = text
         .split('\n')
         .map(|l| {
@@ -329,13 +334,84 @@ fn table_start(lines: &[String], i: usize) -> Option<Vec<Align>> {
 
 /// Começa um bloco que interrompe um parágrafo.
 fn starts_block(line: &str) -> bool {
-    fence_open(line).is_some() || math_block_open(line).is_some() || heading(line).is_some() || is_rule(line) || is_quote(line) || list_marker(line).is_some()
+    fence_open(line).is_some() || math_block_open(line).is_some() || heading(line).is_some() || is_rule(line) || is_quote(line) || list_marker(line).is_some() || details_open(line).is_some()
+}
+
+fn details_open(line: &str) -> Option<bool> {
+    let t = line.trim().to_ascii_lowercase();
+    if t.starts_with("<details>") {
+        Some(false)
+    } else if t.starts_with("<details open>") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Lê de `<details>` até o `</details>` correspondente (ou o fim do texto, no streaming).
+fn parse_details(lines: &[String], start: usize, open: bool) -> (Block, usize) {
+    let first = lines[start].trim();
+    let tag_len = if open { "<details open>".len() } else { "<details>".len() };
+    let mut inner: Vec<String> = Vec::new();
+    let resto = first[tag_len..].trim();
+    if !resto.is_empty() {
+        inner.push(resto.to_string());
+    }
+    let mut depth = 1;
+    let mut i = start + 1;
+    while i < lines.len() {
+        let t = lines[i].trim().to_ascii_lowercase();
+        if details_open(&lines[i]).is_some() {
+            depth += 1;
+        }
+        if t.ends_with("</details>") {
+            depth -= 1;
+            if depth == 0 {
+                let linha = lines[i].trim();
+                let antes = linha[..linha.len() - "</details>".len()].trim();
+                if !antes.is_empty() {
+                    inner.push(antes.to_string());
+                }
+                i += 1;
+                break;
+            }
+        }
+        inner.push(lines[i].clone());
+        i += 1;
+    }
+    let juntas = inner.join("\n");
+    let lower = juntas.to_ascii_lowercase();
+    let mut summary = String::new();
+    let mut corpo = juntas.clone();
+    if let (Some(a), Some(b)) = (lower.find("<summary>"), lower.find("</summary>")) {
+        if a < b && lower[..a].trim().is_empty() {
+            summary = juntas[a + "<summary>".len()..b].trim().to_string();
+            corpo = juntas[b + "</summary>".len()..].to_string();
+        }
+    }
+    if summary.is_empty() {
+        summary = "Detalhes".to_string();
+    }
+    let linhas: Vec<String> = corpo.split('\n').map(str::to_string).collect();
+    (Block::Details { summary, open, body: parse_lines(&linhas) }, i)
 }
 
 fn math_block_open(line: &str) -> Option<&'static str> {
     match line.trim() {
         "$$" => Some("$$"),
         "\\[" => Some("\\["),
+        _ => None,
+    }
+}
+
+/// `![alt](url)` sozinho no parágrafo (`ChatMarkdownMedia.tsx`): vira imagem em bloco, não link.
+fn so_imagem(text: &str) -> Option<(String, String)> {
+    let t = text.trim();
+    if !t.starts_with("![") || !t.ends_with(')') {
+        return None;
+    }
+    match parse_inline(t).as_slice() {
+        [Inline::Link { text, url }] if !url.is_empty() => Some((text.clone(), url.clone())),
         _ => None,
     }
 }
@@ -381,6 +457,12 @@ fn parse_lines(lines: &[String]) -> Vec<Block> {
                 i = close + 1;
                 continue;
             }
+        }
+        if let Some(open) = details_open(line) {
+            let (block, next) = parse_details(lines, i, open);
+            blocks.push(block);
+            i = next;
+            continue;
         }
         if let Some((level, text)) = heading(line) {
             blocks.push(Block::Heading { level, text: parse_inline(text) });
@@ -453,7 +535,14 @@ fn parse_lines(lines: &[String]) -> Vec<Block> {
             text.push(l.trim_start().to_string());
             i += 1;
         }
-        let inline = parse_inline(&text.join("\n"));
+        let joined = text.join("\n");
+        if setext.is_none()
+            && let Some((alt, url)) = so_imagem(&joined)
+        {
+            blocks.push(Block::Image { alt, url });
+            continue;
+        }
+        let inline = parse_inline(&joined);
         blocks.push(match setext {
             Some(level) => Block::Heading { level, text: inline },
             None => Block::Paragraph(inline),

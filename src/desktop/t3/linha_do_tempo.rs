@@ -25,7 +25,20 @@ impl Desktop {
         let run_started = self.runs.get(&thread.id).map(|r| r.started);
         let now = motion::get(ui.ctx()).now;
         let mut drawn = 0;
-        egui::ScrollArea::vertical()
+        let ir_ao_fim = Id::new(("rolar-ao-fim", &thread.id));
+        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+            self.t3.busca.0 = true;
+        }
+        if self.t3.busca.0 && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.t3.busca = (false, String::new(), 0, false);
+        }
+        let achados = if self.t3.busca.0 { crate::t3::busca_conversa::achados(self.threads[index].messages.iter().map(|m| m.text.as_str()), &self.t3.busca.1) } else { Vec::new() };
+        if self.t3.busca.0 {
+            self.barra_de_busca(ui, &achados);
+        }
+        let achado_atual = achados.get(self.t3.busca.2.min(achados.len().saturating_sub(1))).copied();
+        let rolar_ao_achado = std::mem::take(&mut self.t3.busca.3);
+        let saida = egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
             .auto_shrink([false, false])
@@ -45,8 +58,7 @@ impl Desktop {
                         ui.add_space(10.0);
                         self.group_tabs(ui, index);
                         if count == 0 {
-                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));
-                        }
+                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));                        }
                         for at in 0..count {
                             let key = format!("{}#{at}", thread.id);
                             let last = at + 1 == count;
@@ -57,7 +69,10 @@ impl Desktop {
                                 && at + 2 < count
                                 && (y + height < wanted.top() || y > wanted.bottom())
                             {
-                                ui.allocate_space(vec2(lane, height));
+                                let (r, _) = ui.allocate_exact_size(vec2(lane, height), Sense::hover());
+                                if rolar_ao_achado && achado_atual == Some(at) {
+                                    ui.scroll_to_rect(r, Some(Align::Center));
+                                }
                                 ui.add_space(ENTRE_MENSAGENS);
                                 continue;
                             }
@@ -83,6 +98,14 @@ impl Desktop {
                                     Role::Agent => self.agent_message(ui, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
                                 }
                             });
+                            if achados.contains(&at) {
+                                let r = Rect::from_min_max(pos2(ui.max_rect().left() - 6.0, before), pos2(ui.max_rect().right(), ui.cursor().top()));
+                                let forte = achado_atual == Some(at);
+                                ui.painter().rect_stroke(r, raio::LINHA, Stroke::new(if forte { 1.5_f32 } else { 1.0_f32 }, if forte { c_ink() } else { c_line() }), egui::StrokeKind::Outside);
+                                if rolar_ao_achado && forte {
+                                    ui.scroll_to_rect(r, Some(Align::Center));
+                                }
+                            }
                             if t >= 1.0 {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
@@ -91,7 +114,22 @@ impl Desktop {
                         ui.add_space(6.0);
                     });
                 });
+                if ui.data_mut(|d| d.remove_temp::<bool>(ir_ao_fim)).unwrap_or(false) {
+                    ui.scroll_to_cursor(Some(Align::BOTTOM));
+                }
             });
+        let longe = saida.content_size.y - (saida.state.offset.y + saida.inner_rect.height());
+        if longe > 240.0 {
+            let pos = pos2(saida.inner_rect.center().x, saida.inner_rect.bottom() - 14.0);
+            egui::Area::new(Id::new(("rolar-ao-fim-botao", &thread.id))).order(egui::Order::Foreground).fixed_pos(pos).pivot(Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {
+                Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::BOLHA).inner_margin(margem(espaco::S, 0.0)).show(ui, |ui| {
+                    if ghost_button(ui, Icon::ChevronDown, "Rolar até o fim").clicked() {
+                        ui.data_mut(|d| d.insert_temp(ir_ao_fim, true));
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+        }
         self.t3.drawn = drawn;
     }
 
@@ -107,7 +145,21 @@ impl Desktop {
                 let r = raio::BOLHA;
                 Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: r, ne: r, sw: r, se: raio::LINHA }).inner_margin(margem(espaco::M + espaco::XXS, espaco::S + espaco::XXS)).show(ui, |ui| {
                     ui.set_max_width(lane * 0.8 - 28.0);
-                    ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
+                    if crate::t3::pedido_chips::tem_chip(&message.text) {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.wrap.max_width = ui.available_width();
+                        for trecho in crate::t3::pedido_chips::dividir(&message.text) {
+                            let chip = !matches!(trecho, crate::t3::pedido_chips::Trecho::Texto(_));
+                            let mut formato = egui::text::TextFormat::simple(if chip { FontId::monospace(tipo::LEITURA - 1.5) } else { FontId::proportional(tipo::LEITURA) }, c_ink());
+                            if chip {
+                                formato.background = crate::tema::c_md().codigo_bg;
+                            }
+                            job.append(&trecho.rotulo(), 0.0, formato);
+                        }
+                        ui.add(egui::Label::new(job).wrap().selectable(true));
+                    } else {
+                        ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
+                    }
                 });
             });
             ui.add_space(-espaco::XXS);
@@ -119,6 +171,10 @@ impl Desktop {
                     ui.spacing_mut().item_spacing.x = espaco::XS;
                     ui.add_space(espaco::XS);
                     ui.label(RichText::new(clock(&message.at)).size(tipo::META).color(c_muted()));
+                    if ghost_button_rotulado(ui, Icon::Copy, "Copiar", "Copiar este pedido").clicked() {
+                        ui.ctx().copy_text(crate::t3::conversa_extras::texto_para_copiar(&message.text).to_owned());
+                        self.notice("Pedido copiado.", false);
+                    }
                     if let Some(at) = editable
                         && ghost_button_rotulado(ui, Icon::Pencil, "Editar", "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
                     {
@@ -155,10 +211,19 @@ impl Desktop {
                     if !message.model.is_empty() {
                         tag(ui, &crate::t3::models::versioned_label(&message.model, ""), PALE.gamma_multiply(0.6), DEEP);
                     }
+                    if message.tool_failures > 0 {
+                        tag(ui, &format!("{} {}", message.tool_failures, if message.tool_failures == 1 { "falha de ferramenta" } else { "falhas de ferramenta" }), c_perigo().gamma_multiply(0.22), DEEP);
+                    }
                     if message.reverted {
                         tag(ui, "desfeito", c_aviso().gamma_multiply(0.25), DEEP);
                     }
                 });
+                for texto in &message.orientations {
+                    orientacao(ui, texto, true);
+                }
+                if let Some(texto) = &message.pending_orientation {
+                    orientacao(ui, texto, false);
+                }
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
@@ -175,10 +240,11 @@ impl Desktop {
                         } else {
                             format!("Trabalhando há {}", elapsed_label(secs))
                         }
-                    } else if message.secs > 0.0 {
-                        format!("Trabalhou por {} · {}", duration_label((message.secs * 1000.0) as u64), passos(steps))
                     } else {
-                        format!("Trabalhou · {}", passos(steps))
+                        let tipos: Vec<_> = message.tools.iter().map(|t| { let (n, d) = t.split_once(" · ").unwrap_or((t.as_str(), "")); step_title(n, d, false).0 }).collect();
+                        let resumo = crate::t3::conversa_extras::resumo_agrupado(&tipos);
+                        let base = if message.secs > 0.0 { format!("Trabalhou por {}", duration_label((message.secs * 1000.0) as u64)) } else { "Trabalhou".to_owned() };
+                        if resumo.is_empty() { format!("{base} · {}", passos(steps)) } else { format!("{base} · {resumo}") }
                     };
                     // Linha "Trabalhou por…" do `TimelineWorkGroupRows` do t3code: fantasma, seta e texto cinza que vira
                     // tinta no hover (antes era um botão contornado de 32 px que pesava mais que a resposta).
@@ -205,7 +271,12 @@ impl Desktop {
                             let (name, detail) = tool.split_once(" · ").unwrap_or((tool.as_str(), ""));
                             let active = live && i + 1 == steps;
                             let (kind, title) = step_title(name, detail, active);
-                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), Sense::hover());
+                            let passo_id = Id::new(("passo-aberto", &key, i));
+                            let aberto: bool = ui.data(|d| d.get_temp(passo_id)).unwrap_or(false);
+                            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), if detail.is_empty() { Sense::hover() } else { Sense::click() });
+                            if response.clicked() {
+                                ui.data_mut(|d| d.insert_temp(passo_id, !aberto));
+                            }
                             icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(icone::PADRAO)), step_icon(kind), c_muted());
                             let mut title = title;
                             let max = rect.width() - 44.0;
@@ -214,7 +285,17 @@ impl Desktop {
                             }
                             ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, title, FontId::proportional(tipo::CORPO), if active { c_ink() } else { c_muted() });
                             if !detail.is_empty() {
-                                response.on_hover_text(detail);
+                                if aberto {
+                                    Frame::new().fill(c_card()).corner_radius(raio::LINHA).inner_margin(margem(espaco::S, espaco::XS)).show(ui, |ui| {
+                                        ui.set_min_width(ui.available_width());
+                                        ui.add(egui::Label::new(RichText::new(detail).font(FontId::monospace(tipo::MONO)).color(c_ink())).wrap().selectable(true));
+                                        if crate::t3::timeline::is_usage_limit(detail) {
+                                            ui.label(RichText::new("Limite de uso atingido. Tente de novo depois do reinício do limite.").size(tipo::SECUNDARIO).color(c_aviso()));
+                                        }
+                                    });
+                                } else {
+                                    response.on_hover_text(detail);
+                                }
                             }
                         }
                     }
@@ -229,6 +310,7 @@ impl Desktop {
                 } else {
                     let context = ui.ctx().clone();
                     let cwd = thread.cwd.clone();
+                    ui.data_mut(|d| d.insert_temp(super::inicio::pasta_do_markdown_id(), cwd.clone()));
                     let mut open_link = |href: &str| {
                         let Some(target) = crate::t3::markdown::resolve_link_target(href, &cwd) else { return };
                         let context = context.clone();
@@ -242,7 +324,15 @@ impl Desktop {
                             },
                         );
                     };
-                    markdown(ui, &message.text, &mut open_link);
+                    let (corpo, erro) = crate::t3::conversa_extras::separar_erro(&message.text);
+                    if corpo.trim().is_empty() && erro.is_none() && !live && message.ok == Some(true) && steps == 0 {
+                        ui.label(RichText::new("(resposta vazia)").size(tipo::CORPO).color(c_muted()));
+                    } else if !corpo.trim().is_empty() {
+                        markdown(ui, corpo, &mut open_link);
+                    }
+                    if let Some(erro) = erro {
+                        self.error_banner(ui, thread, at, &key, erro);
+                    }
                 }
                 // Arquivos alterados, com +/− quando há diff.
                 let (files, diff_total) = self.parsed_diff_total(&key, &message.diff);
@@ -274,25 +364,61 @@ impl Desktop {
                                 }
                             });
                         });
-                        for path in paths.iter().take(14) {
-                            let stat = files.iter().find(|f| f.path() == path).map(|f| (f.additions, f.deletions));
+                        let entradas: Vec<(String, Option<diff::Stat>)> = paths
+                            .iter()
+                            .map(|path| (path.clone(), files.iter().find(|f| f.path() == path).filter(|f| !f.binary).map(|f| diff::Stat { additions: f.additions, deletions: f.deletions })))
+                            .collect();
+                        let linhas = crate::t3::arquivos_alterados::linhas(&entradas);
+                        let estado_id = Id::new(("arquivos-fechados", &key));
+                        let mut fechadas: HashSet<String> = ui.data(|d| d.get_temp(estado_id)).unwrap_or_default();
+                        if linhas.iter().any(|l| l.is_dir) {
+                            ui.horizontal(|ui| {
+                                if ghost_button(ui, Icon::ChevronDown, "Expandir tudo").clicked() {
+                                    fechadas.clear();
+                                }
+                                if ghost_button(ui, Icon::ChevronRight, "Recolher tudo").clicked() {
+                                    fechadas = crate::t3::arquivos_alterados::todas_as_pastas(&linhas);
+                                }
+                            });
+                        }
+                        for linha in diff::visible_rows(&linhas, &fechadas).into_iter().take(80) {
                             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                             ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
-                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted());
-                            ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, path, FontId::monospace(tipo::MONO), c_ink());
-                            if let Some((adds, dels)) = stat {
-                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{dels}"), FontId::monospace(tipo::META), crate::tema::c_del_fg());
-                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{adds}"), FontId::monospace(tipo::META), crate::tema::c_add_fg());
+                            let x = rect.left() + 12.0 + linha.depth as f32 * 14.0;
+                            if linha.is_dir {
+                                let aberta = !fechadas.contains(&linha.path);
+                                icon(ui.painter(), Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(icone::PEQUENO)), if aberta { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
+                            } else {
+                                icon(ui.painter(), Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted());
                             }
-                            if response.clicked() && stat.is_some() {
-                                self.t3.diff_open = true;
-                                self.t3.diff.live = false;
-                                self.t3.diff.picked = Some(path.clone());
+                            let mut nome = linha.name.clone();
+                            let reserva = if linha.stat.is_some() { 110.0 } else { 20.0 };
+                            let maximo = (rect.right() - x - 16.0 - reserva).max(40.0);
+                            while nome.chars().count() > 8 && ui.painter().layout_no_wrap(nome.clone(), FontId::monospace(tipo::MONO), c_ink()).size().x > maximo {
+                                let corte = nome.chars().count() / 2;
+                                nome = format!("…{}", nome.chars().skip(nome.chars().count() - corte + 1).collect::<String>());
+                            }
+                            ui.painter().text(pos2(x + 16.0, rect.center().y), Align2::LEFT_CENTER, nome, FontId::monospace(tipo::MONO), if linha.is_dir { c_muted() } else { c_ink() });
+                            if let Some(stat) = linha.stat {
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", diff::compact_count(stat.deletions as u64)), FontId::monospace(tipo::META), crate::tema::c_del_fg());
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", diff::compact_count(stat.additions as u64)), FontId::monospace(tipo::META), crate::tema::c_add_fg());
+                            }
+                            if response.clicked() {
+                                if linha.is_dir {
+                                    if !fechadas.remove(&linha.path) {
+                                        fechadas.insert(linha.path.clone());
+                                    }
+                                } else if linha.stat.is_some() {
+                                    self.t3.diff_open = true;
+                                    self.t3.diff.live = false;
+                                    self.t3.diff.picked = Some(linha.path.clone());
+                                }
                             }
                         }
-                        if paths.len() > 14 {
-                            ui.label(RichText::new(format!("mais {} no diff completo", paths.len() - 14)).size(tipo::SECUNDARIO).color(c_muted()));
+                        ui.data_mut(|d| d.insert_temp(estado_id, fechadas));
+                        if linhas.len() > 80 {
+                            ui.label(RichText::new(format!("mais {} no diff completo", linhas.len() - 80)).size(tipo::SECUNDARIO).color(c_muted()));
                         }
                     });
                 }
@@ -337,6 +463,77 @@ impl Desktop {
             });
         });
         lembrar(ui, &key, fila.response.rect);
+    }
+}
+
+/// Orientação enviada no meio do turno (steer): linha discreta com o rótulo e o texto.
+fn orientacao(ui: &mut Ui, texto: &str, aceita: bool) {
+    Frame::new().fill(c_card()).corner_radius(raio::LINHA).inner_margin(margem(espaco::S, espaco::XS)).show(ui, |ui| {
+        ui.label(RichText::new(crate::t3::busca_conversa::rotulo_orientacao(aceita)).size(tipo::META).color(c_muted()));
+        ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_ink())).wrap().selectable(true));
+    });
+    ui.add_space(espaco::XXS);
+}
+
+impl Desktop {
+    /// Barra de busca da conversa (`ThreadFindBar`): campo, "n de m", anterior, próximo e fechar.
+    fn barra_de_busca(&mut self, ui: &mut Ui, achados: &[usize]) {
+        let total = achados.len();
+        ui.horizontal(|ui| {
+            let campo = ui.add(egui::TextEdit::singleline(&mut self.t3.busca.1).hint_text("Buscar na conversa").desired_width(220.0));
+            if campo.changed() {
+                self.t3.busca.2 = 0;
+                self.t3.busca.3 = true;
+            }
+            if !campo.has_focus() && self.t3.busca.1.is_empty() {
+                campo.request_focus();
+            }
+            let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let shift = ui.input(|i| i.modifiers.shift);
+            ui.label(RichText::new(crate::t3::busca_conversa::rotulo_contagem(self.t3.busca.2.min(total.saturating_sub(1)), if self.t3.busca.1.trim().is_empty() { 0 } else { total })).size(tipo::META).color(c_muted()));
+            let mut delta = 0;
+            if ghost_button(ui, Icon::ChevronDown, "Próximo").clicked() || (enter && !shift) {
+                delta = 1;
+            }
+            if ghost_button(ui, Icon::ChevronRight, "Anterior").clicked() || (enter && shift) {
+                delta = -1;
+            }
+            if delta != 0 {
+                self.t3.busca.2 = crate::t3::busca_conversa::passo(self.t3.busca.2, total, delta);
+                self.t3.busca.3 = true;
+            }
+            if ghost_button(ui, Icon::Close, "Fechar").clicked() {
+                self.t3.busca = (false, String::new(), 0, false);
+            }
+        });
+    }
+
+    /// Banner de erro da thread (`ThreadErrorBanner`): mensagem, "Dispensar" e "Tentar de novo" (reenvia o pedido anterior).
+    fn error_banner(&mut self, ui: &mut Ui, thread: &Thread, at: usize, key: &str, erro: &str) {
+        let id = Id::new(("erro-dispensado", key));
+        if ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+            return;
+        }
+        let pedido = thread.messages[..at].iter().rev().find(|m| m.role == Role::User).map(|m| m.text.clone());
+        Frame::new().fill(c_perigo().gamma_multiply(0.12)).stroke(Stroke::new(1.0_f32, c_perigo().gamma_multiply(0.5))).corner_radius(CONTROL_RADIUS).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(erro).size(tipo::CORPO).color(c_ink())).wrap().selectable(true));
+            ui.horizontal(|ui| {
+                if let Some(pedido) = pedido
+                    && ghost_button(ui, Icon::Refresh, "Tentar de novo").clicked()
+                {
+                    if self.composer.trim().is_empty() {
+                        self.composer = pedido;
+                        self.send(ui.ctx());
+                    } else {
+                        self.notice("Envie ou limpe o rascunho do compositor para tentar de novo.", true);
+                    }
+                }
+                if ghost_button(ui, Icon::Close, "Dispensar").clicked() {
+                    ui.data_mut(|d| d.insert_temp(id, true));
+                }
+            });
+        });
     }
 }
 

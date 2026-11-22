@@ -158,6 +158,13 @@ pub fn tree_nodes(entries: &[(String, Option<Stat>)]) -> Vec<TreeNode> {
     to_nodes(root)
 }
 
+/// A árvore achatada na ordem da tela, a partir dos nós.
+pub fn flatten_rows(nodes: &[TreeNode]) -> Vec<TreeRow> {
+    let mut rows = Vec::new();
+    flatten_into(nodes, 0, &mut rows);
+    rows
+}
+
 pub(super) fn flatten_into(nodes: &[TreeNode], depth: usize, out: &mut Vec<TreeRow>) {
     for node in nodes {
         match node {
