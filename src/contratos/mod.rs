@@ -29,6 +29,7 @@ pub mod links_pedido;
 pub mod metadados;
 pub mod modelos;
 pub mod navegador;
+pub mod nova_conversa;
 pub mod orquestrador;
 pub mod ordem_diff;
 pub mod painel_direito;
