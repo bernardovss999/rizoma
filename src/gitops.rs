@@ -491,6 +491,104 @@ pub fn review_fix_prompt(review: &PrReview) -> String {
 /// Apaga uma pasta de teste com repositório Git. No Windows, enquanto outra thread ainda lê o Git da pasta (o app
 /// relê o status em segundo plano), o `remove_dir_all` falha com "arquivo em uso" (erro 32). Por isso tenta de novo
 /// por até `wait`, em vez de ignorar o erro e deixar a pasta no temp.
+/// Um ramo local (`BranchPicker`): nome, se é o atual e o ramo remoto que ele acompanha.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch {
+    pub name: String,
+    pub current: bool,
+    pub upstream: Option<String>,
+}
+
+pub fn parse_branches(raw: &str) -> Vec<Branch> {
+    raw.lines()
+        .filter_map(|line| {
+            let mut parts = line.split('|');
+            let name = parts.next()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let current = parts.next()? .trim() == "*";
+            let upstream = parts.next().map(str::trim).filter(|u| !u.is_empty()).map(str::to_owned);
+            Some(Branch { name: name.to_owned(), current, upstream })
+        })
+        .collect()
+}
+
+pub fn branches(cwd: &Path) -> Result<Vec<Branch>, String> {
+    git(cwd, &["branch", "--format=%(refname:short)|%(HEAD)|%(upstream:short)"]).map(|raw| parse_branches(&raw))
+}
+
+pub fn checkout(cwd: &Path, name: &str) -> Result<String, String> {
+    git(cwd, &["switch", name])?;
+    Ok(name.to_owned())
+}
+
+/// Uma worktree do repositório (`git worktree list --porcelain`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Worktree {
+    pub path: String,
+    pub branch: Option<String>,
+    pub bare: bool,
+}
+
+pub fn parse_worktrees(raw: &str) -> Vec<Worktree> {
+    let mut saida = Vec::new();
+    for bloco in raw.split("\n\n") {
+        let mut wt = Worktree { path: String::new(), branch: None, bare: false };
+        for line in bloco.lines() {
+            if let Some(p) = line.strip_prefix("worktree ") {
+                wt.path = p.trim().to_owned();
+            } else if let Some(b) = line.strip_prefix("branch ") {
+                wt.branch = Some(b.trim().trim_start_matches("refs/heads/").to_owned());
+            } else if line.trim() == "bare" {
+                wt.bare = true;
+            }
+        }
+        if !wt.path.is_empty() {
+            saida.push(wt);
+        }
+    }
+    saida
+}
+
+pub fn worktrees(cwd: &Path) -> Result<Vec<Worktree>, String> {
+    git(cwd, &["worktree", "list", "--porcelain"]).map(|raw| parse_worktrees(&raw))
+}
+
+/// Um pull request da lista (`PullRequest*` do T3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrItem {
+    pub number: u64,
+    pub title: String,
+    pub state: String,
+    pub branch: String,
+    pub url: String,
+    pub author: String,
+}
+
+pub fn parse_pr_list(raw: &str) -> Result<Vec<PrItem>, String> {
+    let valor: serde_json::Value = serde_json::from_str(raw).map_err(|e| format!("Resposta do gh ilegível: {e}"))?;
+    let lista = valor.as_array().ok_or("Resposta do gh sem lista de PRs.")?;
+    Ok(lista
+        .iter()
+        .filter_map(|item| {
+            Some(PrItem {
+                number: item.get("number")?.as_u64()?,
+                title: item.get("title")?.as_str()?.to_owned(),
+                state: item.get("state").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
+                branch: item.get("headRefName").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
+                url: item.get("url").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
+                author: item.get("author").and_then(|a| a.get("login")).and_then(|s| s.as_str()).unwrap_or("").to_owned(),
+            })
+        })
+        .collect())
+}
+
+pub fn pr_list(cwd: &Path) -> Result<Vec<PrItem>, String> {
+    let raw = run_program("gh", cwd, &["pr", "list", "--state", "all", "--limit", "30", "--json", "number,title,state,headRefName,url,author"], None)?;
+    parse_pr_list(&raw)
+}
+
 #[cfg(test)]
 pub(crate) fn remove_tree(dir: &Path, wait: std::time::Duration) -> std::io::Result<()> {
     let started = std::time::Instant::now();
@@ -632,3 +730,7 @@ mod tests {
         assert_eq!(message("Assunto", "corpo"), "Assunto\n\ncorpo\n");
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/regression/painel-git-ramos-worktrees-prs.rs"]
+mod painel_git_ramos_worktrees_prs;

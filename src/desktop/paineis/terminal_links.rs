@@ -513,6 +513,35 @@ pub(in crate::desktop) fn is_activation(ctrl: bool, command: bool, mac: bool) ->
     if mac { command && !ctrl } else { ctrl && !command }
 }
 
+/// O link sob a coluna `col` de uma linha da tela do terminal (cada célula traz seu texto; vazia conta como espaço).
+pub(in crate::desktop) fn link_na_coluna(celulas: &[String], col: usize) -> Option<Link> {
+    let mut linha = String::new();
+    let mut char_da_coluna = vec![0usize; celulas.len()];
+    let mut n = 0usize;
+    for (i, t) in celulas.iter().enumerate() {
+        char_da_coluna[i] = n;
+        let t = if t.is_empty() { " " } else { t.as_str() };
+        n += t.chars().count();
+        linha.push_str(t);
+    }
+    let alvo = *char_da_coluna.get(col)?;
+    extract_links(linha.trim_end()).into_iter().find(|l| alvo >= l.start && alvo < l.end)
+}
+
+/// Abre um link do terminal: URL no navegador, caminho (sem `:linha:coluna`) no programa padrão.
+pub(in crate::desktop) fn abrir_link(link: &Link, cwd: &str) {
+    if link.kind == LinkKind::Url || is_url(&link.text) {
+        super::painel_direito::abrir_no_sistema(std::path::Path::new(&link.text));
+    } else {
+        let alvo = parse_target(&link.text);
+        super::painel_direito::abrir_no_sistema(std::path::Path::new(&resolve_path(&alvo.path, cwd)));
+    }
+}
+
 #[cfg(test)]
 #[path = "../../../tests/regression/terminal-links-clicaveis.rs"]
 mod terminal_links_clicaveis;
+
+#[cfg(test)]
+#[path = "../../../tests/regression/terminal-link-na-coluna.rs"]
+mod terminal_link_na_coluna;
