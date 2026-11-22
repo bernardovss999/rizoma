@@ -4,14 +4,23 @@
 
 use super::*;
 
+/// `RECENT_THREAD_LIMIT` de `CommandPalette.logic.ts`.
+const RECENT_THREAD_LIMIT: usize = 12;
+
 impl Desktop {
-    pub(in crate::desktop) fn palette_items(&self) -> Vec<(&'static str, String, String, Action)> {
+    pub(in crate::desktop) fn palette_items(&self, query: &str) -> Vec<(&'static str, String, String, Action)> {
         let mut items = vec![
             ("Ações", "Nova thread".to_owned(), self.t3.keys.label_for("chat.new"), Action::NewThread),
             ("Ações", "Alternar o diff".to_owned(), self.t3.keys.label_for("diff.toggle"), Action::ToggleDiff),
             ("Ações", "Alternar o terminal".to_owned(), self.t3.keys.label_for("terminal.toggle"), Action::ToggleTerminal),
             ("Ações", "Alternar a barra lateral".to_owned(), self.t3.keys.label_for("sidebar.toggle"), Action::ToggleSidebar),
+            ("Ações", "Nova thread sem projeto".to_owned(), self.t3.keys.label_for("chat.newWithoutProject"), Action::Project(String::new())),
+            ("Ações", "Voltar".to_owned(), self.t3.keys.label_for("navigation.back"), Action::Go(6)),
+            ("Ações", "Avançar".to_owned(), self.t3.keys.label_for("navigation.forward"), Action::Go(7)),
+            ("Ações", "Reabrir a visão fechada".to_owned(), self.t3.keys.label_for("view.reopenClosed"), Action::Go(8)),
             ("Ações", "Atalhos de teclado".to_owned(), "trocar as teclas".to_owned(), Action::Shortcuts),
+            ("Ações", "Abrir Ajustes".to_owned(), "Ctrl+,".to_owned(), Action::Go(5)),
+            ("Ações", "Aparência: tema claro, escuro ou do sistema".to_owned(), "em Ajustes".to_owned(), Action::Go(5)),
             ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
             ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
             ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
@@ -28,11 +37,24 @@ impl Desktop {
                 items.push(("Nova thread com", bot.name.clone(), "bot do OpenBot".into(), Action::Target(Target::Bot { id: bot.id.clone(), name: bot.name.clone() })));
             }
         }
-        let mut order: Vec<usize> = (0..self.threads.len()).collect();
+        let mut order: Vec<usize> = (0..self.threads.len()).filter(|i| !self.threads[*i].archived).collect();
         order.sort_by(|a, b| self.threads[*b].updated.cmp(&self.threads[*a].updated));
-        for index in order.into_iter().take(40) {
+        // `RECENT_THREAD_LIMIT` do T3: sem busca, só as 12 mais recentes; com busca, todas, e as que só casam no conteúdo
+        // das mensagens entram depois (`CommandPaletteLookups.ts`).
+        let searching = !query.trim().is_empty();
+        let limit = if searching { order.len() } else { RECENT_THREAD_LIMIT };
+        let group = if searching { "Threads" } else { "Threads recentes" };
+        for index in order.iter().copied().take(limit) {
             let thread = &self.threads[index];
-            items.push(("Threads", thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
+            items.push((group, thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
+        }
+        if searching {
+            for index in super::super::barra_logica::search(&self.threads, query).unwrap_or_default() {
+                let thread = &self.threads[index];
+                if !thread.archived && !items.iter().any(|item| matches!(&item.3, Action::OpenThread(id) if *id == thread.id)) {
+                    items.push(("Threads", thread.title.clone(), "na conversa".to_owned(), Action::OpenThread(thread.id.clone())));
+                }
+            }
         }
         for project in &self.projects {
             items.push(("Nova thread no projeto", project.title.clone(), String::new(), Action::Project(project.id.clone())));
@@ -55,7 +77,7 @@ impl Desktop {
             movimento::pular_para(ctx, aberta.with("t"), 0.0);
         }
         let foco = movimento::animar(ctx, aberta.with("t"), 1.0, 0.22, movimento::Curva::Sai);
-        let all = self.palette_items();
+        let all = self.palette_items(&palette.query);
         let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&palette.query, &item.1).map(|score| (score, i))).collect();
         if !palette.query.trim().is_empty() {
             matches.sort_by_key(|m| std::cmp::Reverse(m.0));
@@ -179,3 +201,7 @@ impl Desktop {
         self.t3.palette = Some(palette);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/paleta-navegacao-sem-projeto-e-recentes.rs"]
+mod regressao_paleta;

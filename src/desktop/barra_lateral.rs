@@ -128,6 +128,13 @@ fn sidebar_name(
     false
 }
 
+/// `ProjectMonogram.tsx`: a inicial do projeto num quadrado de contorno fino, no lugar da pasta genérica.
+fn monogram(painter: &egui::Painter, rect: Rect, name: &str) {
+    let letter = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect::<String>()).unwrap_or_else(|| "?".into());
+    painter.rect_stroke(rect, 4, Stroke::new(1.0_f32, PALE.gamma_multiply(0.7)), StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, letter, font(10.5, "dm-bold"), PALE);
+}
+
 fn toggle_group(collapsed: &mut std::collections::HashSet<String>, project: &str) {
     if !collapsed.remove(project) {
         collapsed.insert(project.to_owned());
@@ -394,7 +401,17 @@ impl Desktop {
                     ui.add_space(espaco::XL);
                 };
                 if self.threads.is_empty() {
-                    vazio(ui, "Nenhuma thread ainda. Escreva um pedido ao lado para começar.");
+                    // `NoProjectsHero.tsx`: sem nada na lista, um convite com o botão de começar.
+                    ui.add_space(espaco::L);
+                    ui.vertical_centered(|ui| {
+                        ui.label(bold("Nenhuma conversa ainda", 14.0, PAPER.gamma_multiply(0.9)));
+                        ui.add_space(2.0);
+                        ui.label(RichText::new("Escolha uma pasta e escreva o primeiro pedido.").size(tipo::META).color(PALE));
+                        ui.add_space(espaco::S);
+                        if ui.button("Nova thread").clicked() {
+                            action = Some(Action::NewThread);
+                        }
+                    });
                 }
                 if self.threads.iter().any(|t| !t.archived) && groups.is_empty() && found.is_some() {
                     vazio(ui, "Nenhuma thread combina com a busca.");
@@ -411,7 +428,7 @@ impl Desktop {
                     if self.t3.side.dragging.as_deref().is_some_and(|from| from != project) && response.hovered() {
                         ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.5_f32, PALE.gamma_multiply(0.6)), StrokeKind::Inside);
                     }
-                    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(icone::PADRAO)), Icon::Folder, PALE);
+                    monogram(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(icone::PADRAO + 2.0)), &title);
                     let name_rect = Rect::from_min_max(
                         pos2(rect.left() + 32.0, rect.top() + 5.0),
                         pos2(rect.right() - 51.0, rect.bottom() - 5.0),
