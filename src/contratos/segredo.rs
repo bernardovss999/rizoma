@@ -1,7 +1,7 @@
 //! Pedido de segredo e variável de ambiente do provedor.
 //! Espelha `secretRequest.ts`, `secretReference.ts` e `providerInstance.ts`.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Página http(s) que um cartão de segredo pode abrir. Qualquer outro esquema volta vazio.
 pub fn secret_request_page_host(value: &str) -> Option<String> {
@@ -105,6 +105,60 @@ pub fn decode_provider_environment_variable(value: &Value) -> Result<ProviderEnv
         value: EnvValue::Text(text),
         sensitive,
     })
+}
+
+/// Forma que o app lê: a referência ocupa `value` e a variável fica sensível.
+pub fn environment_to_memory(list: &[Value]) -> Result<Vec<Value>, String> {
+    list.iter()
+        .map(|item| {
+            let decoded = decode_provider_environment_variable(item)?;
+            let value = match decoded.value {
+                EnvValue::Text(text) => Value::String(text),
+                EnvValue::Secret(secret) => json!({
+                    "provider": secret.provider,
+                    "reference": secret.reference,
+                }),
+            };
+            Ok(json!({
+                "name": decoded.name,
+                "value": value,
+                "sensitive": decoded.sensitive,
+            }))
+        })
+        .collect()
+}
+
+/// Forma antiga do fio: `value` continua string e a referência vai em `secret`.
+pub fn environment_to_wire(list: &[Value]) -> Result<Vec<Value>, String> {
+    list.iter()
+        .map(|item| {
+            let name = item.get("name").and_then(Value::as_str).ok_or("nome ausente")?;
+            let sensitive = item.get("sensitive").and_then(Value::as_bool).unwrap_or(false);
+            if let Some(secret) = item.get("value").filter(|value| value.get("provider").is_some()) {
+                let secret = secret_from(secret).ok_or("referência de segredo inválida")?;
+                return Ok(json!({
+                    "name": name,
+                    "value": "",
+                    "sensitive": true,
+                    "secret": { "provider": secret.provider, "reference": secret.reference },
+                }));
+            }
+            let text = item.get("value").and_then(Value::as_str).unwrap_or("");
+            Ok(json!({ "name": name, "value": text, "sensitive": sensitive }))
+        })
+        .collect()
+}
+
+/// Cliente antigo lê só `name`, `value` e `sensitive` e ignora `secret`.
+pub fn environment_string_only(list: &[Value]) -> Result<Vec<Value>, String> {
+    list.iter()
+        .map(|item| {
+            let name = item.get("name").and_then(Value::as_str).ok_or("nome ausente")?;
+            let value = item.get("value").and_then(Value::as_str).unwrap_or("");
+            let sensitive = item.get("sensitive").and_then(Value::as_bool).unwrap_or(false);
+            Ok(json!({ "name": name, "value": value, "sensitive": sensitive }))
+        })
+        .collect()
 }
 
 #[cfg(test)]
