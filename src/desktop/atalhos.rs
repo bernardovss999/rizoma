@@ -90,6 +90,11 @@ impl Desktop {
                 aviso = Some(format!("Atalhos ignorados, voltaram ao padrão: {}", ignorados.join("; ")));
             }
         }
+        let woken = super::barra_logica::wake_due(&mut self.threads, super::t3::stamp_ms(&crate::local::now_stamp()));
+        if !woken.is_empty() {
+            self.save_threads();
+            self.notice(format!("Acordou: {}", woken.join(", ")), false);
+        }
         let side = &mut self.t3.side;
         side.nav.visit(self.current.clone());
         if let Some(thread) = self.current.clone().and_then(|id| self.threads.iter_mut().find(|t| t.id == id))
