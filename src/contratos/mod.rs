@@ -5,6 +5,7 @@ pub mod ajustes;
 pub mod ambiente;
 pub mod anexos;
 pub mod area_transferencia;
+pub mod armazem_local;
 pub mod aparelho;
 pub mod atalhos;
 pub mod atraso;
