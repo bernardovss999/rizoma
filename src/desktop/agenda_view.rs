@@ -309,17 +309,15 @@ impl Desktop {
             agenda::start_heartbeat(dir.clone());
             let (tx, wake) = (self.agenda.tx.clone(), ctx.clone());
             let offset = crate::ledger::local_offset_secs();
-            let _ = thread::Builder::new().name("agenda".into()).spawn(move || {
-                loop {
-                    for fire in agenda::collect_runs(&dir, now_ms(), offset) {
-                        if tx.send(Msg::Fire(fire)).is_err() {
-                            return;
-                        }
+            // O relógio único do T3 (5 s); com o aviso de vencimento, a conferência ociosa não lê o arquivo.
+            let tx = std::sync::Mutex::new(tx);
+            crate::agendador::global()
+                .register("agenda", crate::agendador::fonte_da_agenda(dir, offset, now_ms, move |fire| {
+                    if tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Fire(fire)).is_ok() {
                         wake.request_repaint();
                     }
-                    std::thread::sleep(std::time::Duration::from_secs(20));
-                }
-            });
+                }))
+                .manter();
         }
         #[cfg(feature = "preview")]
         if !self.agenda.adopted {
@@ -620,101 +618,9 @@ impl Desktop {
         }
     }
 
-    fn issues_section(&mut self, ui: &mut Ui) {
+    pub(in crate::desktop) fn issues_section(&mut self, ui: &mut Ui) {
         let Some(dir) = self.agenda_dir() else { return };
-        let path = dir.join(crate::contratos::issues::FILE);
-        let mut list = crate::contratos::issues::load(&path);
-        let now = now_ms();
-        ui.label(display("Issues", 18.0, c_ink()));
-        ui.label(RichText::new("Quadro local. Uma URL do Linear entra como ficha, sem chamar a API.").size(12.5).color(c_muted()));
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            for (label, state) in [("Abertas", crate::contratos::issues::ListState::Open), ("Fechadas", crate::contratos::issues::ListState::Closed), ("Todas", crate::contratos::issues::ListState::All)] {
-                if ui.selectable_label(self.agenda.issue_filter == state, label).clicked() {
-                    self.agenda.issue_filter = state;
-                }
-            }
-        });
-        ui.add_space(4.0);
-        let shown: Vec<crate::contratos::issues::Issue> = crate::contratos::issues::list_filtered(&list, self.agenda.issue_filter).into_iter().cloned().collect();
-        if shown.is_empty() {
-            ui.label(RichText::new("Nenhuma issue nesta lista.").size(12.5).color(c_muted()));
-        }
-        let mut changed = false;
-        for issue in &shown {
-            ui.horizontal(|ui| {
-                ui.set_min_height(28.0);
-                ui.label(RichText::new(&issue.key).size(12.5).color(c_muted()));
-                ui.label(RichText::new(&issue.title).size(13.0).color(c_ink()));
-                ui.label(RichText::new(&issue.state).size(12.0).color(c_muted()));
-                let toggle = if issue.category == crate::contratos::issues::Category::Open { "Fechar" } else { "Reabrir" };
-                if small_btn(ui, toggle).clicked() {
-                    let next = if issue.category == crate::contratos::issues::Category::Open {
-                        crate::contratos::issues::Category::Closed
-                    } else {
-                        crate::contratos::issues::Category::Open
-                    };
-                    changed = crate::contratos::issues::set_category(&mut list, &issue.key, next, now);
-                }
-                if small_btn(ui, "Comentário").clicked() {
-                    self.agenda.issue_open = Some(issue.key.clone());
-                }
-            });
-            if self.agenda.issue_open.as_deref() == Some(issue.key.as_str()) {
-                ui.indent(("issue", &issue.key), |ui| {
-                    if issue.body.is_empty() {
-                        ui.label(RichText::new("Sem descrição.").size(12.0).color(c_muted()));
-                    } else {
-                        ui.label(RichText::new(&issue.body).size(12.5).color(c_ink()));
-                    }
-                    for comment in &issue.comments {
-                        ui.label(RichText::new(format!("· {}", comment.body)).size(12.0).color(c_muted()));
-                    }
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.agenda.issue_comment).hint_text("Comentário").desired_width(280.0));
-                        if small_btn(ui, "Publicar").clicked() {
-                            match crate::contratos::issues::comment(&mut list, &issue.key, &self.agenda.issue_comment, now) {
-                                Ok(()) => {
-                                    self.agenda.issue_comment.clear();
-                                    self.agenda.issue_note.clear();
-                                    changed = true;
-                                }
-                                Err(error) => self.agenda.issue_note = error,
-                            }
-                        }
-                    });
-                });
-            }
-        }
-        ui.add_space(6.0);
-        ui.label(bold("Nova issue", 13.5, c_ink()));
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.agenda.issue_title).hint_text("Título").desired_width(220.0));
-            ui.add(egui::TextEdit::singleline(&mut self.agenda.issue_url).hint_text("https://linear.app/espaço/issue/EQUIPE-1").desired_width(320.0));
-        });
-        ui.add(egui::TextEdit::multiline(&mut self.agenda.issue_body).hint_text("Descrição").desired_rows(2).desired_width(ui.available_width()));
-        if small_btn(ui, "Criar issue").clicked() {
-            let thread = self.default_automation_thread();
-            let project = self.thread_index(&thread).map(|i| self.threads[i].project.clone()).unwrap_or_default();
-            match crate::contratos::issues::create(&mut list, &self.agenda.issue_title, &self.agenda.issue_body, &self.agenda.issue_url, &thread, &project, now) {
-                Ok(_) => {
-                    self.agenda.issue_title.clear();
-                    self.agenda.issue_body.clear();
-                    self.agenda.issue_url.clear();
-                    self.agenda.issue_note.clear();
-                    changed = true;
-                }
-                Err(error) => self.agenda.issue_note = error,
-            }
-        }
-        if !self.agenda.issue_note.is_empty() {
-            ui.label(RichText::new(&self.agenda.issue_note).size(12.0).color(crate::tema::c_del_fg()));
-        }
-        if changed {
-            if let Err(error) = crate::contratos::issues::save(&path, &list) {
-                self.agenda.issue_note = format!("Não consegui gravar as issues: {error}");
-            }
-        }
+        self.issues_t3(ui, &dir);
     }
 
     fn automation_table(&mut self, ui: &mut Ui, list: &[Agendado], now: i64, offset: i64, acoes: &mut Vec<Acao>) {
@@ -927,7 +833,7 @@ impl Desktop {
     }
 
     /// A conversa sugerida no formulário: a aberta, senão a mais recente não arquivada.
-    fn default_automation_thread(&self) -> String {
+    pub(super) fn default_automation_thread(&self) -> String {
         if let Some(current) = &self.current
             && self.thread_index(current).is_some()
         {
