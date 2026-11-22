@@ -130,6 +130,11 @@ pub(super) fn tempo(segundos: u64) -> String {
     format!("{}:{:02}", segundos / 60, segundos % 60)
 }
 
+/// A dica do microfone com o atalho (`ShortcutTooltip` do T3), ou o aviso de que outro campo está ditando.
+pub(super) fn dica_do_microfone(ocupado: bool) -> String {
+    if ocupado { "Outro campo está ditando".to_owned() } else { format!("Ditar por voz ({ATALHO})") }
+}
+
 /// O rótulo do botão de ação do erro (`VoiceInputErrorPill`).
 pub(super) fn acao_do_erro(estado: &Estado) -> Option<&'static str> {
     match estado.acao? {
@@ -760,8 +765,7 @@ impl Desktop {
         }
         let ocupado = estado.ativo() && !meu;
         let r = botao_icone(ui, Icon::Mic, altura::PADRAO, !ocupado);
-        let dica = if ocupado { "Outro campo está ditando".to_owned() } else { format!("Ditar por voz ({ATALHO})") };
-        let r = labeled(r, NOME_MIC).on_hover_text(dica);
+        let r = labeled(r, NOME_MIC).on_hover_text(dica_do_microfone(ocupado));
         if r.clicked() && !ocupado {
             let alvo = Alvo { dono: DONO_COMPOSITOR.into(), rotulo: self.rotulo_do_compositor() };
             let ctx = ui.ctx().clone();

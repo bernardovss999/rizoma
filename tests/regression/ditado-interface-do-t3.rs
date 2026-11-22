@@ -30,6 +30,9 @@ fn gravando(d: &mut Desktop) {
 
 #[test]
 fn frases_rotulos_e_acoes_da_pilula() {
+    // O teste antigo `dica_do_microfone_tem_o_atalho_e_o_tempo` (v0.1.6) continua aqui: a dica leva o atalho.
+    assert_eq!(dica_do_microfone(false), "Ditar por voz (Ctrl+Shift+D)");
+    assert!(dica_do_microfone(true).contains("Outro campo"));
     assert_eq!(tempo(0), "0:00");
     assert_eq!(tempo(65), "1:05");
     assert_eq!(tempo(600), "10:00");
