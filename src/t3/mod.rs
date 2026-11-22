@@ -7,6 +7,7 @@ pub mod captura_janela;
 pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;
+pub mod editor_rico;
 pub mod diff;
 pub mod editar;
 pub mod formulas;

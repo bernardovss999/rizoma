@@ -1,6 +1,7 @@
 //! As telas do Rizoma Desktop. Este arquivo tem a janela, a navegação, os dados vivos e os componentes
 //! visuais comuns; cada página grande fica num submódulo de `desktop/`.
 
+mod compositor;
 mod memoria;
 mod esteiras_view;
 mod icones;
@@ -247,6 +248,8 @@ struct Desktop {
     contexts: Vec<Context>,
     /// Contas do Claude, uso ao vivo, fila, menus e janelas do Início (`agentico.rs`).
     ag: agentico::Agentic,
+    /// Anexos, rascunho por conversa e faixa do compositor (`compositor/mod.rs`).
+    comp: compositor::Estado,
     /// Títulos por IA, commit e PR, histórico em matriz e o Claude pré-aquecido (`extras.rs`).
     ex: extras::Extras,
     /// Índice de relevância, notas relacionadas e captura para a memória (`cerebro.rs`).
@@ -489,6 +492,7 @@ impl Desktop {
             composer: String::new(),
             contexts: Vec::new(),
             ag: Default::default(),
+            comp: Default::default(),
             target,
             edit: false,
             access: "read".into(),
@@ -671,6 +675,7 @@ impl eframe::App for Desktop {
 impl Desktop {
     fn frame(&mut self, ctx: &egui::Context) {
         use crate::vigia::stage;
+        self.comp.consumiu = false;
         let now = ctx.input(|input| input.time);
         self.apply_theme(ctx);
         // A abertura fica por cima de tudo e segura teclado e cliques; o resto do quadro (dados, Início) segue por baixo.

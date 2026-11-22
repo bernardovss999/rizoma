@@ -12,6 +12,8 @@ O servidor do T3 passa a viver dentro do app, sem HTTP: fila de turnos na ordem 
 
 Configurações com as páginas do T3 Code: navegação, provedores, modelos, tema importado do VS Code, notificações e uso. A paleta padrão continua preto, branco e cinza.
 
+O compositor aceita documentos e imagens arrastados para a janela ou colados com Ctrl+V (arquivo do Explorer, caminho ou imagem da área de transferência). A miniatura mostra nome e tipo, o limite estourado avisa em português, e cada conversa guarda o próprio rascunho. Soltar um arquivo numa conversa da barra deixa o anexo esperando até essa conversa abrir.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.
