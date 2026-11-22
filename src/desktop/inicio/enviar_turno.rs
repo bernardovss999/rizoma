@@ -146,7 +146,8 @@ impl Desktop {
     /// começa a sessão do CLI ou a entrega ao bot.
     pub(in crate::desktop) fn dispatch_turn(&mut self, ctx: &egui::Context, index: usize, request: String, contexts: Vec<Context>, images: Vec<String>) {
         let mentions = crate::t3::composer::mentions(&request);
-        let mut prompt = threads::prompt_with(&request, &contexts, &mentions, &self.threads[index].project);
+        let pedido = crate::t3::selecao::expandir_para_provedor(&request);
+        let mut prompt = threads::prompt_with(&pedido, &contexts, &mentions, &self.threads[index].project);
         let notice = std::mem::take(&mut self.threads[index].notice_next);
         if !notice.is_empty() {
             prompt = format!("{notice}\n\n{prompt}");
