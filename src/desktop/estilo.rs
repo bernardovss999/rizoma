@@ -185,6 +185,19 @@ pub(in crate::desktop) fn camada(intensidade: f32, t: f32) -> Color32 {
     crate::tema::c_ink().gamma_multiply((intensidade * t).clamp(0.0, 1.0))
 }
 
+/// A rolagem do T3 no egui (`scrollbar-width: thin`): a barra flutua fina sobre o conteúdo e engrossa no hover, sem
+/// ocupar uma coluna fixa ao lado. Chamada uma vez ao abrir a janela.
+pub(in crate::desktop) fn casca_do_t3(ctx: &eframe::egui::Context) {
+    ctx.all_styles_mut(|s| {
+        s.spacing.scroll = barra_de_rolagem();
+    });
+}
+
+/// A barra de rolagem fina e flutuante.
+pub(in crate::desktop) fn barra_de_rolagem() -> eframe::egui::style::ScrollStyle {
+    eframe::egui::style::ScrollStyle { bar_width: 8.0, floating_width: 3.0, floating_allocated_width: 0.0, handle_min_length: 24.0, ..eframe::egui::style::ScrollStyle::floating() }
+}
+
 /// Coluna centralizada de até `max` px dentro de `disponivel`, com margem lateral mínima de [`espaco::XL`].
 /// Devolve (recuo à esquerda, largura da coluna).
 pub(in crate::desktop) fn coluna(disponivel: f32, max: f32) -> (f32, f32) {
@@ -233,6 +246,18 @@ mod tests {
         assert!(raio::SELO < raio::LINHA && raio::LINHA < raio::CONTROLE && raio::CONTROLE < raio::CARTAO && raio::CARTAO < raio::BOLHA);
         assert!(largura::BARRA_LATERAL_MIN <= largura::BARRA_LATERAL && largura::BARRA_LATERAL <= largura::BARRA_LATERAL_MAX);
         assert!(largura::LEITURA < largura::PAGINA);
+    }
+
+    // Recurso v0.1.7: barras de rolagem finas e flutuantes como as do T3 (antes, a barra cheia do egui).
+    #[test]
+    fn rolagem_fina_e_flutuante_como_a_do_t3() {
+        let r = barra_de_rolagem();
+        assert!(r.floating, "flutua sobre o conteúdo");
+        assert!(r.floating_width <= 4.0 && r.bar_width <= 8.0, "fina: {} / {}", r.floating_width, r.bar_width);
+        assert_eq!(r.floating_allocated_width, 0.0, "não ocupa coluna ao lado do conteúdo");
+        let ctx = eframe::egui::Context::default();
+        casca_do_t3(&ctx);
+        assert!(ctx.style().spacing.scroll.floating);
     }
 
     #[test]

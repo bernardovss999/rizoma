@@ -22,7 +22,7 @@ use eframe::egui::{CornerRadius, Id, Key, Modifiers, Popup, RectAlign};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
+pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(150, 150, 150); // ENCAIXE o-voz-ui: cinza neutro.
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px e para os
 /// seletores do compositor caberem com o nome): `largura::CONVERSA` da biblioteca.
 const LANE: f32 = largura::CONVERSA;
@@ -438,7 +438,6 @@ impl Desktop {
                     ui.add_space(4.0);
                 }
                 self.compositor_faixa(ui);
-                self.ditado_indicador(ui);
                 if let Some(index) = current {
                     self.pergunta_painel(ui, index);
                 }
@@ -461,6 +460,7 @@ impl Desktop {
                 self.composer_menu(ui, &edit, picked);
                 self.compositor_menu_habilidade(ui, &edit);
                 self.recursos_do_compositor(ui, &edit, menu_open);
+                self.ditado_indicador(ui); // ENCAIXE o-voz-ui: a prévia ao vivo do ditado fica abaixo do campo, como no T3.
                 let (apertou_enter, shift, ctrl, alt) = ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.shift, i.modifiers.command, i.modifiers.alt));
                 let intencao = crate::t3::editor_rico::intencao_de_envio(apertou_enter, shift, ctrl, alt, running, current.is_none());
                 let enter = !menu_open && edit.has_focus() && intencao.is_some();
@@ -736,10 +736,10 @@ impl Desktop {
                                 self.stop_run(index);
                             }
                         } else {
-                            let ready = has_text && target.is_some();
+                            let ready = (has_text || self.ditado_bloqueia_envio()) && target.is_some(); // ENCAIXE o-voz-ui
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
                             let clicked = round_button(ui, Icon::Send, ENVIAR, c_destaque(), c_sobre_destaque(), ready).on_hover_text(tip).clicked();
-                            if (clicked || enter) && ready {
+                            if (clicked || enter) && ready && !self.ditado_enviar_depois(ui.ctx()) {
                                 let fundo = matches!(intencao, Some(crate::t3::editor_rico::IntencaoEnvio::Fundo));
                                 self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {

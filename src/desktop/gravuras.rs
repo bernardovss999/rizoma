@@ -325,35 +325,58 @@ pub(in crate::desktop) fn substituto(r: Rect, alfa: f32) -> Vec<Shape> {
     ]
 }
 
-/// Estado vazio com placa: a gravura à esquerda e a frase ao lado, no meio da altura.
+/// A altura da placa num estado vazio de `largura`: cresce com a janela entre um mínimo que ainda mostra a gravura
+/// (128 px) e 200 px. v0.1.7: era 72 px fixos ("as gravuras estão minúsculas").
+pub(in crate::desktop) fn altura_do_vazio(largura: f32) -> f32 {
+    (largura * 0.26).clamp(ALTURA_MIN_DO_VAZIO, 200.0)
+}
+
+/// O mínimo decente de uma placa de estado vazio.
+pub(in crate::desktop) const ALTURA_MIN_DO_VAZIO: f32 = 128.0;
+
+/// A caixa da placa de um estado vazio: a altura de [`altura_do_vazio`] e a largura da proporção da imagem, sem passar
+/// da largura disponível (aí a altura encolhe junto, sem cortar).
+pub(in crate::desktop) fn caixa_do_vazio(placa: Placa, largura: f32) -> Vec2 {
+    let alto = altura_do_vazio(largura);
+    let largo = (alto * placa.proporcao()).min(largura.max(1.0));
+    vec2(largo, largo / placa.proporcao())
+}
+
+/// Estado vazio com placa (o `Empty` do T3 com a gravura no lugar do ícone): a placa inteira em cima, grande e
+/// centrada, e a frase embaixo.
 pub(in crate::desktop) fn vazio(ui: &mut Ui, placa: Placa, texto: RichText) -> egui::Response {
-    const ALTURA: f32 = 72.0;
-    ui.horizontal(|ui| {
-        let (caixa, _) = ui.allocate_exact_size(vec2(ALTURA, ALTURA), egui::Sense::hover());
-        pintar(ui, placa, caixa, Lado::Centro, 0.85);
+    let largura = ui.available_width();
+    ui.vertical_centered(|ui| {
         ui.add_space(super::espaco::S);
-        ui.vertical(|ui| {
-            ui.set_min_height(ALTURA);
-            ui.add_space(((ALTURA - ui.text_style_height(&egui::TextStyle::Body)) / 2.0 - super::espaco::XS).max(0.0));
-            ui.add(egui::Label::new(texto).wrap())
-        })
-        .inner
+        let (caixa, _) = ui.allocate_exact_size(caixa_do_vazio(placa, largura), egui::Sense::hover());
+        pintar(ui, placa, caixa, Lado::Centro, 0.85);
+        ui.add_space(super::espaco::M);
+        let r = ui.add(egui::Label::new(texto).wrap());
+        ui.add_space(super::espaco::S);
+        r
     })
     .inner
 }
 
 /// Estado vazio centrado (painéis estreitos): a placa em cima, a frase embaixo.
 pub(in crate::desktop) fn vazio_centrado(ui: &mut Ui, placa: Placa, texto: RichText) {
+    let largura = ui.available_width().min(360.0);
     ui.vertical_centered(|ui| {
-        let (caixa, _) = ui.allocate_exact_size(vec2(ui.available_width().min(120.0), 96.0), egui::Sense::hover());
+        let (caixa, _) = ui.allocate_exact_size(caixa_do_vazio(placa, largura), egui::Sense::hover());
         pintar(ui, placa, caixa, Lado::Centro, 0.85);
         ui.add_space(super::espaco::S);
         ui.add(egui::Label::new(texto).wrap());
     });
 }
 
+/// A altura que o cabeçalho reserva para a placa de largura `lado`: a da proporção da imagem, sem passar de 1,1 lado.
+pub(in crate::desktop) fn altura_da_placa_no_cabecalho(placa: Placa, lado: f32) -> f32 {
+    (lado / placa.proporcao()).min(lado * 1.1)
+}
+
 /// Força do grão sobre o cartão: só se percebe de perto, como o papel da abertura (lá a 7 % sobre o fundo inteiro).
-pub(in crate::desktop) const GRAO_ALFA: f32 = 0.05;
+/// v0.1.7: 2 % (era 5 %): o cartão fica quase liso, como os do T3.
+pub(in crate::desktop) const GRAO_ALFA: f32 = 0.02;
 /// Lado do ladrilho do grão, em pontos (o mesmo da abertura).
 const GRAO_LADO: f32 = 512.0;
 
@@ -391,7 +414,8 @@ pub(in crate::desktop) fn base_larga(ui: &Ui) {
 }
 
 /// Altura da faixa de gravura no topo de um painel (`faixa`).
-pub(in crate::desktop) const FAIXA_ALTURA: f32 = 64.0;
+/// v0.1.7: 120 px (eram 64, e a oficina ficava minúscula).
+pub(in crate::desktop) const FAIXA_ALTURA: f32 = 120.0;
 
 /// Faixa de cabeçalho com a placa encostada à direita, na largura do painel (o projeto, capítulo VIII). Ocupa
 /// `FAIXA_ALTURA` no layout; em painel estreito (menos de 320 pt) não aparece.
@@ -406,12 +430,16 @@ pub(in crate::desktop) fn faixa(ui: &mut Ui, placa: Placa) {
 
 /// Largura reservada para a placa do cabeçalho numa coluna de `coluna` pontos (`None`: coluna estreita, sem placa).
 pub(in crate::desktop) fn lado_do_cabecalho(coluna: f32) -> Option<f32> {
-    (coluna >= 560.0).then(|| (coluna * 0.18).clamp(88.0, 150.0))
+    // v0.1.7: maior (era 18 % entre 88 e 150 px).
+    (coluna >= 560.0).then(|| (coluna * 0.2).clamp(128.0, 200.0))
 }
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+#[path = "../../tests/regression/gravura-estado-vazio-minuscula.rs"]
+mod gravura_estado_vazio_minuscula;
 #[cfg(test)]
 #[path = "../../tests/regression/gravura-rede-busca-de-bots.rs"]
 mod gravura_rede;

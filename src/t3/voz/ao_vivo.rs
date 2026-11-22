@@ -1,143 +1,36 @@
-//! Ditado com a transcrição aparecendo enquanto a pessoa fala, ainda sem nuvem.
+//! Ditado com a transcrição aparecendo enquanto a pessoa fala (o "Live preview" / `speechStreaming` do T3), sem nuvem.
 //!
-//! O `ffmpeg` grava o microfone em duas saídas ao mesmo tempo: o WAV completo (a reserva) e o áudio cru em PCM 16 kHz
-//! pelo stdout, que uma thread junta na memória. Um processo Python do `faster-whisper` fica vivo durante a gravação
-//! (o modelo carrega uma vez só): a cada ~1 s de áudio novo ele transcreve a janela desde o último ponto confirmado.
-//! As palavras que terminam bem antes do fim de uma janela longa viram texto confirmado e a janela anda; o resto é o
-//! texto provisório, que o compositor mostra em cinza. Ao parar, só a cauda é transcrita de novo e tudo vira texto
-//! confirmado. Se o Python cair, a gravação continua e o WAV inteiro é transcrito no fim, como antes.
+//! A captura (`captura`) junta o áudio de 16 kHz numa memória compartilhada; um fio lê a janela desde o último ponto
+//! confirmado a cada ~1 s de áudio novo e pede ao motor persistente (`motor`) as palavras com tempo. As palavras que
+//! terminam bem antes do fim de uma janela longa viram texto confirmado e a janela anda; o resto é o texto provisório,
+//! que o compositor mostra em cinza (`committed` + `tentative` do T3). Ao parar, só a cauda é transcrita de novo e tudo
+//! vira confirmado. Se o motor cair no meio, o texto final sai do áudio inteiro, como no modo sem prévia.
 //!
-//! Protocolo com o Python (uma linha JSON por mensagem): ele abre com `{"pronto": true}` (ou `{"erro": …}`); o Rizoma
-//! pede `{"id": n, "pcm": "<arquivo s16le>", "prompt": "<fim do texto confirmado>"}` e ele responde
-//! `{"id": n, "palavras": [[inicio, fim, " palavra"], …]}` (segundos a partir do começo da janela). `{"fim": true}` encerra.
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT. Origem: `SpeechStreamText` (`committed`,
+//! `tentative`) de `packages/contracts/src/speech.ts`, `openSpeechStream` de
+//! `packages/client-runtime/src/voice-input/stream.ts` e a prévia de `apps/web/src/components/chat/ChatComposer.tsx`.
 
-use super::{Config, Gravacao, inserir_no_rascunho, sem_janela, texto_limpo, transcrever};
+use super::audio;
+use super::motor::{Motor, Opcoes};
+use super::{inserir_no_rascunho, texto_limpo};
+pub use super::motor::Palavra;
 use std::{
-    io::{BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
     thread::JoinHandle,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-/// Amostras por segundo do áudio cru (mono, 16 bits).
-pub const TAXA: usize = 16_000;
+/// Amostras por segundo (16 kHz mono).
+pub const TAXA: usize = audio::TAXA as usize;
 /// Áudio novo que dispara uma nova transcrição parcial.
 pub const PASSO: usize = TAXA;
 /// Janela a partir da qual as palavras antigas viram texto confirmado (a janela não cresce sem fim).
 pub const JANELA_PARA_CONFIRMAR: f32 = 10.0;
 /// O fim da janela fica provisório: a última palavra pode estar cortada ou mudar com o áudio seguinte.
 pub const MARGEM: f32 = 2.5;
-
-/// O processo Python que fica vivo durante a gravação.
-pub const PY_AO_VIVO: &str = r#"
-import json, sys
-import numpy as np
-from faster_whisper import WhisperModel
-sys.stdout.reconfigure(encoding="utf-8")
-sys.stdin.reconfigure(encoding="utf-8")
-def responder(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
-modelo, idioma = sys.argv[1], sys.argv[2]
-try:
-    m = WhisperModel(modelo, device="cpu", compute_type="int8", local_files_only=True)
-except Exception as e:
-    responder({"erro": type(e).__name__ + ": " + str(e)})
-    sys.exit(1)
-responder({"pronto": True})
-for linha in sys.stdin:
-    linha = linha.strip()
-    if not linha:
-        continue
-    pedido = json.loads(linha)
-    if pedido.get("fim"):
-        break
-    try:
-        audio = np.fromfile(pedido["pcm"], dtype="<i2").astype(np.float32) / 32768.0
-        palavras = []
-        if audio.size >= 3200:
-            trechos, _ = m.transcribe(audio, language=idioma or None, beam_size=1, vad_filter=True, word_timestamps=True,
-                                      condition_on_previous_text=False, initial_prompt=pedido.get("prompt") or None)
-            for t in trechos:
-                for w in (t.words or []):
-                    palavras.append([round(w.start, 3), round(w.end, 3), w.word])
-        responder({"id": pedido["id"], "palavras": palavras})
-    except Exception as e:
-        responder({"id": pedido.get("id"), "erro": type(e).__name__ + ": " + str(e)})
-"#;
-
-/// Uma palavra transcrita, com o tempo relativo ao começo da janela.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Palavra {
-    pub inicio: f32,
-    pub fim: f32,
-    pub texto: String,
-}
-
-/// Uma linha que o Python mandou.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Resposta {
-    Pronto,
-    Palavras { id: u64, palavras: Vec<Palavra> },
-    Erro(String),
-}
-
-/// Lê uma linha do Python. Linhas que não são JSON (avisos soltos de bibliotecas) viram `None` e são ignoradas.
-pub fn interpretar_resposta(linha: &str) -> Option<Resposta> {
-    let valor: serde_json::Value = serde_json::from_str(linha.trim()).ok()?;
-    if let Some(erro) = valor.get("erro").and_then(|e| e.as_str()) {
-        return Some(Resposta::Erro(erro.to_owned()));
-    }
-    if valor.get("pronto").and_then(|p| p.as_bool()) == Some(true) {
-        return Some(Resposta::Pronto);
-    }
-    let id = valor.get("id")?.as_u64()?;
-    let palavras = valor
-        .get("palavras")?
-        .as_array()?
-        .iter()
-        .filter_map(|p| {
-            let p = p.as_array()?;
-            Some(Palavra { inicio: p.first()?.as_f64()? as f32, fim: p.get(1)?.as_f64()? as f32, texto: p.get(2)?.as_str()?.to_owned() })
-        })
-        .collect();
-    Some(Resposta::Palavras { id, palavras })
-}
-
-/// O pedido de uma janela, em uma linha. O `prompt` leva o fim do texto confirmado, para o modelo manter o fio.
-pub fn pedido(id: u64, pcm: &Path, confirmado: &str) -> String {
-    let inicio = confirmado.char_indices().rev().nth(199).map(|(i, _)| i).unwrap_or(0);
-    serde_json::json!({ "id": id, "pcm": pcm.display().to_string(), "prompt": &confirmado[inicio..] }).to_string()
-}
-
-/// Bytes crus do ffmpeg (s16le) viram amostras; um byte que sobrou espera o próximo pedaço.
-pub fn amostras_de_bytes(sobra: &mut Option<u8>, bytes: &[u8], saida: &mut Vec<i16>) {
-    let mut i = 0;
-    if let Some(baixo) = sobra.take() {
-        match bytes.first() {
-            Some(alto) => {
-                saida.push(i16::from_le_bytes([baixo, *alto]));
-                i = 1;
-            }
-            None => {
-                *sobra = Some(baixo);
-                return;
-            }
-        }
-    }
-    let resto = &bytes[i..];
-    let pares = resto.chunks_exact(2);
-    if let [ultimo] = pares.remainder() {
-        *sobra = Some(*ultimo);
-    }
-    saida.extend(pares.map(|p| i16::from_le_bytes([p[0], p[1]])));
-}
 
 fn juntar(palavras: &[Palavra]) -> String {
     texto_limpo(&palavras.iter().map(|p| p.texto.as_str()).collect::<String>())
@@ -201,143 +94,36 @@ impl Parcial {
     }
 }
 
-/// De onde vem o áudio.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Entrada {
-    /// O microfone da configuração (DirectShow).
-    Microfone,
-    /// Um arquivo tocado em tempo real (`-re`): para testar o modo ao vivo sem microfone.
-    Arquivo(PathBuf),
-}
 
-/// Os argumentos do ffmpeg: entrada, o WAV completo e o PCM cru no stdout.
-pub fn argumentos_ffmpeg(config: &Config, entrada: &Entrada, wav: &Path) -> Vec<String> {
-    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error"].map(String::from).to_vec();
-    match entrada {
-        // Buffer curto do DirectShow: o padrão segura ~0,5 s de áudio antes de entregar.
-        Entrada::Microfone => a.extend(["-f".into(), "dshow".into(), "-audio_buffer_size".into(), "100".into(), "-i".into(), super::entrada_dshow(&config.microfone)]),
-        Entrada::Arquivo(p) => a.extend(["-re".into(), "-i".into(), p.display().to_string()]),
-    }
-    a.extend(["-ac", "1", "-ar", "16000", "-y"].map(String::from));
-    a.push(wav.display().to_string());
-    a.extend(["-ac", "1", "-ar", "16000", "-f", "s16le", "-flush_packets", "1", "pipe:1"].map(String::from));
-    a
-}
+/// O motor compartilhado: fica vivo entre ditados; durante a gravação, só o fio da prévia o usa.
+pub type MotorCompartilhado = Arc<Mutex<Option<Motor>>>;
 
-/// Uma gravação com transcrição ao vivo.
+/// Uma transcrição ao vivo em andamento.
 pub struct AoVivo {
-    gravacao: Option<Gravacao>,
-    leitor: Option<JoinHandle<()>>,
-    resultado: Option<mpsc::Receiver<Result<String, String>>>,
     fim: Arc<AtomicBool>,
-    python: Arc<Mutex<Option<Child>>>,
+    fio: Option<JoinHandle<Result<String, String>>>,
     parcial: Arc<Mutex<Parcial>>,
-    config: Config,
-    idioma: String,
-    pasta: PathBuf,
-    pub desde: Instant,
 }
 
-/// Começa a gravar e a transcrever. `aviso` é chamado a cada texto parcial novo (para redesenhar a janela).
-pub fn iniciar(config: &Config, entrada: Entrada, pasta: &Path, idioma: &str, aviso: impl Fn() + Send + Sync + 'static) -> Result<AoVivo, String> {
-    std::fs::create_dir_all(pasta).map_err(|e| format!("Não criei a pasta do ditado: {e}"))?;
-    let wav = pasta.join("ditado.wav");
-    let mut comando = Command::new(&config.ffmpeg);
-    comando.args(argumentos_ffmpeg(config, &entrada, &wav)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    sem_janela(&mut comando);
-    let mut child = comando.spawn().map_err(|e| format!("Não consegui gravar o microfone: {e}"))?;
-    let mut saida = child.stdout.take().ok_or("O ffmpeg não abriu a saída de áudio.")?;
-    let audio: Arc<Mutex<Vec<i16>>> = Arc::default();
-    let leitor = {
-        let audio = audio.clone();
-        std::thread::spawn(move || {
-            let mut sobra = None;
-            let mut buf = [0u8; 4096];
-            let mut novas = Vec::with_capacity(2048);
-            while let Ok(n) = saida.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                novas.clear();
-                amostras_de_bytes(&mut sobra, &buf[..n], &mut novas);
-                audio.lock().unwrap().extend_from_slice(&novas);
-            }
-        })
-    };
+/// Começa a transcrever ao vivo o `audio` que a captura vai juntando. `aviso` é chamado a cada texto novo.
+pub fn iniciar(audio: Arc<Mutex<Vec<f32>>>, motor: MotorCompartilhado, opcoes: Opcoes, aviso: impl Fn() + Send + Sync + 'static) -> AoVivo {
     let fim = Arc::new(AtomicBool::new(false));
-    let python: Arc<Mutex<Option<Child>>> = Arc::default();
-    let parcial: Arc<Mutex<Parcial>> = Arc::default();
-    let (enviar, resultado) = mpsc::channel();
-    {
-        let (config, idioma, pasta, fim, python, parcial) = (config.clone(), idioma.to_owned(), pasta.to_path_buf(), fim.clone(), python.clone(), parcial.clone());
-        std::thread::spawn(move || {
-            let r = transcrever_ao_vivo(&config, &idioma, &pasta, &audio, &fim, &python, &parcial, &aviso);
-            if let Err(erro) = &r {
-                parcial.lock().unwrap().erro = Some(erro.clone());
-                aviso();
-            }
-            if let Some(mut c) = python.lock().unwrap().take() {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
-            let _ = enviar.send(r);
-        });
-    }
-    Ok(AoVivo {
-        gravacao: Some(Gravacao { child, wav, desde: Instant::now() }),
-        leitor: Some(leitor),
-        resultado: Some(resultado),
-        fim,
-        python,
-        parcial,
-        config: config.clone(),
-        idioma: idioma.to_owned(),
-        pasta: pasta.to_path_buf(),
-        desde: Instant::now(),
-    })
+    let parcial: Arc<Mutex<Parcial>> = Arc::new(Mutex::new(Parcial { pronto: true, ..Default::default() }));
+    let (f, p) = (fim.clone(), parcial.clone());
+    let fio = std::thread::spawn(move || {
+        let r = transcrever_ao_vivo(&audio, &motor, &opcoes, &f, &p, &aviso);
+        if let Err(e) = &r {
+            p.lock().unwrap().erro = Some(e.clone());
+            aviso();
+        }
+        r
+    });
+    AoVivo { fim, fio: Some(fio), parcial }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn transcrever_ao_vivo(
-    config: &Config,
-    idioma: &str,
-    pasta: &Path,
-    audio: &Mutex<Vec<i16>>,
-    fim: &AtomicBool,
-    python: &Mutex<Option<Child>>,
-    parcial: &Mutex<Parcial>,
-    aviso: &dyn Fn(),
-) -> Result<String, String> {
-    let mut comando = Command::new(&config.python);
-    comando.args(["-c", PY_AO_VIVO]).arg(&config.modelo).arg(idioma).env("PYTHONUNBUFFERED", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    sem_janela(&mut comando);
-    let mut child = comando.spawn().map_err(|e| format!("Não consegui chamar o Python: {e}"))?;
-    let mut entrada = child.stdin.take().ok_or("sem stdin do Python")?;
-    let mut linhas = BufReader::new(child.stdout.take().ok_or("sem stdout do Python")?).lines();
-    *python.lock().unwrap() = Some(child);
-    let mut proxima = || -> Result<Resposta, String> {
-        loop {
-            match linhas.next() {
-                Some(Ok(l)) => {
-                    if let Some(r) = interpretar_resposta(&l) {
-                        return Ok(r);
-                    }
-                }
-                _ => return Err("O Python do ditado ao vivo fechou.".into()),
-            }
-        }
-    };
-    match proxima()? {
-        Resposta::Pronto => {}
-        Resposta::Erro(e) => return Err(format!("A transcrição ao vivo falhou: {e}")),
-        Resposta::Palavras { .. } => return Err("Resposta inesperada do Python do ditado.".into()),
-    }
-    parcial.lock().unwrap().pronto = true;
-    aviso();
-    let pcm = pasta.join("janela.pcm");
+fn transcrever_ao_vivo(audio: &Mutex<Vec<f32>>, motor: &MotorCompartilhado, opcoes: &Opcoes, fim: &AtomicBool, parcial: &Mutex<Parcial>, aviso: &dyn Fn()) -> Result<String, String> {
     let mut montagem = Montagem::default();
     let mut enviado_ate = 0usize;
-    let mut id = 0u64;
     loop {
         let acabou = fim.load(Ordering::SeqCst);
         let janela = {
@@ -356,21 +142,20 @@ fn transcrever_ao_vivo(
         };
         if janela.is_empty() {
             if acabou {
-                let _ = writeln!(entrada, "{}", serde_json::json!({ "fim": true }));
                 return Ok(montagem.texto());
             }
             continue;
         }
-        let bytes: Vec<u8> = janela.iter().flat_map(|s| s.to_le_bytes()).collect();
-        std::fs::write(&pcm, bytes).map_err(|e| format!("Não gravei a janela do ditado: {e}"))?;
-        id += 1;
-        writeln!(entrada, "{}", pedido(id, &pcm, &montagem.confirmado)).and_then(|_| entrada.flush()).map_err(|_| "O Python do ditado ao vivo fechou.".to_owned())?;
-        let palavras = loop {
-            match proxima()? {
-                Resposta::Palavras { id: r, palavras } if r == id => break palavras,
-                Resposta::Palavras { .. } | Resposta::Pronto => continue,
-                Resposta::Erro(e) => return Err(format!("A transcrição ao vivo falhou: {e}")),
-            }
+        let pedido = Opcoes { palavras: true, prompt: format!("{} {}", opcoes.prompt, montagem.confirmado).trim().to_owned(), ..opcoes.clone() };
+        let resultado = {
+            let mut m = motor.lock().unwrap();
+            let m = m.as_mut().ok_or("O motor de voz fechou.")?;
+            m.transcrever(&janela, &pedido)?
+        };
+        let palavras = if resultado.palavras.is_empty() && !resultado.texto.is_empty() {
+            vec![Palavra { inicio: 0.0, fim: janela.len() as f32 / TAXA as f32, texto: resultado.texto.clone() }]
+        } else {
+            resultado.palavras
         };
         montagem.aplicar(&palavras, janela.len(), acabou);
         {
@@ -381,62 +166,41 @@ fn transcrever_ao_vivo(
         }
         aviso();
         if acabou {
-            let _ = writeln!(entrada, "{}", serde_json::json!({ "fim": true }));
-            let _ = std::fs::remove_file(&pcm);
             return Ok(montagem.texto());
         }
     }
 }
 
 impl AoVivo {
-    /// O texto que já chegou (confirmado e provisório), para a janela mostrar em cinza.
+    /// O texto que já chegou (confirmado e provisório).
     pub fn parcial(&self) -> Arc<Mutex<Parcial>> {
         self.parcial.clone()
     }
 
-    /// Para de gravar e devolve o texto final. Se o modo ao vivo caiu, transcreve o WAV inteiro (o jeito antigo).
-    /// Bloqueia: chamar fora da thread da janela.
-    pub fn parar(mut self) -> Result<String, String> {
-        let wav = self.gravacao.take().map(Gravacao::parar).unwrap_or_else(|| Err("Sem gravação.".into()));
-        if let Some(l) = self.leitor.take() {
-            let _ = l.join();
-        }
+    /// Pede a passada final (a captura já parou e o áudio está completo) e devolve o texto. Bloqueia.
+    pub fn terminar(mut self) -> Result<String, String> {
         self.fim.store(true, Ordering::SeqCst);
-        let ao_vivo = match self.resultado.take().map(|r| r.recv_timeout(Duration::from_secs(120))) {
-            Some(Ok(r)) => r,
-            _ => {
-                self.matar_python();
-                Err("A transcrição ao vivo não terminou a tempo.".into())
-            }
-        };
-        let texto = match (ao_vivo, wav) {
-            (Ok(texto), _) if !texto.is_empty() => Ok(texto),
-            (Ok(texto), Ok(_)) => Ok(texto),
-            (_, Ok(wav)) => transcrever(&self.config, &wav, &self.idioma),
-            (_, Err(e)) => Err(e),
-        };
-        let _ = std::fs::remove_dir_all(&self.pasta);
-        texto
-    }
-
-    fn matar_python(&self) {
-        if let Some(mut c) = self.python.lock().unwrap().take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
+        self.fio.take().map(|f| f.join().unwrap_or_else(|_| Err("A prévia ao vivo caiu.".into()))).unwrap_or_else(|| Err("Sem prévia.".into()))
     }
 }
 
 impl Drop for AoVivo {
-    /// Fechar o app no meio de uma gravação não deixa ffmpeg nem Python rodando.
+    /// Cancelar não espera: o fio vê o fim, faz no máximo mais uma passada e sai.
     fn drop(&mut self) {
         self.fim.store(true, Ordering::SeqCst);
-        if let Some(mut g) = self.gravacao.take() {
-            let _ = g.child.kill();
-            let _ = g.child.wait();
-        }
-        self.matar_python();
     }
+}
+
+#[cfg(all(test, windows))]
+pub(crate) fn sintetizar(frase: &str, wav: &std::path::Path) {
+    let script = format!(
+        "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Culture.Name -eq 'pt-BR' }} | Select-Object -First 1; if ($v) {{ $s.SelectVoice($v.VoiceInfo.Name) }}; $s.SetOutputToWaveFile('{}'); $s.Speak('{}'); $s.Dispose()",
+        wav.display(),
+        frase
+    );
+    let mut ps = std::process::Command::new("powershell.exe");
+    ps.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+    assert!(ps.output().unwrap().status.success(), "o PowerShell não sintetizou a fala");
 }
 
 #[cfg(test)]
@@ -445,39 +209,6 @@ mod tests {
 
     fn p(inicio: f32, fim: f32, texto: &str) -> Palavra {
         Palavra { inicio, fim, texto: texto.into() }
-    }
-
-    #[test]
-    fn protocolo_do_python_ao_vivo() {
-        assert_eq!(interpretar_resposta(r#"{"pronto": true}"#), Some(Resposta::Pronto));
-        assert_eq!(interpretar_resposta(r#"{"erro": "RuntimeError: sem modelo"}"#), Some(Resposta::Erro("RuntimeError: sem modelo".into())));
-        assert_eq!(
-            interpretar_resposta(r#"{"id": 3, "palavras": [[0.0, 0.42, " Abrir"], [0.42, 0.6, " o"], [0.6, 1.1, " arquivo"]]}"#),
-            Some(Resposta::Palavras { id: 3, palavras: vec![p(0.0, 0.42, " Abrir"), p(0.42, 0.6, " o"), p(0.6, 1.1, " arquivo")] })
-        );
-        assert_eq!(interpretar_resposta(r#"{"id": 4, "palavras": []}"#), Some(Resposta::Palavras { id: 4, palavras: vec![] }));
-        assert_eq!(interpretar_resposta("UserWarning: algo do onnxruntime"), None, "aviso solto não quebra o protocolo");
-        let linha = pedido(7, Path::new("C:/t/janela.pcm"), "Abrir o arquivo");
-        let v: serde_json::Value = serde_json::from_str(&linha).unwrap();
-        assert_eq!((v["id"].as_u64(), v["pcm"].as_str(), v["prompt"].as_str()), (Some(7), Some("C:/t/janela.pcm"), Some("Abrir o arquivo")));
-        assert!(!linha.contains('\n'), "um pedido por linha");
-        let longo = "ação ".repeat(100);
-        let v: serde_json::Value = serde_json::from_str(&pedido(1, Path::new("x"), &longo)).unwrap();
-        assert_eq!(v["prompt"].as_str().unwrap().chars().count(), 200, "o prompt leva só o fim do confirmado (com acento, sem cortar caractere)");
-    }
-
-    #[test]
-    fn bytes_crus_viram_amostras_mesmo_cortados_no_meio() {
-        let mut sobra = None;
-        let mut saida = Vec::new();
-        let todas: Vec<u8> = [1i16, -2, 300, -32768].iter().flat_map(|s| s.to_le_bytes()).collect();
-        amostras_de_bytes(&mut sobra, &todas[..3], &mut saida);
-        assert_eq!((saida.as_slice(), sobra.is_some()), (&[1i16][..], true));
-        amostras_de_bytes(&mut sobra, &[], &mut saida);
-        assert!(sobra.is_some(), "pedaço vazio não perde o byte que sobrou");
-        amostras_de_bytes(&mut sobra, &todas[3..], &mut saida);
-        assert_eq!(saida, vec![1, -2, 300, -32768]);
-        assert_eq!(sobra, None);
     }
 
     #[test]
@@ -518,50 +249,26 @@ mod tests {
         assert_eq!(m.texto(), "");
     }
 
-    #[test]
-    fn ffmpeg_grava_o_wav_e_solta_o_pcm_no_stdout() {
-        let config = Config { python: "python".into(), ffmpeg: "ffmpeg".into(), microfone: "Microfone (USB)".into(), modelo: "m".into() };
-        let a = argumentos_ffmpeg(&config, &Entrada::Microfone, Path::new("d.wav"));
-        let junto = a.join(" ");
-        assert!(junto.contains("-f dshow -audio_buffer_size 100 -i audio=Microfone (USB)"), "{junto}");
-        assert!(junto.contains("-y d.wav -ac 1 -ar 16000 -f s16le -flush_packets 1 pipe:1"), "{junto}");
-        let a = argumentos_ffmpeg(&config, &Entrada::Arquivo("fala.wav".into()), Path::new("d.wav"));
-        assert!(a.join(" ").contains("-re -i fala.wav"), "arquivo tocado em tempo real");
-    }
-
-    /// De ponta a ponta sem microfone: o Windows sintetiza ~15 s de fala em pt-BR, o ffmpeg toca o WAV em tempo real
-    /// e o texto parcial tem de chegar antes de a fala acabar. Lento (carrega o modelo):
-    /// `cargo test --release --locked ao_vivo -- --ignored --nocapture`.
+    /// De ponta a ponta sem microfone: o Windows sintetiza ~15 s de fala em pt-BR, o WAV toca em tempo real pelo
+    /// caminho da captura e o texto parcial tem de chegar antes de a fala acabar. Lento (carrega o modelo):
+    /// `cargo test --release --locked parciais_chegam -- --ignored --nocapture`.
     #[cfg(windows)]
     #[test]
     #[ignore = "transcreve de verdade com o modelo local (lento)"]
     fn parciais_chegam_antes_de_a_fala_acabar() {
-        use super::super::{achar_ffmpeg, cache_hf, modelos};
+        use super::super::{cache_hf, captura, modelos, preparar};
+        use std::time::Instant;
         let cache = cache_hf();
-        // O base (o mais leve que escreve bem em português) quando existe: o teste mede a chegada dos parciais.
-        let modelo = modelos::ativo("base", |m| modelos::instalado(m, None, cache.as_deref()).is_some())
-            .and_then(|m| modelos::instalado(m, None, cache.as_deref()))
-            .map(|o| o.pasta().display().to_string())
-            .expect("um modelo do faster-whisper no cache");
-        let config = Config { python: "python".into(), ffmpeg: achar_ffmpeg().expect("ffmpeg"), microfone: String::new(), modelo };
+        let pasta = modelos::ativo("base", |m| modelos::instalado(m, None, cache.as_deref()).is_some()).and_then(|m| modelos::instalado(m, None, cache.as_deref())).map(|o| o.pasta().to_path_buf());
+        let config = preparar(std::path::Path::new("python"), pasta).expect("ditado pronto neste computador");
         let dir = std::env::temp_dir().join(format!("rizoma-voz-ao-vivo-{}-{}", std::process::id(), crate::threads::now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
         let fala = dir.join("fala.wav");
-        let frase = "Abrir o arquivo de configuração do projeto. Depois revisar o menu principal e corrigir os ícones da barra lateral. Por fim, rodar todos os testes antes de entregar.";
-        let script = format!(
-            "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Culture.Name -eq 'pt-BR' }} | Select-Object -First 1; if ($v) {{ $s.SelectVoice($v.VoiceInfo.Name) }}; $s.SetOutputToWaveFile('{}'); $s.Speak('{}'); $s.Dispose()",
-            fala.display(),
-            frase
-        );
-        let mut ps = Command::new("powershell.exe");
-        ps.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-        assert!(ps.output().unwrap().status.success(), "o PowerShell não sintetizou a fala");
-        let bytes = std::fs::metadata(&fala).unwrap().len();
-        // SAPI grava 16 bits mono; a taxa vem no cabeçalho (bytes 24..28).
-        let cab = std::fs::read(&fala).unwrap();
-        let taxa = u32::from_le_bytes([cab[24], cab[25], cab[26], cab[27]]) as f32;
-        let duracao = (bytes - 44) as f32 / (taxa * 2.0);
-        let ao_vivo = iniciar(&config, Entrada::Arquivo(fala.clone()), &dir.join("sessao"), "pt", || {}).unwrap();
+        sintetizar("Abrir o arquivo de configuração do projeto. Depois revisar o menu principal e corrigir os ícones da barra lateral. Por fim, rodar todos os testes antes de entregar.", &fala);
+        let duracao = audio::carregar_16k(&fala).unwrap().len() as f32 / TAXA as f32;
+        let motor: MotorCompartilhado = Arc::new(Mutex::new(Some(Motor::abrir(&config.python, &config.modelo, "auto", &dir).unwrap())));
+        let c = captura::iniciar(captura::Fonte::Arquivo { caminho: fala, tempo_real: true }, false, || {}).unwrap();
+        let ao_vivo = iniciar(c.audio.clone(), motor.clone(), Opcoes { idioma: "pt".into(), filtrar_silencio: true, ..Default::default() }, || {});
         let parcial = ao_vivo.parcial();
         let comeco = Instant::now();
         let mut vistos: Vec<(f32, String)> = Vec::new();
@@ -575,15 +282,15 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let parar = Instant::now();
-        let final_ = ao_vivo.parar().unwrap();
-        eprintln!("fala de {duracao:.1} s; final em {:.2} s depois de parar: {final_}", parar.elapsed().as_secs_f32());
-        // Cada janela custa uma passada inteira do codificador do Whisper (30 s): com a máquina livre chegam vários
-        // parciais; sob carga (outras compilações), ao menos um tem de chegar antes de a fala acabar.
-        let antes_do_fim = vistos.iter().filter(|(t, _)| *t < duracao).count();
-        assert!(antes_do_fim >= 1, "parciais antes de a fala acabar: {antes_do_fim} ({vistos:?})");
+        let _ = c.parar();
+        let final_ = ao_vivo.terminar().unwrap();
+        eprintln!("fala de {duracao:.1} s; final: {final_}");
+        assert!(vistos.iter().filter(|(t, _)| *t < duracao).count() >= 1, "parciais antes de a fala acabar: {vistos:?}");
         let f = final_.to_lowercase();
         assert!(f.contains("arquivo") && f.contains("projeto") && f.contains("testes"), "final inesperado: {final_}");
+        if let Some(m) = motor.lock().unwrap().take() {
+            m.fechar();
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

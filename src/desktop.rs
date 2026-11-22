@@ -82,16 +82,16 @@ use std::{
     time::Duration,
 };
 
-const NAVY: Color32 = Color32::from_rgb(4, 44, 62);
+const NAVY: Color32 = Color32::from_rgb(12, 12, 12); // ENCAIXE o-voz-ui: só preto, branco e cinza (era azul-marinho).
 /// Azul-escuro fixo: texto sobre menta, olhos e fundos que não mudam com o tema (o texto do tema é `c_ink()`).
-const DEEP: Color32 = Color32::from_rgb(7, 28, 45);
+const DEEP: Color32 = Color32::from_rgb(12, 12, 12); // ENCAIXE o-voz-ui: preto neutro (era azul-escuro).
 // v0.1.6: as telas pintam com os papéis de `tema.rs` (`c_destaque`, `c_destaque_texto`, `c_foco`, `c_sucesso`,
 // `c_perigo`, `c_aviso`, `c_selecao`; na barra lateral, no terminal e nos quadros azul-marinho, `papeis_lateral()`).
 // A menta, o verde-água, o coral e o âmbar soltos de antes ficam só nos testes que provam o caso de cada bug antigo.
 #[cfg(test)]
 const MINT: Color32 = Color32::from_rgb(98, 242, 221);
-const PAPER: Color32 = Color32::from_rgb(248, 244, 237);
-const PALE: Color32 = Color32::from_rgb(195, 225, 224);
+const PAPER: Color32 = Color32::from_rgb(245, 245, 245); // ENCAIXE o-voz-ui: branco neutro.
+const PALE: Color32 = Color32::from_rgb(178, 178, 178); // ENCAIXE o-voz-ui: cinza neutro (era menta pálida).
 #[cfg(test)]
 const TEAL: Color32 = Color32::from_rgb(38, 170, 152);
 /// Separador “de → para” das esteiras, num caractere que as fontes do app têm.
@@ -367,8 +367,8 @@ fn install_fonts(context: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     for (name, bytes) in [
         ("space", include_bytes!("../assets/space-grotesk-700.ttf").as_slice()),
-        ("dm", include_bytes!("../assets/dm-sans-400.ttf").as_slice()),
-        ("dm-bold", include_bytes!("../assets/dm-sans-700.ttf").as_slice()),
+        ("dm", include_bytes!("../assets/inter-400.ttf").as_slice()), // ENCAIXE o-voz-ui: Inter, a fonte do T3 (texto suave).
+        ("dm-bold", include_bytes!("../assets/inter-600.ttf").as_slice()), // ENCAIXE o-voz-ui: Inter semibold (o "font-semibold" do T3).
     ] {
         fonts.font_data.insert(name.into(), FontData::from_static(bytes).into());
         let mut fallback = fonts.families[&FontFamily::Proportional].clone();
@@ -410,6 +410,7 @@ impl Desktop {
         // Painéis, menus e recolhíveis do egui no ritmo do t3code (`duration-200`); sem animação, na hora.
         style.animation_time = if std::env::var_os("RIZOMA_SEM_ANIMACAO").is_some() { 0.0 } else { 0.2 };
         context.set_style(style);
+        estilo::casca_do_t3(context); // ENCAIXE o-voz-ui: barras de rolagem finas e flutuantes, como as do T3.
         let feedback = local.as_ref().err().map(ToString::to_string).unwrap_or_default();
         let failed = local.is_err();
         let local = local.ok();
@@ -843,6 +844,7 @@ impl Desktop {
         self.write_dialog(ctx);
         self.project_dialog(ctx);
         self.esteira_dialogs(ctx);
+        self.ditado_quadro(ctx); // ENCAIXE o-voz-ui: ditado a cada quadro (atalho, Esc, captura, indicador global).
         #[cfg(feature = "preview")]
         if let Some(captura) = &mut self.screenshot {
             let env = |name: &str| std::env::var(name).ok().and_then(|value| value.parse::<f64>().ok());

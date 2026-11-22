@@ -201,6 +201,8 @@ impl Desktop {
                     ui.add_space(espaco::XL);
                     self.t3_pulse(ui);
                     ui.add_space(espaco::XL);
+                    atelier::oficina_inteira(ui); // ENCAIXE o-voz-ui: a oficina inteira, sem corte, no Início vazio.
+                    ui.add_space(espaco::XL);
                 });
             });
         });
