@@ -12,6 +12,8 @@ use crate::threads::{Role, Thread};
 pub enum Status {
     /// O agente espera uma autorização ("Pending Approval").
     Approval,
+    /// O agente fez uma pergunta e espera a resposta ("Awaiting Input").
+    Awaiting,
     /// Rodando um turno ("Working").
     Working,
     /// O último turno falhou ("Failed").
@@ -28,6 +30,7 @@ impl Status {
     pub fn label(self) -> Option<&'static str> {
         match self {
             Status::Approval => Some("Aguardando aprovação"),
+            Status::Awaiting => Some("Aguardando resposta"),
             Status::Working => Some("Trabalhando"),
             Status::Failed => Some("Falhou"),
             Status::PlanReady => Some("Plano pronto"),
@@ -42,6 +45,7 @@ impl Status {
 pub struct StatusInput {
     pub running: bool,
     pub approval: bool,
+    pub awaiting: bool,
     pub failed: bool,
     /// A última atividade é posterior à última vez em que a pessoa abriu a thread.
     pub unseen: bool,
@@ -54,6 +58,8 @@ pub struct StatusInput {
 pub fn resolve_status(input: StatusInput) -> Status {
     if input.approval {
         Status::Approval
+    } else if input.awaiting && !input.running {
+        Status::Awaiting
     } else if input.running {
         Status::Working
     } else if input.failed && input.unseen {
@@ -74,6 +80,7 @@ pub fn status_of(thread: &Thread, running: bool, approval: bool, seen_ms: Option
     resolve_status(StatusInput {
         running,
         approval,
+        awaiting: !running && thread.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_some() && !m.questions.is_empty()),
         failed: thread.failed(),
         unseen,
         plan_mode: thread.work_mode() == "plan",
@@ -336,3 +343,29 @@ pub fn fallback_after_delete(order: &[String], deleted: &[String], current: &str
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-secoes-adiadas-e-projetos-fixados.rs"]
 mod secoes;
+
+/// Arrastar a thread para a pasta de outro projeto a muda para lá (`planSidebarThreadDrop`): o projeto e a pasta de
+/// trabalho passam a ser os dele. Recusa soltar no mesmo projeto ou num projeto sem pasta conhecida.
+pub fn move_thread_to_project(threads: &mut [Thread], thread_id: &str, project: &str) -> bool {
+    let Some(cwd) = threads.iter().find(|t| t.project == project && !t.cwd.is_empty()).map(|t| t.cwd.clone()) else {
+        return false;
+    };
+    match threads.iter_mut().find(|t| t.id == thread_id) {
+        Some(thread) if thread.project != project => {
+            thread.project = project.to_owned();
+            thread.cwd = cwd;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `useSnoozeWakeClock`: as threads cujo adiamento venceu voltam sozinhas à lista; devolve os títulos para o aviso "acordou".
+pub fn wake_due(threads: &mut [Thread], now_ms: u64) -> Vec<String> {
+    let mut woken = Vec::new();
+    for thread in threads.iter_mut().filter(|t| t.snoozed_until > 0 && !crate::t3::navegacao::is_snoozed(t.snoozed_until, now_ms)) {
+        thread.snoozed_until = 0;
+        woken.push(thread.title.clone());
+    }
+    woken
+}

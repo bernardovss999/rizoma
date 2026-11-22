@@ -87,3 +87,43 @@ fn titulo_novo_vem_do_primeiro_pedido_do_usuario() {
     t.messages.clear();
     assert_eq!(super::regenerated_title(&t), None);
 }
+
+// A barra não distinguia "o agente fez uma pergunta" de "pronta": ganha o estado "Aguardando resposta".
+#[test]
+fn pergunta_pendente_vira_aguardando_resposta_e_aprovacao_ainda_vence() {
+    let base = StatusInput { awaiting: true, ..Default::default() };
+    assert_eq!(resolve_status(base), Status::Awaiting);
+    assert_eq!(Status::Awaiting.label(), Some("Aguardando resposta"));
+    assert_eq!(resolve_status(StatusInput { approval: true, ..base }), Status::Approval);
+    assert_eq!(resolve_status(StatusInput { running: true, ..base }), Status::Working);
+}
+
+// Não dava para mover uma thread de projeto: arrastar para a pasta de outro projeto troca projeto e pasta de trabalho.
+#[test]
+fn soltar_a_thread_na_pasta_de_outro_projeto_move_projeto_e_cwd() {
+    let mut a = thread("a", "p1", "2026-01-01 10:00");
+    a.cwd = "C:/um".into();
+    let mut b = thread("b", "p2", "2026-01-01 11:00");
+    b.cwd = "C:/dois".into();
+    let mut lista = vec![a, b];
+    assert!(move_thread_to_project(&mut lista, "a", "p2"));
+    assert_eq!((lista[0].project.as_str(), lista[0].cwd.as_str()), ("p2", "C:/dois"));
+    assert!(!move_thread_to_project(&mut lista, "a", "p2"), "mesmo projeto não muda nada");
+    assert!(!move_thread_to_project(&mut lista, "a", "inexistente"));
+    assert!(!move_thread_to_project(&mut lista, "x", "p1"));
+}
+
+// A thread adiada voltava sem avisar: ao vencer o adiamento ela é acordada e o título vai para o aviso "Acordou".
+#[test]
+fn adiamento_vencido_acorda_a_thread_e_lista_o_titulo() {
+    let mut dormindo = thread("d", "p", "2026-01-01 10:00");
+    dormindo.snoozed_until = 5_000;
+    dormindo.title = "Relatório".into();
+    let mut ainda = thread("e", "p", "2026-01-01 10:00");
+    ainda.snoozed_until = 9_000;
+    let mut lista = vec![dormindo, ainda, thread("f", "p", "2026-01-01 10:00")];
+    assert_eq!(wake_due(&mut lista, 6_000), vec!["Relatório".to_string()]);
+    assert_eq!(lista[0].snoozed_until, 0);
+    assert_eq!(lista[1].snoozed_until, 9_000);
+    assert!(wake_due(&mut lista, 6_000).is_empty());
+}

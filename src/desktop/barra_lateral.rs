@@ -40,6 +40,8 @@ pub(super) struct SideState {
     pub(super) confirm: Option<Vec<String>>,
     /// Projeto que está sendo arrastado para reordenar.
     pub(super) dragging: Option<String>,
+    /// Thread que está sendo arrastada para outro projeto (`planSidebarThreadDrop`).
+    pub(super) dragging_thread: Option<String>,
 }
 
 impl SideState {
@@ -58,7 +60,7 @@ impl SideState {
 
 fn status_color(status: Status) -> Option<Color32> {
     match status {
-        Status::Approval | Status::Working => Some(crate::tema::papeis_lateral().aviso),
+        Status::Approval | Status::Awaiting | Status::Working => Some(crate::tema::papeis_lateral().aviso),
         Status::Failed => Some(crate::tema::papeis_lateral().perigo),
         Status::PlanReady => Some(VIOLET),
         Status::Unread => Some(crate::tema::papeis_lateral().destaque),
@@ -458,6 +460,7 @@ impl Desktop {
         let mut pin_project: Option<String> = None;
         let mut copy_project: Option<String> = None;
         let mut move_project: Option<(String, String)> = None;
+        let mut move_thread: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let current_id = self.current.clone();
         self.t3.side.observe(&self.threads, current_id.as_deref());
@@ -522,7 +525,7 @@ impl Desktop {
                     let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click_and_drag());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                     ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.06 * hover));
-                    if self.t3.side.dragging.as_deref().is_some_and(|from| from != project) && response.hovered() {
+                    if (self.t3.side.dragging.as_deref().is_some_and(|from| from != project) || self.t3.side.dragging_thread.is_some()) && response.hovered() {
                         ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.5_f32, PALE.gamma_multiply(0.6)), StrokeKind::Inside);
                     }
                     monogram(ui.painter(), Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(icone::PADRAO + 2.0)), &title);
@@ -578,6 +581,12 @@ impl Desktop {
                     {
                         move_project = Some((from, project.clone()));
                     }
+                    if let Some(from) = self.t3.side.dragging_thread.clone()
+                        && ui.input(|i| i.pointer.any_released())
+                        && ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| rect.contains(pos))
+                    {
+                        move_thread = Some((from, project.clone()));
+                    }
                     let plus = Rect::from_center_size(pos2(rect.right() - 38.0, rect.center().y), Vec2::splat(altura::PEQUENO));
                     let plus_hit = ui.interact(plus, response.id.with("mais"), Sense::click());
                     if hover > 0.0 || plus_hit.hovered() {
@@ -632,7 +641,10 @@ impl Desktop {
                         if thread.marked_unread && status == Status::Ready {
                             status = Status::Unread;
                         }
-                        let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click());
+                        let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click_and_drag());
+                        if response.drag_started() && !self.runs.contains_key(&thread.id) {
+                            self.t3.side.dragging_thread = Some(thread.id.clone());
+                        }
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         // `ThreadHoverCard.tsx`: título, projeto, destino e a última mensagem, no cartão que abre depois de uma pausa.
                         let response = response.on_hover_ui(|ui| {
@@ -745,7 +757,7 @@ impl Desktop {
                             if status == Status::Working {
                                 // v0.1.6: o orbe vivo (respira a 30 fps e reage quando a thread muda), no lugar do pulso a 16 fps.
                                 movimento::orbe(ui, response.id.with("orbe"), dot, 4.5, color, thread.messages.len() as u64);
-                            } else if status == Status::Approval {
+                            } else if matches!(status, Status::Approval | Status::Awaiting) {
                                 ui.painter().circle_stroke(dot, 5.0, Stroke::new(2.0_f32, color));
                             } else if !row_hover {
                                 ui.painter().circle_filled(dot, 4.0, color);
@@ -987,12 +999,18 @@ impl Desktop {
         {
             ctx.copy_text(thread.cwd.clone());
         }
+        if let Some((thread_id, project)) = move_thread {
+            if logica::move_thread_to_project(&mut self.threads, &thread_id, &project) {
+                self.save_threads();
+            }
+        }
         if let Some((from, to)) = move_project {
             self.t3.side.prefs.move_project(&project_order, &from, &to);
             self.save_nav_prefs();
         }
         if ui.input(|i| i.pointer.any_released()) {
             self.t3.side.dragging = None;
+            self.t3.side.dragging_thread = None;
         }
         self.undo_and_confirm(&ctx);
         if let Some(action) = action {
