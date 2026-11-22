@@ -71,3 +71,4 @@ mod busca_de_modelo_poe_o_exato_primeiro;
 mod prazo_vira_uma_vez_e_tique_na_virada;
 mod issue_cancelada_nao_parece_concluida;
 mod host_de_aparelho_antigo_continua_lido;
+mod desfazer_velho_nao_revive;
