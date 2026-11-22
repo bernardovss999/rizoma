@@ -107,3 +107,4 @@ mod resumo_de_uso_descarta_elemento_desconhecido;
 mod evento_de_projeto_distingue_ausente_de_nulo;
 mod diretivas_codex_nao_vazam_no_markdown;
 mod gatilho_de_pr_ignora_email_e_titulo;
+mod ancora_de_pr_le_diff_comentario_e_aba;
