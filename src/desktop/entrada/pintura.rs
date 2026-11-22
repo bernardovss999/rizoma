@@ -694,3 +694,7 @@ mod tests {
         crate::tema::definir_escuro(false);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/abertura-cor-diferente-do-app.rs"]
+mod abertura_cor_diferente_do_app;

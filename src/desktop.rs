@@ -407,6 +407,7 @@ impl Desktop {
         // Painéis, menus e recolhíveis do egui no ritmo do t3code (`duration-200`); sem animação, na hora.
         style.animation_time = if std::env::var_os("RIZOMA_SEM_ANIMACAO").is_some() { 0.0 } else { 0.2 };
         context.set_style(style);
+        estilo::casca_do_t3(context); // ENCAIXE o-voz-ui: barras de rolagem finas e flutuantes, como as do T3.
         let feedback = local.as_ref().err().map(ToString::to_string).unwrap_or_default();
         let failed = local.is_err();
         let local = local.ok();

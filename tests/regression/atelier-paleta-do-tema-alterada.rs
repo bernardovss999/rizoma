@@ -8,12 +8,13 @@ use crate::tema::{CLARA, ESCURA, Paleta, papeis};
 #[test]
 fn regressao_v016_paleta_do_tema_intacta() {
     let rgb = Color32::from_rgb;
-    // As duas paletas valor por valor, como estão gravadas em `tema.rs` desde a v0.1.5 (cores do site da Sett).
-    assert_eq!(CLARA, Paleta { paper: rgb(251, 250, 247), card: Color32::WHITE, bright: Color32::WHITE, line: rgb(223, 225, 223), ink: rgb(26, 44, 53), muted: rgb(74, 93, 102) });
-    assert_eq!(ESCURA, Paleta { paper: rgb(8, 13, 16), card: rgb(12, 20, 24), bright: rgb(22, 37, 45), line: rgb(49, 53, 55), ink: rgb(237, 239, 238), muted: rgb(181, 196, 201) });
+    // As duas paletas valor por valor, como estão gravadas em `tema.rs`. v0.1.7: mudaram de propósito para o neutro do
+    // T3 (pedido do Bernardo: só preto, branco e cinza); até a v0.1.6 eram as cores do site da Sett.
+    assert_eq!(CLARA, Paleta { paper: rgb(252, 252, 252), card: Color32::WHITE, bright: rgb(247, 247, 247), line: rgb(229, 229, 229), ink: rgb(23, 23, 23), muted: rgb(110, 110, 110) });
+    assert_eq!(ESCURA, Paleta { paper: rgb(0, 0, 0), card: rgb(17, 17, 17), bright: rgb(26, 26, 26), line: rgb(38, 38, 38), ink: rgb(245, 245, 245), muted: rgb(163, 163, 163) });
     let (claro, escuro) = (papeis(false), papeis(true));
-    assert_eq!((claro.destaque, claro.sobre_destaque, claro.destaque_texto, claro.foco), (rgb(114, 245, 235), rgb(26, 44, 53), rgb(23, 123, 105), rgb(23, 123, 105)));
-    assert_eq!((escuro.destaque, escuro.sobre_destaque, escuro.destaque_texto, escuro.foco), (rgb(114, 245, 235), rgb(26, 44, 53), rgb(114, 245, 235), rgb(114, 245, 235)));
+    assert_eq!((claro.destaque, claro.sobre_destaque, claro.destaque_texto, claro.foco), (rgb(23, 23, 23), Color32::WHITE, rgb(23, 23, 23), rgb(110, 110, 110)));
+    assert_eq!((escuro.destaque, escuro.sobre_destaque, escuro.destaque_texto, escuro.foco), (rgb(245, 245, 245), rgb(10, 10, 10), rgb(245, 245, 245), rgb(163, 163, 163)));
     // O quadro só lê os papéis: cada cor dele é um papel do tema.
     for e in [false, true] {
         let (p, c) = (papeis(e), cores_do_tema(e));

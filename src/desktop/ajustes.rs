@@ -186,8 +186,6 @@ impl Desktop {
                 linha_chave(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar. A abertura também não roda.", "Reduzir movimento", &mut p.reduzir_movimento);
             });
 
-            self.secao_voz(ui, &mut p);
-
             section_title(ui, "Notificações", "Aviso do Windows. Com “só em segundo plano”, a janela em primeiro plano não avisa.");
             grupo(ui, |ui, l| {
                 linha_chave(ui, l, "Quando um turno terminar", "", "Quando um turno terminar", &mut p.notify.terminou);
@@ -372,6 +370,10 @@ impl Desktop {
                     linha_pilha(ui, l, "Nenhum modelo lido ainda", "Os modelos aparecem aqui depois que o Início lê cada CLI.", |_| {});
                 }
             });
+
+            // ENCAIXE o-voz-ui: a seção Voz (agora com Entrada, Transcrição, Dicionário e Limpeza, como a página Voice do T3)
+            // vem depois dos padrões das conversas, para não empurrar as seções curtas para o fim da página.
+            self.secao_voz(ui, &mut p);
 
             section_title(ui, "Atalhos de teclado", "Os mesmos comandos do T3 Code; troque a tecla de cada um.");
             grupo(ui, |ui, l| {

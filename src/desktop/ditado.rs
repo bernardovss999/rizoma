@@ -118,7 +118,6 @@ pub(super) struct Ditado {
     pendentes: HashMap<String, (String, (usize, usize))>,
     /// O campo "Testar transcrição" das Configurações.
     pub teste_transcricao: String,
-    novo_termo: String,
     descarregando: bool,
 }
 
@@ -416,10 +415,24 @@ impl Desktop {
     fn opcoes_da_gravacao(&mut self) -> Opcoes {
         let prefs = self.prefs_voz();
         let idioma = self.padroes().voice_language;
-        let dicas: Vec<&str> = if prefs.frase_correcao.trim().is_empty() { vec![] } else { vec![prefs.frase_correcao.as_str()] };
-        let vocab = limpeza::vocabulario(&prefs.dicionario, &[], &dicas);
+        let vocab = self.vocabulario_da_gravacao(&prefs);
         let dica = limpeza::dica_para_o_modelo(&vocab);
         Opcoes { idioma: if idioma == "auto" { String::new() } else { idioma }, traduzir: prefs.traduzir, filtrar_silencio: prefs.filtrar_silencio, prompt: dica.clone(), hotwords: dica, palavras: false }
+    }
+
+    /// O vocabulário de uma gravação (`resolveSpeechVocabulary`): a frase de correção e o nome do projeto como dicas,
+    /// o dicionário do projeto e o pessoal.
+    fn vocabulario_da_gravacao(&self, prefs: &PrefsVoz) -> Vec<limpeza::Termo> {
+        let projeto = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_default();
+        let do_projeto = prefs.dicionarios_de_projeto.get(&self.project).cloned().unwrap_or_default();
+        let mut dicas: Vec<&str> = Vec::new();
+        if !prefs.frase_correcao.trim().is_empty() {
+            dicas.push(&prefs.frase_correcao);
+        }
+        if !projeto.trim().is_empty() {
+            dicas.push(&projeto);
+        }
+        limpeza::vocabulario(&prefs.dicionario, &do_projeto, &dicas)
     }
 
     fn pasta_do_ditado() -> PathBuf {
@@ -562,6 +575,7 @@ impl Desktop {
     fn efeito_transcrever(&mut self, ctx: &egui::Context, op: u64, gravacao: Option<PathBuf>) {
         let opcoes = self.opcoes_da_gravacao();
         let prefs = self.prefs_voz();
+        let vocab = self.vocabulario_da_gravacao(&prefs);
         let idioma = self.padroes().voice_language;
         let motor = self.ag.ditado.motor.clone();
         // O microfone é liberado antes de transcrever.
@@ -598,7 +612,7 @@ impl Desktop {
                 if prefs.remover_preenchimento {
                     texto = limpeza::remover_preenchimento(&texto, &idioma, &prefs.frase_correcao);
                 }
-                Ok(limpeza::corrigir(&texto, &prefs.dicionario))
+                Ok(limpeza::corrigir(&texto, &vocab))
             },
             move |d, r| {
                 let ctx = c2;
@@ -826,7 +840,7 @@ impl Desktop {
             let r_txt = Rect::from_min_size(pos2(x, cy - 9.0), vec2(largura_texto, 18.0));
             ui.painter().with_clip_rect(r_txt).text(pos2(x, cy), Align2::LEFT_CENTER, &texto, FontId::proportional(tipo::CONTROLE), c_perigo());
             let completo = estado.erro.clone().unwrap_or_default();
-            ui.interact(r_txt, ui.id().with(("ditado-erro", compacta)), Sense::hover()).on_hover_text(completo);
+            labeled(ui.interact(r_txt, ui.id().with(("ditado-erro", compacta)), Sense::hover()), &texto).on_hover_text(completo);
             x += largura_texto + 6.0;
             if let Some(a) = acao {
                 let r_a = Rect::from_min_size(pos2(x, cy - (botao - 4.0) / 2.0), vec2(largura_acao, botao - 4.0));
@@ -834,7 +848,13 @@ impl Desktop {
                 let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
                 ui.painter().rect(r_a, raio::CONTROLE, mix(c_card(), c_bright(), hover), Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
                 ui.painter().text(r_a.center(), Align2::CENTER_CENTER, a, FontId::proportional(tipo::CONTROLE), c_ink());
-                if labeled(resp, a).clicked() {
+                // O nome acessível do T3 (`aria-label`): "Open voice settings", "Retry transcription", "Record again".
+                let nome = match estado.acao {
+                    Some(AcaoErro::Configuracoes) => "Abrir as configurações de voz",
+                    _ if estado.codigo == Some(controle::CodigoErro::TranscricaoFalhou) => "Tentar a transcrição de novo",
+                    _ => "Gravar de novo",
+                };
+                if labeled(resp, nome).clicked() {
                     pedido = Some(Pedido::Acao);
                 }
             }
@@ -843,7 +863,7 @@ impl Desktop {
             x += 16.0 + 8.0;
             let r_txt = Rect::from_min_size(pos2(x, cy - 9.0), vec2(largura_texto, 18.0));
             ui.painter().with_clip_rect(r_txt).text(pos2(x, cy), Align2::LEFT_CENTER, &texto, FontId::proportional(tipo::CONTROLE), c_muted());
-            ui.interact(r_txt, ui.id().with(("ditado-fase", compacta)), Sense::hover()).on_hover_text(texto.clone());
+            labeled(ui.interact(r_txt, ui.id().with(("ditado-fase", compacta)), Sense::hover()), &texto);
             x += largura_texto + 10.0;
             if estado.fase == Fase::Limpando {
                 let r_p = Rect::from_min_size(pos2(x, cy - (botao - 4.0) / 2.0), vec2(fim, botao - 4.0));
@@ -1180,11 +1200,12 @@ impl Desktop {
             self.teste_de_microfone(ui, &prefs);
             divisor(ui);
             linha(ui, "Atalho do ditado", &format!("{}. Tecla: {ATALHO}.", prefs.modo_atalho.dica()), |ui| {
-                egui::ComboBox::from_id_salt("ditado-modo-atalho").selected_text(prefs.modo_atalho.rotulo()).show_ui(ui, |ui| {
+                let r = egui::ComboBox::from_id_salt("ditado-modo-atalho").selected_text(prefs.modo_atalho.rotulo()).show_ui(ui, |ui| {
                     for m in ModoAtalho::TODOS {
                         ui.selectable_value(&mut prefs.modo_atalho, m, m.rotulo()).on_hover_text(m.dica());
                     }
                 });
+                labeled(r.response, "Escolher o modo do atalho");
             });
         });
 
@@ -1192,7 +1213,7 @@ impl Desktop {
         grupo(ui, |ui| {
             linha(ui, "Transcrever com", "Onde sua fala vira texto. O áudio nunca sai deste computador.", |ui| {
                 let atual = if prefs.ligado() { "Este computador" } else { "Desligado" };
-                egui::ComboBox::from_id_salt("ditado-destino").selected_text(atual).show_ui(ui, |ui| {
+                let r = egui::ComboBox::from_id_salt("ditado-destino").selected_text(atual).show_ui(ui, |ui| {
                     if ui.selectable_label(prefs.ligado(), "Este computador").clicked() && !prefs.ligado() {
                         prefs.ligar();
                     }
@@ -1200,17 +1221,19 @@ impl Desktop {
                         prefs.escolha = Escolha::Desligado;
                     }
                 });
+                labeled(r.response, "Escolher onde transcrever");
             });
             divisor(ui);
             let sistema = preferencias::idiomas_do_sistema();
             linha(ui, "Idioma do ditado", "O português vem primeiro; depois os idiomas do Windows.", |ui| {
-                egui::ComboBox::from_id_salt("ditado-idioma").selected_text(preferencias::nome_do_idioma(&p.voice_language)).height(320.0).show_ui(ui, |ui| {
+                let r = egui::ComboBox::from_id_salt("ditado-idioma").selected_text(preferencias::nome_do_idioma(&p.voice_language)).height(320.0).show_ui(ui, |ui| {
                     for codigo in preferencias::ordem_do_seletor(&sistema) {
                         if ui.selectable_label(p.voice_language == codigo, preferencias::nome_do_idioma(codigo)).clicked() {
                             p.voice_language = codigo.to_owned();
                         }
                     }
                 });
+                labeled(r.response, "Escolher o idioma do ditado");
             });
             divisor(ui);
             linha(ui, "Traduzir para o inglês", "Fale em qualquer idioma e receba o texto em inglês.", |ui| {
@@ -1230,19 +1253,21 @@ impl Desktop {
             });
             divisor(ui);
             linha(ui, "Hardware", "O automático usa a placa de vídeo (CUDA) quando houver e volta para o processador se ela falhar.", |ui| {
-                egui::ComboBox::from_id_salt("ditado-hardware").selected_text(prefs.aceleracao.rotulo()).show_ui(ui, |ui| {
+                let r = egui::ComboBox::from_id_salt("ditado-hardware").selected_text(prefs.aceleracao.rotulo()).show_ui(ui, |ui| {
                     for a in Aceleracao::TODAS {
                         ui.selectable_value(&mut prefs.aceleracao, a, a.rotulo());
                     }
                 });
+                labeled(r.response, "Escolher o hardware da transcrição");
             });
             divisor(ui);
             linha(ui, "Descarregar modelo", "Libera a memória do modelo depois que ele fica parado.", |ui| {
-                egui::ComboBox::from_id_salt("ditado-descarregar").selected_text(prefs.descarregar.rotulo()).show_ui(ui, |ui| {
+                let r = egui::ComboBox::from_id_salt("ditado-descarregar").selected_text(prefs.descarregar.rotulo()).show_ui(ui, |ui| {
                     for dsc in Descarregar::TODOS {
                         ui.selectable_value(&mut prefs.descarregar, dsc, dsc.rotulo());
                     }
                 });
+                labeled(r.response, "Escolher quando descarregar o modelo");
             });
             divisor(ui);
             self.lista_de_modelos(ui, p);
@@ -1261,7 +1286,17 @@ impl Desktop {
         subtitulo(ui, "Dicionário");
         grupo(ui, |ui| {
             linha(ui, "Seu dicionário", "Nomes e termos escritos do seu jeito, guardados neste computador. Grafias erradas viram o termo.", |_| {});
-            self.dicionario_ui(ui, &mut prefs);
+            dicionario_ui(ui, "pessoal", &mut prefs.dicionario);
+            let projeto = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone());
+            if let Some(nome) = projeto {
+                divisor(ui);
+                linha(ui, "Dicionário do projeto", &format!("Vale para quem dita em “{nome}” e passa na frente do seu."), |_| {});
+                let lista = prefs.dicionarios_de_projeto.entry(self.project.clone()).or_default();
+                dicionario_ui(ui, "projeto", lista);
+                if lista.is_empty() {
+                    prefs.dicionarios_de_projeto.remove(&self.project);
+                }
+            }
         });
 
         subtitulo(ui, "Limpeza");
@@ -1316,22 +1351,31 @@ impl Desktop {
                     ui.add(egui::Label::new(RichText::new(detalhe).size(tipo::SECUNDARIO).color(c_muted())).truncate());
                 });
             };
+            let faltas = d.faltas(&python);
+            if faltas.is_empty() {
+                // Tudo pronto: uma linha só, como as linhas de estado do T3.
+                let resumo = format!("Tudo pronto: {}, faster-whisper {}, {} e curl.", d.python.clone().unwrap_or_default(), d.faster_whisper.clone().unwrap_or_default(), d.microfones.first().cloned().unwrap_or_default());
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                    icon(ui.painter(), r, Icon::Check, c_ink());
+                    ui.add(egui::Label::new(RichText::new(resumo).size(tipo::SECUNDARIO).color(c_muted())).truncate());
+                });
+                return;
+            }
             item(ui, d.python.is_some(), "Python", d.python.clone().unwrap_or_else(|| "não encontrado".into()));
             item(ui, d.faster_whisper.is_some(), "faster-whisper", d.faster_whisper.clone().map(|v| format!("versão {v}")).unwrap_or_else(|| "não instalado".into()));
             item(ui, !d.microfones.is_empty(), "Microfone", d.microfones.first().cloned().unwrap_or_else(|| "nenhum".into()));
             item(ui, d.curl.is_some(), "curl", d.curl.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "não encontrado".into()));
-            let faltas = d.faltas(&python);
-            if faltas.is_empty() {
-                ui.label(RichText::new("Tudo pronto. Falta só ter um modelo baixado.").size(tipo::SECUNDARIO).color(c_muted()));
-            }
             for falta in faltas {
                 ui.add(egui::Label::new(RichText::new(format!("{}: {}", falta.peca, falta.instrucao)).size(tipo::SECUNDARIO).color(c_perigo())).wrap());
             }
         });
     }
 
+    /// Os modelos no formato do navegador do T3 (`speechModelBrowser`): busca, só os baixados, ordem, selos e a
+    /// comparação; cada modelo numa linha com baixar (progresso e cancelar), usar e apagar.
     fn lista_de_modelos(&mut self, ui: &mut Ui, p: &mut crate::padroes::Padroes) {
-        linha(ui, "Modelos de transcrição", "Whisper em CTranslate2 (faster-whisper), do Hugging Face. Velocidade comparada ao large; qualidade medida em português.", |_| {});
+        linha(ui, "Modelos de transcrição", "Whisper local (faster-whisper), baixado do Hugging Face quando você pede. Velocidade comparada ao large; qualidade medida em português.", |_| {});
         let instalados = self.instalados();
         let ativo = modelos::ativo(&p.voice_model, |m| instalados.iter().any(|(id, _)| *id == m.id)).map(|m| m.id);
         let pasta = self.pasta_modelos();
@@ -1340,41 +1384,68 @@ impl Desktop {
         if pasta.is_none() {
             ui.label(RichText::new("Sem pasta local nesta sessão: não dá para baixar modelos.").size(tipo::SECUNDARIO).color(c_perigo()));
         }
+        let ids = (Id::new("ditado-modelos-busca"), Id::new("ditado-modelos-baixados"), Id::new("ditado-modelos-ordem"));
+        let mut busca = ui.data_mut(|d| d.get_temp::<String>(ids.0)).unwrap_or_default();
+        let mut so_baixados = ui.data_mut(|d| d.get_temp::<bool>(ids.1)).unwrap_or(false);
+        let mut ordem = ui.data_mut(|d| d.get_temp::<modelos::Ordem>(ids.2)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add_sized(vec2(220.0, altura::CONTROLE), egui::TextEdit::singleline(&mut busca).hint_text("Buscar modelos"));
+            ui.checkbox(&mut so_baixados, "Só os baixados");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let r = egui::ComboBox::from_id_salt("ditado-modelos-ordem").selected_text(ordem.rotulo()).show_ui(ui, |ui| {
+                    for o in modelos::Ordem::TODAS {
+                        ui.selectable_value(&mut ordem, o, o.rotulo());
+                    }
+                });
+                labeled(r.response, "Ordenar os modelos");
+            });
+        });
+        ui.data_mut(|d| {
+            d.insert_temp(ids.0, busca.clone());
+            d.insert_temp(ids.1, so_baixados);
+            d.insert_temp(ids.2, ordem);
+        });
+        let lista = modelos::navegar(&busca, so_baixados, ordem, |m| instalados.iter().any(|(id, _)| *id == m.id));
         Frame::new().stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            for (i, m) in modelos::CATALOGO.iter().enumerate() {
+            if lista.is_empty() {
+                Frame::new().inner_margin(Margin::same(espaco::M as i8)).show(ui, |ui| {
+                    ui.label(RichText::new("Nenhum modelo com esse filtro.").size(tipo::SECUNDARIO).color(c_muted()));
+                });
+            }
+            for (i, m) in lista.iter().enumerate() {
                 if i > 0 {
                     divisor(ui);
                 }
                 let onde = instalados.iter().find(|(id, _)| *id == m.id).map(|(_, o)| o.clone());
                 let progresso = self.ag.ditado.downloads.get(m.id).cloned();
-                Frame::new().inner_margin(Margin::symmetric(espaco::M as i8, espaco::S as i8)).show(ui, |ui| {
+                Frame::new().inner_margin(Margin::symmetric(espaco::M as i8, espaco::XS as i8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = espaco::S;
                                 ui.label(bold(m.nome, tipo::CORPO, c_ink()));
-                                if m.recomendado {
-                                    tag(ui, "Recomendado", c_ink().gamma_multiply(0.08), c_ink());
+                                if let Some(selo) = modelos::selo(m) {
+                                    tag(ui, selo, c_ink().gamma_multiply(0.08), c_ink());
                                 }
                                 if ativo == Some(m.id) {
-                                    tag(ui, "Em uso", c_ink().gamma_multiply(0.14), c_ink());
+                                    tag(ui, "Em uso", c_ink().gamma_multiply(0.16), c_ink());
                                 }
                                 if m.so_ingles {
                                     tag(ui, "Só inglês", c_ink().gamma_multiply(0.05), c_muted());
                                 }
                             });
-                            ui.label(RichText::new(format!("Português: {} · {} · {}", m.qualidade_pt, m.velocidade, modelos::formatar_bytes(m.tamanho()))).size(tipo::SECUNDARIO).color(c_muted()));
-                            ui.label(RichText::new(m.nota).size(tipo::META).color(c_muted()));
+                            ui.label(RichText::new(format!("Português: {} · {} · {}", m.qualidade_pt, m.velocidade, modelos::formatar_bytes(m.tamanho()))).size(tipo::META).color(c_muted()))
+                                .on_hover_text(m.nota);
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if let Some(progresso) = &progresso {
                                 if labeled(botao_icone(ui, Icon::Close, altura::CONTROLE, true), &format!("Cancelar o download de {}", m.nome)).on_hover_text("Cancelar").clicked() {
                                     cancelar = Some(progresso.clone());
                                 }
-                                let feito = progresso.feito.load(Ordering::Relaxed);
-                                let pct = modelos::percentual(feito, m.tamanho());
+                                let pct = modelos::percentual(progresso.feito.load(Ordering::Relaxed), m.tamanho());
                                 ui.label(RichText::new(format!("{pct}%")).size(tipo::SECUNDARIO).color(c_muted()));
                                 ui.add(egui::ProgressBar::new(pct as f32 / 100.0).desired_width(120.0).desired_height(6.0).fill(c_ink()));
                                 ui.ctx().request_repaint_after(Duration::from_millis(300));
@@ -1383,7 +1454,7 @@ impl Desktop {
                                     Some(onde) => {
                                         if matches!(onde, modelos::Onde::Rizoma(_)) {
                                             if small_btn(ui, "Apagar").on_hover_text("Apaga os arquivos do modelo desta máquina.").clicked() {
-                                                apagar = Some(*m);
+                                                apagar = Some(**m);
                                             }
                                         } else {
                                             ui.label(RichText::new("no cache do Hugging Face").size(tipo::META).color(c_muted()));
@@ -1395,7 +1466,7 @@ impl Desktop {
                                     None => {
                                         let pode = pasta.is_some() && tem_curl;
                                         if ui.add_enabled(pode, egui::Button::new(RichText::new(format!("Baixar {}", modelos::formatar_bytes(m.tamanho()))).size(tipo::CONTROLE).color(c_ink())).fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).min_size(vec2(0.0, altura::CONTROLE))).clicked() {
-                                            baixar = Some(*m);
+                                            baixar = Some(**m);
                                         }
                                     }
                                 }
@@ -1407,6 +1478,23 @@ impl Desktop {
                     }
                 });
             }
+        });
+        // A comparação lado a lado (`SpeechModelComparison`), recolhida.
+        egui::CollapsingHeader::new(RichText::new("Comparar modelos").size(tipo::CONTROLE).color(c_ink())).id_salt("ditado-comparar").default_open(false).show(ui, |ui| {
+            egui::Grid::new("ditado-comparacao").striped(true).spacing(vec2(espaco::L, espaco::XS)).show(ui, |ui| {
+                for cab in ["Modelo", "Português", "Velocidade", "Tamanho", "Idiomas"] {
+                    ui.label(RichText::new(cab).size(tipo::META).color(c_muted()));
+                }
+                ui.end_row();
+                for m in modelos::CATALOGO.iter() {
+                    ui.label(RichText::new(m.nome).size(tipo::CONTROLE).color(c_ink()));
+                    ui.label(RichText::new(format!("{} ({}/5)", m.qualidade_pt, m.nota_pt)).size(tipo::CONTROLE).color(c_ink()));
+                    ui.label(RichText::new(m.velocidade).size(tipo::CONTROLE).color(c_ink()));
+                    ui.label(RichText::new(modelos::formatar_bytes(m.tamanho())).size(tipo::CONTROLE).color(c_ink()));
+                    ui.label(RichText::new(if m.so_ingles { "só inglês" } else { "99 idiomas" }).size(tipo::CONTROLE).color(c_ink()));
+                    ui.end_row();
+                }
+            });
         });
         if let Some(progresso) = cancelar {
             progresso.cancelar.store(true, Ordering::Relaxed);
@@ -1426,48 +1514,6 @@ impl Desktop {
                 p.voice_model.clear();
             }
             self.esquecer_modelos();
-        }
-        // Trocar de modelo: o motor carrega o novo no próximo ditado.
-    }
-
-    fn dicionario_ui(&mut self, ui: &mut Ui, prefs: &mut PrefsVoz) {
-        let mut adicionar = false;
-        ui.horizontal(|ui| {
-            let largura = ui.available_width() - 90.0;
-            let r = ui.add_sized(vec2(largura.max(120.0), altura::CONTROLE), egui::TextEdit::singleline(&mut self.ag.ditado.novo_termo).hint_text("Adicione palavras, separadas por vírgula"));
-            adicionar = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if small_btn(ui, "Adicionar").clicked() {
-                adicionar = true;
-            }
-        });
-        if adicionar {
-            for t in self.ag.ditado.novo_termo.split(',') {
-                let t = t.trim();
-                if !t.is_empty() {
-                    prefs.dicionario.push(limpeza::Termo { termo: t.into(), apelidos: Vec::new() });
-                }
-            }
-            self.ag.ditado.novo_termo.clear();
-        }
-        let mut remover = None;
-        for (i, termo) in prefs.dicionario.iter_mut().enumerate() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(bold(&termo.termo, tipo::CONTROLE, c_ink()));
-                let mut apelidos = termo.apelidos.join(", ");
-                let r = ui.add_sized(vec2(220.0, altura::PEQUENO), egui::TextEdit::singleline(&mut apelidos).hint_text("Grafias erradas, separadas por vírgula"));
-                if r.changed() {
-                    termo.apelidos = apelidos.split(',').map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect();
-                }
-                if labeled(botao_icone(ui, Icon::Close, altura::PEQUENO, true), &format!("Remover {}", termo.termo)).clicked() {
-                    remover = Some(i);
-                }
-            });
-        }
-        if let Some(i) = remover {
-            prefs.dicionario.remove(i);
-        }
-        if prefs.dicionario.is_empty() {
-            ui.label(RichText::new("Nenhum termo ainda. Nomes de pessoas, projetos e siglas são os que mais ajudam.").size(tipo::META).color(c_muted()));
         }
     }
 
@@ -1559,6 +1605,49 @@ impl Desktop {
             }
             (outra, _) => outra,
         };
+    }
+}
+
+/// Um dicionário editável (pessoal ou do projeto): campo para acrescentar termos separados por vírgula e, em cada
+/// termo, as grafias erradas que viram ele.
+fn dicionario_ui(ui: &mut Ui, sal: &str, lista: &mut Vec<limpeza::Termo>) {
+    let id = Id::new(("ditado-novo-termo", sal));
+    let mut novo = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    let mut adicionar = false;
+    ui.horizontal(|ui| {
+        let largura = ui.available_width() - 90.0;
+        let r = ui.add_sized(vec2(largura.max(120.0), altura::CONTROLE), egui::TextEdit::singleline(&mut novo).hint_text("Adicione palavras, separadas por vírgula"));
+        adicionar = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if small_btn(ui, "Adicionar").clicked() {
+            adicionar = true;
+        }
+    });
+    if adicionar {
+        for t in novo.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            lista.push(limpeza::Termo { termo: t.into(), apelidos: Vec::new() });
+        }
+        novo.clear();
+    }
+    ui.data_mut(|d| d.insert_temp(id, novo));
+    let mut remover = None;
+    for (i, termo) in lista.iter_mut().enumerate() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(bold(&termo.termo, tipo::CONTROLE, c_ink()));
+            let mut apelidos = termo.apelidos.join(", ");
+            let r = ui.add_sized(vec2(220.0, altura::PEQUENO), egui::TextEdit::singleline(&mut apelidos).hint_text("Grafias erradas, separadas por vírgula"));
+            if r.changed() {
+                termo.apelidos = apelidos.split(',').map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect();
+            }
+            if labeled(botao_icone(ui, Icon::Close, altura::PEQUENO, true), &format!("Remover {}", termo.termo)).clicked() {
+                remover = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remover {
+        lista.remove(i);
+    }
+    if lista.is_empty() {
+        ui.label(RichText::new("Nenhum termo ainda. Nomes de pessoas, projetos e siglas são os que mais ajudam.").size(tipo::META).color(c_muted()));
     }
 }
 

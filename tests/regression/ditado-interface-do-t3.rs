@@ -125,7 +125,7 @@ fn erro_mostra_o_rotulo_e_leva_as_configuracoes() {
     }
     h.run_steps(3);
     assert!(h.query_all_by_label("Microfone bloqueado").next().is_some(), "rótulo curto do erro");
-    h.get_by_label("Configurações").click();
+    h.get_by_label("Abrir as configurações de voz").click();
     h.run_steps(4);
     assert!(matches!(h.state_mut().page, Page::Settings));
     assert_eq!(h.state_mut().ag.ditado.controle.estado().fase, Fase::Parado, "ir às Configurações dispensa o erro");
@@ -147,7 +147,8 @@ fn enviar_durante_o_ditado_espera_o_texto_entrar() {
 fn escolher_idioma_grava_nos_padroes() {
     let mut h = app_em(Page::Settings, 1280.0, 7000.0);
     assert_eq!(h.state_mut().padroes().voice_language, "pt");
-    h.get_by_label("Português").click();
+    // v0.1.7: o idioma é um seletor (o `SpeechLanguageSelect` do T3), não mais uma fileira de chips.
+    h.get_by_label("Escolher o idioma do ditado").click();
     h.run_steps(3);
     h.get_by_label("Inglês").click();
     h.run_steps(4);
@@ -164,4 +165,32 @@ fn onda_tem_24_barras_e_o_movimento_reduzido_fica_parado() {
             onda_de_nivel(ui, Rect::from_min_size(pos2(0.0, 20.0), vec2(64.0, 16.0)), &[0.1, 0.9], true);
         });
     });
+}
+
+// `GlobalVoiceInputIndicator`: gravando no compositor e indo para outra página, a pílula sobe para o alto com o nome do
+// rascunho; clicar no nome volta a ele.
+#[test]
+fn indicador_global_aparece_quando_o_compositor_sai_da_tela() {
+    let mut h = app_em(Page::Settings, 1280.0, 850.0);
+    gravando(h.state_mut());
+    h.run_steps(3);
+    assert!(h.query_all_by_label("Concluir o ditado").next().is_some(), "a pílula aparece no indicador global");
+    let voltar = h.query_all_by_label("Conversa nova").next().expect("o nome do rascunho para voltar");
+    voltar.click();
+    h.run_steps(3);
+    assert!(matches!(h.state_mut().page, Page::Home), "voltar leva ao rascunho");
+}
+
+// `speechModelBrowser` e `SpeechModelComparison`: selos, filtro dos baixados, ordem e a comparação.
+#[test]
+fn navegador_de_modelos_tem_selos_filtro_ordem_e_comparacao() {
+    let mut h = app_em(Page::Settings, 1280.0, 7000.0);
+    h.state_mut().ag.ditado.instalados = Some(Vec::new());
+    h.run_steps(2);
+    for label in ["Recomendado", "Mais rápido", "Mais preciso", "Só os baixados", "Ordenar os modelos", "Comparar modelos"] {
+        assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
+    }
+    h.get_by_label("Só os baixados").click();
+    h.run_steps(3);
+    assert!(h.query_all_by_label("Nenhum modelo com esse filtro.").next().is_some(), "sem modelo baixado, o filtro esvazia a lista");
 }
