@@ -26,6 +26,10 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn revert_turn(&mut self, ctx: &egui::Context, index: usize, at: usize) {
+        if let Err(msg) = self.threads[index].pode_restaurar_arquivos(&self.threads) {
+            self.notice(msg, true);
+            return;
+        }
         let (id, cwd, point) = {
             let t = &self.threads[index];
             (t.id.clone(), t.cwd.clone(), t.messages[at].checkpoint.clone())

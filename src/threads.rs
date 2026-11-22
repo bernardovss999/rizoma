@@ -303,20 +303,40 @@ impl Thread {
 
     /// Uma fila carregada do disco exige retomada explícita. O turno que ficou aberto não é reenviado.
     pub(crate) fn recover_interrupted(&mut self) {
-        if let Some(message) = self.messages.last_mut().filter(|m| m.role == Role::Agent && m.ok.is_none()) {
-            // Turno num executor que continua vivo (ou já terminou e gravou tudo): o app reencontra, não interrompe.
-            if !message.run_dir.is_empty() && crate::runner::recoverable(std::path::Path::new(&message.run_dir)) {
-                return;
-            }
+        let aberto = self.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_none());
+        if !aberto {
+            return;
+        }
+        // Turno num executor que continua vivo (ou já terminou e gravou tudo): o app reencontra, não interrompe.
+        let run_dir = self.messages.last().map(|m| m.run_dir.clone()).unwrap_or_default();
+        if !run_dir.is_empty() && crate::runner::recoverable(std::path::Path::new(&run_dir)) {
+            return;
+        }
+        let orientacao = self.messages.last_mut().and_then(|message| {
             if !message.text.is_empty() {
                 message.text.push_str("\n\n");
             }
-            message.text.push_str("A sessão foi interrompida. Envie uma mensagem para continuar.");
+            message.text.push_str("A sessão foi interrompida. A continuação ficou na fila: use Retomar fila.");
             message.ok = Some(false);
-            if let Some(text) = message.pending_orientation.take() {
-                self.queue.insert(0, Queued { text, ..Default::default() });
-            }
+            message.pending_orientation.take()
+        });
+        if let Some(text) = orientacao {
+            self.queue.insert(0, Queued { text, ..Default::default() });
         }
+        // O T3 manda continuar o turno cortado, no máximo três vezes. Aqui a frase entra na fila
+        // e só sai quando a pessoa retoma: reabrir o app não chama o modelo.
+        let prompt = crate::servico::continuacao::PROMPT;
+        let ja = self.queue.iter().any(|item| item.text == prompt);
+        if !self.archived && !ja && self.continuacoes_recentes() < crate::servico::continuacao::CORRENTE_MAXIMA {
+            self.enqueue(Queued { text: prompt.to_owned(), automatic: true, ..Default::default() });
+        }
+    }
+
+    fn continuacoes_recentes(&self) -> u32 {
+        let prompt = crate::servico::continuacao::PROMPT;
+        let nas_mensagens = self.messages.iter().filter(|m| m.role == Role::User && m.text.starts_with(prompt)).count();
+        let na_fila = self.queue.iter().filter(|item| item.text == prompt).count();
+        (nas_mensagens + na_fila) as u32
     }
 
     pub fn rename(&mut self, title: &str) -> bool {
@@ -327,6 +347,51 @@ impl Thread {
         self.title = title.to_owned();
         self.titled = true;
         true
+    }
+
+    /// Entra no fim da fila com hora e ordem, para a entrega seguir o T3.
+    pub fn enqueue(&mut self, mut item: Queued) {
+        if item.ordinal == 0 {
+            item.ordinal = self.queue.iter().map(|q| q.ordinal).max().unwrap_or(0).saturating_add(1);
+        }
+        if item.requested_at_ms == 0 {
+            item.requested_at_ms = now_ms() as i64;
+        }
+        self.queue.push(item);
+    }
+
+    /// A próxima da fila na ordem de entrega do T3: conclusões e mensagens intercaladas pela hora.
+    pub fn take_next_queued(&mut self) -> Option<Queued> {
+        let itens: Vec<crate::servico::fila::ItemFila> = self.queue.iter().enumerate().map(|(indice, item)| {
+            crate::servico::fila::ItemFila { indice, automatico: item.automatic, pedido_em_ms: item.requested_at_ms, ordem: item.ordinal }
+        }).collect();
+        let indice = crate::servico::fila::indice_da_proxima(&itens)?;
+        Some(self.queue.remove(indice))
+    }
+
+    /// Restaurar arquivos numa worktree isolada só segue se nenhuma outra conversa viva usa a mesma pasta.
+    /// Sem worktree, o desfazer da v0.1.6 continua valendo na pasta do projeto.
+    pub fn pode_restaurar_arquivos(&self, todas: &[Thread]) -> Result<(), &'static str> {
+        if self.worktree_from.is_empty() {
+            return Ok(());
+        }
+        let outras: Vec<crate::servico::checkpoint::OutraConversa<'_>> = todas
+            .iter()
+            .filter(|t| t.id != self.id && !t.archived)
+            .map(|t| crate::servico::checkpoint::OutraConversa {
+                id: t.id.as_str(),
+                apagada: false,
+                pasta: Some(t.cwd.as_str()),
+                pastas_de_checkpoint: &[],
+                sessoes_vivas: &[],
+                chat_lateral_ocioso_sem_toque: false,
+            })
+            .collect();
+        if crate::servico::checkpoint::restauracao_isolada(Some(&self.cwd), &self.cwd, &outras) {
+            Ok(())
+        } else {
+            Err(crate::servico::checkpoint::MENSAGEM_PASTA_COMPARTILHADA)
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -417,6 +482,14 @@ pub struct Queued {
     pub text: String,
     pub contexts: Vec<Context>,
     pub images: Vec<String>,
+    /// Conclusão automática de um subagente: intercala com as mensagens da pessoa pela hora do pedido.
+    #[serde(default)]
+    pub automatic: bool,
+    #[serde(default)]
+    pub requested_at_ms: i64,
+    /// Ordem dentro do próprio grupo (mensagens ou conclusões). Zero nas filas antigas: a ordem do vetor vale.
+    #[serde(default)]
+    pub ordinal: u64,
 }
 
 /// Uma nota levada do Acervo ou do AI Memory como contexto da mensagem.
@@ -710,6 +783,22 @@ mod tests {
         obj.insert("mcp".into(), serde_json::Value::Bool(false));
         let antiga: Thread = serde_json::from_value(json).unwrap();
         assert!(antiga.mcp, "o false da versão antiga era o padrão, não uma escolha");
+    }
+
+    // Worktree compartilhada não restaura arquivos (CheckpointRestoreSafety do T3).
+    #[test]
+    fn worktree_compartilhada_nao_restaura_arquivos() {
+        let mut dona = thread("a", "p", "2026-11-22 10:00:00");
+        dona.cwd = "/proj/wt".into();
+        dona.worktree_from = "/proj".into();
+        let mut vizinha = thread("b", "p", "2026-11-22 10:00:00");
+        vizinha.cwd = "/proj/wt/src".into();
+        let sozinha = [dona.clone()];
+        assert!(dona.pode_restaurar_arquivos(&sozinha).is_ok());
+        let juntas = [dona.clone(), vizinha];
+        assert!(dona.pode_restaurar_arquivos(&juntas).is_err());
+        dona.worktree_from.clear();
+        assert!(dona.pode_restaurar_arquivos(&juntas).is_ok());
     }
 
     fn thread(id: &str, project: &str, updated: &str) -> Thread {
