@@ -74,6 +74,7 @@ impl Desktop {
                     head.response
                 });
             let response = frame.response.interact(Sense::click());
+            let response = response.on_hover_ui(|ui| super::t3::atividade_ui::dica_do_subagente(ui, sub, now_ms));
             let response = labeled(response, &format!("Subagente {}", sub.name));
             if response.clicked() {
                 if open {
