@@ -56,7 +56,7 @@ impl Desktop {
                     ui.add_space(((full - lane) / 2.0).max(0.0));
                     ui.vertical(|ui| {
                         ui.set_width(lane);
-                        ui.add_space(10.0);
+                        ui.add_space(super::fade_lista::ALTURA_CABECALHO);
                         self.group_tabs(ui, index);
                         self.faixa_eventos(ui, index);
                         if count == 0 {
@@ -119,9 +119,12 @@ impl Desktop {
                             ui.add_space(ENTRE_MENSAGENS);
                         }
                         self.estado_fim_da_timeline(ui, index);
+                        let altura = ui.data(|d| d.get_temp::<f32>(super::fade_lista::id_altura()).unwrap_or(0.0));
+                        ui.add_space(super::fade_lista::espaco_rodape(altura));
                         ui.add_space(6.0);
                     });
                 });
+                super::fade_lista::pintar_topo(ui);
                 if ui.data_mut(|d| d.remove_temp::<bool>(ir_ao_fim)).unwrap_or(false) || self.t3.estado.ir_ao_fim {
                     self.t3.estado.ir_ao_fim = false;
                     ui.scroll_to_cursor(Some(Align::BOTTOM));
@@ -471,10 +474,7 @@ impl Desktop {
                         if let Some(index) = self.threads.iter().position(|t| t.id == thread.id) {
                             self.revert_button(ui, index, at);
                         }
-                        if !message.usage.is_empty() {
-                            ui.add_space(espaco::S);
-                            ui.label(RichText::new(&message.usage).size(tipo::META).color(c_muted()));
-                        }
+                        super::meta_uso::mostrar(ui, &message.usage, message.usage_details.as_ref());
                     });
                 }
             });

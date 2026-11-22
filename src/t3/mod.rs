@@ -31,6 +31,7 @@ pub mod html_render;
 pub mod models;
 pub mod navegacao;
 pub mod pergunta;
+pub mod polimento;
 pub mod prompt_links;
 pub mod rascunho;
 pub mod scratch;
