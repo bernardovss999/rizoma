@@ -102,3 +102,4 @@ mod link_de_prompt_com_caractere_oculto_nao_abre;
 mod token_dentro_da_formula_nao_vira_chip;
 mod escrita_atomica_nao_substitui_o_atalho;
 mod atividade_custom_igual_ao_preset_sai;
+mod guia_de_revisao_normaliza_trechos;
