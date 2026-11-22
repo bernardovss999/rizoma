@@ -18,6 +18,7 @@ pub mod eventos;
 pub mod execucao;
 pub mod filesystem;
 pub mod ganchos;
+pub mod ganchos_tempo;
 pub mod git;
 pub mod issue_apresentacao;
 pub mod issues;
