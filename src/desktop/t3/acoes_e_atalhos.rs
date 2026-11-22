@@ -83,6 +83,15 @@ impl Desktop {
                 }
                 None => self.notice("Abra uma thread para copiar a conversa.", true),
             },
+            Action::RestartSession => match self.current_index() {
+                Some(index) => {
+                    if self.runs.contains_key(&self.threads[index].id) {
+                        self.stop_run(index);
+                    }
+                    self.notice("Sessão reiniciada: o próximo envio começa um turno novo.", false);
+                }
+                None => self.notice("Abra uma thread para reiniciar a sessão.", true),
+            },
             Action::Theme(mode) => self.set_theme(mode),
             Action::PaletteQuery(query) => self.t3.palette = Some(Palette { query, index: 0, focus: true }),
             Action::AddFolder => self.pick_in_background(ctx, super::segundo_plano::Dialog::Folder, |d, path| {

@@ -24,6 +24,7 @@ impl Desktop {
             ("Ações", "Aparência: tema claro".to_owned(), "em Ajustes".to_owned(), Action::Theme("light")),
             ("Ações", "Aparência: tema escuro".to_owned(), "em Ajustes".to_owned(), Action::Theme("dark")),
             ("Ações", "Aparência: tema do sistema".to_owned(), "em Ajustes".to_owned(), Action::Theme("system")),
+            ("Ações", "Reiniciar a sessão do agente".to_owned(), "para o turno e recomeça no próximo envio".to_owned(), Action::RestartSession),
             ("Ações", "Copiar a conversa".to_owned(), "thread aberta".to_owned(), Action::CopyConversation),
             ("Ações", "Buscar no conteúdo do projeto".to_owned(), "?".to_owned(), Action::PaletteQuery("?".into())),
             ("Adicionar projeto", "Adicionar uma pasta como projeto".to_owned(), "escolher a pasta".to_owned(), Action::AddFolder),

@@ -127,3 +127,10 @@ fn adiamento_vencido_acorda_a_thread_e_lista_o_titulo() {
     assert_eq!(lista[1].snoozed_until, 9_000);
     assert!(wake_due(&mut lista, 6_000).is_empty());
 }
+
+// A paleta não oferecia "Reiniciar a sessão do agente" (T3 CommandPalette L1557): o item existe e usa a ação própria.
+#[test]
+fn paleta_oferece_reiniciar_a_sessao() {
+    let fonte = include_str!("../../src/desktop/t3/paleta.rs");
+    assert!(fonte.contains("Reiniciar a sessão do agente") && fonte.contains("Action::RestartSession"));
+}
