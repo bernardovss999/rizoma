@@ -44,4 +44,6 @@ mod regressao_chat {
     mod erro_da_thread;
     #[path = "../../../tests/regression/chat-busca-na-conversa-e-orientacao.rs"]
     mod busca_e_orientacao;
+    #[path = "../../../tests/regression/chat-details-aparecia-como-texto-cru.rs"]
+    mod details;
 }

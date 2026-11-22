@@ -221,6 +221,12 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     });
                 });
             }
+            Block::Details { summary, open, body } => {
+                egui::CollapsingHeader::new(bold(summary, tipo::CONTROLE, c_ink()))
+                    .id_salt(("md_details", summary.as_str(), body.len()))
+                    .default_open(*open)
+                    .show(ui, |ui| blocks_ui(ui, body, on_link));
+            }
             Block::Rule => {
                 ui.separator();
             }
