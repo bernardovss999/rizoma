@@ -96,6 +96,7 @@ pub mod imagens_geradas;
 pub mod guia_revisao;
 pub mod tokens_compositor;
 pub mod evento_aplicacao;
+pub mod diretivas_markdown;
 pub mod uso_resumo;
 #[cfg(test)]
 mod testes;
