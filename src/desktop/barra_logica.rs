@@ -320,6 +320,19 @@ pub fn conversation_text(thread: &Thread) -> String {
     out
 }
 
+
+/// Título novo a partir do primeiro pedido do usuário (menu "Gerar o título de novo").
+pub fn regenerated_title(thread: &Thread) -> Option<String> {
+    let first = thread.messages.iter().find(|m| matches!(m.role, Role::User) && !m.text.trim().is_empty())?;
+    crate::textgen::derive_title(&first.text)
+}
+
+/// `getFallbackThreadIdAfterDelete`: a thread que abre quando a aberta é apagada: a seguinte na lista, senão a anterior.
+pub fn fallback_after_delete(order: &[String], deleted: &[String], current: &str) -> Option<String> {
+    let at = order.iter().position(|id| id == current)?;
+    let keep = |id: &&String| !deleted.contains(id);
+    order[at + 1..].iter().find(keep).or_else(|| order[..at].iter().rev().find(keep)).cloned()
+}
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-secoes-adiadas-e-projetos-fixados.rs"]
 mod secoes;

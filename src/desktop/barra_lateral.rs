@@ -162,6 +162,12 @@ impl Desktop {
                 }
                 "reabrir" => thread.settled = false,
                 "acordar" => thread.snoozed_until = 0,
+                "retitular" => {
+                    if let Some(title) = logica::regenerated_title(thread) {
+                        thread.title = title;
+                        thread.titled = true;
+                    }
+                }
                 "arquivar" if running => continue,
                 _ => {
                     self.mark_thread(id, what);
@@ -231,9 +237,14 @@ impl Desktop {
                         session.cancel();
                     }
                 }
+                let order = logica::visible_order(&self.threads, self.t3.side.sort);
+                let next = self.current.as_deref().and_then(|now| logica::fallback_after_delete(&order, &ids, now));
                 self.threads.retain(|t| !ids.contains(&t.id));
                 if self.current.as_ref().is_some_and(|id| ids.contains(id)) {
-                    self.current = None;
+                    match next {
+                        Some(id) => self.open_thread(&id),
+                        None => self.current = None,
+                    }
                 }
                 self.t3.side.sel.remove(&ids);
                 self.t3.side.confirm = None;
@@ -383,6 +394,15 @@ impl Desktop {
             if focus {
                 field.request_focus();
             }
+            if !query.is_empty() {
+                let x = Rect::from_center_size(pos2(field.rect.right() - 14.0, field.rect.center().y), Vec2::splat(altura::PEQUENO));
+                let hit = ui.interact(x, field.id.with("limpar"), Sense::click());
+                icon(ui.painter(), x.shrink(6.0), Icon::Close, if hit.hovered() { PAPER } else { PALE });
+                if labeled(hit.on_hover_text("Limpar a busca"), "Limpar a busca").clicked() {
+                    query.clear();
+                    field.request_focus();
+                }
+            }
             close = field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape));
         }
         if close {
@@ -416,7 +436,12 @@ impl Desktop {
         ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(tipo::CORPO, "dm-bold"), PAPER);
         ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, self.t3.keys.label_for("chat.new"), FontId::proportional(tipo::SELO), PALE.gamma_multiply(0.4 + 0.6 * hover));
         if labeled(response, "Nova thread").on_hover_text(self.t3.keys.label_for("chat.new")).clicked() {
-            self.new_thread();
+            // `shouldCreateNewThreadInCurrentProject`: Shift+clique começa no projeto da thread aberta.
+            let here = self.current_index().map(|i| self.threads[i].project.clone()).filter(|p| !p.is_empty());
+            match here {
+                Some(project) if ui.input(|i| i.modifiers.shift) => self.run_action(ui.ctx(), Action::Project(project)),
+                _ => self.new_thread(),
+            }
         }
         ui.add_space(espaco::M);
         self.threads_header(ui, width);
@@ -528,6 +553,10 @@ impl Desktop {
                         }
                         if ui.add_enabled(!self.t3.project_title_busy, egui::Button::new("Renomear")).clicked() {
                             self.t3.rename = Some(Rename::start(target, &title));
+                            ui.close();
+                        }
+                        if ui.button("Configurações do projeto").clicked() {
+                            action = Some(Action::ProjectSettings(project.clone()));
                             ui.close();
                         }
                         if ui.button("Copiar caminho da pasta").clicked() {
@@ -760,6 +789,10 @@ impl Desktop {
                             }
                             if ui.button("Renomear").clicked() {
                                 self.t3.rename = Some(Rename::start(target, &thread.title));
+                                ui.close();
+                            }
+                            if ui.button("Gerar o título de novo").clicked() {
+                                mark = Some((id.clone(), "retitular"));
                                 ui.close();
                             }
                             if ui.button(if pinned { "Desafixar" } else { "Fixar no topo do projeto" }).clicked() {

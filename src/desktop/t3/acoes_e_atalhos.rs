@@ -75,6 +75,22 @@ impl Desktop {
                 self.t3.side.prefs.toggle_pin(&id);
                 self.save_nav_prefs();
             }
+            Action::ProjectSettings(id) => self.open_project_settings(ctx, &id),
+            Action::CopyConversation => match self.current_index() {
+                Some(index) => {
+                    ctx.copy_text(super::super::barra_logica::conversation_text(&self.threads[index]));
+                    self.notice("Conversa copiada.", false);
+                }
+                None => self.notice("Abra uma thread para copiar a conversa.", true),
+            },
+            Action::Theme(mode) => self.set_theme(mode),
+            Action::PaletteQuery(query) => self.t3.palette = Some(Palette { query, index: 0, focus: true }),
+            Action::AddFolder => self.pick_in_background(ctx, super::segundo_plano::Dialog::Folder, |d, path| {
+                d.new_thread();
+                d.cwd = path;
+            }),
+            Action::CloneRepo(url) => self.clone_repo(ctx, url),
+            Action::NewRepo(name) => self.new_repo(ctx, name),
             Action::File(path) => {
                 if !self.composer.is_empty() && !self.composer.ends_with(' ') {
                     self.composer.push(' ');

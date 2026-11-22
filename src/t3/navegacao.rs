@@ -464,6 +464,65 @@ pub fn list_files(root: &std::path::Path, limit: usize) -> Vec<String> {
     out
 }
 
+/// Uma linha de arquivo que casou na busca de conteúdo (`ProjectContentSearchDialog`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentHit {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
+}
+
+/// Busca `query` (sem distinguir maiúsculas) dentro dos arquivos de texto da pasta, até `limit` linhas.
+pub fn search_content(root: &std::path::Path, query: &str, limit: usize) -> Vec<ContentHit> {
+    let needle = query.trim().to_lowercase();
+    let mut hits = Vec::new();
+    if needle.is_empty() {
+        return hits;
+    }
+    for path in list_files(root, 5000) {
+        let full = root.join(&path);
+        if std::fs::metadata(&full).map(|m| m.len() > 1_000_000).unwrap_or(true) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&full) else { continue };
+        for (i, line) in text.lines().enumerate() {
+            if line.to_lowercase().contains(&needle) {
+                hits.push(ContentHit { path: path.clone(), line: i + 1, text: line.trim().chars().take(140).collect() });
+                if hits.len() >= limit {
+                    return hits;
+                }
+            }
+        }
+    }
+    hits
+}
+
+/// O endereço parece um repositório Git que dá para clonar (`https://…`, `ssh://…` ou `git@host:…`).
+pub fn is_git_url(text: &str) -> bool {
+    let t = text.trim();
+    t.len() > 10
+        && !t.contains(char::is_whitespace)
+        && (t.starts_with("https://") || t.starts_with("http://") || t.starts_with("ssh://") || (t.starts_with("git@") && t.contains(':')))
+}
+
+/// O nome da pasta que o `git clone` criaria para o endereço (último trecho, sem `.git`).
+pub fn repo_name_from_url(url: &str) -> Option<String> {
+    let t = url.trim().trim_end_matches('/');
+    let last = t.rsplit(['/', ':']).next()?;
+    folder_name(last.strip_suffix(".git").unwrap_or(last))
+}
+
+/// Nome de pasta aceitável (sem separadores, sem só pontos, sem caracteres proibidos no Windows).
+pub fn folder_name(name: &str) -> Option<String> {
+    let n = name.trim().trim_matches('.').trim();
+    let bad = |c: char| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control();
+    (!n.is_empty() && !n.chars().any(bad)).then(|| n.to_owned())
+}
+
 #[cfg(test)]
 #[path = "../../tests/regression/navegacao-historico-selecao-snooze.rs"]
 mod regressao;
+
+#[cfg(test)]
+#[path = "../../tests/regression/navegacao-busca-de-conteudo-e-clonar-repositorio.rs"]
+mod regressao_busca_clone;
