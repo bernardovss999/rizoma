@@ -98,6 +98,7 @@ pub mod tokens_compositor;
 pub mod evento_aplicacao;
 pub mod diretivas_markdown;
 pub mod uso_resumo;
+pub mod gatilho_pr;
 #[cfg(test)]
 mod testes;
 
