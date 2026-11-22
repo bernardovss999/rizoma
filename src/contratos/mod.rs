@@ -93,6 +93,7 @@ pub mod links_arquivo;
 pub mod modelos_artefato;
 pub mod links_prompt;
 pub mod imagens_geradas;
+pub mod guia_revisao;
 pub mod tokens_compositor;
 #[cfg(test)]
 mod testes;
