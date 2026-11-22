@@ -152,3 +152,19 @@ fn lista_arquivos_pula_pastas_pesadas() {
     assert_eq!(list_files(&dir, 1).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// A barra não tinha visões salvas (T3: SavedViewsMenu): salvar, substituir pelo mesmo nome, apagar e ler do arquivo.
+#[test]
+fn visoes_salvas_substituem_apagam_e_voltam_do_arquivo() {
+    let mut prefs = Prefs::default();
+    let a = SavedView { name: view_name("Atividade", "rizoma", ""), sort: 1, scope: "rizoma".into(), query: String::new() };
+    prefs.save_view(a.clone());
+    prefs.save_view(SavedView { sort: 0, ..a.clone() });
+    assert_eq!(prefs.views.len(), 1);
+    assert_eq!(prefs.views[0].sort, 0);
+    assert_eq!(view_name("Criação", "", "ola"), "Criação · “ola”");
+    let again = Prefs::parse(&prefs.to_json());
+    assert_eq!(again, prefs);
+    prefs.delete_view(&a.name);
+    assert!(prefs.views.is_empty());
+}
