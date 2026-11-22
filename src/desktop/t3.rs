@@ -18,7 +18,7 @@ use super::*;
 use crate::t3::diff::{self, FileDiff, LineKind};
 use crate::t3::timeline::{StepKind, duration_label, elapsed_label, step_title};
 use crate::threads::Role;
-use eframe::egui::{CornerRadius, Id, Key, KeyboardShortcut, Modifiers, Popup, RectAlign};
+use eframe::egui::{CornerRadius, Id, Key, Modifiers, Popup, RectAlign};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -433,10 +433,11 @@ impl Desktop {
             .inner_margin(Margin { left: espaco::L as i8, right: espaco::S as i8, top: (espaco::M + espaco::XXS) as i8, bottom: espaco::S as i8 })
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                if !self.contexts.is_empty() || !self.ag.images.is_empty() {
+                if !self.contexts.is_empty() {
                     self.context_chips(ui);
                     ui.add_space(4.0);
                 }
+                self.compositor_faixa(ui);
                 self.ditado_indicador(ui);
                 if let Some(index) = current {
                     self.pergunta_painel(ui, index);
@@ -444,29 +445,21 @@ impl Desktop {
                 self.related_ui(ui);
                 let hint = match &target {
                     Some(t) if running => format!("{} está trabalhando… Enter põe na fila", t.label()),
-                    Some(t) => format!("Escreva para {}… @ arquivo · / comando", t.label()),
+                    Some(t) => format!("Escreva para {}… @ arquivos, $ habilidades, / comandos", t.label()),
                     None => "Escolha um destino abaixo…".into(),
                 };
                 self.edit_banner(ui);
                 let picked = self.menu_keys(ui);
                 // v0.1.6: o campo cresce e encolhe em altura animada, como o campo de chat de referência (ease-out curto
                 // enquanto se digita, mola ao limpar), em vez de saltar linhas inteiras (`movimento::altura_animada`).
-                let edit = movimento::altura_animada(ui, Id::new("t3-compositor-altura"), |ui| ui.add(
-                    egui::TextEdit::multiline(&mut self.composer)
-                        .id(Id::new(super::agentico::COMPOSER_ID))
-                        .frame(false)
-                        .hint_text(RichText::new(hint).color(c_muted()))
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY)
-                        .font(FontId::proportional(tipo::LEITURA))
-                        .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
-                ));
+                let edit = movimento::altura_animada(ui, Id::new("t3-compositor-altura"), |ui| self.compositor_campo(ui, &hint));
                 if self.t3.focus_composer && self.t3.palette.is_none() {
                     edit.request_focus();
                     self.t3.focus_composer = false;
                 }
                 let menu_open = !self.ag.menu.is_empty() || picked.is_some();
                 self.composer_menu(ui, &edit, picked);
+                self.compositor_menu_habilidade(ui, &edit);
                 self.recursos_do_compositor(ui, &edit, menu_open);
                 let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
                 ui.add_space(6.0);
@@ -731,7 +724,7 @@ impl Desktop {
                         // enviar redondo de 36 px na ponta (era 40, com o clipe de 34 e o microfone de 36 desalinhados).
                         // Os 10 px poupados fazem agente e modelo caberem com nome na janela mínima.
                         ui.spacing_mut().item_spacing.x = espaco::XS;
-                        let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
+                        let has_text = !self.composer.trim().is_empty() || !self.contexts.is_empty() || self.compositor_tem_anexo();
                         if running && !has_text {
                             if round_button(ui, Icon::Stop, ENVIAR, c_perigo(), crate::tema::texto_legivel(Color32::WHITE, c_perigo()), true).on_hover_text("Parar").clicked()
                                 && let Some(index) = current
@@ -753,7 +746,7 @@ impl Desktop {
                         // Microfone ao lado do enviar, como o `ComposerSpeechButton` do T3 (lógica em `ditado.rs`).
                         self.botao_microfone(ui);
                         if let Some(index) = current
-                            && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty()
+                            && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty() && self.comp.arquivos.is_empty()
                             && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
                                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
                         {

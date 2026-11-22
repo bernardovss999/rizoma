@@ -17,7 +17,6 @@ impl Desktop {
     /// As fichas do que vai com a próxima mensagem, com o x para tirar.
     pub(in crate::desktop) fn context_chips(&mut self, ui: &mut Ui) {
         let mut remove_ctx = None;
-        let mut remove_img = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(espaco::LINHA, espaco::LINHA);
             for (i, context) in self.contexts.iter().enumerate() {
@@ -25,18 +24,9 @@ impl Desktop {
                     remove_ctx = Some(i);
                 }
             }
-            for (i, image) in self.ag.images.iter().enumerate() {
-                let name = std::path::Path::new(image).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                if removable_chip(ui, Icon::Eye, &name, image) {
-                    remove_img = Some(i);
-                }
-            }
         });
         if let Some(i) = remove_ctx {
             self.contexts.remove(i);
-        }
-        if let Some(i) = remove_img {
-            self.ag.images.remove(i);
         }
     }
 

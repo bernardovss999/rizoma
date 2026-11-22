@@ -787,7 +787,8 @@ impl Desktop {
                 ui.add(egui::TextEdit::singleline(&mut form.item.name).hint_text("Ex.: Revisão diária").desired_width(field_w));
                 ui.end_row();
                 label(ui, "Instrução");
-                ui.add(egui::TextEdit::multiline(&mut form.item.prompt).hint_text("O pedido que o agente vai receber no horário").desired_rows(3).desired_width(field_w));
+                self.compositor_no_texto(ui, &mut form.item.prompt, egui::Id::new("automacao-instrucao"));
+                ui.add(egui::TextEdit::multiline(&mut form.item.prompt).id(egui::Id::new("automacao-instrucao")).hint_text("O pedido que o agente vai receber no horário").desired_rows(3).desired_width(field_w));
                 ui.end_row();
                 label(ui, "Conversa");
                 let shown = threads.iter().find(|(id, _)| *id == form.item.thread).map(|(_, l)| l.clone()).unwrap_or_else(|| "Escolha uma conversa".into());

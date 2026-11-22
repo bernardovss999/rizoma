@@ -7,7 +7,7 @@ impl Desktop {
     /// trabalhando, a mensagem vai para a fila (como o `queue` do t3code) e sai quando o turno terminar.
     pub(in crate::desktop) fn send(&mut self, ctx: &egui::Context) {
         let request = self.composer.trim().to_owned();
-        if request.is_empty() && self.contexts.is_empty() {
+        if request.is_empty() && self.contexts.is_empty() && self.ag.images.is_empty() && self.comp.arquivos.is_empty() {
             return;
         }
         if request.chars().count() > crate::t3::rascunho::MAX_MESSAGE_CHARS {
@@ -20,6 +20,7 @@ impl Desktop {
             self.composer.clear();
             return;
         }
+        self.compositor_fundir();
         let request = if request.is_empty() { "Leia o contexto anexado.".to_owned() } else { request };
         let index = match self.current.clone().and_then(|id| self.thread_index(&id)) {
             Some(index) => index,
