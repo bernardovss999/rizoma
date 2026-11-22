@@ -195,9 +195,9 @@ mod tests {
         let k = |key: &str, shift: bool| Pressed { ctrl: true, shift, key: key.into(), ..Default::default() };
         assert_eq!(c.command_for(&k("k", false)), Some("commandPalette.toggle"));
         assert_eq!(c.command_for(&k("[", true)), Some("thread.previous"));
-        c.set("commandPalette.toggle", "mod+shift+p").unwrap();
+        c.set("commandPalette.toggle", "mod+shift+y").unwrap();
         assert_eq!(c.command_for(&k("k", false)), None, "o padrão antigo deixa de valer");
-        assert_eq!(c.command_for(&k("p", true)), Some("commandPalette.toggle"));
+        assert_eq!(c.command_for(&k("y", true)), Some("commandPalette.toggle"));
     }
 
     #[test]

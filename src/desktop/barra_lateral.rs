@@ -466,7 +466,7 @@ impl Desktop {
                         ui.add_space(2.0);
                         ui.label(RichText::new("Escolha uma pasta e escreva o primeiro pedido.").size(tipo::META).color(PALE));
                         ui.add_space(espaco::S);
-                        if ui.button("Nova thread").clicked() {
+                        if ui.button("Começar a primeira thread").clicked() {
                             action = Some(Action::NewThread);
                         }
                     });
@@ -796,6 +796,10 @@ impl Desktop {
                             ui.separator();
                             if ui.button("Copiar ID da thread").clicked() {
                                 ui.ctx().copy_text(id.clone());
+                                ui.close();
+                            }
+                            if ui.button("Copiar a conversa").clicked() {
+                                ui.ctx().copy_text(super::barra_logica::conversation_text(thread));
                                 ui.close();
                             }
                             if !thread.cwd.is_empty() && ui.button("Copiar caminho da pasta").clicked() {

@@ -30,7 +30,7 @@ impl Desktop {
             p.line_segment([pos2(c.x + dir * d, c.y), pos2(c.x + dir * (d - 4.5), c.y - 4.5)], stroke);
             p.line_segment([pos2(c.x + dir * d, c.y), pos2(c.x + dir * (d - 4.5), c.y + 4.5)], stroke);
             let tip = if forward { format!("Avançar ({})", self.t3.keys.label_for("navigation.forward")) } else { format!("Voltar ({})", self.t3.keys.label_for("navigation.back")) };
-            if labeled(response.on_hover_text(tip), if forward { "Avançar" } else { "Voltar" }).clicked() && enabled {
+            if labeled(response.on_hover_text(tip), if forward { "Ir para a visão seguinte" } else { "Ir para a visão anterior" }).clicked() && enabled {
                 self.nav_step(forward);
             }
         }

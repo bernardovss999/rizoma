@@ -306,6 +306,20 @@ mod tests {
     }
 }
 
+/// Texto da conversa para copiar (menu da thread): título e cada mensagem com o papel.
+pub fn conversation_text(thread: &Thread) -> String {
+    let mut out = format!("# {}\n", thread.title);
+    for m in thread.messages.iter().filter(|m| !m.text.trim().is_empty()) {
+        let who = match m.role {
+            Role::User => "Você",
+            Role::Agent => "Rizoma",
+            Role::Note => "Nota",
+        };
+        out.push_str(&format!("\n## {who}\n{}\n", m.text.trim()));
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-secoes-adiadas-e-projetos-fixados.rs"]
 mod secoes;

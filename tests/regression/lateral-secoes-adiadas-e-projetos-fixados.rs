@@ -51,3 +51,14 @@ fn busca_mostra_trecho_da_mensagem_com_reticencias() {
     assert!(snippet(&t, "orcamento").is_none());
     assert!(snippet(&t, "").is_none());
 }
+
+// O menu da thread não tinha "Copiar a conversa": o texto leva título e papéis e pula mensagens vazias.
+#[test]
+fn copiar_a_conversa_leva_titulo_e_papeis() {
+    use crate::threads::{Message, Role};
+    let msg = |role, text: &str| Message { role, text: text.into(), ..Default::default() };
+    let mut t = thread("x", "p", "2026-11-22 10:00:00");
+    t.title = "Casa".into();
+    t.messages = vec![msg(Role::User, " oi "), msg(Role::Agent, ""), msg(Role::Agent, "olá")];
+    assert_eq!(super::conversation_text(&t), "# Casa\n\n## Você\noi\n\n## Rizoma\nolá\n");
+}
