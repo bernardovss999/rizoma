@@ -1,10 +1,22 @@
 //! Tipos wire e validadores compatíveis com o núcleo de `packages/contracts` do T3.
 
+pub mod ambiente;
 pub mod anexos;
+pub mod atalhos;
+pub mod ativos;
 pub mod base;
 pub mod comandos;
 pub mod eventos;
 pub mod execucao;
+pub mod filesystem;
+pub mod git;
+pub mod issues;
+pub mod modelos;
+pub mod preview;
+pub mod projeto;
+pub mod tabela_ids;
+pub mod tarefa;
+pub mod terminal;
 #[cfg(test)]
 mod testes;
 
