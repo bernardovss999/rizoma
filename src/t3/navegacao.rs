@@ -343,7 +343,7 @@ pub fn delete_confirmation(count: usize, title: &str) -> String {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// `navegacao.json`: projetos fixados e a ordem manual da pessoa.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Prefs {
     #[serde(default)]
     pub pinned_projects: Vec<String>,
@@ -355,6 +355,9 @@ pub struct Prefs {
     /// `SavedViewsMenu.tsx`: combinações de ordenação, projeto e busca que a pessoa guardou.
     #[serde(default)]
     pub views: Vec<SavedView>,
+    /// Largura da barra lateral arrastada pela pessoa (`threadSidebarWidth.ts`); 0 = a padrão.
+    #[serde(default)]
+    pub sidebar_width: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -526,3 +529,8 @@ mod regressao;
 #[cfg(test)]
 #[path = "../../tests/regression/navegacao-busca-de-conteudo-e-clonar-repositorio.rs"]
 mod regressao_busca_clone;
+
+/// Só grava a largura da barra quando mudou de verdade (mais de 1 px), para não escrever o arquivo a cada quadro.
+pub fn width_changed(saved: f32, now: f32) -> bool {
+    now.is_finite() && now > 0.0 && (saved - now).abs() > 1.0
+}
