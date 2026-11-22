@@ -136,7 +136,10 @@ impl Desktop {
             let pos = pos2(saida.inner_rect.center().x, saida.inner_rect.bottom() - 14.0);
             egui::Area::new(Id::new(("rolar-ao-fim-botao", &thread.id))).order(egui::Order::Foreground).fixed_pos(pos).pivot(Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {
                 Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::BOLHA).inner_margin(margem(espaco::S, 0.0)).show(ui, |ui| {
-                    if ghost_button(ui, Icon::ChevronDown, "Rolar até o fim").clicked() {
+                    let esperando = self.threads[index].messages.last().map(|m| crate::t3::subagentes::running(&m.subagents)).filter(|n| *n > 0).map(crate::t3::subagentes::waiting_label);
+                    let resumo = crate::t3::estado_conversa::resumo_ao_fim(esperando.as_deref(), self.threads[index].queue.len());
+                    let rotulo = resumo.map_or("Rolar até o fim".to_string(), |r| format!("Rolar até o fim · {r}"));
+                    if ghost_button(ui, Icon::ChevronDown, &rotulo).clicked() {
                         ui.data_mut(|d| d.insert_temp(ir_ao_fim, true));
                         ui.ctx().request_repaint();
                     }
