@@ -581,6 +581,11 @@ pub fn worktree_remove(cwd: &Path, path: &str) -> Result<(), String> {
     git(cwd, &["worktree", "remove", "--force", path]).map(|_| ())
 }
 
+/// Esquece worktrees cuja pasta já não existe (`worktreeCleanup`).
+pub fn worktree_prune(cwd: &Path) -> Result<(), String> {
+    git(cwd, &["worktree", "prune"]).map(|_| ())
+}
+
 /// Um pull request da lista (`PullRequest*` do T3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrItem {

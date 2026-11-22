@@ -115,6 +115,7 @@ struct EstadoArquivos {
     cache: HashMap<PathBuf, Vec<Entrada>>,
     raiz: String,
     visualizando: Option<(PathBuf, std::result::Result<String, String>)>,
+    imagem: Option<egui::TextureHandle>,
 }
 
 const LIMITE_VISUALIZADOR: usize = 256 * 1024;
@@ -301,6 +302,26 @@ impl Desktop {
                     }
                 });
             }
+            let anteriores = super::arquivos_extra::worktrees_anteriores(&worktrees);
+            if !anteriores.is_empty() {
+                ui.label(RichText::new(format!("{} worktree(s) anterior(es) com a pasta apagada:", anteriores.len())).size(tipo::SECUNDARIO).color(c_muted()));
+                for wt in &anteriores {
+                    ui.label(RichText::new(&wt.path).size(tipo::META).color(c_muted()));
+                }
+                if ui.small_button("Limpar anteriores").clicked() {
+                    let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                    std::thread::spawn(move || {
+                        let resultado = crate::gitops::worktree_prune(&dir);
+                        let mut e = travar(&estado2);
+                        e.nota = match resultado {
+                            Ok(()) => "Worktrees anteriores limpas.".into(),
+                            Err(erro) => erro,
+                        };
+                        e.cwd.clear();
+                        ctx2.request_repaint();
+                    });
+                }
+            }
             let campo_id = Id::new("t3-worktree-novo");
             let mut nome: String = ui.ctx().data(|d| d.get_temp(campo_id)).unwrap_or_default();
             let mut criar = false;
@@ -415,7 +436,38 @@ impl Desktop {
                 ui.label(RichText::new(rel).monospace().size(tipo::MONO).color(c_muted()));
             });
             ui.add_space(espaco::XS);
+            let tipo_arq = super::arquivos_extra::tipo_de_visualizacao(&caminho);
+            let textura = estado.imagem.clone();
             egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").auto_shrink([false, false]).show(ui, |ui| match &conteudo {
+                Ok(_) if textura.is_some() => {
+                    if let Some(t) = &textura {
+                        let tam = t.size_vec2();
+                        let escala = (ui.available_width() / tam.x).min(1.0);
+                        ui.add(egui::Image::new((t.id(), tam * escala)));
+                    }
+                }
+                Ok(texto) if tipo_arq == super::arquivos_extra::Visualizacao::Markdown => {
+                    use super::arquivos_extra::Bloco;
+                    for bloco in super::arquivos_extra::markdown_blocos(texto) {
+                        match bloco {
+                            Bloco::Titulo(n, t) => {
+                                ui.label(display(&t, if n <= 1 { tipo::TITULO_SECAO + 4.0 } else { tipo::TITULO_SECAO }, c_ink()));
+                            }
+                            Bloco::Item(t) => {
+                                ui.label(RichText::new(format!("•  {t}")).size(tipo::SECUNDARIO).color(c_ink()));
+                            }
+                            Bloco::Codigo(t) => {
+                                ui.label(RichText::new(t).monospace().size(tipo::MONO).color(c_muted()));
+                            }
+                            Bloco::Paragrafo(t) => {
+                                ui.label(RichText::new(t).size(tipo::SECUNDARIO).color(c_ink()));
+                            }
+                            Bloco::Vazio => {
+                                ui.add_space(espaco::XS);
+                            }
+                        }
+                    }
+                }
                 Ok(texto) => {
                     ui.add(egui::Label::new(RichText::new(texto).monospace().size(tipo::MONO).color(c_ink())).extend());
                 }
@@ -477,7 +529,15 @@ impl Desktop {
             }
         });
         if let Some(caminho) = visualizar {
-            let conteudo = ler_texto_limitado(&caminho);
+            estado.imagem = None;
+            let conteudo = if super::arquivos_extra::tipo_de_visualizacao(&caminho) == super::arquivos_extra::Visualizacao::Imagem {
+                super::arquivos_extra::ler_imagem(&caminho).map(|(l, a, bytes)| {
+                    estado.imagem = Some(ui.ctx().load_texture("t3-arquivo-imagem", egui::ColorImage::from_rgba_unmultiplied([l, a], &bytes), Default::default()));
+                    String::new()
+                })
+            } else {
+                ler_texto_limitado(&caminho)
+            };
             estado.visualizando = Some((caminho, conteudo));
         }
         if let Some(caminho) = alternar
@@ -506,7 +566,23 @@ impl Desktop {
 
     fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {
         ui.label(display("Scripts do projeto", tipo::TITULO_SECAO, c_ink()));
-        let scripts = scripts_do_projeto(Path::new(cwd));
+        let mut scripts = scripts_do_projeto(Path::new(cwd));
+        let proprios = super::arquivos_extra::scripts_personalizados(Path::new(cwd));
+        scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
+        let mut remover_proprio: Option<String> = None;
+        let campo_id = Id::new("t3-script-novo");
+        let (mut novo_nome, mut novo_cmd): (String, String) = ui.ctx().data(|d| d.get_temp(campo_id)).unwrap_or_default();
+        let mut salvar = false;
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut novo_nome).hint_text("nome").desired_width(80.0));
+            ui.add(egui::TextEdit::singleline(&mut novo_cmd).hint_text("comando").desired_width(160.0));
+            salvar = ui.small_button("Salvar script").clicked();
+        });
+        if salvar && super::arquivos_extra::salvar_script(Path::new(cwd), &novo_nome, &novo_cmd).is_ok() {
+            novo_nome.clear();
+            novo_cmd.clear();
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(campo_id, (novo_nome, novo_cmd)));
         if scripts.is_empty() {
             ui.add_space(espaco::XL);
             ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum script em package.json ou Cargo.toml.").size(tipo::SECUNDARIO).color(c_muted())));
@@ -520,7 +596,13 @@ impl Desktop {
                 }
                 ui.label(RichText::new(&script.nome).size(tipo::MONO).color(c_ink()));
                 ui.label(RichText::new(&script.comando).size(tipo::META).color(c_muted()));
+                if proprios.iter().any(|p| p.nome == script.nome) && ui.small_button("Excluir").clicked() {
+                    remover_proprio = Some(script.nome.clone());
+                }
             });
+        }
+        if let Some(nome) = remover_proprio {
+            let _ = super::arquivos_extra::remover_script(Path::new(cwd), &nome);
         }
         if let Some(script) = rodar {
             self.t3.term_open = true;
