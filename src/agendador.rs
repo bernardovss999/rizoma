@@ -118,6 +118,12 @@ impl Agendador {
         self.interno.falhas.load(Ordering::SeqCst)
     }
 
+    /// Quantas fontes estão rodando agora (os testes esperam por isso em vez de dormir um tempo fixo).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn ocupadas(&self) -> usize {
+        self.interno.fontes.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|f| f.ocupada.load(Ordering::SeqCst)).count()
+    }
+
     /// Registra a fonte e roda a primeira vez já (ou na ativação).
     pub fn register(&self, nome: &str, trabalho: impl Fn(&Cancelado) + Send + Sync + 'static) -> Registro {
         let id = self.interno.proximo.fetch_add(1, Ordering::SeqCst);

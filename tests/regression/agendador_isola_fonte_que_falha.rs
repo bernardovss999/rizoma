@@ -11,9 +11,14 @@ fn receber<T>(rx: &mpsc::Receiver<T>) -> T {
     rx.recv_timeout(ESPERA).expect("a fonte não rodou a tempo")
 }
 
-/// Espera a fonte ficar livre de novo (a thread do trabalho termina logo depois de avisar).
-fn esperar_livre() {
-    std::thread::sleep(Duration::from_millis(80));
+/// Espera até sobrarem `n` fontes rodando (a thread do trabalho termina logo depois de avisar). Uma espera fixa
+/// falhava com a máquina carregada: o `tick` chegava antes de a fonte ficar livre e a pulava.
+fn esperar_ocupadas(agendador: &Agendador, n: usize) {
+    let limite = std::time::Instant::now() + ESPERA;
+    while agendador.ocupadas() != n {
+        assert!(std::time::Instant::now() < limite, "a fonte não ficou livre a tempo");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -31,14 +36,14 @@ fn outras_fontes_seguem_depois_de_uma_que_entra_em_panico() {
     });
     for volta in 0..3 {
         if volta > 0 {
-            esperar_livre();
+            esperar_ocupadas(&agendador, 0);
             agendador.tick();
         }
         let mut vistos = vec![receber(&rx), receber(&rx)];
         vistos.sort();
         assert_eq!(vistos, ["quebrada", "saudavel"]);
     }
-    esperar_livre();
+    esperar_ocupadas(&agendador, 0);
     assert_eq!(agendador.falhas(), 3);
 }
 
@@ -64,13 +69,13 @@ fn trabalho_lento_nao_se_sobrepoe_nem_segura_outra_fonte() {
     receber(&comecou);
     receber(&recibos);
     for _ in 0..2 {
-        esperar_livre();
+        esperar_ocupadas(&agendador, 1);
         agendador.tick();
         receber(&recibos);
     }
     assert_eq!(runs.load(Ordering::SeqCst), 1);
     soltar_tx.send(()).unwrap();
-    esperar_livre();
+    esperar_ocupadas(&agendador, 0);
     agendador.tick();
     receber(&recibos);
     receber(&comecou);
@@ -103,7 +108,7 @@ fn registro_solto_sai_do_relogio_e_cancela_o_trabalho_em_andamento() {
         let _ = recibo_tx.lock().unwrap().send(());
     });
     receber(&recibos);
-    esperar_livre();
+    esperar_ocupadas(&agendador, 0);
     agendador.tick();
     receber(&recibos);
     assert_eq!(runs.load(Ordering::SeqCst), 1);
