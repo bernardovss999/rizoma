@@ -118,3 +118,5 @@ mod tema_padrao_do_ambiente_aplica_uma_vez_por_geracao;
 mod migracao_de_visita_semeia_uma_vez_e_preserva_nao_lida;
 mod largura_do_painel_respeita_limites_e_arrasto;
 mod campo_so_grava_ao_sair_do_foco;
+mod aviso_de_desfazer_agrupa_e_cede_o_atalho;
+mod conversa_sem_projeto_escolhe_ambiente_local_primeiro;
