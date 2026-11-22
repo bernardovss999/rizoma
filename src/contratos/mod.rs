@@ -18,6 +18,7 @@ pub mod ganchos;
 pub mod git;
 pub mod issues;
 pub mod issues_servico;
+pub mod links_pedido;
 pub mod metadados;
 pub mod modelos;
 pub mod navegador;
