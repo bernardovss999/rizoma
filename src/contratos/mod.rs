@@ -27,6 +27,7 @@ pub mod issue_apresentacao;
 pub mod issues;
 pub mod issues_extras;
 pub mod issues_servico;
+pub mod linear_api;
 pub mod links_pedido;
 pub mod menu_conversa;
 pub mod metadados;

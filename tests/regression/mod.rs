@@ -79,3 +79,4 @@ mod conversa_nova_nao_pisa_no_rascunho;
 mod armazem_local_tenta_de_novo;
 mod menu_da_conversa_respeita_permissao;
 mod ajuste_pedido_cedo_nao_apaga_o_salvo;
+mod linear_lista_sem_descricao_e_estado_da_equipe;
