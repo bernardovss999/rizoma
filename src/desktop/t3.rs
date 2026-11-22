@@ -204,6 +204,8 @@ pub(super) struct T3State {
     pub(super) collapsed: HashSet<String>,
     pub(super) open_groups: HashSet<String>,
     closed_groups: HashSet<String>,
+    /// Busca na conversa (Ctrl+F): aberta, consulta, achado atual e pedido de rolar até ele.
+    pub(super) busca: (bool, String, usize, bool),
     /// As teclas que a pessoa trocou (`atalhos.json`) e o estado da janela "Atalhos de teclado" (`atalhos.rs`).
     pub keys: crate::t3::atalhos::Custom,
     pub keys_open: bool,
@@ -285,6 +287,7 @@ impl Default for T3State {
             collapsed: HashSet::new(),
             open_groups: HashSet::new(),
             closed_groups: HashSet::new(),
+            busca: (false, String::new(), 0, false),
             keys: Default::default(),
             keys_open: false,
             keys_capture: None,

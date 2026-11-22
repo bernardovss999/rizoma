@@ -8,12 +8,20 @@ pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;
 pub mod editor_rico;
+pub mod busca_conversa;
+pub mod conversa_extras;
+pub mod pedido_chips;
 pub mod diff;
 pub mod editar;
 pub mod formulas;
 pub mod keys;
 pub mod limits;
 pub mod markdown;
+pub mod markdown_blocos;
+pub mod markdown_ancoras;
+pub mod markdown_notas;
+pub mod realce;
+pub mod arquivos_alterados;
 pub mod atividade;
 pub mod html_render;
 pub mod models;
@@ -27,3 +35,25 @@ pub mod varias_ias;
 pub mod timeline;
 pub mod voz;
 pub mod migracao;
+
+#[cfg(test)]
+mod regressao_chat {
+    #[path = "../../../tests/regression/chat-codigo-sem-realce-e-sem-colapso.rs"]
+    mod codigo;
+    #[path = "../../../tests/regression/chat-alerta-do-github-aparecia-como-citacao.rs"]
+    mod alerta;
+    #[path = "../../../tests/regression/chat-tabela-sem-copiar-e-cartao-de-arquivos-plano.rs"]
+    mod tabela_e_arquivos;
+    #[path = "../../../tests/regression/chat-erro-da-thread-virava-paragrafo.rs"]
+    mod erro_da_thread;
+    #[path = "../../../tests/regression/chat-busca-na-conversa-e-orientacao.rs"]
+    mod busca_e_orientacao;
+    #[path = "../../../tests/regression/chat-details-aparecia-como-texto-cru.rs"]
+    mod details;
+    #[path = "../../../tests/regression/chat-imagem-e-mencoes-no-pedido-eram-texto-cru.rs"]
+    mod imagem_e_mencoes;
+    #[path = "../../../tests/regression/chat-notas-de-rodape-apareciam-literais.rs"]
+    mod notas_de_rodape;
+    #[path = "../../../tests/regression/chat-ancora-de-titulo-abria-link-vazio.rs"]
+    mod ancora_de_titulo;
+}

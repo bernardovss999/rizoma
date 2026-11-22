@@ -84,7 +84,12 @@ pub(in crate::desktop) fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], s
                 if italic { rich = rich.italics(); }
                 if strike { rich = rich.strikethrough(); }
                 let response = ui.add(egui::Label::new(rich).sense(Sense::click()).wrap()).on_hover_text(url);
-                if response.clicked() { on_link(url); }
+                if response.clicked() {
+                    match crate::t3::markdown_ancoras::alvo(url).and_then(|s| ui.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("md-ancora", s))))) {
+                        Some(rect) => ui.scroll_to_rect(rect, Some(egui::Align::TOP)),
+                        None => on_link(url),
+                    }
+                }
             }
             Inline::LineBreak => { ui.end_row(); }
         }
@@ -124,7 +129,11 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     3 => tipo::TITULO_SECAO,
                     _ => tipo::CORPO,
                 };
+                let topo = ui.cursor().top();
                 inline_label_with_links(ui, text, size, true, on_link);
+                let rect = egui::Rect::from_min_max(egui::pos2(ui.max_rect().left(), topo), egui::pos2(ui.max_rect().right(), ui.cursor().top()));
+                let slug = crate::t3::markdown_ancoras::slug(&md::to_plain(text));
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("md-ancora", slug)), rect));
             }
             Block::Paragraph(text) => inline_label_with_links(ui, text, tipo::LEITURA, false, on_link),
             Block::List { ordered, start, items } => {
@@ -159,48 +168,57 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 }
                 ui.spacing_mut().item_spacing.y = espaco_anterior;
             }
-            Block::CodeBlock { lang, code, .. } => {
-                Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(raio::CONTROLE).stroke(Stroke::new(1.0_f32, c_line())).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(tipo::META).color(c_muted()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if small_btn(ui, "Copiar").clicked() {
-                                ui.ctx().copy_text(code.clone());
-                            }
-                            super::recursos::html_button(ui, lang, code);
-                        });
-                    });
-                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(tipo::MONO).color(c_ink())).selectable(true).extend());
-                    });
-                });
-            }
+            Block::CodeBlock { lang, code, .. } => codigo_ui(ui, lang, code),
             Block::Quote(inner) => {
+                let alerta = crate::t3::markdown_blocos::alerta(inner);
+                let (corpo, titulo) = match &alerta {
+                    Some((tipo_alerta, corpo)) => (corpo.as_slice(), Some(tipo_alerta.titulo())),
+                    None => (inner.as_slice(), None),
+                };
                 let response = Frame::new()
                     .inner_margin(Margin { left: 14, right: 0, top: 0, bottom: 0 })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        blocks_ui(ui, inner, on_link);
+                        if let Some(titulo) = titulo {
+                            ui.label(bold(titulo, tipo::CONTROLE, c_ink()));
+                        }
+                        blocks_ui(ui, corpo, on_link);
                     })
                     .response;
                 let bar = Rect::from_min_max(response.rect.left_top(), pos2(response.rect.left() + 3.0, response.rect.bottom()));
-                ui.painter().rect_filled(bar, 2, c_muted().gamma_multiply(0.45));
+                ui.painter().rect_filled(bar, 2, if titulo.is_some() { c_ink().gamma_multiply(0.7) } else { c_muted().gamma_multiply(0.45) });
             }
-            Block::Table { header, rows, .. } => {
-                egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                    egui::Grid::new(ui.next_auto_id()).striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
-                        for cell in header {
-                            inline_label_with_links(ui, cell, 14.0, true, on_link);
+            Block::Table { header, align, rows } => {
+                let id = ui.next_auto_id();
+                egui::ScrollArea::horizontal().id_salt(id).show(ui, |ui| {
+                    egui::Grid::new(id).striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
+                        let celula = |ui: &mut Ui, i: usize, cell: &Vec<md::Inline>, negrito: bool, on_link: &mut dyn FnMut(&str)| {
+                            let lado = match align.get(i).copied().unwrap_or(md::Align::None) {
+                                md::Align::Right => Align::Max,
+                                md::Align::Center => Align::Center,
+                                _ => Align::Min,
+                            };
+                            ui.with_layout(Layout::top_down(lado), |ui| inline_label_with_links(ui, cell, 14.0, negrito, on_link));
+                        };
+                        for (i, cell) in header.iter().enumerate() {
+                            celula(ui, i, cell, true, on_link);
                         }
                         ui.end_row();
                         for row in rows {
-                            for cell in row {
-                                inline_label_with_links(ui, cell, 14.0, false, on_link);
+                            for (i, cell) in row.iter().enumerate() {
+                                celula(ui, i, cell, false, on_link);
                             }
                             ui.end_row();
                         }
                     });
+                });
+                ui.horizontal(|ui| {
+                    if small_btn(ui, "Copiar Markdown").clicked() {
+                        ui.ctx().copy_text(crate::t3::markdown_blocos::tabela_markdown(header, align, rows));
+                    }
+                    if small_btn(ui, "Copiar CSV").clicked() {
+                        ui.ctx().copy_text(crate::t3::markdown_blocos::tabela_csv(header, rows));
+                    }
                 });
             }
             Block::Math(tex) => {
@@ -212,10 +230,127 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     });
                 });
             }
+            Block::Details { summary, open, body } => {
+                egui::CollapsingHeader::new(bold(summary, tipo::CONTROLE, c_ink()))
+                    .id_salt(("md_details", summary.as_str(), body.len()))
+                    .default_open(*open)
+                    .show(ui, |ui| blocks_ui(ui, body, on_link));
+            }
+            Block::Image { alt, url } => imagem_ui(ui, alt, url, on_link),
             Block::Rule => {
                 ui.separator();
             }
         }
         if espaco > 0.0 { ui.add_space(espaco); }
     }
+}
+
+/// A pasta do projeto da conversa que está sendo desenhada (para imagens com caminho relativo).
+pub(in crate::desktop) fn pasta_do_markdown_id() -> egui::Id {
+    egui::Id::new("markdown-pasta-do-projeto")
+}
+
+/// Imagem local PNG do Markdown (`ChatMarkdownMedia.tsx`): até 480 px de largura, borda fina, clique abre no visualizador.
+/// Endereço remoto não é baixado (sem rede na tela): vira link com o texto alternativo.
+fn imagem_ui(ui: &mut Ui, alt: &str, url: &str, on_link: &mut dyn FnMut(&str)) {
+    let cwd = ui.data(|d| d.get_temp::<String>(pasta_do_markdown_id())).unwrap_or_default();
+    let caminho = match crate::t3::markdown::resolve_link_target(url, &cwd) {
+        Some(crate::t3::markdown::LinkTarget::Editor { path, .. }) => Some(path),
+        _ => None,
+    };
+    let id = egui::Id::new(("md-imagem", url, &cwd));
+    let textura = caminho.as_ref().and_then(|p| {
+        if let Some(pronta) = ui.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+            return pronta;
+        }
+        let carregada = crate::t3::markdown_blocos::decodificar_png(p).map(|(tam, rgba)| ui.ctx().load_texture(format!("md-{url}"), egui::ColorImage::from_rgba_unmultiplied(tam, &rgba), egui::TextureOptions::LINEAR));
+        ui.data_mut(|d| d.insert_temp(id, carregada.clone()));
+        carregada
+    });
+    match textura {
+        Some(t) => {
+            let natural = t.size_vec2();
+            let largura = natural.x.min(ui.available_width().min(480.0)).max(1.0);
+            let tam = vec2(largura, natural.y * largura / natural.x.max(1.0));
+            let resposta = ui.add(egui::Image::new((t.id(), tam)).corner_radius(raio::CONTROLE).sense(Sense::click())).on_hover_text(if alt.is_empty() { url } else { alt });
+            ui.painter().rect_stroke(resposta.rect, raio::CONTROLE, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+            if resposta.clicked() {
+                on_link(url);
+            }
+        }
+        None => {
+            let rotulo = if alt.is_empty() { url } else { alt };
+            if ui.add(egui::Label::new(RichText::new(format!("Imagem: {rotulo}")).color(crate::tema::c_link()).underline()).sense(Sense::click()).wrap()).on_hover_text(url).clicked() {
+                on_link(url);
+            }
+        }
+    }
+}
+
+fn cor_do_tom(tom: crate::t3::realce::Tom) -> Color32 {
+    use crate::t3::realce::Tom;
+    match tom {
+        Tom::Palavra | Tom::Tipo => c_ink(),
+        Tom::Normal => mix(c_ink(), c_muted(), 0.3),
+        Tom::Texto => mix(c_ink(), c_muted(), 0.55),
+        Tom::Numero => mix(c_ink(), c_muted(), 0.45),
+        Tom::Comentario | Tom::Pontuacao => c_muted(),
+        Tom::Adicao => crate::tema::c_add_fg(),
+        Tom::Remocao => crate::tema::c_del_fg(),
+        Tom::Cabecalho => c_muted(),
+    }
+}
+
+/// O código com realce em tons de cinza, "Mostrar mais" nos blocos longos e quebra de linha opcional.
+fn codigo_ui(ui: &mut Ui, lang: &str, code: &str) {
+    use crate::t3::{markdown_blocos as blocos, realce};
+    let id = ui.next_auto_id();
+    let (aberto, quebra) = ui.data(|d| d.get_temp::<(bool, bool)>(id)).unwrap_or((false, false));
+    let mut estado = (aberto, quebra);
+    Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(raio::CONTROLE).stroke(Stroke::new(1.0_f32, c_line())).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if lang.is_empty() { "código" } else { lang }).monospace().size(tipo::META).color(c_muted()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if small_btn(ui, "Copiar").clicked() {
+                    ui.ctx().copy_text(code.to_owned());
+                }
+                if small_btn(ui, if quebra { "Sem quebra" } else { "Quebrar linhas" }).clicked() {
+                    estado.1 = !estado.1;
+                }
+                super::recursos::html_button(ui, lang, code);
+            });
+        });
+        let linhas = realce::linhas(lang, code.trim_end());
+        let total = linhas.len();
+        let mostrar = blocos::linhas_visiveis(total, aberto);
+        let mut job = egui::text::LayoutJob::default();
+        let fonte = FontId::monospace(tipo::MONO);
+        for (n, linha) in linhas.iter().take(mostrar).enumerate() {
+            for (tom, texto) in linha {
+                let mut formato = egui::text::TextFormat::simple(fonte.clone(), cor_do_tom(*tom));
+                formato.italics = *tom == realce::Tom::Comentario;
+                job.append(texto, 0.0, formato);
+            }
+            if n + 1 < mostrar {
+                job.append("
+", 0.0, egui::text::TextFormat::simple(fonte.clone(), c_ink()));
+            }
+        }
+        if quebra {
+            job.wrap.max_width = ui.available_width();
+            ui.add(egui::Label::new(job).selectable(true).wrap());
+        } else {
+            egui::ScrollArea::horizontal().id_salt(id).show(ui, |ui| {
+                ui.add(egui::Label::new(job).selectable(true).extend());
+            });
+        }
+        if total > mostrar || (aberto && total > blocos::LINHAS_ANTES_DE_RECOLHER + 4) {
+            let rotulo = if aberto { "Mostrar menos".to_owned() } else { format!("Mostrar mais {} linhas", total - mostrar) };
+            if small_btn(ui, &rotulo).clicked() {
+                estado.0 = !estado.0;
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, estado));
 }
