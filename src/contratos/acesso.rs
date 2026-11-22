@@ -132,6 +132,22 @@ pub fn session_grants_scope(session: &SessionGrant<'_>, scope: &str) -> bool {
     legacy_parent(scope).is_some_and(|parent| session.scopes.contains(&parent))
 }
 
+/// A mesma frase em toda superfície enquanto a permissão ainda não é conhecida.
+/// Espelha `sessionPermissionsUnavailableMessage` de `packages/shared/src/authScopeOptions.ts`.
+pub fn session_permissions_unavailable_message(connected: bool, failed: bool, rejected: bool) -> &'static str {
+    if !connected {
+        return "Connect to this environment to view this session’s permissions.";
+    }
+    if rejected {
+        return "This environment did not accept your session. Reconnect to try again.";
+    }
+    if failed {
+        "Could not verify your permissions. Retrying automatically."
+    } else {
+        "Checking permissions…"
+    }
+}
+
 /// Permissão que esta versão não conhece sai. A lista vazia continua presente.
 pub fn decode_session_permissions(permissions: &[&str]) -> Vec<String> {
     permissions
