@@ -79,6 +79,7 @@ mod frontmatter_nao_empurra_o_checkbox;
 mod compactacao_claude_nao_aceita_frase_parecida;
 mod migracao_terminada_nao_fica_rodando;
 mod ancora_da_lista_ignora_id_vazio;
+mod atalho_altgr_nao_vira_ctrl;
 mod csv_nao_parte_o_par_substituto;
 mod habilidade_de_preco_nao_vira_token;
 mod env_nao_engole_atribuicao;
