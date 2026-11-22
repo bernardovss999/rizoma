@@ -57,45 +57,9 @@ pub(in crate::desktop) fn inline_job(inlines: &[Inline], size: f32, strong: bool
     job
 }
 
-pub(in crate::desktop) fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool, on_link: &mut dyn FnMut(&str)) {
-    for inline in inlines {
-        match inline {
-            Inline::Text(text) => {
-                let mut rich = RichText::new(text).color(c_ink());
-                rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
-                if italic { rich = rich.italics(); }
-                if strike { rich = rich.strikethrough(); }
-                ui.add(egui::Label::new(rich).selectable(true).wrap());
-            }
-            Inline::Bold(inner) => push_inline_widgets(ui, inner, size, true, italic, strike, on_link),
-            Inline::Italic(inner) => push_inline_widgets(ui, inner, size, strong, true, strike, on_link),
-            Inline::Strike(inner) => push_inline_widgets(ui, inner, size, strong, italic, true, on_link),
-            Inline::Code(code) => {
-                let rich = RichText::new(code).monospace().size(size - 1.5).color(crate::tema::c_md().codigo_fg).background_color(crate::tema::c_md().codigo_bg);
-                ui.add(egui::Label::new(rich).selectable(true).wrap());
-            }
-            Inline::Math { tex, .. } => {
-                let rich = RichText::new(crate::t3::formulas::to_unicode(tex)).size(size).color(c_ink());
-                ui.add(egui::Label::new(rich).selectable(true).wrap());
-            }
-            Inline::Link { text, url } => {
-                let mut rich = RichText::new(text).color(crate::tema::c_link()).underline();
-                rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
-                if italic { rich = rich.italics(); }
-                if strike { rich = rich.strikethrough(); }
-                let response = ui.add(egui::Label::new(rich).sense(Sense::click()).wrap()).on_hover_text(url);
-                if response.clicked() { on_link(url); }
-            }
-            Inline::LineBreak => { ui.end_row(); }
-        }
-    }
-}
-
 pub(in crate::desktop) fn inline_label_with_links(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, on_link: &mut dyn FnMut(&str)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        push_inline_widgets(ui, inlines, size, strong, false, false, on_link);
-    });
+    // ENCAIXE: c-polimento — um galley só, em vez de um Label por estilo.
+    super::paragrafo_fluido::mostrar(ui, inlines, size, strong, on_link);
 }
 
 /// O Markdown das respostas, no desenho do t3code: títulos, parágrafos, listas aninhadas e de tarefas, blocos de
@@ -126,7 +90,11 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 };
                 inline_label_with_links(ui, text, size, true, on_link);
             }
-            Block::Paragraph(text) => inline_label_with_links(ui, text, tipo::LEITURA, false, on_link),
+            Block::Paragraph(text) => {
+                if !super::video_ui::paragrafo(ui, text, on_link) {
+                    inline_label_with_links(ui, text, tipo::LEITURA, false, on_link);
+                }
+            }
             Block::List { ordered, start, items } => {
                 let espaco_anterior = ui.spacing().item_spacing.y;
                 ui.spacing_mut().item_spacing.y = espaco::XS - 1.0; // o t3code usa 4 px; o teste de compactação da lista (< 25 px por item) segura aqui
@@ -213,6 +181,10 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 });
             }
             Block::Math(tex) => {
+                if super::formula_ui::tentar(ui, tex) {
+                    if espaco > 0.0 { ui.add_space(espaco); }
+                    continue;
+                }
                 let rendered = crate::t3::formulas::to_unicode(tex);
                 Frame::new().fill(crate::tema::c_md().formula_bg).corner_radius(8).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -227,7 +199,10 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     .default_open(*open)
                     .show(ui, |ui| blocks_ui(ui, body, on_link));
             }
-            Block::Image { alt, url } => imagem_ui(ui, alt, url, on_link),
+            Block::Image { alt, url } => {
+                if crate::t3::polimento::video::eh(url) { super::video_ui::mostrar(ui, alt, url, on_link); }
+                else { imagem_ui(ui, alt, url, on_link); }
+            }
             Block::Rule => {
                 ui.separator();
             }
