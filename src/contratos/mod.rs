@@ -8,6 +8,7 @@ pub mod atalhos;
 pub mod atraso;
 pub mod ativos;
 pub mod base;
+pub mod busca_modelos;
 pub mod cliente;
 pub mod contexto;
 pub mod comandos;
