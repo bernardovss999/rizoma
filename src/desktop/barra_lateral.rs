@@ -316,6 +316,30 @@ impl Desktop {
                     ui.close();
                 }
             }
+            // `filterSidebarProjectScopeItems`: limitar a lista a um projeto.
+            ui.separator();
+            ui.label(RichText::new("Projeto").size(tipo::SECUNDARIO).color(c_muted()));
+            let mut scope: Option<String> = None;
+            if ui.selectable_label(self.t3.side.prefs.scope.is_empty(), "Todos os projetos").clicked() {
+                scope = Some(String::new());
+            }
+            let mut ids: Vec<String> = Vec::new();
+            for thread in self.threads.iter().filter(|t| !t.archived) {
+                if !ids.contains(&thread.project) {
+                    ids.push(thread.project.clone());
+                }
+            }
+            for id in ids {
+                let name = self.t3.project_titles.get(&id).cloned().or_else(|| self.projects.iter().find(|p| p.id == id).map(|p| p.title.clone())).unwrap_or_else(|| id.clone());
+                if ui.selectable_label(self.t3.side.prefs.scope == id, name).clicked() {
+                    scope = Some(id);
+                }
+            }
+            if let Some(scope) = scope {
+                self.t3.side.prefs.scope = scope;
+                self.save_nav_prefs();
+                ui.close();
+            }
         });
         let focus = std::mem::take(&mut self.t3.side.focus_filter);
         let mut close = false;
@@ -346,7 +370,7 @@ impl Desktop {
         ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(tipo::CONTROLE + 0.5), SIDE_MUTED);
         let kbd = Rect::from_center_size(pos2(rect.right() - 30.0, rect.center().y), vec2(46.0, altura::MICRO));
         ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.08));
-        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "Ctrl+K", FontId::proportional(tipo::SELO), PALE);
+        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, self.t3.keys.label_for("commandPalette.toggle"), FontId::proportional(tipo::SELO), PALE);
         if response.on_hover_text("Buscar threads, projetos e comandos").clicked() {
             self.t3.palette = Some(Palette { query: String::new(), index: 0, focus: true });
         }
@@ -356,8 +380,8 @@ impl Desktop {
         ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07 * hover));
         icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), Icon::SquarePen, PAPER);
         ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Nova thread", font(tipo::CORPO, "dm-bold"), PAPER);
-        ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, "Ctrl+N", FontId::proportional(tipo::SELO), PALE.gamma_multiply(0.4 + 0.6 * hover));
-        if labeled(response, "Nova thread").on_hover_text("Ctrl+N").clicked() {
+        ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, self.t3.keys.label_for("chat.new"), FontId::proportional(tipo::SELO), PALE.gamma_multiply(0.4 + 0.6 * hover));
+        if labeled(response, "Nova thread").on_hover_text(self.t3.keys.label_for("chat.new")).clicked() {
             self.new_thread();
         }
         ui.add_space(espaco::M);
@@ -569,13 +593,26 @@ impl Desktop {
                             }
                             *x = ui.painter().text(pos2(*x, y), Align2::LEFT_CENTER, text, small.clone(), color).right();
                         };
-                        if let Some(label) = status.label() {
+                        let snip = logica::snippet(thread, &query);
+                        if let Some(snip) = &snip {
+                            let mut shown = snip.clone();
+                            while shown.chars().count() > 4 && ui.painter().layout_no_wrap(shown.clone(), small.clone(), PAPER).size().x > max {
+                                shown = format!("{}…", shown.chars().take(shown.chars().count() - 2).collect::<String>().trim_end());
+                            }
+                            ui.painter().text(pos2(text_x, y), Align2::LEFT_CENTER, shown, small.clone(), SIDE_MUTED);
+                        }
+                        if snip.is_none()
+                            && let Some(label) = status.label()
+                        {
                             part(ui, &mut x, label, status_color(status).unwrap_or(SIDE_MUTED));
                         }
-                        if let Some(age) = logica::age_label(now_ms, &thread.updated) {
+                        if snip.is_none()
+                            && let Some(age) = logica::age_label(now_ms, &thread.updated)
+                        {
                             part(ui, &mut x, &age, SIDE_MUTED);
                         }
-                        if thread.adds + thread.dels > 0 {
+                        if snip.is_some() {
+                        } else if thread.adds + thread.dels > 0 {
                             if x > text_x {
                                 x = ui.painter().text(pos2(x + 5.0, y), Align2::LEFT_CENTER, "·", FontId::proportional(tipo::META), SIDE_MUTED).right() + 5.0;
                             }
