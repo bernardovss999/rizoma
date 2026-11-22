@@ -461,7 +461,9 @@ impl Desktop {
                 self.composer_menu(ui, &edit, picked);
                 self.compositor_menu_habilidade(ui, &edit);
                 self.recursos_do_compositor(ui, &edit, menu_open);
-                let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+                let (apertou_enter, shift, ctrl, alt) = ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.shift, i.modifiers.command, i.modifiers.alt));
+                let intencao = crate::t3::editor_rico::intencao_de_envio(apertou_enter, shift, ctrl, alt, running, current.is_none());
+                let enter = !menu_open && edit.has_focus() && intencao.is_some();
                 ui.add_space(6.0);
                 // Os seletores mostram ícone e nome. Em janela estreita encolhem por etapas (modo, acesso e conta viram
                 // só ícone; depois agente e modelo), medindo a linha no quadro anterior: assim o clipe e o microfone
@@ -736,9 +738,13 @@ impl Desktop {
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
                             let clicked = round_button(ui, Icon::Send, ENVIAR, c_destaque(), c_sobre_destaque(), ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
+                                let fundo = matches!(intencao, Some(crate::t3::editor_rico::IntencaoEnvio::Fundo));
                                 self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {
                                     self.send(ui.ctx());
+                                }
+                                if fundo && current.is_none() && self.current.is_some() {
+                                    self.new_thread();
                                 }
                                 self.t3.focus_composer = true;
                             }

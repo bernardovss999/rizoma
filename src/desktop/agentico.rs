@@ -63,6 +63,8 @@ pub(super) struct MenuItem {
     insert: String,
     /// Comando sem argumento: roda na hora.
     run: Option<&'static str>,
+    /// Menção de outra conversa: vira ficha, sem colar o título no texto.
+    thread: Option<String>,
 }
 
 #[derive(Default)]

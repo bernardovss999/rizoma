@@ -554,8 +554,9 @@ mod tests {
     fn fila_da_barra_e_rascunho_por_conversa() {
         let mut fila = FilaSoltura::default();
         fila.enfileirar("t1", vec!["a.png".into()]);
+        fila.enfileirar("t1", vec!["c.png".into()]);
         fila.enfileirar("t2", vec!["b.pdf".into()]);
-        assert_eq!(fila.consumir("t1"), Some(vec!["a.png".into()]));
+        assert_eq!(fila.consumir("t1"), Some(vec!["a.png".into(), "c.png".into()]));
         assert_eq!(fila.consumir("t1"), None);
         assert_eq!(fila.consumir("t2").unwrap().len(), 1);
         let dir = std::env::temp_dir().join(format!("rizoma-rascunho-{}", std::process::id()));

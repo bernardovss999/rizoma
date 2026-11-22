@@ -20,7 +20,8 @@ impl Desktop {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(espaco::LINHA, espaco::LINHA);
             for (i, context) in self.contexts.iter().enumerate() {
-                if removable_chip(ui, Icon::File, &context.title, &context.source) {
+                let icone = if context.source.starts_with("conversa:") { Icon::Chat } else { Icon::File };
+                if removable_chip(ui, icone, &context.title, &context.source) {
                     remove_ctx = Some(i);
                 }
             }
@@ -93,17 +94,24 @@ impl Desktop {
                     detail: about.into(),
                     insert: format!("/{name}"),
                     run: arg.is_empty().then_some(name),
+                    thread: None,
                 })
                 .collect(),
             TriggerKind::Path => {
                 let cwd = self.work_cwd();
-                match self.files_for(&ctx, &cwd) {
-                    Some(files) => composer::rank_files(&files, &trigger.query, 8)
+                let mut items = match self.files_for(&ctx, &cwd) {
+                    Some(files) => composer::rank_files(&files, &trigger.query, 5)
                         .into_iter()
-                        .map(|p| MenuItem { label: p.rsplit('/').next().unwrap_or(p).to_string(), detail: p.to_string(), insert: format!("@{p}"), run: None })
+                        .map(|p| MenuItem { label: p.rsplit('/').next().unwrap_or(p).to_string(), detail: p.to_string(), insert: format!("@{p}"), run: None, thread: None })
                         .collect(),
-                    None => vec![MenuItem { label: "Lendo os arquivos da pasta…".into(), detail: String::new(), insert: String::new(), run: None }],
+                    None => vec![MenuItem { label: "Lendo os arquivos da pasta…".into(), detail: String::new(), insert: String::new(), run: None, thread: None }],
+                };
+                let atual = self.current.clone();
+                for id in composer::conversas_para_mencao(atual.as_deref(), self.threads.iter().map(|t| (t.id.as_str(), t.title.as_str(), t.archived)), &trigger.query) {
+                    let Some(titulo) = self.threads.iter().find(|t| t.id == id).map(|t| t.title.clone()) else { continue };
+                    items.push(MenuItem { label: titulo, detail: "Conversa".into(), insert: String::new(), run: None, thread: Some(id.to_owned()) });
                 }
+                items
             }
         };
         if self.ag.menu_trigger.as_ref() != Some(&trigger) {
@@ -170,6 +178,20 @@ impl Desktop {
         let Some(trigger) = self.ag.menu_trigger.clone() else { return };
         self.ag.menu.clear();
         self.ag.menu_trigger = None;
+        if let Some(id) = item.thread.clone() {
+            let (text, cursor) = composer::apply_trigger(&self.composer, &trigger, "");
+            self.composer = text;
+            let mut state = egui::TextEdit::load_state(ctx, Id::new(COMPOSER_ID)).unwrap_or_default();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(cursor))));
+            state.store(ctx, Id::new(COMPOSER_ID));
+            if let Some(thread) = self.threads.iter().find(|t| t.id == id) {
+                let titulo = thread.title.clone();
+                let trecho = thread.messages.iter().rev().find(|m| !m.text.trim().is_empty()).map(|m| m.text.chars().take(1_500).collect()).unwrap_or_default();
+                self.push_context(Context { title: titulo, source: format!("conversa:{id}"), text: trecho });
+            }
+            self.t3.focus_composer = true;
+            return;
+        }
         if item.insert.is_empty() {
             return;
         }
