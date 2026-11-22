@@ -70,10 +70,11 @@ impl Captura {
         self.sinal.lock().unwrap().take()
     }
 
-    /// Para, espera o resto do filtro e devolve o áudio inteiro.
+    /// Para, espera o resto do filtro e devolve uma cópia do áudio inteiro. O buffer compartilhado continua cheio: a
+    /// transcrição ao vivo ainda faz a passada final sobre ele depois que o microfone para.
     pub fn parar(mut self) -> Vec<f32> {
         self.encerrar();
-        std::mem::take(&mut *self.audio.lock().unwrap())
+        self.audio.lock().unwrap().clone()
     }
 
     fn encerrar(&mut self) {
@@ -599,6 +600,21 @@ mod tests {
         let audio = c.parar();
         assert!((audio.len() as i64 - fala.len() as i64).abs() <= 1, "{} amostras de {}", audio.len(), fala.len());
         assert!(avisos.load(Ordering::Relaxed) > 5, "cada pedaço avisa a janela");
+        let _ = std::fs::remove_dir_all(caminho.parent().unwrap());
+    }
+
+    // Bug original: parar esvaziava o buffer compartilhado; a passada final da prévia ao vivo lia áudio vazio e o texto
+    // final ficava só com o pedaço já transcrito ("abrindo aqui..." no lugar da frase inteira).
+    #[test]
+    fn parar_deixa_o_audio_para_a_passada_final_ao_vivo() {
+        let fala = audio::fala_sintetica(16_000, 1.0);
+        let caminho = wav_temporario("passada-final", &fala);
+        let c = iniciar(Fonte::Arquivo { caminho: caminho.clone(), tempo_real: false }, false, || {}).unwrap();
+        let compartilhado = c.audio.clone();
+        std::thread::sleep(Duration::from_millis(150));
+        let devolvido = c.parar();
+        assert_eq!(devolvido.len(), fala.len());
+        assert_eq!(compartilhado.lock().unwrap().len(), fala.len(), "o transcritor ao vivo ainda vê o áudio inteiro");
         let _ = std::fs::remove_dir_all(caminho.parent().unwrap());
     }
 
