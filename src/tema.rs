@@ -55,38 +55,35 @@ pub const SETT_TEXTO_2_ESCURO: Color32 = Color32::from_rgb(0xb5, 0xc4, 0xc9);
 
 // Cores de estado do t3code (`apps/web/src/index.css`): o site da Sett não tem sucesso, perigo nem aviso.
 /// emerald-700 / emerald-400 (`--success-foreground`, index.css:1164 e 1217; `--diff-addition-foreground`, :2332).
-const SUCESSO_CLARO: Color32 = Color32::from_rgb(4, 120, 87);
-const SUCESSO_ESCURO: Color32 = Color32::from_rgb(52, 211, 153);
+const SUCESSO_CLARO: Color32 = Color32::from_rgb(22, 120, 70);
+const SUCESSO_ESCURO: Color32 = Color32::from_rgb(120, 200, 150);
 /// red-700 / red-400 (`--error-foreground`, index.css:1149 e 1210; `--diff-deletion-foreground`, :2333).
-const PERIGO_CLARO: Color32 = Color32::from_rgb(185, 28, 28);
-const PERIGO_ESCURO: Color32 = Color32::from_rgb(248, 113, 113);
+const PERIGO_CLARO: Color32 = Color32::from_rgb(190, 40, 40);
+const PERIGO_ESCURO: Color32 = Color32::from_rgb(240, 120, 120);
 /// amber-700 / amber-400 (`--warning-foreground`, index.css:1166 e 1218).
-const AVISO_CLARO: Color32 = Color32::from_rgb(180, 83, 9);
-const AVISO_ESCURO: Color32 = Color32::from_rgb(251, 191, 36);
+const AVISO_CLARO: Color32 = Color32::from_rgb(150, 90, 10);
+const AVISO_ESCURO: Color32 = Color32::from_rgb(230, 190, 110);
 
-/// Claro da Sett na estrutura do t3code: fundo `--paper` do site (o `--background` zinc-25 do t3code), cartão
-/// branco (`--card`), tinta `--ink`, texto secundário `--texto-2-claro` e linha `--linha-clara` (o ink a 12 % sobre o
-/// papel, styles.css:37), discreta como o `--border` zinc-200 do t3code.
+/// v0.1.7 (pedido do Bernardo: "só preto, branco e cinza"): o claro neutro do T3 (`--background` zinc-25, `--card`
+/// branco, `--foreground` zinc-900, `--muted-foreground` zinc-500, `--border` zinc-200), sem tinta azulada.
 pub const CLARA: Paleta = Paleta {
-    paper: SETT_PAPER,
+    paper: Color32::from_rgb(252, 252, 252),
     card: Color32::WHITE,
-    bright: Color32::WHITE,
-    line: Color32::from_rgb(223, 225, 223),
-    ink: SETT_INK,
-    muted: SETT_TEXTO_2_CLARO,
+    bright: Color32::from_rgb(247, 247, 247),
+    line: Color32::from_rgb(229, 229, 229),
+    ink: Color32::from_rgb(23, 23, 23),
+    muted: Color32::from_rgb(110, 110, 110),
 };
 
-/// Escuro do t3code (`--background` #000, `--card` um passo acima, index.css:1193 e 1196) tingido com o `--ink` da
-/// Sett: fundo = ink a 30 % sobre o preto, cartão = ink a 45 %, superfície elevada = ink a 85 %. A tinta é o `--paper`
-/// com 20 % de `--texto-2-escuro` (não o branco cheio, para a menta a 45 % continuar sendo o caso do bug da paleta de
-/// comandos) e o texto secundário é o `--texto-2-escuro`. A linha é o `--line` do site (papel a 17 %) sobre o fundo.
+/// v0.1.7: o escuro neutro do T3 (`--background` #000, `--card` neutral-950 com 3 % de branco, `--foreground`
+/// neutral-100, `--muted-foreground` neutral-400, `--border` branco a 8 %), sem o tom de azul-petróleo da Sett.
 pub const ESCURA: Paleta = Paleta {
-    paper: Color32::from_rgb(8, 13, 16),
-    card: Color32::from_rgb(12, 20, 24),
-    bright: Color32::from_rgb(22, 37, 45),
-    line: Color32::from_rgb(49, 53, 55),
-    ink: Color32::from_rgb(237, 239, 238),
-    muted: SETT_TEXTO_2_ESCURO,
+    paper: Color32::from_rgb(0, 0, 0),
+    card: Color32::from_rgb(17, 17, 17),
+    bright: Color32::from_rgb(26, 26, 26),
+    line: Color32::from_rgb(38, 38, 38),
+    ink: Color32::from_rgb(245, 245, 245),
+    muted: Color32::from_rgb(163, 163, 163),
 };
 
 /// Os papéis de cor do t3code, com a identidade da Sett. `fundo`, `superficie`, `elevada`, `divisor`, `texto` e
@@ -134,21 +131,20 @@ pub fn papeis(escuro: bool) -> Papeis {
             fundo: p.paper,
             superficie: p.card,
             elevada: p.bright,
-            // O `--line` do site com mais corpo: papel a 38 % sobre o fundo.
-            borda: Color32::from_rgb(100, 103, 104),
+            // Contorno de controle com 3:1 contra o fundo; o divisor fica sutil.
+            borda: Color32::from_rgb(115, 115, 115),
             divisor: p.line,
             texto: p.ink,
             texto_2: p.muted,
-            destaque: SETT_CYAN,
-            sobre_destaque: SETT_INK,
-            destaque_texto: SETT_CYAN,
-            // `:focus-visible { outline: 3px solid var(--cyan) }` (styles.css:116).
-            foco: SETT_CYAN,
+            // O destaque é o próprio branco do texto: o botão principal do T3 em preto e branco.
+            destaque: p.ink,
+            sobre_destaque: Color32::from_rgb(10, 10, 10),
+            destaque_texto: p.ink,
+            foco: p.muted,
             sucesso: SUCESSO_ESCURO,
             perigo: PERIGO_ESCURO,
             aviso: AVISO_ESCURO,
-            // A menta a 22 % sobre o cartão, a mesma dose que já lia na linha ativa da paleta de comandos.
-            selecao: Color32::from_rgb(34, 70, 71),
+            selecao: Color32::from_rgb(64, 64, 64),
         }
     } else {
         let p = CLARA;
@@ -156,21 +152,19 @@ pub fn papeis(escuro: bool) -> Papeis {
             fundo: p.paper,
             superficie: p.card,
             elevada: p.bright,
-            // A `--linha-clara` (ink a 12 %) com mais corpo: ink a 55 % sobre o papel.
-            borda: Color32::from_rgb(127, 137, 140),
+            borda: Color32::from_rgb(140, 140, 140),
             divisor: p.line,
             texto: p.ink,
             texto_2: p.muted,
-            destaque: SETT_CYAN,
-            sobre_destaque: SETT_INK,
-            // `[data-campo="paper"] { --campo-realce: var(--verde-texto) }` (styles.css:123).
-            destaque_texto: SETT_VERDE_TEXTO,
-            // O `--ring` do t3code é o `--primary` (index.css:1155); no papel, o primário que lê é o verde-texto.
-            foco: SETT_VERDE_TEXTO,
+            // O destaque é o próprio preto do texto.
+            destaque: p.ink,
+            sobre_destaque: Color32::WHITE,
+            destaque_texto: p.ink,
+            foco: p.muted,
             sucesso: SUCESSO_CLARO,
             perigo: PERIGO_CLARO,
             aviso: AVISO_CLARO,
-            selecao: SETT_MENTA_CLARO,
+            selecao: p.line,
         }
     }
 }
@@ -186,9 +180,10 @@ pub fn c_destaque() -> Color32 {
 }
 /// O hover do destaque: a menta a meio caminho da `--menta-claro` (styles.css:30), igual nos dois temas.
 pub fn c_destaque_hover() -> Color32 {
-    let (a, b) = (SETT_CYAN, SETT_MENTA_CLARO);
-    let meio = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
-    Color32::from_rgb(meio(a.r(), b.r()), meio(a.g(), b.g()), meio(a.b(), b.b()))
+    // O destaque 12 % mais perto do fundo (o hover do botão principal do T3).
+    let p = c_papeis();
+    let canal = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * 0.12).round() as u8;
+    Color32::from_rgb(canal(p.destaque.r(), p.fundo.r()), canal(p.destaque.g(), p.fundo.g()), canal(p.destaque.b(), p.fundo.b()))
 }
 /// Texto e ícone sobre o destaque.
 pub fn c_sobre_destaque() -> Color32 {
@@ -295,7 +290,8 @@ pub fn c_muted() -> Color32 {
 /// A barra lateral e o terminal: o azul-marinho do Rizoma no claro; no escuro, o `--sidebar` do t3code
 /// (`var(--card)`, index.css:1221), isto é, o cartão escuro tingido de ink, para não virar um bloco azul ao lado do fundo.
 pub fn sidebar(escuro: bool) -> Color32 {
-    if escuro { ESCURA.card } else { Color32::from_rgb(4, 44, 62) }
+    // O claro mantém a barra escura (o texto da barra é claro em todo o app), agora preta neutra, sem azul-marinho.
+    if escuro { ESCURA.card } else { Color32::from_rgb(24, 24, 24) }
 }
 
 pub fn c_sidebar() -> Color32 {
@@ -309,7 +305,7 @@ pub fn texto_legivel(pedida: Color32, fundo: Color32) -> Color32 {
     if contraste(pedida, fundo) >= 4.5 {
         return pedida;
     }
-    let opcoes = [ativa().ink, Color32::from_rgb(7, 28, 45), Color32::WHITE];
+    let opcoes = [ativa().ink, Color32::from_rgb(12, 12, 12), Color32::WHITE];
     opcoes.into_iter().max_by(|a, b| contraste(*a, fundo).total_cmp(&contraste(*b, fundo))).unwrap_or(pedida)
 }
 
@@ -351,16 +347,13 @@ pub struct Apoio {
 pub fn apoio(escuro: bool) -> Apoio {
     let rgb = Color32::from_rgb;
     if escuro {
-        // Diff com as cores do t3code (`--diff-*-foreground`) e link na menta da Sett.
-        Apoio { bubble: rgb(34, 38, 42), add_fg: SUCESSO_ESCURO, del_fg: PERIGO_ESCURO, add_bg: rgb(14, 54, 42), del_bg: rgb(70, 30, 26), link: SETT_CYAN, obsidian: rgb(58, 46, 92) }
+        // Diff em verde e vermelho discretos; link na cor do texto (o sublinhado diferencia).
+        Apoio { bubble: rgb(26, 26, 26), add_fg: SUCESSO_ESCURO, del_fg: PERIGO_ESCURO, add_bg: rgb(18, 40, 28), del_bg: rgb(45, 20, 20), link: ESCURA.ink, obsidian: rgb(38, 38, 38) }
     } else {
-        // Link no `--verde-texto` da Sett, que lê como texto pequeno no papel.
-        Apoio { bubble: rgb(237, 236, 231), add_fg: SUCESSO_CLARO, del_fg: PERIGO_CLARO, add_bg: rgb(214, 245, 229), del_bg: rgb(252, 225, 219), link: SETT_VERDE_TEXTO, obsidian: rgb(226, 214, 245) }
+        Apoio { bubble: rgb(240, 240, 240), add_fg: SUCESSO_CLARO, del_fg: PERIGO_CLARO, add_bg: rgb(225, 243, 232), del_bg: rgb(250, 228, 228), link: CLARA.ink, obsidian: rgb(235, 235, 235) }
     }
 }
 
-/// Cores do Markdown das respostas (código, blocos, fórmulas) que acompanham o tema, no lugar de cores fixas
-/// que sumiam no escuro.
 #[derive(Clone, Copy)]
 pub struct CoresMarkdown {
     pub codigo_fg: Color32,
@@ -372,9 +365,9 @@ pub struct CoresMarkdown {
 pub fn cores_markdown(escuro: bool) -> CoresMarkdown {
     let rgb = Color32::from_rgb;
     if escuro {
-        CoresMarkdown { codigo_fg: rgb(128, 222, 200), codigo_bg: rgb(30, 50, 48), bloco_bg: rgb(24, 28, 32), formula_bg: rgb(21, 25, 28) }
+        CoresMarkdown { codigo_fg: rgb(229, 229, 229), codigo_bg: rgb(38, 38, 38), bloco_bg: rgb(14, 14, 14), formula_bg: rgb(12, 12, 12) }
     } else {
-        CoresMarkdown { codigo_fg: rgb(20, 110, 98), codigo_bg: rgb(232, 242, 238), bloco_bg: rgb(236, 240, 236), formula_bg: rgb(244, 246, 243) }
+        CoresMarkdown { codigo_fg: rgb(23, 23, 23), codigo_bg: rgb(240, 240, 240), bloco_bg: rgb(247, 247, 247), formula_bg: rgb(249, 249, 249) }
     }
 }
 
@@ -430,11 +423,12 @@ mod tests {
         assert_eq!(normalizar(" light "), "light");
         assert!(!escuro_para("light", true));
         assert!(escuro_para("", false), "valor ausente vale como escuro");
-        // v0.1.5: a paleta clara mudou de propósito para as cores do site da Sett (antes: tinta 7,28,45, papel
-        // 250,249,246 e cartão 255,255,253, os neutros do t3code da v0.1.2). Continua fixada, agora nos valores novos.
-        assert_eq!(CLARA.ink, Color32::from_rgb(0x1a, 0x2c, 0x35), "--ink do site");
-        assert_eq!(CLARA.paper, Color32::from_rgb(0xfb, 0xfa, 0xf7), "--paper do site");
+        // v0.1.7: a paleta mudou de propósito para o neutro do T3 (pedido do Bernardo: só preto, branco e cinza; antes,
+        // as cores do site da Sett com tinta azul-petróleo). Continua fixada, agora nos valores novos.
+        assert_eq!(CLARA.ink, Color32::from_rgb(23, 23, 23), "zinc-900 neutro");
+        assert_eq!(CLARA.paper, Color32::from_rgb(252, 252, 252), "zinc-25 neutro");
         assert_eq!(CLARA.card, Color32::WHITE, "--card branco do t3code");
+        assert_eq!((ESCURA.paper, ESCURA.ink), (Color32::BLACK, Color32::from_rgb(245, 245, 245)), "#000 e neutral-100 do T3");
     }
 
     // As cores da marca são as do `:root` de https://www.sett.company/styles.css (linhas 21 a 35).
@@ -448,15 +442,11 @@ mod tests {
         assert_eq!(SETT_MENTA_CLARO, Color32::from_rgb(196, 251, 246));
         assert_eq!(SETT_TEXTO_2_CLARO, Color32::from_rgb(74, 93, 102));
         assert_eq!(SETT_TEXTO_2_ESCURO, Color32::from_rgb(181, 196, 201));
-        // A linha clara é a `--linha-clara` (ink a 12 %) composta sobre o papel.
-        assert_eq!(sobre(SETT_INK.gamma_multiply(0.12), SETT_PAPER), CLARA.line);
-        // A linha escura é o `--line` (papel a 17 %) composto sobre o fundo escuro.
-        let linha = sobre(SETT_PAPER.gamma_multiply(0.17), ESCURA.paper);
-        let perto = |a: u8, b: u8| a.abs_diff(b) <= 1;
-        assert!(perto(linha.r(), ESCURA.line.r()) && perto(linha.g(), ESCURA.line.g()) && perto(linha.b(), ESCURA.line.b()), "{linha:?}");
-        // O destaque dos dois temas é a menta do site, e o texto sobre ele é o ink.
+        // v0.1.7: as cores da Sett ficam registradas, mas a interface não as usa mais (só preto, branco e cinza): o
+        // destaque dos dois temas é a própria tinta do texto, como o botão principal do T3 em preto e branco.
         for escuro in [false, true] {
-            assert_eq!((papeis(escuro).destaque, papeis(escuro).sobre_destaque), (SETT_CYAN, SETT_INK));
+            assert_eq!(papeis(escuro).destaque, papeis(escuro).texto);
+            assert_ne!(papeis(escuro).destaque, SETT_CYAN, "nada de menta");
         }
     }
 
@@ -509,6 +499,32 @@ mod tests {
         assert_eq!(normalizar(PADRAO), "dark", "o padrão continua o escuro");
     }
 
+    // Pedido do Bernardo (22/11): "só preto, branco e cinza", inclusive a abertura. Todo papel neutro tem os três canais
+    // iguais; só os estados (sucesso, perigo, aviso) e o diff ficam com cor, discreta.
+    #[test]
+    fn paleta_so_preto_branco_e_cinza() {
+        let cinza = |c: Color32| c.r() == c.g() && c.g() == c.b();
+        for escuro in [false, true] {
+            let p = papeis(escuro);
+            for (nome, cor) in [("fundo", p.fundo), ("superfície", p.superficie), ("elevada", p.elevada), ("borda", p.borda), ("divisor", p.divisor), ("texto", p.texto), ("texto_2", p.texto_2), ("destaque", p.destaque), ("sobre_destaque", p.sobre_destaque), ("destaque_texto", p.destaque_texto), ("foco", p.foco), ("seleção", p.selecao)] {
+                assert!(cinza(cor), "{nome} ({}) não é cinza: {cor:?}", if escuro { "escuro" } else { "claro" });
+            }
+            let a = apoio(escuro);
+            let m = cores_markdown(escuro);
+            for cor in [a.bubble, a.link, a.obsidian, m.codigo_fg, m.codigo_bg, m.bloco_bg, m.formula_bg, sidebar(escuro)] {
+                assert!(cinza(cor), "{cor:?}");
+            }
+            for (cor, max) in [(p.sucesso, 100), (p.perigo, 200), (p.aviso, 150)] {
+                let (mx, mn) = (cor.r().max(cor.g()).max(cor.b()), cor.r().min(cor.g()).min(cor.b()));
+                assert!(mx - mn <= max, "estado discreto: {cor:?}");
+            }
+        }
+        definir_escuro(true);
+        assert!(cinza(c_destaque_hover()));
+        definir_escuro(false);
+        assert!(cinza(c_destaque_hover()));
+    }
+
     #[test]
     fn sistema_segue_o_sistema_operacional() {
         assert!(escuro_para("system", true));
@@ -543,7 +559,8 @@ mod tests {
     #[test]
     fn barra_lateral_escura_no_escuro_e_texto_claro_le_nela() {
         let papel = Color32::from_rgb(248, 244, 237);
-        assert_eq!(sidebar(false), Color32::from_rgb(4, 44, 62), "o claro mantém o azul-marinho");
+        // v0.1.7: o claro deixou o azul-marinho pela barra preta neutra (só preto, branco e cinza).
+        assert_eq!(sidebar(false), Color32::from_rgb(24, 24, 24), "o claro mantém a barra escura, agora neutra");
         assert!(contraste(papel, sidebar(true)) >= 7.0);
         assert!(contraste(Color32::from_rgb(148, 188, 196), sidebar(true)) >= 4.5, "texto secundário da barra");
         assert!(contraste(sidebar(true), ESCURA.paper) < 1.3, "no escuro a barra é neutra, como o --sidebar do t3code");
@@ -581,7 +598,10 @@ mod tests {
     #[test]
     fn linha_ativa_da_paleta_le_no_escuro() {
         let mint = Color32::from_rgb(98, 242, 221);
-        assert!(contraste(ESCURA.ink, sobre(mint.gamma_multiply(0.45), ESCURA.card)) < 4.5, "o caso do bug");
+        // O caso do bug com as cores do escuro de então (tinta 237,239,238 sobre cartão 12,20,24); a seleção agora é cinza.
+        let (tinta_antiga, cartao_antigo) = (Color32::from_rgb(237, 239, 238), Color32::from_rgb(12, 20, 24));
+        assert!(contraste(tinta_antiga, sobre(mint.gamma_multiply(0.45), cartao_antigo)) < 4.5, "o caso do bug");
+        assert!(contraste(ESCURA.ink, papeis(true).selecao) >= 7.0, "a seleção cinza lê");
         assert!(contraste(ESCURA.ink, sobre(mint.gamma_multiply(0.22), ESCURA.card)) >= 7.0);
         assert!(contraste(CLARA.ink, sobre(mint.gamma_multiply(0.45), CLARA.card)) >= 7.0, "no claro continua");
     }

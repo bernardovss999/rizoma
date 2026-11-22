@@ -671,8 +671,9 @@ impl Imagem {
 
     fn opcoes(self) -> TextureOptions {
         match self {
-            Imagem::Grao => TextureOptions::LINEAR_REPEAT,
-            Imagem::Oficina => TextureOptions::LINEAR,
+            // v0.1.7: com mipmap, a gravura reduzida não serrilha.
+            Imagem::Grao => TextureOptions { mipmap_mode: Some(eframe::egui::TextureFilter::Linear), ..TextureOptions::LINEAR_REPEAT },
+            Imagem::Oficina => TextureOptions { mipmap_mode: Some(eframe::egui::TextureFilter::Linear), ..TextureOptions::LINEAR },
         }
     }
 
