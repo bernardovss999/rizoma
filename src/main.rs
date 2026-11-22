@@ -34,6 +34,7 @@ mod projetos;
 mod runner;
 mod semantica;
 mod sessions;
+mod servico;
 mod t3;
 mod term;
 mod textgen;
