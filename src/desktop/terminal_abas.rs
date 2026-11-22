@@ -19,6 +19,8 @@ pub(super) struct Aba {
     pub starting: bool,
     pub ended: bool,
     pub cwd: String,
+    /// Comando a enviar assim que a sessão abrir (script do projeto).
+    pub pending: Option<String>,
 }
 
 #[derive(Default)]
@@ -46,6 +48,7 @@ impl Abas {
             starting: false,
             ended: false,
             cwd: cwd.to_owned(),
+            pending: None,
         });
         self.active = self.tabs.len() - 1;
         self.focus = true;
@@ -70,6 +73,9 @@ impl Abas {
         let mut changed = false;
         for tab in &mut self.tabs {
             let Some(session) = &tab.session else { continue };
+            if let Some(command) = tab.pending.take() {
+                session.send_line(&command);
+            }
             changed |= session.take_changed();
             while let Ok(event) = session.events.try_recv() {
                 if let crate::term::Event::Err(error) = event {

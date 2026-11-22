@@ -1,0 +1,302 @@
+//! Painel direito com abas (`RightPanel*`, `components/files/**`, `ProjectScriptsControl` e `components/preview/**` do T3):
+//! Alterações (o diff), Arquivos (árvore com ícones), Prévia e Scripts do projeto.
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT.
+
+use crate::desktop::*;
+use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use egui::Id;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(in crate::desktop) enum AbaDireita {
+    #[default]
+    Alteracoes,
+    Arquivos,
+    Previa,
+    Scripts,
+}
+
+impl AbaDireita {
+    pub(in crate::desktop) const TODAS: [AbaDireita; 4] = [AbaDireita::Alteracoes, AbaDireita::Arquivos, AbaDireita::Previa, AbaDireita::Scripts];
+    pub(in crate::desktop) fn rotulo(self) -> &'static str {
+        match self {
+            AbaDireita::Alteracoes => "Alterações",
+            AbaDireita::Arquivos => "Arquivos",
+            AbaDireita::Previa => "Prévia",
+            AbaDireita::Scripts => "Scripts",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::desktop) struct Entrada {
+    pub nome: String,
+    pub caminho: PathBuf,
+    pub pasta: bool,
+}
+
+const IGNORADAS: [&str; 8] = [".git", "node_modules", "target", ".next", "dist", "build", ".turbo", "__pycache__"];
+
+pub(in crate::desktop) fn ignorada(nome: &str) -> bool {
+    IGNORADAS.contains(&nome)
+}
+
+/// Conteúdo de uma pasta: pastas primeiro, depois arquivos, cada grupo em ordem alfabética sem diferenciar maiúsculas.
+pub(in crate::desktop) fn listar(dir: &Path) -> Vec<Entrada> {
+    let Ok(lendo) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut itens: Vec<Entrada> = lendo
+        .flatten()
+        .filter_map(|e| {
+            let nome = e.file_name().to_string_lossy().into_owned();
+            if ignorada(&nome) {
+                return None;
+            }
+            let pasta = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            Some(Entrada { nome, caminho: e.path(), pasta })
+        })
+        .collect();
+    itens.sort_by(|a, b| b.pasta.cmp(&a.pasta).then_with(|| a.nome.to_lowercase().cmp(&b.nome.to_lowercase())));
+    itens
+}
+
+/// Ícone por tipo de arquivo (`VscodeEntryIcon` do T3, reduzido aos ícones Lucide que o Rizoma tem).
+pub(in crate::desktop) fn icone_do_arquivo(nome: &str) -> Icon {
+    let ext = nome.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "html" | "htm" | "css" | "svg" => Icon::Globe,
+        "sh" | "ps1" | "bat" | "cmd" => Icon::Terminal,
+        "json" | "toml" | "yaml" | "yml" | "lock" => Icon::Gear,
+        _ => Icon::File,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::desktop) struct Script {
+    pub nome: String,
+    pub comando: String,
+}
+
+/// Scripts detectados na pasta: `package.json` (`npm run <nome>`) e `Cargo.toml` (`cargo build/test/run`).
+pub(in crate::desktop) fn scripts_do_projeto(cwd: &Path) -> Vec<Script> {
+    let mut saida = Vec::new();
+    if let Ok(texto) = std::fs::read_to_string(cwd.join("package.json")) {
+        saida.extend(scripts_do_package_json(&texto));
+    }
+    if cwd.join("Cargo.toml").is_file() {
+        for (nome, comando) in [("build", "cargo build"), ("test", "cargo test"), ("run", "cargo run")] {
+            saida.push(Script { nome: format!("cargo {nome}"), comando: comando.to_owned() });
+        }
+    }
+    saida
+}
+
+pub(in crate::desktop) fn scripts_do_package_json(texto: &str) -> Vec<Script> {
+    let Ok(valor) = serde_json::from_str::<serde_json::Value>(texto) else { return Vec::new() };
+    let Some(mapa) = valor.get("scripts").and_then(|s| s.as_object()) else { return Vec::new() };
+    mapa.iter().filter(|(_, v)| v.is_string()).map(|(k, _)| Script { nome: k.clone(), comando: format!("npm run {k}") }).collect()
+}
+
+pub(in crate::desktop) fn abrir_no_sistema(caminho: &Path) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(caminho).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(caminho).spawn();
+}
+
+#[derive(Default)]
+struct EstadoArquivos {
+    abertas: HashSet<PathBuf>,
+    cache: HashMap<PathBuf, Vec<Entrada>>,
+    raiz: String,
+}
+
+fn coletar(dir: &Path, nivel: usize, estado: &mut EstadoArquivos, saida: &mut Vec<(Entrada, usize)>) {
+    let itens = estado.cache.entry(dir.to_path_buf()).or_insert_with(|| listar(dir)).clone();
+    for item in itens {
+        let aberta = item.pasta && estado.abertas.contains(&item.caminho);
+        let caminho = item.caminho.clone();
+        saida.push((item, nivel));
+        if aberta && nivel < 12 {
+            coletar(&caminho, nivel + 1, estado, saida);
+        }
+    }
+}
+
+impl Desktop {
+    pub(in crate::desktop) fn t3_painel_direito(&mut self, ui: &mut Ui, index: usize) {
+        let id = Id::new("t3-aba-direita");
+        let mut aba: AbaDireita = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::LINHA;
+            for candidata in AbaDireita::TODAS {
+                if chip(ui, candidata.rotulo(), aba == candidata).clicked() {
+                    aba = candidata;
+                }
+            }
+        });
+        ui.ctx().data_mut(|d| d.insert_temp(id, aba));
+        ui.add_space(espaco::XS);
+        let cwd = self.threads[index].cwd.clone();
+        match aba {
+            AbaDireita::Alteracoes => self.t3_diff(ui, index),
+            AbaDireita::Arquivos => self.t3_arquivos(ui, &cwd),
+            AbaDireita::Previa => self.t3_previa(ui, &cwd, index),
+            AbaDireita::Scripts => self.t3_scripts(ui, &cwd),
+        }
+    }
+
+    fn t3_arquivos(&mut self, ui: &mut Ui, cwd: &str) {
+        let id = Id::new("t3-arquivos-estado");
+        let compartilhado: Arc<Mutex<EstadoArquivos>> = ui.ctx().data_mut(|d| {
+            d.get_temp::<Arc<Mutex<EstadoArquivos>>>(id).unwrap_or_else(|| {
+                let novo = Arc::new(Mutex::new(EstadoArquivos::default()));
+                d.insert_temp(id, novo.clone());
+                novo
+            })
+        });
+        let mut estado = compartilhado.lock().unwrap_or_else(|e| e.into_inner());
+        if estado.raiz != cwd {
+            *estado = EstadoArquivos { raiz: cwd.to_owned(), ..Default::default() };
+        }
+        ui.horizontal(|ui| {
+            ui.label(display("Arquivos", tipo::TITULO_SECAO, c_ink()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.small_button("Atualizar").clicked() {
+                    estado.cache.clear();
+                }
+            });
+        });
+        let raiz = PathBuf::from(cwd);
+        if !raiz.is_dir() {
+            ui.label(RichText::new("Esta conversa não tem pasta de trabalho.").size(tipo::SECUNDARIO).color(c_muted()));
+            return;
+        }
+        let mut linhas: Vec<(Entrada, usize)> = Vec::new();
+        coletar(&raiz, 0, &mut estado, &mut linhas);
+        let mut alternar: Option<PathBuf> = None;
+        let abertas = estado.abertas.clone();
+        egui::ScrollArea::vertical().id_salt("t3-arquivos-rolagem").auto_shrink([false, false]).show_rows(ui, altura::CONTROLE, linhas.len(), |ui, faixa| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (entrada, nivel) in &linhas[faixa] {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
+                let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
+                if hover > 0.0 {
+                    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+                }
+                let mut x = rect.left() + espaco::S + *nivel as f32 * espaco::M;
+                if entrada.pasta {
+                    let aberta = abertas.contains(&entrada.caminho);
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(icone::MINI)), if aberta { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
+                    x += espaco::L;
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), if aberta { Icon::FolderOpen } else { Icon::Folder }, c_muted().gamma_multiply(0.75));
+                } else {
+                    x += espaco::L;
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), icone_do_arquivo(&entrada.nome), c_muted().gamma_multiply(0.85));
+                }
+                ui.painter().with_clip_rect(rect).text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &entrada.nome, FontId::monospace(tipo::MONO), c_ink());
+                if resp.clicked() {
+                    if entrada.pasta {
+                        alternar = Some(entrada.caminho.clone());
+                    } else {
+                        abrir_no_sistema(&entrada.caminho);
+                    }
+                }
+                resp.context_menu(|ui| {
+                    if ui.button("Copiar caminho").clicked() {
+                        ui.ctx().copy_text(entrada.caminho.to_string_lossy().into_owned());
+                        ui.close();
+                    }
+                    if ui.button("Abrir").clicked() {
+                        abrir_no_sistema(&entrada.caminho);
+                        ui.close();
+                    }
+                });
+            }
+        });
+        if let Some(caminho) = alternar
+            && !estado.abertas.remove(&caminho)
+        {
+            estado.abertas.insert(caminho);
+        }
+    }
+
+    fn t3_previa(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
+        ui.label(display("Prévia", tipo::TITULO_SECAO, c_ink()));
+        match crate::previa::target(Path::new(cwd), "") {
+            Some(url) => {
+                ui.label(RichText::new(&url).size(tipo::MONO).color(c_muted()));
+                ui.add_space(espaco::S);
+                if ui.button("Abrir prévia interativa").clicked() {
+                    self.open_interactive_preview(ui.ctx(), index);
+                }
+            }
+            None => {
+                ui.add_space(espaco::XL);
+                ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum index.html encontrado na pasta (raiz, dist, public, build ou out).").size(tipo::SECUNDARIO).color(c_muted())));
+            }
+        }
+    }
+
+    fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {
+        ui.label(display("Scripts do projeto", tipo::TITULO_SECAO, c_ink()));
+        let scripts = scripts_do_projeto(Path::new(cwd));
+        if scripts.is_empty() {
+            ui.add_space(espaco::XL);
+            ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum script em package.json ou Cargo.toml.").size(tipo::SECUNDARIO).color(c_muted())));
+            return;
+        }
+        let mut rodar: Option<Script> = None;
+        for script in &scripts {
+            ui.horizontal(|ui| {
+                if ui.button("Executar").on_hover_text(&script.comando).clicked() {
+                    rodar = Some(script.clone());
+                }
+                ui.label(RichText::new(&script.nome).size(tipo::MONO).color(c_ink()));
+                ui.label(RichText::new(&script.comando).size(tipo::META).color(c_muted()));
+            });
+        }
+        if let Some(script) = rodar {
+            self.t3.term_open = true;
+            let id = self.t3.abas.add(cwd);
+            if let Some(aba) = self.t3.abas.tabs.iter_mut().find(|t| t.id == id) {
+                aba.title = script.nome.clone();
+                aba.pending = Some(script.comando);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn scripts_do_package_json_listam_so_comandos_texto() {
+        let s = scripts_do_package_json(r#"{"scripts":{"dev":"vite","build":"tsc","x":1}}"#);
+        let nomes: Vec<_> = s.iter().map(|s| s.comando.as_str()).collect();
+        assert_eq!(nomes, ["npm run build", "npm run dev"]);
+        assert!(scripts_do_package_json("não é json").is_empty());
+    }
+
+    #[test]
+    fn listar_poe_pastas_primeiro_e_ignora_node_modules() {
+        let dir = std::env::temp_dir().join(format!("rz17-listar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("zeta")).unwrap();
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("Alfa.txt"), "").unwrap();
+        std::fs::write(dir.join("beta.txt"), "").unwrap();
+        let nomes: Vec<_> = listar(&dir).into_iter().map(|e| e.nome).collect();
+        assert_eq!(nomes, ["zeta", "Alfa.txt", "beta.txt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn icones_por_extensao() {
+        assert!(matches!(icone_do_arquivo("index.html"), Icon::Globe));
+        assert!(matches!(icone_do_arquivo("Cargo.toml"), Icon::Gear));
+        assert!(matches!(icone_do_arquivo("main.rs"), Icon::File));
+    }
+}

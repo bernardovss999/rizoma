@@ -8,6 +8,7 @@ mod uso_assinaturas;
 mod automacoes_pagina;
 mod terminal_links;
 mod diff_extra;
+mod painel_direito;
 pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, money, status_ok, status_pt};
 
