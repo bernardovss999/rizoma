@@ -109,3 +109,4 @@ mod diretivas_codex_nao_vazam_no_markdown;
 mod gatilho_de_pr_ignora_email_e_titulo;
 mod ancora_de_pr_le_diff_comentario_e_aba;
 mod caminho_colado_do_finder_e_do_explorer_vira_pasta;
+mod direcao_do_texto_arabe_com_termo_em_ingles;
