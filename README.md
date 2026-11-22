@@ -28,6 +28,8 @@ Transporte do T3 Code v0.1.11, em fatias. Na conversa, o caminho dentro de códi
 
 A conversa chega mais perto do T3 Code: markdown com código, tabelas, alertas, detalhes, notas e imagens; busca na conversa; parágrafo que flui e seleciona por cima dos estilos; fade no topo da lista e folga para o compositor; detalhe de cache e raciocínio no hover da meta do turno; atalhos 1–9 na pergunta do agente; matriz, somatório, texto da direita para a esquerda, código por recuo de 4 espaços e cartão de vídeo.
 
+Conversa no desenho do T3: markdown da resposta, busca na conversa, citação de trecho, rótulo de origem na bolha, steer, envio otimista e anexos do pedido.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.

@@ -94,7 +94,7 @@ impl Desktop {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
-                                    Role::User => self.user_bubble(ui, &message, lane, &key, if run_started.is_none() { Some(at) } else { None }, &thread.id),
+                                    Role::User => self.user_bubble(ui, &message, lane, &key, if run_started.is_none() { Some(at) } else { None }, &thread.id, crate::t3::selecao::pedido_enviando(self.threads[index].messages.get(at + 1))),
                                     Role::Note => self.divisor_de_nota(ui, &message.text),
                                     Role::Agent => self.agent_message(ui, index, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
                                 }
@@ -150,18 +150,22 @@ impl Desktop {
     /// 16 px e só o texto dentro. A hora e "Editar" ficam embaixo da bolha, em cinza. Até a v0.1.4 iam dentro dela, em
     /// cor de link, e uma frase curta virava uma bolha com o dobro da altura.
     /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
-    pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, key: &str, editable: Option<usize>, thread_id: &str) {
+    pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, key: &str, editable: Option<usize>, thread_id: &str, enviando: bool) {
         // Como o t3code (`group-hover:opacity-100`): a hora e "Editar" só aparecem com o mouse sobre a mensagem.
         let visivel = revelar(ui, key, false);
+        let texto = crate::t3::selecao::texto_da_bolha(&message.text);
+        self.cabecalho_da_bolha(ui, message, enviando);
         let linha = ui.scope(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 let r = raio::BOLHA;
                 Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: r, ne: r, sw: r, se: raio::LINHA }).inner_margin(margem(espaco::M + espaco::XXS, espaco::S + espaco::XXS)).show(ui, |ui| {
                     ui.set_max_width(lane * 0.8 - 28.0);
-                    if crate::t3::pedido_chips::tem_chip(&message.text) {
+                    self.anexos_da_bolha(ui, &message.text, key);
+                    self.chips_da_bolha(ui, &message.text);
+                    if !texto.is_empty() && crate::t3::pedido_chips::tem_chip(&texto) {
                         let mut job = egui::text::LayoutJob::default();
                         job.wrap.max_width = ui.available_width();
-                        for trecho in crate::t3::pedido_chips::dividir(&message.text) {
+                        for trecho in crate::t3::pedido_chips::dividir(&texto) {
                             let chip = !matches!(trecho, crate::t3::pedido_chips::Trecho::Texto(_));
                             let mut formato = egui::text::TextFormat::simple(if chip { FontId::monospace(tipo::LEITURA - 1.5) } else { FontId::proportional(tipo::LEITURA) }, c_ink());
                             if chip {
@@ -172,8 +176,8 @@ impl Desktop {
                         ui.add(egui::Label::new(job).wrap().selectable(true));
                     } else if self.t3.busca.0 {
                         super::estado_ui::texto_realcado(ui, &message.text, &self.t3.busca.1, tipo::LEITURA);
-                    } else {
-                        ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
+                    } else if !texto.is_empty() {
+                        ui.add(egui::Label::new(RichText::new(&texto).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
                     }
                 });
             });
@@ -186,6 +190,7 @@ impl Desktop {
                     ui.spacing_mut().item_spacing.x = espaco::XS;
                     ui.add_space(espaco::XS);
                     ui.label(RichText::new(clock(&message.at)).size(tipo::META).color(c_muted()));
+                    self.botao_link_do_prompt(ui, &message.text);
                     if ghost_button_rotulado(ui, Icon::Copy, "Copiar", "Copiar este pedido").clicked() {
                         ui.ctx().copy_text(crate::t3::conversa_extras::texto_para_copiar(&message.text).to_owned());
                         self.notice("Pedido copiado.", false);
@@ -224,6 +229,9 @@ impl Desktop {
                 ui.set_width(lane - AVATAR - espaco::M);
                 ui.horizontal(|ui| {
                     ui.label(bold(thread.target.label(), tipo::CORPO, c_ink()));
+                    if let Some(origem) = crate::t3::selecao::rotulo_de_origem(crate::threads::Role::Agent, None) {
+                        ui.label(RichText::new(origem).size(tipo::META).color(c_muted()));
+                    }
                     ui.label(RichText::new(clock(&message.at)).size(tipo::META).color(c_muted()));
                     if message.ok == Some(false) {
                         tag(ui, "com erro", c_perigo().gamma_multiply(0.22), DEEP);
@@ -348,6 +356,7 @@ impl Desktop {
                                 self.open_thread(&thread_id);
                             }
                         }
+                        self.camada_de_selecao(ui, &thread.id, at, corpo);
                     }
                     if let Some(erro) = erro {
                         self.error_banner(ui, thread, at, &key, erro);
@@ -462,6 +471,7 @@ impl Desktop {
                             self.composer = crate::t3::rascunho::quote_into(&self.composer, &message.text, 40);
                             self.t3.focus_composer = true;
                         }
+                        self.botao_responder(ui, &thread.id, at, &message.text);
                         if last && ghost_button(ui, Icon::Memory, "Guardar na memória").clicked() {
                             self.draft = Some(Draft {
                                 memory: true,
@@ -486,7 +496,7 @@ impl Desktop {
 /// Orientação enviada no meio do turno (steer): linha discreta com o rótulo e o texto.
 fn orientacao(ui: &mut Ui, texto: &str, aceita: bool) {
     Frame::new().fill(c_card()).corner_radius(raio::LINHA).inner_margin(margem(espaco::S, espaco::XS)).show(ui, |ui| {
-        ui.label(RichText::new(crate::t3::busca_conversa::rotulo_orientacao(aceita)).size(tipo::META).color(c_muted()));
+        ui.label(RichText::new(crate::t3::selecao::rotulo_steer(aceita)).size(tipo::META).color(c_muted())).on_hover_text(crate::t3::selecao::dica_steer(aceita));
         ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_ink())).wrap().selectable(true));
     });
     ui.add_space(espaco::XXS);
