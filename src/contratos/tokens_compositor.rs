@@ -522,3 +522,14 @@ fn utf16_char_at(units: &[u16], index: usize) -> Option<(char, usize)> {
         Some((char::from_u32(u32::from(unit))?, index + 1))
     }
 }
+
+pub fn math_kind(class_name: Option<&str>) -> Option<&'static str> {
+    let class_name = class_name.filter(|c| c.contains("language-math"))?;
+    if class_name.contains("math-display") {
+        Some("display")
+    } else if class_name.contains("math-inline") {
+        Some("inline")
+    } else {
+        None
+    }
+}
