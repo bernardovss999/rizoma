@@ -402,6 +402,33 @@ pub fn order_projects(projects: Vec<String>, prefs: &Prefs) -> Vec<String> {
     keyed.into_iter().map(|(_, _, p)| p).collect()
 }
 
+/// `filePicker`: os arquivos da pasta (caminhos relativos, com `/`), sem as pastas pesadas, até `limit`.
+pub fn list_files(root: &std::path::Path, limit: usize) -> Vec<String> {
+    const SKIP: &[&str] = &[".git", "node_modules", "target", ".next", "dist", "build", "__pycache__", ".venv"];
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let mut entries: Vec<_> = read.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            if path.is_dir() {
+                if !SKIP.contains(&name.as_str()) {
+                    stack.push(path);
+                }
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+                if out.len() >= limit {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "../../tests/regression/navegacao-historico-selecao-snooze.rs"]
 mod regressao;
