@@ -195,6 +195,27 @@ pub fn search(threads: &[Thread], query: &str) -> Option<Vec<usize>> {
     Some(found)
 }
 
+/// `ThreadSearchMatch.tsx`: o trecho da mensagem que casou com a busca (só quando o título e o projeto não casam),
+/// com reticências nas pontas. `None` se a busca está vazia ou casou no título.
+pub fn snippet(thread: &Thread, query: &str) -> Option<String> {
+    let folded = fold_query(query);
+    if folded.is_empty() || fold_query(&format!("{} {}", thread.title, thread.project)).contains(&folded) {
+        return None;
+    }
+    for message in &thread.messages {
+        let text = message.text.replace('\n', " ");
+        let hay = fold_query(&text);
+        let Some(byte) = hay.find(&folded) else { continue };
+        let at = hay[..byte].chars().count();
+        let chars: Vec<char> = text.chars().collect();
+        let start = at.saturating_sub(14).min(chars.len());
+        let end = (at + folded.chars().count() + 30).min(chars.len());
+        let body: String = chars[start..end].iter().collect();
+        return Some(format!("{}{}{}", if start > 0 { "…" } else { "" }, body.trim(), if end < chars.len() { "…" } else { "" }));
+    }
+    None
+}
+
 /// As ids na ordem em que a barra lateral as mostra, para os atalhos de thread anterior e seguinte.
 pub fn visible_order(threads: &[Thread], sort: Sort) -> Vec<String> {
     groups(threads, sort, "").into_iter().flat_map(|(_, list)| list).map(|i| threads[i].id.clone()).collect()

@@ -38,3 +38,16 @@ fn projeto_fixado_sobe_e_escopo_mostra_so_um() {
     assert_eq!(g.len(), 1);
     assert_eq!(g[0].0, "x");
 }
+
+// A busca da barra lateral não mostrava o trecho da mensagem que casou (T3: ThreadSearchMatch).
+#[test]
+fn busca_mostra_trecho_da_mensagem_com_reticencias() {
+    let mut t = thread("a", "p", "2026-11-22 10:00:00");
+    t.title = "Outro assunto".into();
+    t.messages = serde_json::from_value(serde_json::json!([{"role": "user", "text": "Vamos conversar sobre o Orçamento do segundo trimestre com calma e atenção total", "at": "x"}])).unwrap();
+    let snip = snippet(&t, "orcamento").unwrap();
+    assert!(snip.contains("Orçamento") && snip.starts_with('…') && snip.ends_with('…'), "{snip}");
+    t.title = "Orçamento".into();
+    assert!(snippet(&t, "orcamento").is_none());
+    assert!(snippet(&t, "").is_none());
+}
