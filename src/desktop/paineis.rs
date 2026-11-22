@@ -8,6 +8,7 @@ mod uso_assinaturas;
 mod automacoes_pagina;
 mod terminal_links;
 mod diff_extra;
+pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, money, status_ok, status_pt};
 
 fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
@@ -406,3 +407,7 @@ mod tests {
         assert_eq!(text(&form(Kind::Daily, "9h")), None, "hora mal escrita não tem prévia");
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/painel-diff-ocultar-testes-ligado.rs"]
+mod painel_diff_ocultar_testes_ligado;
