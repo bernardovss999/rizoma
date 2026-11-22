@@ -113,6 +113,7 @@ impl Agendador {
     }
 
     /// Quantas execuções terminaram em pânico (cada uma é registrada e as outras fontes seguem).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn falhas(&self) -> u64 {
         self.interno.falhas.load(Ordering::SeqCst)
     }

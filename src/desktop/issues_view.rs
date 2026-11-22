@@ -14,6 +14,13 @@ use crate::contratos::issues_extras::{self as extras_mod, Campo};
 use std::sync::{Arc, Mutex};
 
 type Vindas = std::result::Result<(String, Vec<(u64, String, String, String)>), String>;
+/// O que volta da thread do Linear.
+#[derive(Clone)]
+enum LinearFeito {
+    Conectado(String, String),
+    Trazidas(String, Vec<Issue>),
+}
+type ResultadoLinear = std::result::Result<LinearFeito, String>;
 type Candidatos = std::result::Result<(String, Vec<String>, Vec<String>), String>;
 type Escrita = (String, OperacaoGh, Arc<Mutex<Option<std::result::Result<String, String>>>>);
 
@@ -25,7 +32,7 @@ fn glifo_do_estado(ui: &mut Ui, glifo: Glifo, tom: Tom) -> egui::Response {
         Tom::Mesclado => c_ink().gamma_multiply(0.72),
         Tom::Rascunho => c_muted(),
     };
-    let traco = egui::Stroke::new(1.5, cor);
+    let traco = egui::Stroke::new(1.5_f32, cor);
     let centro = rect.center();
     let raio = 6.0;
     let p = ui.painter();
@@ -71,6 +78,10 @@ struct IssuesUi {
     /// Os modelos de `.github/ISSUE_TEMPLATE` da pasta da conversa aberta (`templates`).
     modelos: Option<(String, Vec<extras_mod::Modelo>)>,
     modelo_etiquetas: Vec<String>,
+    /// A chave digitada para conectar o Linear (some depois de guardada no cofre).
+    linear_chave: String,
+    linear_equipe: String,
+    linear: Option<Arc<Mutex<Option<ResultadoLinear>>>>,
 }
 
 impl Default for IssuesUi {
@@ -95,6 +106,9 @@ impl Default for IssuesUi {
             lendo_candidatos: None,
             modelos: None,
             modelo_etiquetas: Vec::new(),
+            linear_chave: String::new(),
+            linear_equipe: String::new(),
+            linear: None,
         }
     }
 }
@@ -154,6 +168,30 @@ fn ler_candidatos(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path,
     st.lendo_candidatos = Some(slot);
 }
 
+/// Conecta (testa a chave lendo o `viewer` e guarda no cofre) ou traz as issues abertas da equipe, numa thread.
+fn iniciar_linear(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path, chave_nova: Option<String>, equipe: String) {
+    use crate::contratos::linear_api as linear;
+    let slot: Arc<Mutex<Option<ResultadoLinear>>> = Arc::default();
+    let (saida, wake, pasta) = (slot.clone(), ctx.clone(), dir.to_path_buf());
+    let _ = std::thread::Builder::new().name("issues-linear".into()).spawn(move || {
+        let feito = match chave_nova {
+            Some(chave) => linear::testar_chave(&chave)
+                .map_err(|e| e.to_string())
+                .and_then(|(nome, org)| linear::guardar_chave(&pasta, &chave).map(|_| LinearFeito::Conectado(nome, org)).map_err(|e| format!("Não consegui guardar a chave no cofre: {e}"))),
+            None => {
+                let filtro = linear::filtro_lista(&equipe, linear::EstadoLista::Abertas, None, &[], None);
+                let corpo = linear::corpo(&linear::doc_issues(), serde_json::json!({ "first": 50, "after": null, "filter": filtro, "orderBy": "updatedAt" }));
+                linear::pedir(linear::ler_chave(&pasta).as_deref(), &corpo).map(|dados| LinearFeito::Trazidas(equipe, linear::pagina(&dados).0)).map_err(|e| e.to_string())
+            }
+        };
+        if let Ok(mut s) = saida.lock() {
+            *s = Some(feito);
+        }
+        wake.request_repaint();
+    });
+    st.linear = Some(slot);
+}
+
 fn do_github(issue: &Issue) -> bool {
     issue.tracker == "github"
 }
@@ -189,6 +227,25 @@ impl Desktop {
         let extras_path = dir.join(extras_mod::FILE);
         let mut extras = extras_mod::load(&extras_path);
         let mut mudou_extras = false;
+        let do_linear = st.linear.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut s| s.take()));
+        if let Some(resultado) = do_linear {
+            st.linear = None;
+            match resultado {
+                Ok(LinearFeito::Conectado(nome, org)) => {
+                    st.linear_chave.clear();
+                    st.nota = if org.is_empty() { format!("Linear conectado como {nome}.") } else { format!("Linear conectado como {nome} ({org}).") };
+                }
+                Ok(LinearFeito::Trazidas(equipe, vindas)) => {
+                    let n = vindas.len();
+                    let novas = crate::contratos::linear_api::importar(&mut list, vindas);
+                    st.nota = format!("{equipe}: {n} issue(s) aberta(s) no Linear, {novas} nova(s).");
+                    mudou = true;
+                }
+                Err(erro) => st.nota = erro,
+            }
+        } else if st.linear.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let lidos = st.lendo_candidatos.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut s| s.take()));
         if let Some(resultado) = lidos {
             st.lendo_candidatos = None;
@@ -260,7 +317,37 @@ impl Desktop {
                 }
             });
         });
-        ui.label(RichText::new("Quadro local, fichas do Linear pela URL e as issues abertas do GitHub pela gh.").size(12.5).color(c_muted()));
+        ui.label(RichText::new("Quadro local, issues do Linear pela API (ou pela URL) e as issues abertas do GitHub pela gh.").size(12.5).color(c_muted()));
+        // Linear: a chave fica no cofre do usuário (DPAPI) ou em LINEAR_API_KEY; a conexão é testada antes de guardar.
+        let linear_ligado = std::env::var("LINEAR_API_KEY").is_ok_and(|k| !k.trim().is_empty()) || crate::contratos::linear_api::arquivo_do_cofre(dir).is_file();
+        if st.linear_equipe.is_empty()
+            && let Some(i) = list.iter().find(|i| i.tracker == "linear" && !i.scope.is_empty())
+        {
+            st.linear_equipe = i.scope.clone();
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Linear").size(12.5).color(c_ink()));
+            let ocupado = st.linear.is_some();
+            if linear_ligado {
+                ui.add(egui::TextEdit::singleline(&mut st.linear_equipe).hint_text("Equipe (ENG)").desired_width(90.0));
+                let rotulo = if ocupado { "Lendo o Linear…" } else { "Trazer do Linear" };
+                let pode = !ocupado && !st.linear_equipe.trim().is_empty();
+                if ui.add_enabled(pode, egui::Button::new(RichText::new(rotulo).size(12.5))).on_disabled_hover_text("Escreva a chave da equipe, como ENG.").clicked() {
+                    let equipe = st.linear_equipe.trim().to_uppercase();
+                    iniciar_linear(&mut st, ui.ctx(), dir, None, equipe);
+                }
+                if small_btn(ui, "Desconectar").on_hover_text("Apaga a chave do cofre deste computador.").clicked() {
+                    st.nota = if crate::contratos::linear_api::esquecer_chave(dir) { "Chave do Linear apagada do cofre.".into() } else { "A chave vem de LINEAR_API_KEY; tire a variável para desconectar.".into() };
+                }
+            } else {
+                ui.add(egui::TextEdit::singleline(&mut st.linear_chave).password(true).hint_text("Chave da API do Linear (lin_api_…)").desired_width(240.0));
+                let rotulo = if ocupado { "Conectando…" } else { "Conectar" };
+                if ui.add_enabled(!ocupado && !st.linear_chave.trim().is_empty(), egui::Button::new(RichText::new(rotulo).size(12.5))).clicked() {
+                    let chave = st.linear_chave.trim().to_owned();
+                    iniciar_linear(&mut st, ui.ctx(), dir, Some(chave), String::new());
+                }
+            }
+        });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             for (rotulo, estado) in [("Abertas", ListState::Open), ("Fechadas", ListState::Closed), ("Todas", ListState::All)] {
@@ -705,6 +792,37 @@ labels: bug
         let nova = lista.iter().find(|i| i.title == "[bug]").expect("issue criada pelo modelo");
         assert_eq!(nova.body, "## Passos");
         assert_eq!(extras_mod::load(&dir.join(extras_mod::FILE))[&nova.key].labels, ["bug"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn linha_do_linear_conecta_com_chave_e_desconecta_apagando_o_cofre() {
+        let dir = std::env::temp_dir().join(format!("rizoma-issues-linear-ui-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut list = Vec::new();
+        issues::create(&mut list, "Do Linear", "", "https://linear.app/acme/issue/ENG-7", "", "", 1).unwrap();
+        issues::save(&dir.join(issues::FILE), &list).unwrap();
+        let mut h = Harness::builder().with_size(egui::vec2(1280.0, 2000.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app
+        });
+        {
+            let app = h.state_mut();
+            app.agenda.dir_override = Some(dir.clone());
+            app.page = Page::Auto;
+        }
+        h.run_steps(6);
+        if std::env::var("LINEAR_API_KEY").is_err() {
+            h.get_by_label("Conectar");
+            assert!(h.query_by_label("Trazer do Linear").is_none());
+        }
+        // Com a chave no cofre, a linha oferece trazer as issues da equipe (já preenchida pela ficha ENG-7).
+        std::fs::write(crate::contratos::linear_api::arquivo_do_cofre(&dir), b"cifrado").unwrap();
+        h.run_steps(4);
+        h.get_by_label("Trazer do Linear");
+        h.get_by_label("Desconectar").click();
+        h.run_steps(4);
+        assert!(!crate::contratos::linear_api::arquivo_do_cofre(&dir).exists(), "desconectar apaga o cofre");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
