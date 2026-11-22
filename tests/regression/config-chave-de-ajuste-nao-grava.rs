@@ -13,6 +13,8 @@ fn chave_da_abertura_liga_e_desliga_com_o_rotulo_de_sempre() {
         app
     });
     h.run_steps(6);
+    h.get_by_label("Aparência").click();
+    h.run_steps(4);
     let rotulo = "Abertura animada ao abrir o Rizoma (um clique ou tecla pula)";
     let antes = h.state_mut().padroes().abertura;
     h.get_by_label(rotulo).click();

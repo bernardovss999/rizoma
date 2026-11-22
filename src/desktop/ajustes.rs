@@ -3,8 +3,11 @@
 //! Tudo grava em arquivos locais do Rizoma (`padroes.json`, `atalhos.json`), sem servidor nem conta.
 
 use super::*;
-use super::paineis::section_title;
-use crate::padroes;
+
+#[path = "ajustes/nucleo.rs"]
+pub(crate) mod nucleo;
+#[path = "ajustes/paginas.rs"]
+mod paginas;
 
 pub(super) const EFFORTS: [(&str, &str); 5] = [("low", "Baixo"), ("medium", "Médio"), ("high", "Alto"), ("xhigh", "Muito alto"), ("max", "Máximo")];
 
@@ -162,246 +165,15 @@ pub(super) fn chave(ui: &mut Ui, valor: &mut bool, rotulo: &str) -> egui::Respon
 
 impl Desktop {
     pub(super) fn settings_page(&mut self, ui: &mut Ui) {
-        // Formulário: coluna de leitura (o "readable" do T3), não a largura inteira da janela.
-        masthead_em(ui, largura::LEITURA, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.", Some(gravuras::Placa::Busto));
-        content_em(ui, largura::LEITURA, |ui| {
-            let mut p = self.padroes();
-            let before = p.clone();
-            let cli_names: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
-
-            section_title(ui, "Aparência", "Tema do Rizoma. “Sistema” acompanha o claro ou escuro do Windows.");
-            grupo(ui, |ui, l| {
-                linha_pilha(ui, l, "Tema", "Escuro é o padrão.", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for mode in crate::tema::MODOS {
-                            if chip(ui, crate::tema::rotulo(mode), p.theme == mode).clicked() {
-                                p.theme = mode.to_owned();
-                            }
-                        }
-                    });
-                });
-                // v0.1.5: a abertura (`entrada.rs`); sem animação ou com menos movimento no Windows, ela não roda.
-                linha_chave(ui, l, "Abertura animada ao abrir o Rizoma", "Um clique ou tecla pula. Sem animação ou com menos movimento no Windows, ela não roda.", "Abertura animada ao abrir o Rizoma (um clique ou tecla pula)", &mut p.abertura);
-                // v0.1.6: o movimento do app inteiro (`movimento.rs`); ligada, tudo vai direto ao estado final.
-                linha_chave(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar. A abertura também não roda.", "Reduzir movimento", &mut p.reduzir_movimento);
-            });
-
-            self.secao_voz(ui, &mut p);
-
-            section_title(ui, "Notificações", "Aviso do Windows. Com “só em segundo plano”, a janela em primeiro plano não avisa.");
-            grupo(ui, |ui, l| {
-                linha_chave(ui, l, "Quando um turno terminar", "", "Quando um turno terminar", &mut p.notify.terminou);
-                linha_chave(ui, l, "Quando uma conversa pedir aprovação", "", "Quando uma conversa pedir aprovação", &mut p.notify.aprovacao);
-                linha_chave(ui, l, "Quando um turno falhar", "", "Quando um turno falhar", &mut p.notify.falhou);
-                linha_chave(ui, l, "Só com o app em segundo plano", "", "Só com o app em segundo plano", &mut p.notify.so_em_segundo_plano);
-            });
-
-            section_title(ui, "Provedores", "Cada CLI: se está instalado, a versão, a conta lida e o executável. Troque o caminho se o Rizoma achou o errado.");
-            self.read_provider_versions(ui.ctx());
-            let versions = self.provedores_versao.clone().unwrap_or_default();
-            for cli in harness::CLIS {
-                let found = self.harnesses.iter().find(|h| h.label == cli).and_then(|h| match &h.delivery {
-                    harness::Delivery::Cli { exe, .. } => Some(exe.display().to_string()),
-                    _ => None,
-                });
-                let account = self.provider_account(cli);
-                let detalhe = if found.is_some() {
-                    let version = match versions.get(cli) {
-                        Some(v) if !v.is_empty() => v.to_string(),
-                        Some(_) => "versão não informada".to_owned(),
-                        None => "lendo a versão…".to_owned(),
-                    };
-                    format!("{version} · Conta: {account}")
-                } else {
-                    format!("Conta: {account}")
-                };
-                grupo(ui, |ui, l| {
-                    linha_controle(ui, l, cli, &detalhe, 110.0, |ui| {
-                        tag(ui, if found.is_some() { "instalado" } else { "não encontrado" }, if found.is_some() { c_destaque().gamma_multiply(0.55) } else { c_perigo().gamma_multiply(0.28) }, DEEP);
-                    });
-                    let caminho = found.clone().unwrap_or_else(|| "Sem executável. Informe o caminho abaixo.".into());
-                    linha_pilha(ui, l, "Executável", &caminho, |ui| {
-                        let id = egui::Id::new(("provedor-caminho", cli));
-                        let mut draft: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| p.exe_paths.get(cli).cloned().unwrap_or_default());
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add(egui::TextEdit::singleline(&mut draft).hint_text(dica("caminho do executável")).desired_width(380.0));
-                            if secondary(ui, "Usar este caminho").clicked() && !draft.trim().is_empty() {
-                                p.exe_paths.insert(cli.to_owned(), draft.trim().to_owned());
-                            }
-                            if p.exe_paths.contains_key(cli) && secondary(ui, "Voltar ao encontrado").clicked() {
-                                p.exe_paths.remove(cli);
-                                draft.clear();
-                            }
-                        });
-                        if let Some(path) = p.exe_paths.get(cli) {
-                            let existe = std::path::Path::new(path).is_file();
-                            let note = if existe { "Caminho escolhido por você." } else { "Esse arquivo não existe; o Rizoma ignora o caminho." };
-                            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(if existe { c_sucesso() } else { c_perigo() }));
-                        }
-                        ui.data_mut(|d| d.insert_temp(id, draft));
-                    });
-                });
-            }
-
-            section_title(ui, "Destino padrão", "Para onde vai a conversa nova. O Início continua deixando trocar a cada conversa.");
-            grupo(ui, |ui, l| {
-                let mut labels: Vec<String> = self.harnesses.iter().filter(|h| inicio::provider_of(&h.label).is_some()).map(|h| h.label.clone()).collect();
-                labels.sort();
-                linha_pilha(ui, l, "Conversa nova", "O primeiro CLI instalado ou um CLI fixo.", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if chip(ui, "Primeiro instalado", p.default_target.is_empty()).clicked() {
-                            p.default_target.clear();
-                        }
-                        for label in &labels {
-                            if chip(ui, label, &p.default_target == label).clicked() {
-                                p.default_target = label.clone();
-                            }
-                        }
-                    });
-                });
-            });
-
-            section_title(ui, "Padrões das conversas novas", "Valem para toda conversa nova e mudam quando você escolhe outra coisa no Início.");
-            grupo(ui, |ui, l| {
-                linha_pilha(ui, l, "Modo", "O que o agente faz por padrão.", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for id in padroes::MODES {
-                            if chip(ui, mode_label(id), p.mode == id).clicked() {
-                                p.mode = id.to_owned();
-                            }
-                        }
-                    });
-                });
-                linha_pilha(ui, l, "Acesso", "O que o agente pode tocar na sua pasta.", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for id in padroes::ACCESS {
-                            if chip(ui, access_label(id), p.access == id).clicked() {
-                                p.access = id.to_owned();
-                            }
-                        }
-                    });
-                });
-                linha_pilha(ui, l, "Esforço", "Quanto o modelo raciocina antes de responder.", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for (id, label) in EFFORTS {
-                            if chip(ui, label, p.effort == id).on_hover_text(effort_hint(id)).clicked() {
-                                p.effort = id.to_owned();
-                            }
-                        }
-                    });
-                });
-                let mut clis: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
-                for k in p.models.keys() {
-                    if !clis.contains(k) {
-                        clis.push(k.clone());
-                    }
-                }
-                clis.sort();
-                if clis.is_empty() {
-                    linha_pilha(ui, l, "Modelo por CLI", "Os modelos de cada CLI aparecem aqui depois que você abre o Início.", |_| {});
-                }
-                for cli in clis {
-                    let ids: Vec<String> = self.t3.catalog(&cli).map(|c| c.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
-                    let current = p.models.get(&cli).cloned().unwrap_or_default();
-                    linha_controle(ui, l, &format!("Modelo · {cli}"), "", 220.0, |ui| {
-                        let shown = if current.is_empty() { "Padrão do CLI".to_owned() } else { crate::ecosystem::pretty(&current) };
-                        egui::ComboBox::from_id_salt(("ajuste-modelo", &cli)).selected_text(shown).width(200.0).show_ui(ui, |ui| {
-                            if ui.selectable_label(current.is_empty(), "Padrão do CLI").clicked() {
-                                p.models.remove(&cli);
-                            }
-                            for id in &ids {
-                                if ui.selectable_label(&current == id, crate::ecosystem::pretty(id)).clicked() {
-                                    p.models.insert(cli.clone(), id.clone());
-                                }
-                            }
-                        });
-                    });
-                }
-            });
-
-            section_title(ui, "Uso", "Preços personalizados (US$ por milhão de tokens) valem sobre a tabela na página Uso; modelos escondidos saem do seletor.");
-            grupo(ui, |ui, l| {
-                let mut remove = None;
-                for (model, [input, output]) in p.prices.iter_mut() {
-                    linha_controle(ui, l, model, "Preço personalizado, US$ por milhão de tokens.", 340.0, |ui| {
-                        if small_btn(ui, "Remover").clicked() {
-                            remove = Some(model.clone());
-                        }
-                        ui.add(egui::DragValue::new(output).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
-                        ui.add(egui::DragValue::new(input).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
-                    });
-                }
-                if let Some(model) = remove {
-                    p.prices.remove(&model);
-                }
-                let draft_id = egui::Id::new("preco-novo");
-                let mut draft: (String, f64, f64) = ui.data_mut(|d| d.get_temp(draft_id).unwrap_or_default());
-                linha_pilha(ui, l, "Preços personalizados", "Informe o modelo e o preço de entrada e de saída.", |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut draft.0).hint_text(dica("modelo, ex.: claude-opus-5")).desired_width(220.0));
-                        ui.add(egui::DragValue::new(&mut draft.1).speed(0.05).range(0.0..=10_000.0).prefix("entrada US$ "));
-                        ui.add(egui::DragValue::new(&mut draft.2).speed(0.05).range(0.0..=10_000.0).prefix("saída US$ "));
-                        if secondary(ui, "Adicionar preço").clicked() && !draft.0.trim().is_empty() {
-                            p.prices.insert(draft.0.trim().to_owned(), [draft.1, draft.2]);
-                            draft = Default::default();
-                        }
-                    });
-                });
-                ui.data_mut(|d| d.insert_temp(draft_id, draft));
-            });
-            ui.label(bold("Modelos no seletor", tipo::CORPO, c_ink()));
-            grupo(ui, |ui, l| {
-                let mut any = false;
-                for cli in &cli_names {
-                    let Some(catalog) = self.t3.catalog(cli) else { continue };
-                    for model in &catalog.models {
-                        any = true;
-                        let mut shown = !p.hidden_models.contains(&model.id);
-                        let nome = format!("{} · {}", cli, model.label);
-                        linha_chave(ui, l, &nome, "", &nome, &mut shown);
-                        if shown == p.hidden_models.contains(&model.id) {
-                            if shown {
-                                p.hidden_models.retain(|m| m != &model.id);
-                            } else {
-                                p.hidden_models.push(model.id.clone());
-                            }
-                        }
-                    }
-                }
-                if !any {
-                    linha_pilha(ui, l, "Nenhum modelo lido ainda", "Os modelos aparecem aqui depois que o Início lê cada CLI.", |_| {});
-                }
-            });
-
-            section_title(ui, "Atalhos de teclado", "Os mesmos comandos do T3 Code; troque a tecla de cada um.");
-            grupo(ui, |ui, l| {
-                linha_controle(ui, l, "Atalhos", "Cada comando tem a sua tecla.", 140.0, |ui| {
-                    if secondary(ui, "Editar atalhos…").clicked() {
-                        self.t3.keys_open = true;
-                    }
-                });
-            });
-
-            section_title(ui, "Esta máquina", "Onde ficam os arquivos que esta tela grava.");
-            grupo(ui, |ui, l| {
-                let dir = self.local.as_ref().map(|l| l.data_path("padroes.json").display().to_string()).unwrap_or_else(|| "sem pasta local nesta sessão".into());
-                linha_pilha(ui, l, "Padrões e aparência", &dir, |_| {});
-            });
-
-            if p != before {
-                let paths_changed = p.exe_paths != before.exe_paths;
-                let p_paths = p.exe_paths.clone();
-                self.save_padroes(p);
-                if self.current.is_none() {
-                    self.apply_padroes();
-                }
-                self.apply_custom_prices();
-                if paths_changed {
-                    self.reload_harnesses(ui.ctx(), p_paths);
-                }
-                ui.ctx().request_repaint();
-            }
-        });
+        masthead_em(
+            ui,
+            largura::PAGINA,
+            "Configurações",
+            "",
+            "Geral, aparência, provedores, modelos, atalhos, MCP, uso, editor, notificações e código-fonte. Tudo fica neste computador.",
+            Some(gravuras::Placa::Busto),
+        );
+        paginas::desenhar(self, ui);
     }
 }
 
@@ -426,9 +198,18 @@ mod tests {
         let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
         crate::tema::definir_escuro(false);
         let mut h = app_in_settings(1280.0, 4000.0);
-        for label in ["Claro", "Escuro", "Sistema", "Conversar", "Planejar", "Criar", "Só leitura", "Acesso total", "Médio"] {
+        h.get_by_label("Aparência").click();
+        h.run_steps(4);
+        for label in ["Claro", "Escuro", "Sistema"] {
             assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
         }
+        h.get_by_label("Conversas").click();
+        h.run_steps(4);
+        for label in ["Conversar", "Planejar", "Criar", "Só leitura", "Acesso total", "Médio"] {
+            assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
+        }
+        h.get_by_label("Aparência").click();
+        h.run_steps(4);
         h.get_by_label("Escuro").click();
         h.run_steps(4);
         assert_eq!(h.state_mut().theme_mode(), "dark");
@@ -436,6 +217,8 @@ mod tests {
         h.get_by_label("Claro").click();
         h.run_steps(4);
         assert!(!crate::tema::escuro());
+        h.get_by_label("Conversas").click();
+        h.run_steps(4);
         h.get_by_label("Planejar").click();
         h.run_steps(3);
         assert_eq!(h.state_mut().padroes().mode, "plan");
@@ -474,7 +257,9 @@ mod tests {
     fn configuracoes_cabem_na_janela_pequena() {
         use egui_kittest::kittest::Queryable;
         for (w, hgt) in [(1280.0_f32, 850.0_f32), (860.0, 620.0)] {
-            let h = app_in_settings(w, hgt);
+            let mut h = app_in_settings(w, hgt);
+            h.get_by_label("Conversas").click();
+            h.run_steps(4);
             let rects: Vec<_> = h.get_all_by_label_contains("Acesso").map(|n| n.rect()).collect();
             assert!(!rects.is_empty() && rects.iter().all(|r| r.max.x <= w + 0.5), "fora da janela {w}: {rects:?}");
         }
@@ -554,9 +339,19 @@ mod tests_provedores {
             app
         });
         h.run_steps(8);
-        for label in ["Notificações", "Provedores", "Destino padrão", "Claude Code", "Codex CLI", "Grok CLI", "OpenCode CLI", "Hermes Agent", "Cursor CLI", "Gemini CLI"] {
+        h.get_by_label("Notificações").click();
+        h.run_steps(4);
+        assert!(h.query_all_by_label("Quando um turno terminar").next().is_some(), "falta a chave de turno terminado");
+        h.get_by_label("Provedores").click();
+        h.run_steps(4);
+        for label in ["Claude Code", "Codex CLI", "Grok CLI", "OpenCode CLI", "Hermes Agent", "Cursor CLI", "Gemini CLI"] {
             assert!(h.query_all_by_label(label).next().is_some(), "falta “{label}”");
         }
+        h.get_by_label("Projetos").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Conversa nova").next().is_some(), "falta o destino padrão");
+        h.get_by_label("Notificações").click();
+        h.run_steps(4);
         assert!(h.state_mut().padroes().notify.terminou);
         h.get_by_label("Quando um turno terminar").click();
         h.run_steps(4);
