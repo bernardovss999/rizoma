@@ -44,7 +44,7 @@ impl Desktop {
             .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }));
         movimento::gaveta_lateral(ui, diff, Id::new("t3-diff"), movimento::Lado::Direita, self.t3.diff_open && current.is_some(), 470.0f32.clamp(diff_min, diff_max), diff_min..=diff_max, |ui| {
             if let Some(index) = current {
-                self.t3_diff(ui, index);
+                self.t3_painel_direito(ui, index);
             }
         });
         egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| match current {
