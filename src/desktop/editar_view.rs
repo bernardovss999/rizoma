@@ -53,6 +53,10 @@ impl Desktop {
         let Some(rewind) = editar::rewind(&mut self.threads[index], at, &crate::local::now_stamp()) else { return };
         self.save_threads();
         if let Some(point) = rewind.checkpoint {
+            if let Err(msg) = self.threads[index].pode_restaurar_arquivos(&self.threads) {
+                self.notice(msg, true);
+                return;
+            }
             let cwd = self.threads[index].cwd.clone();
             // O git da pasta (pode estar no Drive) fica fora da thread da janela.
             self.background(ctx, move || crate::t3::checkpoint::restore(std::path::Path::new(&cwd), &point), |d, result| match result {

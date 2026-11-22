@@ -112,7 +112,7 @@ impl Desktop {
         self.composer.clear();
         let running = self.threads[index].running() || self.runs.contains_key(&self.threads[index].id);
         if running || !self.threads[index].queue.is_empty() {
-            self.threads[index].queue.push(threads::Queued { text: request, contexts, images });
+            self.threads[index].enqueue(threads::Queued { text: request, contexts, images, ..Default::default() });
             self.save_threads();
             let message = if running { "Na fila: sai quando o turno atual terminar." } else { "Na fila. Use Retomar fila para enviar." };
             self.notice(message, false);
