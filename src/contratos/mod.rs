@@ -103,6 +103,7 @@ pub mod ancora_pr;
 pub mod caminhos;
 pub mod direcao_texto;
 pub mod formato_uso;
+pub mod saida_ferramenta;
 #[cfg(test)]
 mod testes;
 
