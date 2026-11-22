@@ -288,13 +288,52 @@ impl Desktop {
             }
             ui.add_space(espaco::S);
             ui.label(display("Worktrees", tipo::TITULO_SECAO, c_ink()));
-            for wt in &worktrees {
+            let mut remover: Option<String> = None;
+            for (i, wt) in worktrees.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(wt.branch.as_deref().unwrap_or("(sem ramo)")).size(tipo::MONO).color(c_ink()));
                     ui.label(RichText::new(&wt.path).size(tipo::META).color(c_muted()));
                     if ui.small_button("Abrir").clicked() {
                         abrir_no_sistema(Path::new(&wt.path));
                     }
+                    if i > 0 && ui.small_button("Remover").clicked() {
+                        remover = Some(wt.path.clone());
+                    }
+                });
+            }
+            let campo_id = Id::new("t3-worktree-novo");
+            let mut nome: String = ui.ctx().data(|d| d.get_temp(campo_id)).unwrap_or_default();
+            let mut criar = false;
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut nome).hint_text("ramo da nova worktree").desired_width(160.0));
+                criar = ui.small_button("Criar worktree").clicked() && !nome.trim().is_empty();
+            });
+            if criar {
+                let ramo = std::mem::take(&mut nome);
+                let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                std::thread::spawn(move || {
+                    let resultado = crate::gitops::worktree_add(&dir, &ramo);
+                    let mut e = travar(&estado2);
+                    e.nota = match resultado {
+                        Ok(p) => format!("Worktree criada em {}.", p.display()),
+                        Err(erro) => erro,
+                    };
+                    e.cwd.clear();
+                    ctx2.request_repaint();
+                });
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(campo_id, nome));
+            if let Some(caminho) = remover {
+                let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                std::thread::spawn(move || {
+                    let resultado = crate::gitops::worktree_remove(&dir, &caminho);
+                    let mut e = travar(&estado2);
+                    e.nota = match resultado {
+                        Ok(()) => "Worktree removida.".into(),
+                        Err(erro) => erro,
+                    };
+                    e.cwd.clear();
+                    ctx2.request_repaint();
                 });
             }
             if !nota.is_empty() {

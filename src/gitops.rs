@@ -555,6 +555,32 @@ pub fn worktrees(cwd: &Path) -> Result<Vec<Worktree>, String> {
     git(cwd, &["worktree", "list", "--porcelain"]).map(|raw| parse_worktrees(&raw))
 }
 
+/// Pasta irmã para uma worktree nova: `<repo>-wt-<ramo saneado>`.
+pub fn worktree_path(cwd: &Path, branch: &str) -> std::path::PathBuf {
+    let nome = cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+    cwd.parent().unwrap_or(cwd).join(format!("{nome}-wt-{}", sanitize_branch(branch).replace('/', "-")))
+}
+
+/// Cria uma worktree num ramo novo (`WorktreeBaseBranchPicker` do T3); devolve a pasta.
+pub fn worktree_add(cwd: &Path, branch: &str) -> Result<std::path::PathBuf, String> {
+    let ramo = sanitize_branch(branch);
+    if ramo.is_empty() {
+        return Err("Dê um nome ao ramo.".into());
+    }
+    let destino = worktree_path(cwd, &ramo);
+    git(cwd, &["worktree", "add", "-b", &ramo, &destino.to_string_lossy()])?;
+    Ok(destino)
+}
+
+/// Remove uma worktree (limpeza de `worktreeCleanup`); recusa a pasta principal.
+pub fn worktree_remove(cwd: &Path, path: &str) -> Result<(), String> {
+    let lista = worktrees(cwd)?;
+    if lista.first().is_some_and(|w| w.path.replace('\\', "/") == path.replace('\\', "/")) {
+        return Err("A worktree principal não pode ser removida.".into());
+    }
+    git(cwd, &["worktree", "remove", "--force", path]).map(|_| ())
+}
+
 /// Um pull request da lista (`PullRequest*` do T3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrItem {
@@ -631,6 +657,23 @@ mod tests {
         git(&dir, &["add", "-A"]).unwrap();
         git(&dir, &["commit", "-q", "-m", "inicio"]).unwrap();
         dir
+    }
+
+    // Recurso novo: criar e limpar worktree pela interface (a principal é protegida).
+    #[test]
+    fn worktree_cria_lista_e_remove_sem_tocar_na_principal() {
+        let dir = repo();
+        let nova = worktree_add(&dir, "feat/teste").unwrap();
+        assert!(nova.join("a.txt").exists());
+        let lista = worktrees(&dir).unwrap();
+        assert_eq!(lista.len(), 2);
+        assert!(lista.iter().any(|w| w.branch.as_deref() == Some("feat/teste")));
+        assert!(worktree_remove(&dir, &lista[0].path).is_err());
+        worktree_remove(&dir, &nova.to_string_lossy()).unwrap();
+        assert_eq!(worktrees(&dir).unwrap().len(), 1);
+        assert!(worktree_add(&dir, "  ").is_err());
+        remove_tree(&dir, std::time::Duration::from_secs(5)).unwrap();
+        let _ = remove_tree(&nova, std::time::Duration::from_secs(1));
     }
 
     #[test]
