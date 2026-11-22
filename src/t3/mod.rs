@@ -9,6 +9,7 @@ pub mod atalhos;
 pub mod composer;
 pub mod busca_conversa;
 pub mod conversa_extras;
+pub mod pedido_chips;
 pub mod diff;
 pub mod editar;
 pub mod formulas;
@@ -46,4 +47,6 @@ mod regressao_chat {
     mod busca_e_orientacao;
     #[path = "../../../tests/regression/chat-details-aparecia-como-texto-cru.rs"]
     mod details;
+    #[path = "../../../tests/regression/chat-imagem-e-mencoes-no-pedido-eram-texto-cru.rs"]
+    mod imagem_e_mencoes;
 }
