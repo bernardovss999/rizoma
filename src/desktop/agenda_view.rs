@@ -24,9 +24,16 @@ pub(super) enum Kind {
     Semanal,
     Intervalo,
     Data,
+    Cron,
 }
 
-const KINDS: [(Kind, &str); 4] = [(Kind::Diaria, "Todo dia"), (Kind::Semanal, "Dias da semana"), (Kind::Intervalo, "A cada N minutos"), (Kind::Data, "Uma vez, numa data")];
+const KINDS: [(Kind, &str); 5] = [
+    (Kind::Diaria, "Todo dia"),
+    (Kind::Semanal, "Dias da semana"),
+    (Kind::Intervalo, "A cada N minutos"),
+    (Kind::Data, "Uma vez, numa data"),
+    (Kind::Cron, "Cron"),
+];
 const DIAS: [&str; 7] = ["D", "S", "T", "Q", "Q", "S", "S"];
 const DIAS_NOME: [&str; 7] = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
@@ -38,6 +45,7 @@ pub(super) struct Form {
     pub kind: Kind,
     pub time: String,
     pub date: String,
+    pub cron: String,
     pub error: String,
 }
 
@@ -53,6 +61,7 @@ impl Form {
             Freq::Semanal(_) => Kind::Semanal,
             Freq::Intervalo(_) => Kind::Intervalo,
             Freq::Data(_) => Kind::Data,
+            Freq::Cron(_) => Kind::Cron,
         };
         let offset = crate::ledger::local_offset_secs();
         let date = if item.once_ms > 0 {
@@ -62,11 +71,12 @@ impl Form {
             String::new()
         };
         let time = format!("{:02}:{:02}", item.hour, item.minute);
+        let cron = item.cron.clone();
         let mut item = item;
         if item.weekdays.is_empty() {
             item.weekdays = if item.weekdays_only { vec![1, 2, 3, 4, 5] } else { vec![1, 2, 3, 4, 5] };
         }
-        Self { item, editing, kind, time, date, error: String::new() }
+        Self { item, editing, kind, time, date, cron, error: String::new() }
     }
 
     /// Valida e monta a automação. `now_ms` e `offset_secs` só para a data única e a primeira contagem.
@@ -84,7 +94,8 @@ impl Form {
         a.weekdays_only = false;
         a.every_minutes = 0;
         a.once_ms = 0;
-        if self.kind != Kind::Intervalo {
+        a.cron.clear();
+        if self.kind != Kind::Intervalo && self.kind != Kind::Cron {
             let (h, m) = parse_time(&self.time).ok_or("Horário inválido: use 07:30 ou 7h30.")?;
             (a.hour, a.minute) = (h, m);
         }
@@ -113,10 +124,23 @@ impl Form {
                 }
                 a.once_ms = at;
             }
+            Kind::Cron => {
+                let cron = agenda::Cron::parse(&self.cron)?;
+                a.cron = cron.canonical();
+                a.weekdays.clear();
+                if let (Some(hour), Some(minute)) = (cron.single_hour(), cron.single_minute()) {
+                    (a.hour, a.minute) = (hour, minute);
+                }
+                if a.closed_too && cron.windows_days().is_none() {
+                    return Err("Essa expressão cron não cabe no Agendador do Windows. Desmarque «app fechado» para rodá-la com o app aberto.".into());
+                }
+            }
         }
         if !a.new_thread {
             a.worktree = false;
             a.cli.clear();
+        } else {
+            a.fresh_session = false;
         }
         Ok(a)
     }
@@ -138,6 +162,15 @@ pub(super) struct AgendaUi {
     /// Execuções em andamento: (automação, início, conversa).
     pub active: Vec<(String, i64, String)>,
     adopted: bool,
+    /// Vazio = todos os projetos.
+    project_filter: String,
+    issue_title: String,
+    issue_body: String,
+    issue_url: String,
+    issue_note: String,
+    issue_filter: crate::contratos::issues::ListState,
+    issue_open: Option<String>,
+    issue_comment: String,
 }
 
 impl AgendaUi {
@@ -159,7 +192,27 @@ impl AgendaUi {
 impl Default for AgendaUi {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { tx, rx, started: false, form: None, note: String::new(), cache: None, loads: 0, dir_override: None, history: None, active: Vec::new(), adopted: false }
+        Self {
+            tx,
+            rx,
+            started: false,
+            form: None,
+            note: String::new(),
+            cache: None,
+            loads: 0,
+            dir_override: None,
+            history: None,
+            active: Vec::new(),
+            adopted: false,
+            project_filter: String::new(),
+            issue_title: String::new(),
+            issue_body: String::new(),
+            issue_url: String::new(),
+            issue_note: String::new(),
+            issue_filter: crate::contratos::issues::ListState::Open,
+            issue_open: None,
+            issue_comment: String::new(),
+        }
     }
 }
 
@@ -377,6 +430,10 @@ impl Desktop {
             if !item.model.is_empty() {
                 self.threads[base].model = item.model.clone();
             }
+            if item.fresh_session {
+                self.threads[base].session = None;
+                self.note_thread(base, format!("Automação «{}»: sessão nova do agente.", item.title()));
+            }
             self.note_thread(base, format!("Automação «{}» disparada pelo Rizoma ({}).", item.title(), trigger.label()));
             self.record_run(&item.id, Execucao { at_ms: now, status: Status::Rodando, trigger, thread: id, ..Default::default() });
             self.dispatch_turn(ctx, base, item.prompt.clone(), Vec::new(), Vec::new());
@@ -468,6 +525,8 @@ impl Desktop {
         }
         self.agenda_area(ui);
         super::agentico::divider(ui);
+        self.issues_section(ui);
+        super::agentico::divider(ui);
         ui.label(display("Rotinas dos bots do OpenBot", 18.0, c_ink()));
         ui.label(RichText::new("Rodam no OpenBot; editar, pausar e ligar passam pelo bot coordenador.").size(12.5).color(c_muted()));
         ui.add_space(6.0);
@@ -525,14 +584,136 @@ impl Desktop {
                 });
             }
         }
-        if !list.is_empty() {
-            self.automation_table(ui, &list, now, offset, &mut acoes);
+        let projects: Vec<String> = {
+            let mut seen = Vec::new();
+            for item in &list {
+                if !item.project.is_empty() && !seen.contains(&item.project) {
+                    seen.push(item.project.clone());
+                }
+            }
+            seen
+        };
+        if projects.len() > 1 {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Projeto").size(12.5).color(c_muted()));
+                let shown = if self.agenda.project_filter.is_empty() { "Todos".to_owned() } else { self.agenda.project_filter.clone() };
+                egui::ComboBox::from_id_salt("automacao-projeto").selected_text(shown).width(220.0).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.agenda.project_filter, String::new(), "Todos");
+                    for project in &projects {
+                        ui.selectable_value(&mut self.agenda.project_filter, project.clone(), project);
+                    }
+                });
+            });
+            ui.add_space(4.0);
+        } else {
+            self.agenda.project_filter.clear();
+        }
+        let shown = agenda::of_project(&list, &self.agenda.project_filter).into_iter().cloned().collect::<Vec<_>>();
+        if !shown.is_empty() {
+            self.automation_table(ui, &shown, now, offset, &mut acoes);
         }
         if !self.agenda.note.is_empty() {
             ui.label(RichText::new(&self.agenda.note).size(12.0).color(crate::tema::c_del_fg()));
         }
         for acao in acoes {
             self.apply_acao(&ctx, &list, acao, now);
+        }
+    }
+
+    fn issues_section(&mut self, ui: &mut Ui) {
+        let Some(dir) = self.agenda_dir() else { return };
+        let path = dir.join(crate::contratos::issues::FILE);
+        let mut list = crate::contratos::issues::load(&path);
+        let now = now_ms();
+        ui.label(display("Issues", 18.0, c_ink()));
+        ui.label(RichText::new("Quadro local. Uma URL do Linear entra como ficha, sem chamar a API.").size(12.5).color(c_muted()));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            for (label, state) in [("Abertas", crate::contratos::issues::ListState::Open), ("Fechadas", crate::contratos::issues::ListState::Closed), ("Todas", crate::contratos::issues::ListState::All)] {
+                if ui.selectable_label(self.agenda.issue_filter == state, label).clicked() {
+                    self.agenda.issue_filter = state;
+                }
+            }
+        });
+        ui.add_space(4.0);
+        let shown: Vec<crate::contratos::issues::Issue> = crate::contratos::issues::list_filtered(&list, self.agenda.issue_filter).into_iter().cloned().collect();
+        if shown.is_empty() {
+            ui.label(RichText::new("Nenhuma issue nesta lista.").size(12.5).color(c_muted()));
+        }
+        let mut changed = false;
+        for issue in &shown {
+            ui.horizontal(|ui| {
+                ui.set_min_height(28.0);
+                ui.label(RichText::new(&issue.key).size(12.5).color(c_muted()));
+                ui.label(RichText::new(&issue.title).size(13.0).color(c_ink()));
+                ui.label(RichText::new(&issue.state).size(12.0).color(c_muted()));
+                let toggle = if issue.category == crate::contratos::issues::Category::Open { "Fechar" } else { "Reabrir" };
+                if small_btn(ui, toggle).clicked() {
+                    let next = if issue.category == crate::contratos::issues::Category::Open {
+                        crate::contratos::issues::Category::Closed
+                    } else {
+                        crate::contratos::issues::Category::Open
+                    };
+                    changed = crate::contratos::issues::set_category(&mut list, &issue.key, next, now);
+                }
+                if small_btn(ui, "Comentário").clicked() {
+                    self.agenda.issue_open = Some(issue.key.clone());
+                }
+            });
+            if self.agenda.issue_open.as_deref() == Some(issue.key.as_str()) {
+                ui.indent(("issue", &issue.key), |ui| {
+                    if issue.body.is_empty() {
+                        ui.label(RichText::new("Sem descrição.").size(12.0).color(c_muted()));
+                    } else {
+                        ui.label(RichText::new(&issue.body).size(12.5).color(c_ink()));
+                    }
+                    for comment in &issue.comments {
+                        ui.label(RichText::new(format!("· {}", comment.body)).size(12.0).color(c_muted()));
+                    }
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.agenda.issue_comment).hint_text("Comentário").desired_width(280.0));
+                        if small_btn(ui, "Publicar").clicked() {
+                            match crate::contratos::issues::comment(&mut list, &issue.key, &self.agenda.issue_comment, now) {
+                                Ok(()) => {
+                                    self.agenda.issue_comment.clear();
+                                    self.agenda.issue_note.clear();
+                                    changed = true;
+                                }
+                                Err(error) => self.agenda.issue_note = error,
+                            }
+                        }
+                    });
+                });
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(bold("Nova issue", 13.5, c_ink()));
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.agenda.issue_title).hint_text("Título").desired_width(220.0));
+            ui.add(egui::TextEdit::singleline(&mut self.agenda.issue_url).hint_text("https://linear.app/espaço/issue/EQUIPE-1").desired_width(320.0));
+        });
+        ui.add(egui::TextEdit::multiline(&mut self.agenda.issue_body).hint_text("Descrição").desired_rows(2).desired_width(ui.available_width()));
+        if small_btn(ui, "Criar issue").clicked() {
+            let thread = self.default_automation_thread();
+            let project = self.thread_index(&thread).map(|i| self.threads[i].project.clone()).unwrap_or_default();
+            match crate::contratos::issues::create(&mut list, &self.agenda.issue_title, &self.agenda.issue_body, &self.agenda.issue_url, &thread, &project, now) {
+                Ok(_) => {
+                    self.agenda.issue_title.clear();
+                    self.agenda.issue_body.clear();
+                    self.agenda.issue_url.clear();
+                    self.agenda.issue_note.clear();
+                    changed = true;
+                }
+                Err(error) => self.agenda.issue_note = error,
+            }
+        }
+        if !self.agenda.issue_note.is_empty() {
+            ui.label(RichText::new(&self.agenda.issue_note).size(12.0).color(crate::tema::c_del_fg()));
+        }
+        if changed {
+            if let Err(error) = crate::contratos::issues::save(&path, &list) {
+                self.agenda.issue_note = format!("Não consegui gravar as issues: {error}");
+            }
         }
     }
 
@@ -574,11 +755,12 @@ impl Desktop {
                         Some(i) => {
                             let t = &self.threads[i];
                             let base = if t.title.trim().is_empty() { "conversa sem título" } else { t.title.as_str() };
-                            if a.new_thread { format!("conversa nova de «{base}»{}{}", if a.cli.is_empty() { String::new() } else { format!(" com {}", a.cli) }, if a.worktree { " · worktree" } else { "" }) } else { format!("em «{base}»") }
+                            if a.new_thread { format!("conversa nova de «{base}»{}{}", if a.cli.is_empty() { String::new() } else { format!(" com {}", a.cli) }, if a.worktree { " · worktree" } else { "" }) } else if a.fresh_session { format!("em «{base}», sessão nova") } else { format!("em «{base}»") }
                         }
                         None => "conversa removida".into(),
                     };
-                    ui.add(egui::Label::new(RichText::new(format!("{} · {place}", a.describe_at(offset))).size(12.0).color(c_muted())).truncate());
+                    let project = if a.project.is_empty() { String::new() } else { format!(" · {}", a.project) };
+                    ui.add(egui::Label::new(RichText::new(format!("{} · {place}{project}", a.describe_at(offset))).size(12.0).color(c_muted())).truncate());
                 });
                 ui.allocate_ui_with_layout(vec2(next_w, 36.0), Layout::left_to_right(Align::Center), |ui| {
                     ui.set_width(next_w);
@@ -799,8 +981,12 @@ impl Desktop {
                 ui.end_row();
                 label(ui, "Onde roda");
                 ui.vertical(|ui| {
-                    ui.radio_value(&mut form.item.new_thread, false, "Na própria conversa, continuando a conversa");
-                    ui.radio_value(&mut form.item.new_thread, true, "Numa conversa nova a cada execução (mesmo agente, pasta e acesso)");
+                    let mut mode = if form.item.new_thread { 2 } else if form.item.fresh_session { 1 } else { 0 };
+                    ui.radio_value(&mut mode, 0, "Na própria conversa, continuando a conversa");
+                    ui.radio_value(&mut mode, 1, "Na própria conversa, começando uma sessão nova do agente");
+                    ui.radio_value(&mut mode, 2, "Numa conversa nova a cada execução (mesmo agente, pasta e acesso)");
+                    form.item.new_thread = mode == 2;
+                    form.item.fresh_session = mode == 1;
                     if form.item.new_thread {
                         ui.checkbox(&mut form.item.worktree, "Em worktree nova (a pasta precisa ser um repositório git)");
                     }
@@ -854,12 +1040,18 @@ impl Desktop {
                                 ui.label(RichText::new("às").size(12.5).color(c_muted()));
                                 ui.add(egui::TextEdit::singleline(&mut form.time).desired_width(56.0));
                             }
+                            Kind::Cron => {
+                                ui.add(egui::TextEdit::singleline(&mut form.cron).hint_text("0 9 * * 1-5").desired_width(160.0));
+                            }
                             _ => {
                                 ui.label(RichText::new("às").size(12.5).color(c_muted()));
                                 ui.add(egui::TextEdit::singleline(&mut form.time).desired_width(56.0));
                             }
                         }
                     });
+                    if form.kind == Kind::Cron {
+                        ui.label(RichText::new("minuto, hora, dia, mês e dia da semana. 0 = domingo. Ex.: 0 9 * * 1-5").size(12.0).color(c_muted()));
+                    }
                     if form.kind == Kind::Semanal {
                         ui.horizontal(|ui| {
                             for d in 0..7u8 {
@@ -916,6 +1108,9 @@ impl Desktop {
             match form.build(now, offset) {
                 Err(error) => form.error = error,
                 Ok(mut item) => {
+                    if let Some(i) = self.thread_index(&item.thread) {
+                        item.project = self.threads[i].project.clone();
+                    }
                     let result = if form.editing {
                         let id = item.id.clone();
                         let mut saved = None;
