@@ -243,6 +243,7 @@ impl Desktop {
         ui.add_space(espaco::XS);
         let footer = 104.0;
         let mut action = None;
+        let mut soltura: Option<String> = None;
         let mut delete = None;
         let mut accepted_name = None;
         // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
@@ -435,6 +436,9 @@ impl Desktop {
                             }
                         }
                         let response = labeled(response, &thread.title);
+                        if response.hovered() && ui.input(|i| i.raw.dropped_files.iter().any(|f| f.path.is_some())) {
+                            soltura = Some(thread.id.clone());
+                        }
                         if !editing && response.clicked() && mark.is_none() {
                             action = Some(Action::OpenThread(thread.id.clone()));
                         }
@@ -499,6 +503,9 @@ impl Desktop {
                                 ui.painter().text(pos2(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(tipo::CONTROLE), SIDE_MUTED);
                             }
                             let response = labeled(response, &thread.title);
+                            if response.hovered() && ui.input(|i| i.raw.dropped_files.iter().any(|f| f.path.is_some())) {
+                                soltura = Some(thread.id.clone());
+                            }
                             if !editing && response.clicked() {
                                 action = Some(Action::OpenThread(thread.id.clone()));
                             }
@@ -559,11 +566,19 @@ impl Desktop {
             {
                 session.cancel();
             }
+            self.compositor_limpar_fila(&id);
             self.threads.retain(|t| t.id != id);
             if self.current.as_deref() == Some(id.as_str()) {
                 self.current = None;
             }
             self.save_threads();
+        }
+        if let Some(id) = soltura {
+            let abrir = self.current.as_deref() != Some(id.as_str());
+            self.compositor_enfileirar_soltura(ui, &id);
+            if abrir && action.is_none() {
+                action = Some(Action::OpenThread(id));
+            }
         }
         if let Some(action) = action {
             self.run_action(ui.ctx(), action);

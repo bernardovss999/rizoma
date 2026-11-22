@@ -33,6 +33,9 @@ impl Desktop {
         self.t3.new_verify_command.clear();
         self.t3.verify_edit = None;
         self.composer.clear();
+        self.ag.images.clear();
+        self.comp.arquivos.clear();
+        self.comp.avisos.clear();
         self.t3.focus_composer = true;
         self.apply_project_defaults();
     }

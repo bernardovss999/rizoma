@@ -165,6 +165,59 @@ pub fn index_files(root: &Path) -> Vec<String> {
     out
 }
 
+/// Conversas cujo título contém a consulta. Consulta vazia não lista nada; a conversa aberta e as arquivadas ficam de fora.
+pub fn conversas_para_mencao<'a>(atual: Option<&str>, itens: impl IntoIterator<Item = (&'a str, &'a str, bool)>, consulta: &str) -> Vec<&'a str> {
+    let consulta = consulta.trim().to_lowercase();
+    if consulta.is_empty() {
+        return Vec::new();
+    }
+    let mut ids = Vec::new();
+    for (id, titulo, arquivada) in itens {
+        if arquivada || atual == Some(id) {
+            continue;
+        }
+        if titulo.to_lowercase().contains(&consulta) && !ids.contains(&id) {
+            ids.push(id);
+        }
+        if ids.len() == 4 {
+            break;
+        }
+    }
+    ids
+}
+
+/// Tira uma menção `@caminho` do texto, com a pontuação colada nela, sem juntar as linhas.
+pub fn tirar_mencao(texto: &str, caminho: &str) -> String {
+    let alvo = format!("@{caminho}");
+    let mut saida = String::new();
+    let mut resto = texto;
+    while let Some(pos) = resto.find(&alvo) {
+        let antes_ok = pos == 0 || resto.as_bytes()[pos - 1].is_ascii_whitespace();
+        let fim = pos + alvo.len();
+        let pontuacao = resto[fim..].chars().next().filter(|c| matches!(c, ',' | '.' | ';' | ':' | ')' | '!' | '?'));
+        let limite = fim + pontuacao.map(|c| c.len_utf8()).unwrap_or(0);
+        let depois_ok = limite >= resto.len() || resto.as_bytes()[limite].is_ascii_whitespace();
+        if !(antes_ok && depois_ok) {
+            saida.push_str(&resto[..fim]);
+            resto = &resto[fim..];
+            continue;
+        }
+        saida.push_str(&resto[..pos]);
+        let mut pular = limite;
+        if resto.as_bytes().get(pular) == Some(&b' ') && (pos == 0 || saida.ends_with([' ', '\n'])) {
+            pular += 1;
+        } else if pos > 0 && resto.as_bytes()[pos - 1] == b' ' && resto.as_bytes().get(limite) == Some(&b' ') {
+            saida.pop();
+        }
+        resto = &resto[pular..];
+        if saida.ends_with('\n') && resto.starts_with('\n') {
+            resto = &resto[1..];
+        }
+    }
+    saida.push_str(resto);
+    saida
+}
+
 /// Os caminhos mencionados com `@` no texto (sem repetir, na ordem).
 pub fn mentions(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -309,6 +362,12 @@ mod tests {
     fn mencoes_saem_do_texto_sem_pontuacao_e_sem_repetir() {
         assert_eq!(mentions("leia @src/a.rs, depois @README.md. e @src/a.rs"), vec!["src/a.rs", "README.md"]);
         assert!(mentions("e-mail fulano@x.com").is_empty());
+        assert_eq!(tirar_mencao("leia @src/a.rs agora", "src/a.rs"), "leia agora");
+        assert_eq!(tirar_mencao("veja @src/a.rs, agora", "src/a.rs"), "veja agora");
+        assert_eq!(tirar_mencao("linha\n@src/a.rs\noutra", "src/a.rs"), "linha\noutra");
+        assert_eq!(tirar_mencao("fulano@x.com", "x.com"), "fulano@x.com");
+        assert_eq!(conversas_para_mencao(Some("a"), [("a", "Alpha", false), ("b", "Beta pronta", false), ("c", "beta antiga", true)], "beta"), vec!["b"]);
+        assert!(conversas_para_mencao(None, [("b", "Beta", false)], "").is_empty());
     }
 
     #[test]
