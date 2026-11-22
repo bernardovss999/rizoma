@@ -28,6 +28,8 @@ impl Desktop {
             // 2. As automações do Rizoma (criar, rodar, pausar, editar).
             self.agenda_area(ui);
             ui.add_space(espaco::XL);
+            self.issues_section(ui);
+            ui.add_space(espaco::XL);
             // 3. As rotinas dos bots, uma linha por rotina, com as ações na própria linha.
             self.bot_routines_list(ui);
             self.changes_panel(ui);
@@ -359,4 +361,4 @@ mod testes_automacoes {
         assert!(routine_matches(&pausada, 2) && !routine_matches(&pausada, 1));
         assert!([&ok, &semana, &pausada].iter().all(|r| routine_matches(r, 0)));
     }
-}
+}
