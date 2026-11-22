@@ -30,6 +30,8 @@ A conversa chega mais perto do T3 Code: markdown com código, tabelas, alertas, 
 
 Conversa no desenho do T3: markdown da resposta, busca na conversa, citação de trecho, rótulo de origem na bolha, steer, envio otimista e anexos do pedido.
 
+Parte da v0.1.6. Agenda com cron simples, tarefa por projeto e sessão nova, quadro local de issues (URL do Linear sem a API) e validação dos contratos de fio do T3 v0.1.11: atalhos, modelos, tabela de ids, git, pasta, preview, terminal e ambiente.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.
