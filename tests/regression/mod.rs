@@ -73,3 +73,4 @@ mod issue_cancelada_nao_parece_concluida;
 mod host_de_aparelho_antigo_continua_lido;
 mod desfazer_velho_nao_revive;
 mod issue_ganha_etiqueta_responsavel_e_modelo;
+mod releitura_viva_respeita_piso_e_ocio;
