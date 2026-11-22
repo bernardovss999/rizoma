@@ -323,3 +323,41 @@ pub fn ler_chave(pasta: &std::path::Path) -> Option<String> {
 pub fn esquecer_chave(pasta: &std::path::Path) -> bool {
     std::fs::remove_file(arquivo_do_cofre(pasta)).is_ok()
 }
+
+/// Uma escrita numa issue do Linear: (documento, variáveis). Mudar de estado usa os `estados` da `equipe` lidos antes;
+/// chave de outra equipe é recusada.
+pub fn pedido_de_escrita(equipe: &str, chave_issue: &str, op: &super::issues_servico::OperacaoGh, estados: &[Value]) -> Result<(&'static str, Value), String> {
+    use super::issues_servico::OperacaoGh as Op;
+    let mover = |tipo: &str| -> Result<(&'static str, Value), String> {
+        let nome = estado_concluido(estados, tipo).ok_or_else(|| format!("A equipe {equipe} não tem estado do tipo {tipo}."))?;
+        let id = escolher_estado(equipe, estados, chave_issue, &nome)?;
+        Ok((DOC_ATUALIZAR, json!({ "id": chave_issue, "input": { "stateId": id } })))
+    };
+    match op {
+        Op::Comentar(texto) if !texto.trim().is_empty() => Ok((DOC_COMENTAR, json!({ "input": { "issueId": chave_issue, "body": texto.trim() } }))),
+        Op::Comentar(_) => Err("Escreva o comentário.".into()),
+        Op::Editar { title, body } if !title.trim().is_empty() => Ok((DOC_ATUALIZAR, json!({ "id": chave_issue, "input": { "title": title.trim(), "description": body.trim() } }))),
+        Op::Editar { .. } => Err("O título não pode ficar vazio.".into()),
+        Op::Fechar => mover("completed"),
+        Op::FecharNaoPlanejada => mover("canceled"),
+        // Reabrir volta para o primeiro estado "a fazer" da equipe (ou o backlog).
+        Op::Reabrir => mover("unstarted").or_else(|_| mover("backlog")),
+        Op::Etiqueta { .. } | Op::Responsavel { .. } => Err("Etiquetas e responsáveis do Linear ficam nesta lista.".into()),
+    }
+}
+
+/// Faz a escrita: lê os estados da equipe quando precisa, manda a mutação e confere `success`.
+pub fn escrever(chave: Option<&str>, chave_issue: &str, op: &super::issues_servico::OperacaoGh) -> Result<String, ErroLinear> {
+    use super::issues_servico::OperacaoGh as Op;
+    let equipe = chave_issue.split('-').next().unwrap_or("");
+    let estados: Vec<Value> = if matches!(op, Op::Fechar | Op::FecharNaoPlanejada | Op::Reabrir) {
+        let dados = pedir(chave, &corpo(&doc_equipe(), json!({ "key": equipe })))?;
+        dados["teams"]["nodes"][0]["states"]["nodes"].as_array().cloned().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let (doc, vars) = pedido_de_escrita(equipe, chave_issue, op, &estados).map_err(ErroLinear::Falhou)?;
+    let dados = pedir(chave, &corpo(doc, vars))?;
+    let ok = dados["issueUpdate"]["success"].as_bool().or(dados["commentCreate"]["success"].as_bool()).unwrap_or(false);
+    if ok { Ok(String::new()) } else { Err(ErroLinear::Falhou("o Linear não aplicou a mudança.".into())) }
+}

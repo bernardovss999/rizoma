@@ -91,3 +91,18 @@ fn cofre_passa_a_chave_pela_entrada_e_usa_a_dpapi_do_usuario() {
     assert_eq!(arquivo_do_cofre(&pasta).file_name().unwrap(), "linear-chave.dpapi");
     let _ = std::fs::remove_dir_all(&pasta);
 }
+
+#[test]
+fn escrita_no_linear_usa_a_mutacao_e_o_estado_certo() {
+    use crate::contratos::issues_servico::OperacaoGh;
+    let estados = [estado_no("Canceled", "canceled", 3.0), estado_no("Done", "completed", 2.0), estado_no("Todo", "unstarted", 1.0)];
+    let (doc, vars) = pedido_de_escrita("ENG", "ENG-1", &OperacaoGh::Fechar, &estados).unwrap();
+    assert_eq!((doc, vars), (DOC_ATUALIZAR, json!({ "id": "ENG-1", "input": { "stateId": "st_done" } })));
+    assert_eq!(pedido_de_escrita("ENG", "ENG-1", &OperacaoGh::FecharNaoPlanejada, &estados).unwrap().1["input"]["stateId"], "st_canceled");
+    assert_eq!(pedido_de_escrita("ENG", "ENG-1", &OperacaoGh::Reabrir, &estados).unwrap().1["input"]["stateId"], "st_todo");
+    assert!(pedido_de_escrita("ENG", "OPS-1", &OperacaoGh::Fechar, &estados).unwrap_err().contains("OPS"));
+    let (doc, vars) = pedido_de_escrita("ENG", "ENG-1", &OperacaoGh::Comentar(" Reproduzi ".into()), &[]).unwrap();
+    assert_eq!((doc, vars), (DOC_COMENTAR, json!({ "input": { "issueId": "ENG-1", "body": "Reproduzi" } })));
+    assert!(pedido_de_escrita("ENG", "ENG-1", &OperacaoGh::Editar { title: " ".into(), body: String::new() }, &[]).is_err());
+    assert!(matches!(escrever(None, "ENG-1", &OperacaoGh::Comentar("x".into())), Err(ErroLinear::SemAutorizacao(_))));
+}
