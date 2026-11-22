@@ -25,6 +25,7 @@ pub const CONFIGURABLE: &[(&str, &str)] = &[
     ("chat.newLocal", "Nova thread neste projeto"),
     ("chat.newWithoutProject", "Nova thread sem projeto"),
     ("thread.copyReference", "Copiar referência da thread"),
+    ("filePicker.toggle", "Abrir arquivo do projeto"),
 ];
 
 /// A tecla padrão de um comando (`mod+k`), do `keys::DEFAULTS`.

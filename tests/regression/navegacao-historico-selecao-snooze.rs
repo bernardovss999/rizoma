@@ -133,3 +133,22 @@ fn projetos_fixados_sobem_e_a_ordem_manual_vale_depois() {
     assert_eq!(Prefs::parse(&raw), prefs);
     assert_eq!(Prefs::parse("lixo"), Prefs::default());
 }
+
+// Ctrl+P (filePicker.toggle) estava definido mas sem ação: lista arquivos da pasta, sem as pastas pesadas.
+#[test]
+fn lista_arquivos_pula_pastas_pesadas() {
+    let dir = std::env::temp_dir().join(format!("rizoma-arquivos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("node_modules/x")).unwrap();
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "x").unwrap();
+    std::fs::write(dir.join("README.md"), "x").unwrap();
+    std::fs::write(dir.join("node_modules/x/i.js"), "x").unwrap();
+    std::fs::write(dir.join(".git/HEAD"), "x").unwrap();
+    let mut files = list_files(&dir, 100);
+    files.sort();
+    assert_eq!(files, vec!["README.md".to_owned(), "src/main.rs".to_owned()]);
+    assert_eq!(list_files(&dir, 1).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

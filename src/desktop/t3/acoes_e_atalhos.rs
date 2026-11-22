@@ -71,6 +71,17 @@ impl Desktop {
                 self.new_thread();
             }
             Action::Recurso(recurso) => self.run_recurso(ctx, recurso),
+            Action::PinProject(id) => {
+                self.t3.side.prefs.toggle_pin(&id);
+                self.save_nav_prefs();
+            }
+            Action::File(path) => {
+                if !self.composer.is_empty() && !self.composer.ends_with(' ') {
+                    self.composer.push(' ');
+                }
+                self.composer.push_str(&format!("@{path} "));
+                self.t3.focus_composer = true;
+            }
         }
     }
 

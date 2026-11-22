@@ -151,7 +151,7 @@ impl Desktop {
         }
         const COMMANDS: &[&str] = &[
             "navigation.back", "navigation.forward", "view.reopenClosed", "thread.pin", "chat.newLocal",
-            "chat.newWithoutProject", "thread.copyReference",
+            "chat.newWithoutProject", "thread.copyReference", "filePicker.toggle",
             "thread.jump.1", "thread.jump.2", "thread.jump.3", "thread.jump.4", "thread.jump.5",
             "thread.jump.6", "thread.jump.7", "thread.jump.8", "thread.jump.9",
         ];
@@ -183,6 +183,7 @@ impl Desktop {
                 self.run_action(ctx, Action::Project(project));
             }
             "chat.newWithoutProject" => self.run_action(ctx, Action::Project(String::new())),
+            "filePicker.toggle" => self.t3.palette = Some(super::t3::Palette { query: "/".into(), index: 0, focus: true }),
             "thread.copyReference" => {
                 if let Some(thread) = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)) {
                     ctx.copy_text(format!("{} ({})", thread.title, thread.id));

@@ -59,6 +59,10 @@ impl Desktop {
         for project in &self.projects {
             items.push(("Nova thread no projeto", project.title.clone(), String::new(), Action::Project(project.id.clone())));
         }
+        for project in &self.projects {
+            let pinned = self.t3.side.prefs.is_pinned(&project.id);
+            items.push(("Projetos", format!("{} o projeto {}", if pinned { "Desafixar" } else { "Fixar" }, project.title), String::new(), Action::PinProject(project.id.clone())));
+        }
         items.extend(self.recurso_palette_items().into_iter().map(|(group, title, hint, recurso)| (group, title, hint, Action::Recurso(recurso))));
         items
     }
@@ -77,9 +81,26 @@ impl Desktop {
             movimento::pular_para(ctx, aberta.with("t"), 0.0);
         }
         let foco = movimento::animar(ctx, aberta.with("t"), 1.0, 0.22, movimento::Curva::Sai);
-        let all = self.palette_items(&palette.query);
-        let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&palette.query, &item.1).map(|score| (score, i))).collect();
-        if !palette.query.trim().is_empty() {
+        let files_mode = palette.query.starts_with('/');
+        let all = if files_mode {
+            // `filePicker.toggle`: a paleta vira lista de arquivos da pasta da thread (lida uma vez e guardada).
+            let root = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).map(|t| t.cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_default();
+            let key = Id::new(("arquivos-da-paleta", root.clone()));
+            let files: Vec<String> = match ctx.data(|d| d.get_temp::<Vec<String>>(key)) {
+                Some(files) => files,
+                None => {
+                    let files = if root.is_empty() { Vec::new() } else { crate::t3::navegacao::list_files(std::path::Path::new(&root), 5000) };
+                    ctx.data_mut(|d| d.insert_temp(key, files.clone()));
+                    files
+                }
+            };
+            files.into_iter().map(|path| ("Arquivos", path.clone(), String::new(), Action::File(path))).collect()
+        } else {
+            self.palette_items(&palette.query)
+        };
+        let search_text = palette.query.trim_start_matches('/').to_owned();
+        let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&search_text, &item.1).map(|score| (score, i))).collect();
+        if !search_text.trim().is_empty() {
             matches.sort_by_key(|m| std::cmp::Reverse(m.0));
         }
         matches.truncate(60);
@@ -127,7 +148,7 @@ impl Desktop {
                                 egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(10, 7))
                                     .frame(false)
                                     .font(FontId::proportional(16.5))
-                                    .hint_text("Buscar comandos, projetos e threads…")
+                                    .hint_text(if files_mode { "Buscar arquivos do projeto…" } else { "Buscar comandos, projetos e threads…" })
                                     .desired_width(f32::INFINITY),
                             );
                             if palette.focus {
@@ -143,7 +164,7 @@ impl Desktop {
                             let lugar_do_destaque = ui.painter().add(egui::Shape::Noop);
                             let mut destaque: Option<Rect> = None;
                             if matches.is_empty() {
-                                ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(c_muted()));
+                                ui.label(RichText::new(if files_mode { "Nenhum arquivo com esse nome (abra uma thread com pasta)." } else { "Nenhum comando, projeto ou thread com esse nome." }).size(13.5).color(c_muted()));
                             }
                             let mut group = "";
                             for (position, (_, index)) in matches.iter().enumerate() {

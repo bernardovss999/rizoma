@@ -339,6 +339,8 @@ pub(super) enum Action {
     Target(Target),
     Project(String),
     Recurso(super::recursos::Recurso),
+    PinProject(String),
+    File(String),
 }
 
 /// `aaaa-mm-dd hh:mm:ss` em milissegundos (relógio local; só serve para diferenças).
