@@ -92,6 +92,18 @@ impl Desktop {
                     }
                 });
             }
+            // `projectImport`: repositórios achados no PC; um clique escolhe a pasta da próxima conversa.
+            let achados = self.projetos_no_pc(ui.ctx());
+            if !achados.is_empty() {
+                ui.add_space(4.0);
+                ui.label(RichText::new("Projetos encontrados neste computador").size(12.0).color(c_muted()));
+                for path in achados.iter().take(4) {
+                    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+                    if small_btn(ui, &format!("Usar {name}")).on_hover_text(path).clicked() {
+                        self.cwd = path.clone();
+                    }
+                }
+            }
             ui.add_space(4.0);
             ui.label(RichText::new("Só precisa de um agente para conversar. Escolha o destino no compositor e escreva o pedido.").size(12.0).color(c_muted()));
             if small_btn(ui, "Entendi").clicked() {

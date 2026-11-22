@@ -63,3 +63,40 @@ mod tests {
         assert_eq!(headline(3), "Achei os agentes de código deste computador");
     }
 }
+
+/// `projectImport.logic.ts`: as pastas com `.git` dentro de `roots` (até `depth` níveis), em ordem de nome, sem repetir.
+pub fn scan_git_projects(roots: &[std::path::PathBuf], depth: usize, limit: usize) -> Vec<String> {
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<String>, limit: usize) {
+        if out.len() >= limit {
+            return;
+        }
+        if dir.join(".git").exists() {
+            out.push(dir.display().to_string());
+            return;
+        }
+        if depth == 0 {
+            return;
+        }
+        let Ok(read) = std::fs::read_dir(dir) else { return };
+        let mut dirs: Vec<_> = read.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        dirs.sort();
+        for path in dirs {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target" | "AppData") {
+                continue;
+            }
+            walk(&path, depth - 1, out, limit);
+        }
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        walk(root, depth, &mut out, limit);
+    }
+    out.dedup();
+    out
+}
+
+/// As pastas onde as pessoas costumam guardar projetos, dentro da pasta pessoal.
+pub fn usual_project_roots(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    ["Documents", "Desktop", "source/repos", "Projects", "projetos", "dev", "code", "GitHub", "repos"].iter().map(|d| home.join(d)).filter(|p| p.is_dir()).collect()
+}

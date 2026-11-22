@@ -173,7 +173,9 @@ impl Desktop {
                                 if let Some(fontes) = &self.fontes {
                                     candidatas.extend(fontes.cwds.iter().cloned());
                                 }
-                                let pastas = pastas_recentes(&candidatas, 12, |p| std::path::Path::new(p).is_dir());
+                                // `projectImport`: os repositórios Git achados nas pastas de sempre entram depois dos recentes.
+                                candidatas.extend(self.projetos_no_pc(ui.ctx()));
+                                let pastas = pastas_recentes(&candidatas, 24, |p| std::path::Path::new(p).is_dir());
                                 let busca = campo_de_busca(ui, "t3-busca-pasta", pastas.len(), "Buscar pasta");
                                 let atual = chave_pasta(&self.cwd);
                                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -204,6 +206,18 @@ impl Desktop {
                 });
             });
         });
+    }
+
+    /// Repositórios Git achados nas pastas usuais da pessoa (varredura única por sessão, guardada na memória do egui).
+    pub(in crate::desktop) fn projetos_no_pc(&self, ctx: &egui::Context) -> Vec<String> {
+        let key = Id::new("projetos-no-pc");
+        if let Some(found) = ctx.data(|d| d.get_temp::<Vec<String>>(key)) {
+            return found;
+        }
+        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from);
+        let found = home.map(|h| crate::t3::boas_vindas::scan_git_projects(&crate::t3::boas_vindas::usual_project_roots(&h), 3, 40)).unwrap_or_default();
+        ctx.data_mut(|d| d.insert_temp(key, found.clone()));
+        found
     }
 
     /// Agora no ecossistema: assinaturas, próximas rotinas e esteiras recentes.

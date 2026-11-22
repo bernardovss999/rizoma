@@ -168,3 +168,20 @@ fn visoes_salvas_substituem_apagam_e_voltam_do_arquivo() {
     prefs.delete_view(&a.name);
     assert!(prefs.views.is_empty());
 }
+
+// A tela de boas-vindas não achava projetos já existentes no PC (T3: projectImport).
+#[test]
+fn varredura_acha_repositorios_git_sem_entrar_neles() {
+    let dir = std::env::temp_dir().join(format!("rizoma-varredura-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("a/.git")).unwrap();
+    std::fs::create_dir_all(dir.join("a/interno/.git")).unwrap();
+    std::fs::create_dir_all(dir.join("grupo/b/.git")).unwrap();
+    std::fs::create_dir_all(dir.join("grupo/node_modules/c/.git")).unwrap();
+    std::fs::create_dir_all(dir.join("solta")).unwrap();
+    let found = crate::t3::boas_vindas::scan_git_projects(&[dir.clone()], 3, 10);
+    let names: Vec<String> = found.iter().map(|p| std::path::Path::new(p).strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/")).collect();
+    assert_eq!(names, vec!["a".to_owned(), "grupo/b".to_owned()]);
+    assert_eq!(crate::t3::boas_vindas::scan_git_projects(&[dir.clone()], 3, 1).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
