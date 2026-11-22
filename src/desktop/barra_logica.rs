@@ -156,6 +156,27 @@ pub fn groups(threads: &[Thread], sort: Sort, query: &str) -> Vec<(String, Vec<u
     out
 }
 
+/// A seção de uma thread na lista do projeto (`resolveSidebarThreadSection`).
+pub fn section_of_thread(thread: &Thread, now_ms: u64) -> crate::t3::navegacao::Section {
+    crate::t3::navegacao::section_of(crate::t3::navegacao::is_snoozed(thread.snoozed_until, now_ms), thread.settled, thread.pinned)
+}
+
+/// `groups` com as preferências da pessoa: projeto do escopo, fixados e ordem manual dos projetos e, dentro de cada
+/// projeto, as seções fixadas, ativas, adiadas e concluídas (nessa ordem; estável).
+pub fn groups_with(threads: &[Thread], sort: Sort, query: &str, prefs: &crate::t3::navegacao::Prefs, now_ms: u64) -> Vec<(String, Vec<usize>)> {
+    let mut out = groups(threads, sort, query);
+    if !prefs.scope.is_empty() {
+        out.retain(|(project, _)| *project == prefs.scope);
+    }
+    for (_, list) in &mut out {
+        list.sort_by_key(|i| section_of_thread(&threads[*i], now_ms));
+    }
+    let names: Vec<String> = out.iter().map(|(p, _)| p.clone()).collect();
+    let order = crate::t3::navegacao::order_projects(names, prefs);
+    out.sort_by_key(|(p, _)| order.iter().position(|x| x == p).unwrap_or(usize::MAX));
+    out
+}
+
 /// `searchSidebarThreads`: com `query` vazio devolve `None` (sem filtro). Casa no título e no projeto (por palavras,
 /// sem acento) e, depois, em threads cujas mensagens contêm a busca. Devolve os índices, títulos primeiro.
 pub fn search(threads: &[Thread], query: &str) -> Option<Vec<usize>> {
@@ -263,3 +284,7 @@ mod tests {
         assert_eq!(g.iter().map(|(p, l)| (p.as_str(), l.len())).collect::<Vec<_>>(), vec![("api", 1), ("site", 1)]);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/lateral-secoes-adiadas-e-projetos-fixados.rs"]
+mod secoes;

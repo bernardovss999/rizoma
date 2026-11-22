@@ -75,6 +75,7 @@ impl Desktop {
         if self.t3.keys_capture.is_some() {
             return; // a janela de atalhos está esperando uma tecla nova
         }
+        self.nav_keys(ctx);
         self.foco_keys(ctx);
         let mut action = None;
         let mut palette = false;

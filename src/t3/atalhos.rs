@@ -18,6 +18,13 @@ pub const CONFIGURABLE: &[(&str, &str)] = &[
     ("thread.next", "Próxima thread"),
     ("thread.rename", "Renomear a thread"),
     ("thread.menu", "Abrir o menu da thread"),
+    ("navigation.back", "Voltar"),
+    ("navigation.forward", "Avançar"),
+    ("view.reopenClosed", "Reabrir a última visão fechada"),
+    ("thread.pin", "Fixar a thread"),
+    ("chat.newLocal", "Nova thread neste projeto"),
+    ("chat.newWithoutProject", "Nova thread sem projeto"),
+    ("thread.copyReference", "Copiar referência da thread"),
 ];
 
 /// A tecla padrão de um comando (`mod+k`), do `keys::DEFAULTS`.
