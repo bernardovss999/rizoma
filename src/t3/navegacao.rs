@@ -352,6 +352,17 @@ pub struct Prefs {
     /// Projeto escolhido no filtro de escopo da barra (vazio = todos).
     #[serde(default)]
     pub scope: String,
+    /// `SavedViewsMenu.tsx`: combinações de ordenação, projeto e busca que a pessoa guardou.
+    #[serde(default)]
+    pub views: Vec<SavedView>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedView {
+    pub name: String,
+    pub sort: usize,
+    pub scope: String,
+    pub query: String,
 }
 
 impl Prefs {
@@ -361,6 +372,18 @@ impl Prefs {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into())
+    }
+
+    /// Guarda a visão; o mesmo nome substitui a anterior.
+    pub fn save_view(&mut self, view: SavedView) {
+        match self.views.iter_mut().find(|v| v.name == view.name) {
+            Some(existing) => *existing = view,
+            None => self.views.push(view),
+        }
+    }
+
+    pub fn delete_view(&mut self, name: &str) {
+        self.views.retain(|v| v.name != name);
     }
 
     pub fn is_pinned(&self, project: &str) -> bool {
@@ -400,6 +423,18 @@ pub fn order_projects(projects: Vec<String>, prefs: &Prefs) -> Vec<String> {
     let mut keyed: Vec<(usize, (usize, usize), String)> = projects.into_iter().enumerate().map(|(n, p)| (n, rank(&p), p)).collect();
     keyed.sort_by_key(|(n, r, _)| (*r, *n));
     keyed.into_iter().map(|(_, _, p)| p).collect()
+}
+
+/// O nome automático de uma visão salva: ordenação, projeto e busca.
+pub fn view_name(sort_label: &str, scope: &str, query: &str) -> String {
+    let mut parts = vec![sort_label.to_owned()];
+    if !scope.is_empty() {
+        parts.push(scope.to_owned());
+    }
+    if !query.trim().is_empty() {
+        parts.push(format!("“{}”", query.trim()));
+    }
+    parts.join(" · ")
 }
 
 /// `filePicker`: os arquivos da pasta (caminhos relativos, com `/`), sem as pastas pesadas, até `limit`.

@@ -104,8 +104,18 @@ impl Desktop {
             .unwrap_or(&self.project)
             .to_owned();
         egui::ComboBox::from_id_salt("project-list").selected_text(selected).width(225.0).show_ui(ui, |ui| {
+            // `ProjectComboboxRow.tsx`: campo de busca no alto da lista, com a inicial do projeto em cada linha.
+            let key = ui.id().with("project-filter");
+            let mut filter: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+            ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Buscar projeto").desired_width(f32::INFINITY));
+            ui.data_mut(|d| d.insert_temp(key, filter.clone()));
+            let wanted = crate::t3::keys::fold_query(&filter);
             for entry in &self.projects {
-                let label = format!("{} · {}", entry.title, entry.origins.join(" / "));
+                if !wanted.is_empty() && !crate::t3::keys::fold_query(&entry.title).contains(&wanted) {
+                    continue;
+                }
+                let initial = entry.title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+                let label = format!("[{initial}]  {} · {}", entry.title, entry.origins.join(" / "));
                 ui.selectable_value(&mut self.project, entry.id.clone(), label);
             }
         });

@@ -316,6 +316,40 @@ impl Desktop {
                     ui.close();
                 }
             }
+            // `SavedViewsMenu.tsx`: visões salvas (ordenação, projeto e busca).
+            ui.separator();
+            ui.label(RichText::new("Visões salvas").size(tipo::SECUNDARIO).color(c_muted()));
+            let mut apply: Option<crate::t3::navegacao::SavedView> = None;
+            let mut remove: Option<String> = None;
+            for view in self.t3.side.prefs.views.clone() {
+                ui.horizontal(|ui| {
+                    if ui.button(&view.name).clicked() {
+                        apply = Some(view.clone());
+                    }
+                    if ui.small_button("×").on_hover_text("Apagar a visão").clicked() {
+                        remove = Some(view.name.clone());
+                    }
+                });
+            }
+            if ui.button("Salvar a visão atual").clicked() {
+                let sort_index = Sort::ALL.iter().position(|s| *s == self.t3.side.sort).unwrap_or(0);
+                let query = self.t3.side.filter.clone().unwrap_or_default();
+                let name = crate::t3::navegacao::view_name(Sort::ALL[sort_index].label(), &self.t3.side.prefs.scope, &query);
+                self.t3.side.prefs.save_view(crate::t3::navegacao::SavedView { name, sort: sort_index, scope: self.t3.side.prefs.scope.clone(), query });
+                self.save_nav_prefs();
+                ui.close();
+            }
+            if let Some(name) = remove {
+                self.t3.side.prefs.delete_view(&name);
+                self.save_nav_prefs();
+            }
+            if let Some(view) = apply {
+                self.t3.side.sort = Sort::ALL.get(view.sort).copied().unwrap_or_default();
+                self.t3.side.prefs.scope = view.scope;
+                self.t3.side.filter = if view.query.is_empty() { None } else { Some(view.query) };
+                self.save_nav_prefs();
+                ui.close();
+            }
             // `filterSidebarProjectScopeItems`: limitar a lista a um projeto.
             ui.separator();
             ui.label(RichText::new("Projeto").size(tipo::SECUNDARIO).color(c_muted()));
@@ -440,6 +474,20 @@ impl Desktop {
                 if self.threads.iter().any(|t| !t.archived) && groups.is_empty() && found.is_some() {
                     vazio(ui, "Nenhuma thread combina com a busca.");
                 }
+                if self.current.is_none() && !self.composer.trim().is_empty() {
+                    // `SidebarDraftBlock.tsx`: a conversa ainda não enviada aparece na lista, com o botão de descartar.
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+                    ui.painter().rect_filled(rect, CONTROL_RADIUS, crate::tema::papeis_lateral().selecao);
+                    let preview: String = self.composer.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(28).collect();
+                    ui.painter().text(pos2(rect.left() + RECUO + 8.0, rect.center().y), Align2::LEFT_CENTER, format!("Rascunho · {preview}"), FontId::proportional(tipo::CORPO), PAPER);
+                    let close = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(20.0));
+                    let hit = ui.interact(close, response.id.with("descartar"), Sense::click());
+                    icon(ui.painter(), close.shrink(5.0), Icon::Close, if hit.hovered() { PAPER } else { PALE });
+                    if labeled(hit, "Descartar rascunho").on_hover_text("Descartar rascunho").clicked() {
+                        self.composer.clear();
+                    }
+                    ui.add_space(espaco::XS);
+                }
                 for (project, list) in groups {
                     let title = self.t3.project_titles.get(&project).cloned()
                         .or_else(|| self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()))
@@ -557,6 +605,18 @@ impl Desktop {
                         }
                         let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click());
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+                        // `ThreadHoverCard.tsx`: título, projeto, destino e a última mensagem, no cartão que abre depois de uma pausa.
+                        let response = response.on_hover_ui(|ui| {
+                            ui.set_max_width(280.0);
+                            ui.label(bold(&thread.title, 13.5, c_ink()));
+                            ui.label(RichText::new(format!("{}  ·  {}", thread.project, thread.target.label())).size(tipo::META).color(c_muted()));
+                            if let Some(last) = thread.messages.iter().rev().find(|m| !m.text.trim().is_empty()) {
+                                let preview: String = last.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(preview).size(tipo::META).color(c_ink()));
+                            }
+                        });
+                        let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().filter(|n| *n < 9);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
                         }
@@ -620,6 +680,12 @@ impl Desktop {
                             ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(tipo::META), crate::tema::papeis_lateral().perigo);
                         } else {
                             part(ui, &mut x, thread.target.label(), SIDE_MUTED);
+                        }
+                        if let Some(n) = jump_hint {
+                            // `THREAD_JUMP_HINT`: com Ctrl apertado, o número do salto (Ctrl+1 a Ctrl+9) aparece na linha.
+                            let kbd = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, altura::MICRO));
+                            ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.14));
+                            ui.painter().text(kbd.center(), Align2::CENTER_CENTER, (n + 1).to_string(), FontId::proportional(tipo::SELO), PAPER);
                         }
                         let dot = pos2(rect.right() - 12.0, rect.center().y);
                         let row_hover = response.hovered() && !editing;
