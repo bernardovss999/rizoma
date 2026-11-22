@@ -103,3 +103,4 @@ mod token_dentro_da_formula_nao_vira_chip;
 mod escrita_atomica_nao_substitui_o_atalho;
 mod atividade_custom_igual_ao_preset_sai;
 mod guia_de_revisao_normaliza_trechos;
+mod resumo_de_uso_descarta_elemento_desconhecido;
