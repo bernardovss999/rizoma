@@ -26,6 +26,11 @@ fn anda_em_um_decimo(fps: f32) -> f32 {
     for _ in 0..(0.5 * fps) as usize {
         h.step();
     }
+    // A dobra dos turnos antigos esconde o começo até abrir. O deslize continua medido na conversa inteira.
+    h.get_by_label("298 turnos antigos").click();
+    for _ in 0..(0.5 * fps) as usize {
+        h.step();
+    }
     // Sobe até o começo da conversa com a roda (ela abre grudada no fim) e espera assentar.
     h.input_mut().events.push(egui::Event::PointerMoved(pos2(760.0, 400.0)));
     h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, 1.0e6), modifiers: Default::default() });
