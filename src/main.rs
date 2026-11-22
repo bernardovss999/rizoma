@@ -29,6 +29,7 @@ mod previa;
 mod provedores;
 mod padroes;
 mod tema;
+pub mod tema_importado;
 mod avisos;
 mod projetos;
 mod runner;
