@@ -312,8 +312,9 @@ impl Desktop {
                 ui.checkbox(&mut editor.active, "Rotina ativa");
                 ui.add_space(4.0);
                 ui.label("Instrução de cada execução");
+                self.compositor_no_texto(ui, &mut editor.instruction, egui::Id::new("esteira-editor-instrucao"));
                 egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                    ui.add(egui::TextEdit::multiline(&mut editor.instruction).desired_rows(10).desired_width(f32::INFINITY));
+                    ui.add(egui::TextEdit::multiline(&mut editor.instruction).id(egui::Id::new("esteira-editor-instrucao")).desired_rows(10).desired_width(f32::INFINITY));
                 });
                 if !editor.error.is_empty() {
                     ui.label(RichText::new(&editor.error).color(c_perigo()));
@@ -374,7 +375,10 @@ impl Desktop {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .default_width(620.0)
             .collapsible(false)
-            .show(ctx, |ui| out = wizard_ui(ui, &mut creator, &fontes.bots, &coordinator, &now));
+            .show(ctx, |ui| {
+                self.compositor_no_texto(ui, &mut creator.instruction, egui::Id::new("esteira-criar-instrucao"));
+                out = wizard_ui(ui, &mut creator, &fontes.bots, &coordinator, &now);
+            });
         match out {
             WizardOut::Create { label, text, owner } => {
                 self.dispatch(ctx, label, text, &owner);
@@ -402,6 +406,7 @@ impl Desktop {
         card(ui, |ui| {
             ui.label(display("Nova rotina", 22.0, c_ink()));
             ui.add_space(4.0);
+            self.compositor_no_texto(ui, &mut creator.instruction, egui::Id::new("esteira-criar-instrucao"));
             out = wizard_ui(ui, &mut creator, &fontes.bots, &coordinator, &now);
         });
         match out {
@@ -438,8 +443,10 @@ impl Desktop {
                     }
                 });
                 ui.label("O que ele faz com a resposta (opcional)");
+                self.compositor_no_texto(ui, &mut linker.instruction, egui::Id::new("esteira-ligacao-instrucao"));
                 ui.add(
                     egui::TextEdit::multiline(&mut linker.instruction)
+                        .id(egui::Id::new("esteira-ligacao-instrucao"))
                         .hint_text("Ex.: revise o texto e devolva pronto para publicar.")
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
@@ -814,6 +821,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             ui.label(bold("O que fazer em cada execução", 14.0, c_ink()));
             ui.add(
                 egui::TextEdit::multiline(&mut creator.instruction)
+                    .id(egui::Id::new("esteira-criar-instrucao"))
                     .hint_text("Escreva para alguém que não viu a conversa: o serviço, a conta, os passos, o que relatar e quando não relatar nada.")
                     .desired_rows(5)
                     .desired_width(f32::INFINITY),

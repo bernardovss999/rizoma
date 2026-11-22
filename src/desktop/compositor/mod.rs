@@ -1,0 +1,513 @@
+//! A faixa de anexos do compositor e os atalhos do campo.
+//!
+//! Ponto de encaixe do ditado (Opus): o botão de microfone continua em `Desktop::botao_microfone`
+//! (`src/desktop/ditado.rs`), chamado em `t3_composer` ao lado do enviar. Este módulo não desenha o microfone.
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT
+//! (`ComposerAttachmentStrip.tsx`, `ComposerImageThumbnail.tsx`, `useComposerAttachmentIntake.ts`).
+
+use super::{c_card, c_ink, c_line, c_muted, font, icon, margem, mix, raio, tipo, espaco, Desktop, Icon};
+use crate::anexos::{self, Anexo, Classe, DecisaoColar, Rascunho};
+use crate::t3::editor_rico::{self, Direcao, Gatilho};
+use eframe::egui::{self, Color32, FontId, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2, pos2, vec2};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Default)]
+pub(super) struct Estado {
+    pub arquivos: Vec<Anexo>,
+    pub avisos: Vec<String>,
+    chave: String,
+    rascunhos: Vec<(String, Rascunho)>,
+    carregado: bool,
+    ultimo_prompt: String,
+    ultimas_imagens: Vec<String>,
+    ultimos_arquivos: Vec<Anexo>,
+    texto_antes: String,
+    pub(super) consumiu: bool,
+    miniaturas: HashMap<String, TextureHandle>,
+    habilidades: Vec<String>,
+    habilidades_pasta: String,
+    fila: anexos::FilaSoltura,
+}
+
+impl Desktop {
+    pub(in crate::desktop) fn compositor_tem_anexo(&self) -> bool {
+        !self.ag.images.is_empty() || !self.comp.arquivos.is_empty()
+    }
+
+    /// Documentos entram no contexto do turno. Imagens continuam em `ag.images`, que o envio já leva.
+    pub(in crate::desktop) fn compositor_fundir(&mut self) {
+        let arquivos = std::mem::take(&mut self.comp.arquivos);
+        for anexo in arquivos {
+            if self.contexts.iter().any(|c| c.source == anexo.caminho) {
+                continue;
+            }
+            let text = anexos::texto_de_contexto(&anexo);
+            self.contexts.push(crate::threads::Context { title: anexo.nome, source: anexo.caminho, text });
+        }
+    }
+
+    fn pasta_anexos(&self) -> PathBuf {
+        self.local.as_ref().map(|l| l.data_path("anexos")).unwrap_or_else(|| std::env::temp_dir().join("rizoma-anexos"))
+    }
+
+    fn guardar_rascunho(&mut self, chave: &str, prompt: String, imagens: Vec<String>, arquivos: Vec<Anexo>) {
+        let novo = Rascunho { prompt, imagens, arquivos };
+        let antes = self.comp.rascunhos.iter().find(|(k, _)| k == chave).map(|(_, r)| r.clone()).unwrap_or_default();
+        if !anexos::rascunho_mudou(&antes, &novo) && self.comp.rascunhos.iter().any(|(k, _)| k == chave) {
+            return;
+        }
+        if let Some(slot) = self.comp.rascunhos.iter_mut().find(|(k, _)| k == chave) {
+            slot.1 = novo;
+        } else {
+            self.comp.rascunhos.insert(0, (chave.to_owned(), novo));
+        }
+        self.comp.rascunhos.truncate(40);
+        if let Some(local) = &self.local {
+            let _ = anexos::gravar_rascunhos(&local.data_path("rascunho-compositor.json"), &self.comp.rascunhos);
+        }
+    }
+
+    fn sincronizar_rascunho(&mut self) {
+        let chave = self.current.clone().unwrap_or_else(|| "nova".into());
+        if !self.comp.carregado {
+            self.comp.carregado = true;
+            if let Some(local) = &self.local {
+                self.comp.rascunhos = anexos::carregar_rascunhos(&local.data_path("rascunho-compositor.json"));
+            }
+            self.comp.chave = chave.clone();
+            if self.composer.trim().is_empty() && self.ag.images.is_empty() && self.comp.arquivos.is_empty()
+                && let Some((_, rascunho)) = self.comp.rascunhos.iter().find(|(k, _)| k == &chave).cloned()
+            {
+                self.composer = rascunho.prompt;
+                self.ag.images = rascunho.imagens;
+                self.comp.arquivos = rascunho.arquivos;
+            }
+            self.comp.ultimo_prompt = self.composer.clone();
+            self.comp.ultimas_imagens = self.ag.images.clone();
+            self.comp.ultimos_arquivos = self.comp.arquivos.clone();
+            self.comp.texto_antes = self.composer.clone();
+        }
+        if chave != self.comp.chave {
+            let antiga = self.comp.chave.clone();
+            self.guardar_rascunho(&antiga, self.comp.ultimo_prompt.clone(), self.comp.ultimas_imagens.clone(), self.comp.ultimos_arquivos.clone());
+            if let Some(caminhos) = self.comp.fila.consumir(&chave) {
+                self.ag.images.clear();
+                self.comp.arquivos.clear();
+                self.composer.clear();
+                self.incorporar_caminhos(caminhos.into_iter().map(PathBuf::from).collect());
+            } else if let Some((_, rascunho)) = self.comp.rascunhos.iter().find(|(k, _)| k == &chave).cloned() {
+                self.composer = rascunho.prompt;
+                self.ag.images = rascunho.imagens;
+                self.comp.arquivos = rascunho.arquivos;
+            } else {
+                self.composer.clear();
+                self.ag.images.clear();
+                self.comp.arquivos.clear();
+            }
+            self.comp.chave = chave;
+            self.comp.texto_antes = self.composer.clone();
+            self.t3.focus_composer = true;
+        } else if let Some(caminhos) = self.comp.fila.consumir(&chave) {
+            self.incorporar_caminhos(caminhos.into_iter().map(PathBuf::from).collect());
+        }
+    }
+
+    fn incorporar_caminhos(&mut self, caminhos: Vec<PathBuf>) {
+        let mut itens = Vec::new();
+        for caminho in caminhos {
+            match anexos::candidato_de_caminho(&caminho) {
+                Ok(item) => itens.push(item),
+                Err(_) => self.comp.avisos.push(format!("“{}” não entrou. Pastas ficam de fora.", caminho.display())),
+            }
+        }
+        if itens.is_empty() {
+            return;
+        }
+        let mut existentes: Vec<String> = self.ag.images.clone();
+        existentes.extend(self.comp.arquivos.iter().map(|a| a.caminho.clone()));
+        let bytes: u64 = self.ag.images.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum::<u64>()
+            + self.comp.arquivos.iter().filter(|a| a.classe == Classe::Imagem).map(|a| a.bytes).sum::<u64>();
+        let ja = self.ag.images.len() + self.comp.arquivos.len();
+        let resultado = anexos::aceitar(ja, bytes, &existentes, &itens);
+        for anexo in resultado.aceitos {
+            if anexo.classe == Classe::Imagem {
+                if !self.ag.images.contains(&anexo.caminho) {
+                    self.ag.images.push(anexo.caminho);
+                }
+            } else if !self.comp.arquivos.iter().any(|a| a.caminho == anexo.caminho) {
+                self.comp.arquivos.push(anexo);
+            }
+        }
+        if !resultado.avisos.is_empty() {
+            self.comp.avisos = resultado.avisos;
+        }
+    }
+
+    /// Arrastar em qualquer lugar da janela, ou Ctrl+V com o campo focado.
+    fn recolher_anexos(&mut self, ui: &mut Ui, focado: bool) {
+        if self.comp.consumiu {
+            return;
+        }
+        // Com a janela de automação ou da esteira aberta, a soltura fica para o campo de lá.
+        let cede = !focado && (matches!(self.ag.overlay, Some(o) if o != super::agentico::Overlay::Anexo)
+            || self.editor.is_some()
+            || self.linker.is_some()
+            || self.creator.is_some());
+        let soltos = if cede {
+            Vec::new()
+        } else {
+            ui.input_mut(|i| std::mem::take(&mut i.raw.dropped_files))
+        };
+        let mut caminhos: Vec<PathBuf> = soltos.into_iter().filter_map(|f| f.path).collect();
+        let mut png = None;
+        let quer_colar = focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command);
+        if quer_colar {
+            let area = anexos::ler_area();
+            let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
+            match anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file()) {
+                DecisaoColar::Texto => {}
+                DecisaoColar::Caminhos(itens) => {
+                    ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
+                    caminhos.extend(itens.into_iter().map(PathBuf::from));
+                }
+                DecisaoColar::Imagem => {
+                    ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
+                    png = area.imagem_png;
+                }
+            }
+        }
+        if let Some(bytes) = png {
+            match anexos::gravar_png(&self.pasta_anexos(), &bytes) {
+                Ok(path) => caminhos.push(path),
+                Err(erro) => self.comp.avisos.push(format!("Não consegui guardar a imagem colada: {erro}")),
+            }
+        }
+        if caminhos.is_empty() {
+            return;
+        }
+        self.comp.consumiu = true;
+        self.comp.avisos.clear();
+        self.incorporar_caminhos(caminhos);
+    }
+
+    pub(in crate::desktop) fn compositor_faixa(&mut self, ui: &mut Ui) {
+        let arrastando = ui.input(|i| !i.raw.hovered_files.is_empty());
+        if arrastando {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+            ui.painter().rect_filled(rect, raio::LINHA, c_ink().gamma_multiply(0.06));
+            ui.painter().rect_stroke(rect, raio::LINHA, Stroke::new(1.0_f32, c_ink().gamma_multiply(0.45)), egui::StrokeKind::Inside);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Solte para anexar", FontId::proportional(tipo::SECUNDARIO), c_ink());
+            ui.add_space(4.0);
+        }
+        if self.ag.images.is_empty() && self.comp.arquivos.is_empty() && self.comp.avisos.is_empty() {
+            return;
+        }
+        let mut tira_img = None;
+        let mut tira_arq = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(espaco::LINHA, espaco::LINHA);
+            for (i, caminho) in self.ag.images.clone().into_iter().enumerate() {
+                if self.ficha_imagem(ui, &caminho) {
+                    tira_img = Some(i);
+                }
+            }
+            for (i, anexo) in self.comp.arquivos.clone().into_iter().enumerate() {
+                if self.ficha_arquivo(ui, &anexo) {
+                    tira_arq = Some(i);
+                }
+            }
+        });
+        if let Some(i) = tira_img {
+            let caminho = self.ag.images.remove(i);
+            self.comp.miniaturas.remove(&caminho);
+        }
+        if let Some(i) = tira_arq {
+            self.comp.arquivos.remove(i);
+        }
+        for aviso in &self.comp.avisos {
+            ui.label(RichText::new(aviso).size(tipo::META).color(c_ink()));
+        }
+        if !self.ag.images.is_empty() || !self.comp.arquivos.is_empty() {
+            ui.add_space(4.0);
+        }
+    }
+
+    fn ficha_imagem(&mut self, ui: &mut Ui, caminho: &str) -> bool {
+        let nome = std::path::Path::new(caminho).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "imagem".into());
+        let (rect, resposta) = ui.allocate_exact_size(vec2(168.0, 56.0), Sense::click());
+        let h = crate::motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), 0.12);
+        ui.painter().rect_filled(rect, raio::LINHA, mix(mix(c_card(), c_ink(), 0.05), mix(c_card(), c_ink(), 0.09), h));
+        ui.painter().rect_stroke(rect, raio::LINHA, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);
+        let foto = rect.shrink2(vec2(4.0, 4.0));
+        let foto = Rect::from_min_size(foto.min, vec2(48.0, 48.0));
+        if let Some(tex) = self.miniatura(ui, caminho) {
+            ui.painter().image(tex.id(), foto, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        } else {
+            ui.painter().rect_filled(foto, raio::SELO, c_ink().gamma_multiply(0.06));
+            icon(ui.painter(), Rect::from_center_size(foto.center(), Vec2::splat(16.0)), Icon::Eye, c_ink());
+        }
+        let galeria = ui.painter().layout(nome.clone(), font(tipo::SECUNDARIO, "dm-bold"), c_ink(), 78.0);
+        ui.painter().galley(pos2(rect.left() + 58.0, rect.top() + 10.0), galeria, c_ink());
+        ui.painter().text(pos2(rect.left() + 58.0, rect.bottom() - 18.0), egui::Align2::LEFT_TOP, "Imagem", FontId::proportional(tipo::META), c_muted());
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(12.0)), Icon::Close, c_muted());
+        let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 28.0);
+        resposta.on_hover_text(caminho);
+        clicou
+    }
+
+    fn ficha_arquivo(&self, ui: &mut Ui, anexo: &Anexo) -> bool {
+        let (rect, resposta) = ui.allocate_exact_size(vec2(220.0, 44.0), Sense::click());
+        let h = crate::motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), 0.12);
+        ui.painter().rect_filled(rect, raio::LINHA, mix(mix(c_card(), c_ink(), 0.05), mix(c_card(), c_ink(), 0.09), h));
+        ui.painter().rect_stroke(rect, raio::LINHA, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(14.0)), Icon::File, c_ink());
+        let galeria = ui.painter().layout(anexo.nome.clone(), font(tipo::SECUNDARIO, "dm-bold"), c_ink(), 150.0);
+        ui.painter().galley(pos2(rect.left() + 30.0, rect.top() + 6.0), galeria, c_ink());
+        let tipo = format!("{} · {}", anexos::rotulo(&anexo.nome, &anexo.mime), anexos::formatar_tamanho(anexo.bytes));
+        ui.painter().text(pos2(rect.left() + 30.0, rect.bottom() - 16.0), egui::Align2::LEFT_TOP, tipo, FontId::proportional(tipo::META), c_muted());
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(12.0)), Icon::Close, c_muted());
+        let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 28.0);
+        resposta.on_hover_text(&anexo.caminho);
+        clicou
+    }
+
+    fn miniatura(&mut self, ui: &Ui, caminho: &str) -> Option<TextureHandle> {
+        if let Some(tex) = self.comp.miniaturas.get(caminho) {
+            return Some(tex.clone());
+        }
+        let bytes = std::fs::read(caminho).ok()?;
+        let img = image::load_from_memory(&bytes).ok()?.thumbnail(96, 96).to_rgba8();
+        let cor = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+        let tex = ui.ctx().load_texture(format!("anexo-{caminho}"), cor, egui::TextureOptions::LINEAR);
+        self.comp.miniaturas.insert(caminho.to_owned(), tex.clone());
+        Some(tex)
+    }
+
+    /// O campo do compositor: colar, arrastar, listas, marcação e direção.
+    pub(in crate::desktop) fn compositor_campo(&mut self, ui: &mut Ui, dica: &str) -> egui::Response {
+        self.sincronizar_rascunho();
+        let id = Id::new(super::agentico::COMPOSER_ID);
+        let focado = ui.memory(|m| m.has_focus(id));
+        self.recolher_anexos(ui, focado);
+        if focado && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
+            let cursor = self.cursor_do_campo(ui.ctx(), id);
+            if let Some(edicao) = editor_rico::recuar_lista(&self.composer, editor_rico::bytes_no_caractere(&self.composer, cursor), !ui.input(|i| i.modifiers.shift)) {
+                self.composer = editor_rico::aplicar(&self.composer, &edicao);
+            }
+        }
+        if focado && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Tab)) {
+            let cursor = self.cursor_do_campo(ui.ctx(), id);
+            if let Some(edicao) = editor_rico::recuar_lista(&self.composer, editor_rico::bytes_no_caractere(&self.composer, cursor), false) {
+                self.composer = editor_rico::aplicar(&self.composer, &edicao);
+            }
+        }
+        let rtl = editor_rico::direcao_do_texto(&self.composer) == Some(Direcao::Rtl);
+        let mut campo = egui::TextEdit::multiline(&mut self.composer)
+            .id(id)
+            .frame(false)
+            .hint_text(RichText::new(dica).color(c_muted()))
+            .desired_rows(2)
+            .desired_width(f32::INFINITY)
+            .font(FontId::proportional(tipo::LEITURA))
+            .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
+        if rtl {
+            campo = campo.horizontal_align(egui::Align::Max);
+        }
+        let resposta = ui.add(campo);
+        self.atalhos_de_marcacao(ui, id, &resposta);
+        let antes = self.comp.texto_antes.clone();
+        if let Some(trecho) = crate::t3::rascunho::insertion(&antes, &self.composer)
+            && &self.composer[trecho.start..trecho.end] == "\n"
+            && let Some(edicao) = editor_rico::continuar_lista(&antes, trecho.start)
+        {
+            self.composer = editor_rico::aplicar(&antes, &edicao);
+        }
+        self.comp.texto_antes = self.composer.clone();
+        self.comp.ultimo_prompt = self.composer.clone();
+        self.comp.ultimas_imagens = self.ag.images.clone();
+        self.comp.ultimos_arquivos = self.comp.arquivos.clone();
+        self.guardar_rascunho(&self.comp.chave.clone(), self.composer.clone(), self.ag.images.clone(), self.comp.arquivos.clone());
+        resposta
+    }
+
+    fn cursor_do_campo(&self, ctx: &egui::Context, id: Id) -> usize {
+        egui::TextEdit::load_state(ctx, id).and_then(|s| s.cursor.char_range()).map(|r| r.primary.index).unwrap_or_else(|| self.composer.chars().count())
+    }
+
+    fn atalhos_de_marcacao(&mut self, ui: &mut Ui, id: Id, resposta: &egui::Response) {
+        if !resposta.has_focus() {
+            return;
+        }
+        let (negrito, italico, codigo, bloco) = ui.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::COMMAND, Key::B),
+                i.consume_key(Modifiers::COMMAND, Key::I),
+                i.consume_key(Modifiers::COMMAND, Key::E),
+                i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::C),
+            )
+        });
+        if !(negrito || italico || codigo || bloco) {
+            return;
+        }
+        let cursor = egui::TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
+        let (inicio, fim) = cursor.map(|r| (r.primary.index.min(r.secondary.index), r.primary.index.max(r.secondary.index))).unwrap_or((0, 0));
+        if bloco {
+            let (texto, _) = editor_rico::bloco_de_codigo(&self.composer, inicio, fim, "");
+            self.composer = texto;
+        } else {
+            let marca = if negrito { "**" } else if italico { "*" } else { "`" };
+            let (texto, _, _) = editor_rico::envolver(&self.composer, inicio, fim, marca);
+            self.composer = texto;
+        }
+        resposta.request_focus();
+    }
+
+    pub(in crate::desktop) fn compositor_menu_habilidade(&mut self, ui: &mut Ui, resposta: &egui::Response) {
+        if !resposta.has_focus() {
+            return;
+        }
+        let cursor = self.cursor_do_campo(ui.ctx(), resposta.id);
+        let Some(gatilho) = editor_rico::gatilho_no_cursor(&self.composer, cursor) else { return };
+        if gatilho.tipo != Gatilho::Habilidade && gatilho.tipo != Gatilho::PullRequest {
+            return;
+        }
+        let itens = if gatilho.tipo == Gatilho::Habilidade {
+            self.listar_habilidades()
+                .into_iter()
+                .filter(|nome| gatilho.consulta.is_empty() || nome.to_lowercase().contains(&gatilho.consulta.to_lowercase()))
+                .take(8)
+                .map(|nome| (nome.clone(), format!("${nome} ")))
+                .collect::<Vec<_>>()
+        } else if gatilho.consulta.is_empty() {
+            vec![("#".into(), "#".into())]
+        } else {
+            vec![(format!("#{}", gatilho.consulta), format!("#{} ", gatilho.consulta))]
+        };
+        if itens.is_empty() {
+            return;
+        }
+        let mut escolhido = None;
+        egui::Area::new(Id::new("t3-menu-habilidade")).order(egui::Order::Foreground).fixed_pos(resposta.rect.left_top()).show(ui.ctx(), |ui| {
+            egui::Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::LINHA).inner_margin(margem(8.0, 6.0)).show(ui, |ui| {
+                ui.set_width(280.0_f32);
+                ui.label(RichText::new(if gatilho.tipo == Gatilho::Habilidade { "Habilidades" } else { "Pull request" }).size(tipo::META).color(c_muted()));
+                for (rotulo, inserir) in &itens {
+                    if ui.button(RichText::new(rotulo).size(tipo::SECUNDARIO).color(c_ink())).clicked() {
+                        escolhido = Some(inserir.clone());
+                    }
+                }
+            });
+        });
+        if let Some(inserir) = escolhido {
+            let chars: Vec<char> = self.composer.chars().collect();
+            let antes: String = chars[..gatilho.inicio.min(chars.len())].iter().collect();
+            let depois: String = chars[gatilho.fim.min(chars.len())..].iter().collect();
+            self.composer = format!("{antes}{inserir}{depois}");
+            self.t3.focus_composer = true;
+        }
+    }
+
+    fn listar_habilidades(&mut self) -> Vec<String> {
+        let pasta = self.work_cwd();
+        if self.comp.habilidades_pasta == pasta {
+            return self.comp.habilidades.clone();
+        }
+        self.comp.habilidades_pasta = pasta.clone();
+        let mut nomes = Vec::new();
+        let mut raizes = vec![
+            PathBuf::from(&pasta).join(".agents").join("skills"),
+            PathBuf::from(&pasta).join(".claude").join("skills"),
+            PathBuf::from(&pasta).join("skills"),
+        ];
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            raizes.push(PathBuf::from(home).join(".agents").join("skills"));
+        }
+        for raiz in raizes {
+            let Ok(lidos) = std::fs::read_dir(&raiz) else { continue };
+            for entrada in lidos.flatten() {
+                let caminho = entrada.path();
+                if caminho.is_dir() && (caminho.join("SKILL.md").is_file() || caminho.join("skill.md").is_file()) {
+                    if let Some(nome) = caminho.file_name().map(|n| n.to_string_lossy().into_owned()) {
+                        if !nomes.contains(&nome) {
+                            nomes.push(nome);
+                        }
+                    }
+                }
+            }
+        }
+        nomes.sort();
+        self.comp.habilidades = nomes.clone();
+        nomes
+    }
+
+    /// Arrastar e Ctrl+V num campo que não é o compositor do chat (automação, esteira).
+    pub(in crate::desktop) fn compositor_no_texto(&mut self, ui: &mut Ui, texto: &mut String, id: Id) {
+        let focado = ui.memory(|m| m.has_focus(id));
+        if ui.input(|i| !i.raw.hovered_files.is_empty()) {
+            ui.label(RichText::new("Solte para anexar ao texto").size(tipo::META).color(c_muted()));
+        }
+        for aviso in &self.comp.avisos {
+            ui.label(RichText::new(aviso).size(tipo::META).color(c_ink()));
+        }
+        if self.comp.consumiu {
+            return;
+        }
+        let soltos = ui.input(|i| i.raw.dropped_files.clone());
+        let mut caminhos: Vec<PathBuf> = Vec::new();
+        // A janela da esteira ganha da automação quando as duas estão na tela e o campo não está focado.
+        let esteira = self.editor.is_some() || self.linker.is_some() || self.creator.as_ref().is_some_and(|c| !c.inline);
+        let agenda = id == Id::new("automacao-instrucao");
+        if focado || !(agenda && esteira) {
+            caminhos.extend(soltos.into_iter().filter_map(|f| f.path));
+        }
+        if focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command) {
+            let area = anexos::ler_area();
+            let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
+            match anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file()) {
+                DecisaoColar::Texto => {}
+                DecisaoColar::Caminhos(itens) => {
+                    ui.input_mut(|i| {
+                        i.events.retain(|e| !matches!(e, egui::Event::Paste(_)));
+                        i.raw.dropped_files.clear();
+                    });
+                    caminhos.extend(itens.into_iter().map(PathBuf::from));
+                }
+                DecisaoColar::Imagem => {
+                    ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
+                    if let Some(bytes) = area.imagem_png
+                        && let Ok(path) = anexos::gravar_png(&self.pasta_anexos(), &bytes)
+                    {
+                        caminhos.push(path);
+                    }
+                }
+            }
+        }
+        if caminhos.is_empty() {
+            return;
+        }
+        ui.input_mut(|i| i.raw.dropped_files.clear());
+        self.comp.consumiu = true;
+        let mut itens = Vec::new();
+        for caminho in &caminhos {
+            if let Ok(item) = anexos::candidato_de_caminho(caminho) {
+                itens.push(item);
+            }
+        }
+        let resultado = anexos::aceitar(0, 0, &[], &itens);
+        for anexo in resultado.aceitos {
+            let linha = anexos::linha_no_campo(&anexo);
+            if !texto.contains(&linha) {
+                if !texto.is_empty() && !texto.ends_with('\n') {
+                    texto.push('\n');
+                }
+                texto.push_str(&linha);
+                texto.push('\n');
+            }
+        }
+        if !resultado.avisos.is_empty() {
+            self.comp.avisos = resultado.avisos;
+        }
+    }
+}
