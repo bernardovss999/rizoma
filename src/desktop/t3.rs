@@ -28,6 +28,7 @@ pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
 const LANE: f32 = largura::CONVERSA;
 mod cabecalho_chat;
 mod linha_do_tempo;
+pub(in crate::desktop) mod atividade_ui;
 mod painel_diff;
 mod paleta;
 mod nova_conversa;
@@ -383,7 +384,7 @@ fn timeline_sig(message: &crate::threads::Message, lane: f32) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (message.text.len(), message.thinking.len(), message.tools.len(), message.files.len(), message.todos.len()).hash(&mut h);
     (message.subagents.len(), message.subagents.iter().map(|s| s.steps.len()).sum::<usize>(), message.ok, message.diff.len(), message.reverted).hash(&mut h);
-    (lane as u32, message.usage.len(), message.verification.is_some()).hash(&mut h);
+    (lane as u32, message.usage.len(), message.verification.is_some(), message.plano.len(), message.compactacao.is_some(), message.atividade.len()).hash(&mut h);
     h.finish()
 }
 

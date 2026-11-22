@@ -20,6 +20,7 @@ pub mod markdown_blocos;
 pub mod realce;
 pub mod arquivos_alterados;
 pub mod atividade;
+pub mod atividade_blocos;
 pub mod html_render;
 pub mod models;
 pub mod pergunta;

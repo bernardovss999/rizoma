@@ -91,9 +91,17 @@ impl Live {
     }
 
     pub fn decide(&self, id: &str, allow: bool) -> Result<(), String> {
+        self.responder(id, if allow { Decisao::Permitir } else { Decisao::Recusar })
+    }
+
+    pub fn decide_sessao(&self, id: &str) -> Result<(), String> {
+        self.responder(id, Decisao::Sessao)
+    }
+
+    fn responder(&self, id: &str, decisao: Decisao) -> Result<(), String> {
         let mut state = self.state();
         let (_, frame) = state.pending.get(id).ok_or("Esse pedido já encerrou.")?;
-        state.send(approval_response(self.provider, frame, allow))?;
+        state.send(approval_response(self.provider, frame, decisao))?;
         state.pending.remove(id);
         Ok(())
     }
@@ -165,16 +173,37 @@ fn claude_user(text: &str, session: &str, steer: bool) -> Value {
     frame
 }
 
-fn approval_response(provider: Provider, frame: &Value, allow: bool) -> Value {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Decisao {
+    Permitir,
+    Sessao,
+    Recusar,
+}
+
+fn approval_response(provider: Provider, frame: &Value, decisao: Decisao) -> Value {
     if provider == Provider::ClaudeCode {
-        let answer = if allow {
-            json!({"behavior":"allow","updatedInput":frame["request"]["input"]})
-        } else {
+        let mut answer = if decisao == Decisao::Recusar {
             json!({"behavior":"deny","message":"A pessoa recusou esta ação."})
+        } else {
+            json!({"behavior":"allow","updatedInput":frame["request"]["input"]})
         };
+        if decisao == Decisao::Sessao {
+            let ferramenta = frame["request"]["tool_name"].as_str().unwrap_or("");
+            answer["updatedPermissions"] = json!([{
+                "type": "addRules",
+                "behavior": "allow",
+                "destination": "session",
+                "rules": [{"toolName": ferramenta}]
+            }]);
+        }
         json!({"type":"control_response","response":{"subtype":"success","request_id":frame["request_id"],"response":answer}})
     } else {
-        json!({"id":frame["id"],"result":{"decision":if allow {"accept"} else {"decline"}}})
+        let decision = match decisao {
+            Decisao::Permitir => "accept",
+            Decisao::Sessao => "acceptForSession",
+            Decisao::Recusar => "decline",
+        };
+        json!({"id":frame["id"],"result":{"decision":decision}})
     }
 }
 
@@ -268,7 +297,7 @@ impl Driver {
                             frame,
                         ));
                     }
-                    state.send(approval_response(Provider::ClaudeCode, frame, false))?;
+                    state.send(approval_response(Provider::ClaudeCode, frame, Decisao::Recusar))?;
                     return Ok(vec![Event::Notice(format!(
                         "O pedido de {tool} exige outro modo ou uma resposta estruturada."
                     ))]);
@@ -555,8 +584,7 @@ impl Driver {
                 };
                 events.push(Event::Tool {
                     name: kind.into(),
-                    detail: super::shorten(detail.unwrap_or_default(), 200),
-                });
+                    detail: super::shorten(detail.unwrap_or_default(), 200), output: String::new(), truncated: false });
             }
             "item/completed" => {
                 if kind == "agentMessage"
@@ -564,6 +592,25 @@ impl Driver {
                     && let Some(text) = str_of(item, "text")
                 {
                     events.extend(self.codex_text(item_id, text));
+                }
+                if kind == "commandExecution" || kind == "command_execution" {
+                    let saida = str_of(item, "aggregatedOutput")
+                        .or_else(|| str_of(item, "aggregated_output"))
+                        .or_else(|| str_of(item, "output"))
+                        .unwrap_or("");
+                    if !saida.is_empty() {
+                        events.push(Event::Tool {
+                            name: kind.into(),
+                            detail: super::shorten(str_of(item, "command").unwrap_or(""), 200),
+                            output: saida.into(),
+                            truncated: item.get("truncated").and_then(Value::as_bool).unwrap_or(false),
+                        });
+                    }
+                }
+                if kind == "plan" {
+                    if let Some(text) = str_of(item, "text").filter(|t| !t.trim().is_empty()) {
+                        events.push(Event::Tool { name: "proposed_plan".into(), detail: String::new(), output: text.into(), truncated: false });
+                    }
                 }
                 if kind == "fileChange" && item["status"] == "completed" {
                     for change in item["changes"].as_array().into_iter().flatten() {

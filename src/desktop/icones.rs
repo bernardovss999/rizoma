@@ -55,6 +55,16 @@ pub enum Icon {
     Bot,
     FolderOpen,
     ArrowUp,
+    /// git-pull-request
+    PullRequest,
+    /// app-window (navegador)
+    Browser,
+    /// smartphone
+    Device,
+    /// monitor
+    Computer,
+    /// code
+    Code,
 }
 
 impl Icon {
@@ -218,6 +228,16 @@ fn lucide(icon: Icon) -> &'static [El] {
         Icon::FolderOpen => &[P("m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2")],
         // arrow-up
         Icon::ArrowUp => &[P("m5 12 7-7 7 7"), P("M12 19V5")],
+        // git-pull-request
+        Icon::PullRequest => &[C(18.0, 18.0, 3.0), C(6.0, 6.0, 3.0), P("M13 6h3a2 2 0 0 1 2 2v7"), P("M6 9v12")],
+        // app-window
+        Icon::Browser => &[R(2.0, 4.0, 20.0, 16.0, 2.0), P("M10 4v4"), P("M2 8h20"), P("M6 4v4")],
+        // smartphone
+        Icon::Device => &[R(5.0, 2.0, 14.0, 20.0, 2.0), Dot(12.0, 18.0)],
+        // monitor
+        Icon::Computer => &[R(2.0, 3.0, 20.0, 14.0, 2.0), P("M8 21h8"), P("M12 17v4")],
+        // code
+        Icon::Code => &[P("m16 18 6-6-6-6"), P("m8 6-6 6 6 6")],
     }
 }
 
@@ -610,13 +630,14 @@ mod tests {
     use super::*;
     use eframe::egui::{self, pos2};
 
-    const TODOS: [Icon; 45] = [
+    const TODOS: [Icon; 50] = [
         Icon::Search, Icon::Plus, Icon::Folder, Icon::Chat, Icon::ChevronDown, Icon::ChevronRight, Icon::Bars, Icon::Gear,
         Icon::Branch, Icon::Terminal, Icon::External, Icon::Clip, Icon::Send, Icon::Stop, Icon::Copy, Icon::Check,
         Icon::Close, Icon::File, Icon::Pencil, Icon::Eye, Icon::Globe, Icon::Wrench, Icon::Bolt,
         Icon::Refresh, Icon::Memory, Icon::Sidebar, Icon::Lock, Icon::Calendar, Icon::Play, Icon::More,
         Icon::Pin, Icon::Archive, Icon::Sort, Icon::Mic, Icon::User, Icon::Plug, Icon::Cpu, Icon::LockOpen,
         Icon::Shield, Icon::ListChecks, Icon::SquarePen, Icon::Bot, Icon::FolderOpen, Icon::ArrowUp, Icon::Clip,
+        Icon::PullRequest, Icon::Browser, Icon::Device, Icon::Computer, Icon::Code,
     ];
 
     /// Todo ícone desenha alguma coisa e fica dentro do quadrado pedido (com a folga do traço).

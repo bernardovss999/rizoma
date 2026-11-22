@@ -86,7 +86,7 @@ pub(super) fn follow_bot(local: Local, bot: String, text: String, ctx: egui::Con
             };
             if delivery.status != last {
                 last = delivery.status.clone();
-                send(Event::Tool { name: "OpenBot".into(), detail: status_pt(&delivery.status).into() });
+                send(Event::Tool { name: "OpenBot".into(), detail: status_pt(&delivery.status).into(), output: String::new(), truncated: false });
             }
             if delivery.ended() {
                 let ok = delivery.status == "completed";
@@ -104,8 +104,7 @@ pub(super) fn follow_bot(local: Local, bot: String, text: String, ctx: egui::Con
             if waiting && !warned {
                 send(Event::Tool {
                     name: "OpenBot".into(),
-                    detail: "esperando você: responda a pergunta ou a aprovação no OpenBot".into(),
-                });
+                    detail: "esperando você: responda a pergunta ou a aprovação no OpenBot".into(), output: String::new(), truncated: false });
             }
             warned = waiting;
         }
