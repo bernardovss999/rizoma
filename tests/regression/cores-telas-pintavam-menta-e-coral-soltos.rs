@@ -41,7 +41,8 @@ fn botoes_de_perigo_tem_texto_legivel_nos_dois_temas() {
         assert_eq!(c_aviso(), papeis(escuro).aviso);
         assert_eq!(c_sucesso(), papeis(escuro).sucesso);
         assert_eq!(c_foco(), papeis(escuro).foco);
-        assert_eq!((c_destaque(), c_sobre_destaque()), (crate::tema::SETT_CYAN, crate::tema::SETT_INK));
+        // v0.1.7: o botão principal é preto e branco (a tinta do tema e o fundo), não mais a menta da Sett.
+        assert_eq!((c_destaque(), c_sobre_destaque()), (papeis(escuro).texto, papeis(escuro).sobre_destaque));
         assert!(contraste(c_sobre_destaque(), c_destaque_hover()) >= 4.5, "texto do botão principal no hover");
     }
     definir_escuro(false);

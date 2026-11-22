@@ -160,6 +160,8 @@ pub struct PrefsVoz {
     pub ao_vivo: bool,
     pub remover_preenchimento: bool,
     pub dicionario: Vec<Termo>,
+    /// O dicionário de cada projeto (id do projeto → termos), que vale sobre o pessoal (`speechProjectCustomWords`).
+    pub dicionarios_de_projeto: std::collections::BTreeMap<String, Vec<Termo>>,
     /// Limpeza local do texto (pontuação, maiúscula no começo, frase de correção).
     pub limpar: bool,
     pub frase_correcao: String,
@@ -178,6 +180,7 @@ impl Default for PrefsVoz {
             ao_vivo: true,
             remover_preenchimento: true,
             dicionario: Vec::new(),
+            dicionarios_de_projeto: Default::default(),
             limpar: false,
             frase_correcao: String::new(),
             aceleracao: Aceleracao::Auto,
@@ -343,6 +346,7 @@ mod tests {
         let mut p = PrefsVoz::default();
         p.ligar();
         p.dicionario.push(Termo { termo: "Rizoma".into(), apelidos: vec!["risoma".into()] });
+        p.dicionarios_de_projeto.insert("faro".into(), vec![Termo { termo: "Faro".into(), apelidos: vec![] }]);
         p.gravar(&caminho).unwrap();
         assert_eq!(PrefsVoz::ler(&caminho), p);
         assert_eq!(PrefsVoz::ler(&dir.join("nao-existe.json")), PrefsVoz::default());

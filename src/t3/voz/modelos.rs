@@ -322,6 +322,75 @@ pub fn apagar(pasta_modelos: &Path, m: &Modelo) -> std::io::Result<()> {
     if pasta.exists() { std::fs::remove_dir_all(pasta) } else { Ok(()) }
 }
 
+/// O selo do modelo no catálogo (`recommendSpeechModels` do T3: Recomendado, Mais rápido, Mais preciso), a partir da
+/// tabela medida para o português: o small é o equilíbrio; o base, o mais rápido que ainda escreve bem; o turbo, o mais
+/// preciso sem a espera do large-v3.
+pub fn selo(m: &Modelo) -> Option<&'static str> {
+    if m.recomendado {
+        return Some("Recomendado");
+    }
+    match m.id {
+        "base" => Some("Mais rápido"),
+        "large-v3-turbo" => Some("Mais preciso"),
+        _ => None,
+    }
+}
+
+/// Velocidade relativa ao Whisper large (a mesma da coluna "velocidade" do catálogo), para ordenar.
+pub fn rapidez(m: &Modelo) -> f32 {
+    match m.id {
+        "tiny" => 10.0,
+        "base" => 7.0,
+        "small" => 4.0,
+        "medium" => 2.0,
+        "large-v3-turbo" => 8.0,
+        "large-v3" => 1.0,
+        "distil-large-v3" => 6.0,
+        _ => 1.0,
+    }
+}
+
+/// A ordem da lista de modelos (`speechModelBrowser`: Recomendado, Menor, Mais preciso, Mais rápido).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ordem {
+    #[default]
+    Recomendado,
+    Menor,
+    MaisPreciso,
+    MaisRapido,
+}
+
+impl Ordem {
+    pub const TODAS: [Ordem; 4] = [Ordem::Recomendado, Ordem::Menor, Ordem::MaisPreciso, Ordem::MaisRapido];
+
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            Ordem::Recomendado => "Recomendado",
+            Ordem::Menor => "Menor",
+            Ordem::MaisPreciso => "Mais preciso",
+            Ordem::MaisRapido => "Mais rápido",
+        }
+    }
+}
+
+/// Os modelos do catálogo que casam com a busca (nome ou id, sem diferenciar maiúsculas), só os baixados se pedido, na
+/// ordem escolhida. Na ordem "Recomendado" o recomendado vem primeiro e o resto segue o catálogo.
+pub fn navegar(busca: &str, so_baixados: bool, ordem: Ordem, baixado: impl Fn(&Modelo) -> bool) -> Vec<&'static Modelo> {
+    let busca = busca.trim().to_lowercase();
+    let mut lista: Vec<&'static Modelo> = CATALOGO
+        .iter()
+        .filter(|m| busca.is_empty() || m.nome.to_lowercase().contains(&busca) || m.id.contains(&busca))
+        .filter(|m| !so_baixados || baixado(m))
+        .collect();
+    match ordem {
+        Ordem::Recomendado => lista.sort_by_key(|m| !m.recomendado),
+        Ordem::Menor => lista.sort_by_key(|m| m.tamanho()),
+        Ordem::MaisPreciso => lista.sort_by(|a, b| b.nota_pt.cmp(&a.nota_pt).then(rapidez(b).total_cmp(&rapidez(a)))),
+        Ordem::MaisRapido => lista.sort_by(|a, b| rapidez(b).total_cmp(&rapidez(a))),
+    }
+    lista
+}
+
 /// Idiomas oferecidos nas Configurações (código do Whisper, nome); vazio = detectar.
 pub const IDIOMAS: [(&str, &str); 6] = [("pt", "Português"), ("en", "Inglês"), ("es", "Espanhol"), ("fr", "Francês"), ("it", "Italiano"), ("", "Detectar sozinho")];
 
@@ -346,6 +415,23 @@ mod tests {
             assert_eq!(m.so_ingles, m.nota_pt == 0, "{}", m.id);
         }
         assert_eq!(formatar_bytes(500), "1 kB");
+    }
+
+    #[test]
+    fn selos_busca_e_ordem_dos_modelos() {
+        let selos: Vec<(&str, Option<&str>)> = CATALOGO.iter().map(|m| (m.id, selo(m))).collect();
+        assert!(selos.contains(&("small", Some("Recomendado"))));
+        assert!(selos.contains(&("base", Some("Mais rápido"))));
+        assert!(selos.contains(&("large-v3-turbo", Some("Mais preciso"))));
+        assert_eq!(selos.iter().filter(|(_, s)| s.is_some()).count(), 3, "um selo de cada");
+        let ids = |l: Vec<&Modelo>| l.iter().map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(ids(navegar("", false, Ordem::Recomendado, |_| false))[0], "small");
+        assert_eq!(ids(navegar("LARGE", false, Ordem::Recomendado, |_| false)), ["large-v3-turbo", "large-v3", "distil-large-v3"]);
+        assert_eq!(ids(navegar("", false, Ordem::Menor, |_| false))[0], "tiny");
+        assert_eq!(ids(navegar("", false, Ordem::MaisPreciso, |_| false))[0], "large-v3-turbo", "nota 5 e mais rápido que o large-v3");
+        assert_eq!(ids(navegar("", false, Ordem::MaisRapido, |_| false))[0], "tiny");
+        assert_eq!(ids(navegar("", true, Ordem::Recomendado, |m| m.id == "base")), ["base"], "só os baixados");
+        assert!(navegar("nada-disso", false, Ordem::Menor, |_| true).is_empty());
     }
 
     #[test]

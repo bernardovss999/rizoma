@@ -6,6 +6,9 @@ use super::testes::*;
 use egui_kittest::kittest::Queryable;
 use super::*;
 
+// v0.1.7, mudança de propósito (pedido do Bernardo: "as gravuras estão minúsculas e cortadas"): a tira recortada da
+// oficina saiu da base de todas as telas; no Início vazio a oficina aparece inteira, na proporção da imagem, na largura
+// da coluna. O teste antigo exigia a tira de ponta a ponta em toda folha; agora exige que nenhuma oficina seja cortada.
 #[test]
 fn regressao_v016_toda_folha_tem_a_faixa_de_gravura_na_base() {
     // O app abre no tema salvo (o escuro); a trava segura o tema global enquanto as cores são conferidas.
@@ -16,36 +19,37 @@ fn regressao_v016_toda_folha_tem_a_faixa_de_gravura_na_base() {
             let h = folha_do_app(page, tamanho);
             let nome = format!("página {} em {tamanho:?}", page as u8);
             let oficina = id_da_textura(&h.ctx, Imagem::Oficina).expect("a oficina está embutida em assets/entrada");
-            let todas = formas(&h.output().shapes);
-            let Some(malha) = todas.iter().find_map(|f| match f {
+            let [w, hh] = h.ctx.tex_manager().read().meta(oficina).map(|m| m.size).unwrap_or([1, 1]);
+            let proporcao = w as f32 / hh as f32;
+            let malhas: Vec<_> = formas(&h.output().shapes).into_iter().filter_map(|f| match f {
                 Shape::Mesh(m) if m.texture_id == oficina => Some(m.clone()),
                 _ => None,
-            }) else {
-                falhas.push(format!("{nome}: sem a faixa de gravura"));
-                continue;
-            };
-            let faixa = malha.calc_bounds();
-            let rodape = h.get_by_label("Vault a verificar").rect();
-            if faixa.left() > 0.5 || faixa.right() < tamanho.x - 0.5 {
-                falhas.push(format!("{nome}: a faixa não vai de ponta a ponta: {faixa:?}"));
-            }
-            if (faixa.height() - altura_da_faixa(tamanho.y)).abs() > 1.0 {
-                falhas.push(format!("{nome}: faixa com {} px, esperado {}", faixa.height(), altura_da_faixa(tamanho.y)));
-            }
-            // Na base: logo acima do rodapé, nunca por cima dele.
-            if faixa.bottom() > rodape.top() + 0.5 || rodape.top() - faixa.bottom() > 12.0 || faixa.bottom() < tamanho.y - 48.0 {
-                falhas.push(format!("{nome}: a faixa não está na base, acima do rodapé: {faixa:?} x rodapé {rodape:?}"));
-            }
-            let cor = cores().gravura;
-            if let Some(v) = malha.vertices.iter().find(|v| !e_da_cor(v.color, cor)) {
-                falhas.push(format!("{nome}: a gravura sai em {:?}, não na cor de gravura {cor:?}", v.color));
-            }
-            if !malha.vertices.iter().any(|v| v.color.a() > 40) {
-                falhas.push(format!("{nome}: a gravura ficou invisível"));
+            }).collect();
+            for malha in &malhas {
+                let r = malha.calc_bounds();
+                if r.height() < 1.0 {
+                    continue;
+                }
+                if ((r.width() / r.height()) - proporcao).abs() > 0.05 * proporcao {
+                    falhas.push(format!("{nome}: oficina cortada ou deformada: {r:?} (proporção {proporcao:.2})"));
+                }
+                if r.width() < OFICINA_MIN - 0.5 {
+                    falhas.push(format!("{nome}: oficina pequena demais: {r:?}"));
+                }
+                let cor = cores().gravura;
+                if let Some(v) = malha.vertices.iter().find(|v| !e_da_cor(v.color, cor)) {
+                    falhas.push(format!("{nome}: a gravura sai em {:?}, não na cor de gravura {cor:?}", v.color));
+                }
             }
         }
     }
-    assert!(falhas.is_empty(), "{}", falhas.join("\n"));
+    assert!(falhas.is_empty(), "{}", falhas.join("
+"));
+    // A caixa da oficina inteira: a largura da coluna até o teto, a altura da proporção, nada em coluna estreita.
+    let img = vec2(1983.0, 793.0);
+    assert_eq!(caixa_da_oficina(1000.0, img), Some(vec2(OFICINA_MAX, OFICINA_MAX * 793.0 / 1983.0)));
+    assert_eq!(caixa_da_oficina(500.0, img), Some(vec2(500.0, 500.0 * 793.0 / 1983.0)), "responsiva à largura");
+    assert_eq!(caixa_da_oficina(200.0, img), None);
 }
 
 #[test]
@@ -77,7 +81,8 @@ fn recorte_da_oficina_nao_deforma_nem_sai_da_imagem() {
             assert!((fatia * imagem.y * largura / imagem.x - altura).abs() < 0.01, "{largura}×{altura} deformou");
         }
     }
-    assert_eq!(altura_da_faixa(620.0).round(), 37.0);
-    assert_eq!(altura_da_faixa(4000.0), 56.0);
-    assert_eq!(altura_da_faixa(200.0), altura::CONTROLE);
+    // v0.1.7: sem a tira recortada, a faixa da base não ocupa altura em janela nenhuma.
+    for janela in [200.0, 620.0, 850.0, 4000.0] {
+        assert_eq!(altura_da_faixa(janela), 0.0);
+    }
 }

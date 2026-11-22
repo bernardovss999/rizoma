@@ -381,7 +381,14 @@ pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent
             }
         });
         if let (Some(placa), Some(lado)) = (placa, lado) {
-            // A placa ocupa o respiro de cima e a altura do texto, encostada na margem direita da coluna.
+            // A placa ocupa o respiro de cima e a altura do texto, encostada na margem direita da coluna. v0.1.7: o
+            // cabeçalho cresce até a altura natural da placa (largura `lado`, proporção da imagem), para a gravura não
+            // encolher à altura de uma linha de título ("as gravuras estão minúsculas").
+            let alvo = gravuras::altura_da_placa_no_cabecalho(placa, lado);
+            let feito = ui.min_rect().bottom() - (topo - respiro + espaco::XS);
+            if alvo > feito {
+                ui.add_space(alvo - feito);
+            }
             let fundo = ui.min_rect().bottom();
             let caixa = Rect::from_min_max(pos2(esquerda + coluna - lado, topo - respiro + espaco::XS), pos2(esquerda + coluna, fundo + espaco::XS));
             gravuras::pintar(ui, placa, caixa, gravuras::Lado::Direita, 0.75);
