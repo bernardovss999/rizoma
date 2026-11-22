@@ -4,7 +4,8 @@
 //! fragmento de volta, aceitando aspas simples ou duplas.
 //!
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT — `apps/web/src/hooks/useCopyToClipboard.ts`
-//! (`writeTextToClipboard`) e `packages/shared/src/composerContextClipboard.ts`.
+//! (`writeTextToClipboard`) e `packages/shared/src/composerContextClipboard.ts`. O fragmento sozinho também está em
+//! `area_transferencia.rs` da g-contratos; na junção, este arquivo fica com `formatos` e pode usar o dela.
 
 pub const MIME_CONTEXTO: &str = "web application/x-t3-context-fragment+json";
 const MAX_FRAGMENTO: usize = 16_000_000;

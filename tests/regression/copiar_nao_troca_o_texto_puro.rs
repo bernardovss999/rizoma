@@ -1,5 +1,5 @@
 // Porte de useCopyToClipboard.test.ts e composerContextClipboard do T3: um formato extra não troca o texto puro copiado, e o fragmento de contexto vai dentro do HTML rico de quem chamou e volta ao colar.
-use crate::contratos::area_transferencia::*;
+use crate::contratos::copiar_formatos::*;
 
 #[test]
 fn texto_puro_e_sempre_o_valor_copiado() {
