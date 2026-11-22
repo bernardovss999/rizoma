@@ -1,3 +1,4 @@
+mod imagem_gerada_nao_duplica_no_markdown;
 mod notas_ultrapassam_orcamento;
 mod turno_concluido_aparece_como_falha;
 mod fila_perdida_ao_reabrir;

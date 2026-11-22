@@ -63,7 +63,7 @@ fn normalize_markdown_link_destination(value: &str) -> String {
     }
 }
 
-fn markdown_destination_host_path(source: &str) -> Option<String> {
+pub(crate) fn markdown_destination_host_path(source: &str) -> Option<String> {
     if source.to_ascii_lowercase().starts_with("file:") {
         let target = parse_file_url_href(source)?;
         return Some(strip_slash_prefixed_windows_drive(&safe_decode(&target.path)));
