@@ -329,6 +329,13 @@ impl Desktop {
                         ui.label(RichText::new("(resposta vazia)").size(tipo::CORPO).color(c_muted()));
                     } else if !corpo.trim().is_empty() {
                         markdown(ui, corpo, &mut open_link);
+                        // ENCAIXE: chip de thread (`t3-thread://`) pede para abrir a conversa.
+                        if let Some(thread_id) = ui.data(|d| d.get_temp::<String>(Id::new("markdown-abrir-thread"))) {
+                            ui.data_mut(|d| d.insert_temp(Id::new("markdown-abrir-thread"), String::new()));
+                            if !thread_id.is_empty() {
+                                self.open_thread(&thread_id);
+                            }
+                        }
                     }
                     if let Some(erro) = erro {
                         self.error_banner(ui, thread, at, &key, erro);
@@ -355,6 +362,7 @@ impl Desktop {
                             ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, tipo::CONTROLE, c_ink()));
                             let total = diff_total;
                             if !total.is_zero() {
+                                // ENCAIXE: o cabeçalho do cartão usa o +1.2k compacto.
                                 stat_text(ui, total.additions, total.deletions, tipo::META);
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

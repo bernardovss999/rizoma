@@ -6,6 +6,7 @@
 //! do OpenBot e o Rizoma acompanha a entrega até a resposta.
 
 use super::*;
+mod markdown_vista;
 mod visao_markdown;
 pub(in crate::desktop) use visao_markdown::*;
 mod abrir_links;

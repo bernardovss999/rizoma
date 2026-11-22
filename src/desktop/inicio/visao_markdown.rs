@@ -58,36 +58,10 @@ pub(in crate::desktop) fn inline_job(inlines: &[Inline], size: f32, strong: bool
 }
 
 pub(in crate::desktop) fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool, on_link: &mut dyn FnMut(&str)) {
-    for inline in inlines {
-        match inline {
-            Inline::Text(text) => {
-                let mut rich = RichText::new(text).color(c_ink());
-                rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
-                if italic { rich = rich.italics(); }
-                if strike { rich = rich.strikethrough(); }
-                ui.add(egui::Label::new(rich).selectable(true).wrap());
-            }
-            Inline::Bold(inner) => push_inline_widgets(ui, inner, size, true, italic, strike, on_link),
-            Inline::Italic(inner) => push_inline_widgets(ui, inner, size, strong, true, strike, on_link),
-            Inline::Strike(inner) => push_inline_widgets(ui, inner, size, strong, italic, true, on_link),
-            Inline::Code(code) => {
-                let rich = RichText::new(code).monospace().size(size - 1.5).color(crate::tema::c_md().codigo_fg).background_color(crate::tema::c_md().codigo_bg);
-                ui.add(egui::Label::new(rich).selectable(true).wrap());
-            }
-            Inline::Math { tex, .. } => {
-                let rich = RichText::new(crate::t3::formulas::to_unicode(tex)).size(size).color(c_ink());
-                ui.add(egui::Label::new(rich).selectable(true).wrap());
-            }
-            Inline::Link { text, url } => {
-                let mut rich = RichText::new(text).color(crate::tema::c_link()).underline();
-                rich = if strong { rich.font(font(size, "dm-bold")) } else { rich.size(size) };
-                if italic { rich = rich.italics(); }
-                if strike { rich = rich.strikethrough(); }
-                let response = ui.add(egui::Label::new(rich).sense(Sense::click()).wrap()).on_hover_text(url);
-                if response.clicked() { on_link(url); }
-            }
-            Inline::LineBreak => { ui.end_row(); }
-        }
+    // ENCAIXE: o desenho de chip, host, thread, <br> e <kbd> está em markdown_vista.
+    let mut i = 0;
+    while i < inlines.len() {
+        i += super::markdown_vista::empurrar(ui, inlines, i, size, strong, italic, strike, on_link);
     }
 }
 
@@ -102,7 +76,10 @@ pub(in crate::desktop) fn inline_label_with_links(ui: &mut Ui, inlines: &[Inline
 /// código com a linguagem e o botão de copiar, citações, tabelas e régua. A leitura do texto é de
 /// `crate::t3::markdown`, que aceita Markdown pela metade enquanto a resposta chega.
 pub(in crate::desktop) fn markdown(ui: &mut Ui, text: &str, on_link: &mut dyn FnMut(&str)) {
-    blocks_ui(ui, &md::parse_cached(text), on_link);
+    let blocks = md::parse_cached(text);
+    super::markdown_vista::preparar(ui, &blocks);
+    blocks_ui(ui, &blocks, on_link);
+    super::markdown_vista::dialogos(ui, text);
 }
 
 /// Espaço entre blocos; dentro de item de lista é zero, como no T3 (`li` quase colado ao próximo).
@@ -118,13 +95,11 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
         match block {
             Block::Heading { level, text } => {
                 ui.add_space(espaco::LINHA);
-                let size = match level {
-                    1 => 20.0,
-                    2 => 18.0,
-                    3 => tipo::TITULO_SECAO,
-                    _ => tipo::CORPO,
-                };
-                inline_label_with_links(ui, text, size, true, on_link);
+                let ancora = super::markdown_vista::reservar_id(ui, &md::to_plain(text));
+                let size = crate::t3::markdown_conversa::tamanho_titulo(*level);
+                super::markdown_vista::visto(ui, &format!("h{level}:{size}"));
+                let resposta = ui.push_id(&ancora, |ui| inline_label_with_links(ui, text, size, true, on_link)).response;
+                super::markdown_vista::guardar_ancora(ui, &ancora, resposta.rect);
             }
             Block::Paragraph(text) => inline_label_with_links(ui, text, tipo::LEITURA, false, on_link),
             Block::List { ordered, start, items } => {
@@ -159,7 +134,7 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 }
                 ui.spacing_mut().item_spacing.y = espaco_anterior;
             }
-            Block::CodeBlock { lang, code, .. } => codigo_ui(ui, lang, code),
+            Block::CodeBlock { lang, code, .. } => codigo_ui(ui, lang, code), // cerca, mermaid e quadro HTML entram em codigo_ui
             Block::Quote(inner) => {
                 let alerta = crate::t3::markdown_blocos::alerta(inner);
                 let (corpo, titulo) = match &alerta {
@@ -227,7 +202,13 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     .default_open(*open)
                     .show(ui, |ui| blocks_ui(ui, body, on_link));
             }
-            Block::Image { alt, url } => imagem_ui(ui, alt, url, on_link),
+            Block::Image { alt, url } => {
+                if crate::t3::markdown_conversa::eh_video(url) {
+                    super::markdown_vista::video(ui, alt, url, on_link);
+                } else {
+                    imagem_ui(ui, alt, url, on_link);
+                }
+            }
             Block::Rule => {
                 ui.separator();
             }
@@ -266,12 +247,15 @@ fn imagem_ui(ui: &mut Ui, alt: &str, url: &str, on_link: &mut dyn FnMut(&str)) {
             let resposta = ui.add(egui::Image::new((t.id(), tam)).corner_radius(raio::CONTROLE).sense(Sense::click())).on_hover_text(if alt.is_empty() { url } else { alt });
             ui.painter().rect_stroke(resposta.rect, raio::CONTROLE, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
             if resposta.clicked() {
-                on_link(url);
+                super::markdown_vista::ampliar(ui, url, alt);
             }
         }
         None => {
             let rotulo = if alt.is_empty() { url } else { alt };
-            if ui.add(egui::Label::new(RichText::new(format!("Imagem: {rotulo}")).color(crate::tema::c_link()).underline()).sense(Sense::click()).wrap()).on_hover_text(url).clicked() {
+            let resposta = ui.add(egui::Label::new(RichText::new(format!("Imagem: {rotulo}")).color(crate::tema::c_link()).underline()).sense(Sense::click()).wrap()).on_hover_text(url);
+            super::markdown_vista::visto_rect(ui, &format!("Imagem: {rotulo}"), resposta.rect);
+            if resposta.clicked() {
+                super::markdown_vista::ampliar(ui, url, alt);
                 on_link(url);
             }
         }
@@ -295,13 +279,15 @@ fn cor_do_tom(tom: crate::t3::realce::Tom) -> Color32 {
 /// O código com realce em tons de cinza, "Mostrar mais" nos blocos longos e quebra de linha opcional.
 fn codigo_ui(ui: &mut Ui, lang: &str, code: &str) {
     use crate::t3::{markdown_blocos as blocos, realce};
+    let cerca = crate::t3::markdown_conversa::cerca(lang);
+    let lang = cerca.linguagem.clone();
     let id = ui.next_auto_id();
     let (aberto, quebra) = ui.data(|d| d.get_temp::<(bool, bool)>(id)).unwrap_or((false, false));
     let mut estado = (aberto, quebra);
     Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(raio::CONTROLE).stroke(Stroke::new(1.0_f32, c_line())).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if lang.is_empty() { "código" } else { lang }).monospace().size(tipo::META).color(c_muted()));
+            super::markdown_vista::rotulo_da_cerca(ui, &cerca);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if small_btn(ui, "Copiar").clicked() {
                     ui.ctx().copy_text(code.to_owned());
@@ -309,10 +295,16 @@ fn codigo_ui(ui: &mut Ui, lang: &str, code: &str) {
                 if small_btn(ui, if quebra { "Sem quebra" } else { "Quebrar linhas" }).clicked() {
                     estado.1 = !estado.1;
                 }
-                super::recursos::html_button(ui, lang, code);
+                super::markdown_vista::botoes_da_cerca(ui, &cerca, code);
+                super::recursos::html_button(ui, &lang, code);
             });
         });
-        let linhas = realce::linhas(lang, code.trim_end());
+        if super::markdown_vista::diagrama_aberto(ui, code) {
+            super::markdown_vista::desenhar_diagrama(ui, code);
+            ui.data_mut(|d| d.insert_temp(id, estado));
+            return;
+        }
+        let linhas = realce::linhas(&lang, code.trim_end());
         let total = linhas.len();
         let mostrar = blocos::linhas_visiveis(total, aberto);
         let mut job = egui::text::LayoutJob::default();
