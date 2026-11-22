@@ -86,6 +86,12 @@ pub mod terminal;
 pub mod trampolim_env;
 pub mod worktree_mcp;
 pub mod worktree_preparo;
+pub mod atividade_fundo;
+pub mod consciencia_agente;
+pub mod escrita_atomica;
+pub mod links_arquivo;
+pub mod modelos_artefato;
+pub mod tokens_compositor;
 #[cfg(test)]
 mod testes;
 
