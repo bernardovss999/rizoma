@@ -382,8 +382,8 @@ fn timeline_sig(message: &crate::threads::Message, lane: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (message.text.len(), message.thinking.len(), message.tools.len(), message.files.len(), message.todos.len()).hash(&mut h);
-    (message.subagents.len(), message.subagents.iter().map(|s| s.steps.len()).sum::<usize>(), message.ok, message.diff.len(), message.reverted).hash(&mut h);
-    (lane as u32, message.usage.len(), message.verification.is_some()).hash(&mut h);
+    (message.subagents.len(), message.subagents.iter().map(|s| s.steps.len() + s.thread_id.len()).sum::<usize>(), message.ok, message.diff.len(), message.reverted).hash(&mut h);
+    (lane as u32, message.usage.len(), message.verification.is_some(), message.model.len(), message.tools.iter().map(|t| t.len()).sum::<usize>()).hash(&mut h);
     h.finish()
 }
 
