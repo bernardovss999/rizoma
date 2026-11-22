@@ -112,3 +112,4 @@ mod caminho_colado_do_finder_e_do_explorer_vira_pasta;
 mod direcao_do_texto_arabe_com_termo_em_ingles;
 mod classe_de_formula_decide_inline_ou_bloco;
 mod avisos_de_uso_somam_registros_malformados_uma_vez_por_fonte;
+mod saida_de_ferramenta_resume_sem_vazar_corpo;
