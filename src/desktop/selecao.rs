@@ -83,7 +83,7 @@ impl Desktop {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = espaco::XS;
             if anexo.imagem {
-                self.miniatura(ui, &anexo.caminho);
+                self.miniatura_da_selecao(ui, &anexo.caminho);
             } else {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(icone::PADRAO), Sense::hover());
                 icon(ui.painter(), r, Icon::File, c_muted());
@@ -114,7 +114,7 @@ impl Desktop {
         }
     }
 
-    fn miniatura(&mut self, ui: &mut Ui, caminho: &str) {
+    fn miniatura_da_selecao(&mut self, ui: &mut Ui, caminho: &str) {
         if let Some(textura) = textura_do_anexo(ui, caminho) {
             ui.add(egui::Image::from_texture(&textura).fit_to_exact_size(vec2(48.0, 48.0)));
         }
