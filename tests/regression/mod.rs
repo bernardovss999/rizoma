@@ -120,3 +120,4 @@ mod largura_do_painel_respeita_limites_e_arrasto;
 mod campo_so_grava_ao_sair_do_foco;
 mod aviso_de_desfazer_agrupa_e_cede_o_atalho;
 mod conversa_sem_projeto_escolhe_ambiente_local_primeiro;
+mod armazenamento_local_corrompido_nao_trava_a_escrita;

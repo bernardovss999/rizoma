@@ -111,6 +111,7 @@ pub mod largura_redimensionavel;
 pub mod commit_ao_sair;
 pub mod ambiente_rascunho;
 pub mod aviso_desfazer;
+pub mod armazenamento_local;
 #[cfg(test)]
 mod testes;
 
