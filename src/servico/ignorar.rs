@@ -198,6 +198,88 @@ fn casa(tokens: &[Token], caminho: &[u8]) -> bool {
     estados.contains(&(tokens.len() as i32))
 }
 
+use std::collections::HashMap;
+use std::path::Path;
+
+/// Tira da lista o que o `.ignore` mais próximo manda ignorar e devolve o que ele reabre
+/// mesmo o git tendo ignorado. Origem: `WorkspaceSearchIndex` (`decideByIgnoreFiles`).
+pub fn lista_visivel(raiz: &Path, lista: Vec<String>) -> Vec<String> {
+    let mut cache = HashMap::new();
+    let mut saida: Vec<String> = lista.into_iter().filter(|caminho| !excluido(&mut cache, raiz, caminho)).collect();
+    if let Some(ignorados) = git_ignorados(raiz) {
+        for caminho in ignorados {
+            if !saida.iter().any(|item| item == &caminho) && incluido(&mut cache, raiz, &caminho) {
+                saida.push(caminho);
+            }
+        }
+    }
+    saida
+}
+
+/// `true` quando algum prefixo do caminho é ignorado pelo `.ignore` mais próximo.
+pub fn excluido(cache: &mut HashMap<String, Option<Arquivo>>, raiz: &Path, caminho: &str) -> bool {
+    let segmentos: Vec<&str> = caminho.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    for depth in 1..=segmentos.len() {
+        let candidato = segmentos[..depth].join("/");
+        let pasta = depth < segmentos.len();
+        if decide(cache, raiz, &candidato, pasta) == Some(Decisao::Ignorado) {
+            return true;
+        }
+    }
+    false
+}
+
+fn incluido(cache: &mut HashMap<String, Option<Arquivo>>, raiz: &Path, caminho: &str) -> bool {
+    !excluido(cache, raiz, caminho) && decide(cache, raiz, caminho, false) == Some(Decisao::Incluido)
+}
+
+fn decide(cache: &mut HashMap<String, Option<Arquivo>>, raiz: &Path, relativo: &str, pasta: bool) -> Option<Decisao> {
+    let segmentos: Vec<&str> = relativo.split('/').filter(|s| !s.is_empty()).collect();
+    if segmentos.is_empty() {
+        return None;
+    }
+    let mut ancestor = segmentos.len() - 1;
+    loop {
+        let diretorio = segmentos[..ancestor].join("/");
+        let no_arquivo = if diretorio.is_empty() { relativo } else { &relativo[diretorio.len() + 1..] };
+        garantir(cache, raiz, &diretorio);
+        if let Some(arquivo) = cache.get(&diretorio).and_then(|item| item.as_ref())
+            && let Some(decisao) = arquivo.decidir(no_arquivo, pasta)
+        {
+            return Some(decisao);
+        }
+        if ancestor == 0 {
+            break;
+        }
+        ancestor -= 1;
+    }
+    None
+}
+
+fn garantir(cache: &mut HashMap<String, Option<Arquivo>>, raiz: &Path, diretorio: &str) {
+    if cache.contains_key(diretorio) {
+        return;
+    }
+    let caminho = if diretorio.is_empty() { raiz.join(".ignore") } else { raiz.join(diretorio).join(".ignore") };
+    let arquivo = std::fs::read_to_string(caminho).ok().map(|texto| analisar(&texto));
+    cache.insert(diretorio.to_owned(), arquivo);
+}
+
+fn git_ignorados(raiz: &Path) -> Option<Vec<String>> {
+    let mut command = std::process::Command::new("git");
+    command
+        .args(["ls-files", "-o", "-i", "--exclude-standard", "-z"])
+        .current_dir(raiz)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let out = crate::local::hidden(&mut command).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let texto = String::from_utf8_lossy(&out.stdout);
+    Some(texto.split('\0').filter(|s| !s.is_empty()).map(|s| s.replace('\\', "/")).collect())
+}
+
 fn acrescentar(conjunto: &mut Vec<i32>, mut posicao: i32, tokens: &[Token]) {
     while posicao <= tokens.len() as i32 && !conjunto.contains(&posicao) {
         conjunto.push(posicao);

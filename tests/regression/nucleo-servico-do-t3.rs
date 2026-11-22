@@ -297,3 +297,38 @@ fn diff_checkpoint_escopo_e_ignore() {
     assert!(checkpoint::restauracao_isolada(Some("/proj/wt"), "/proj/wt", &[]));
     assert!(checkpoint::MENSAGEM_PASTA_COMPARTILHADA.contains("worktree isolada"));
 }
+
+#[test]
+fn ponto_ignore_tira_da_lista_e_reabre_o_que_o_git_esconde() {
+    let dir = std::env::temp_dir().join(format!("rz-ignore-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join(".ignore"), "segredo.txt\n").unwrap();
+    std::fs::write(dir.join("segredo.txt"), "x").unwrap();
+    std::fs::write(dir.join("sub").join("nota.txt"), "y").unwrap();
+    let lista = crate::t3::composer::index_files(&dir);
+    assert!(lista.iter().any(|p| p.ends_with("nota.txt")), "{lista:?}");
+    assert!(lista.iter().all(|p| !p.ends_with("segredo.txt")), "{lista:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let repo = std::env::temp_dir().join(format!("rz-ignore-git-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let mut cmd = std::process::Command::new("git");
+        cmd.args(args).current_dir(&repo).env("GIT_AUTHOR_NAME", "t").env("GIT_COMMITTER_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t").env("GIT_COMMITTER_EMAIL", "t@t");
+        crate::local::hidden(&mut cmd).status().map(|s| s.success()).unwrap_or(false)
+    };
+    if git(&["init"]) && git(&["config", "user.email", "t@t"]) {
+        std::fs::write(repo.join(".gitignore"), "segredo.txt\n").unwrap();
+        std::fs::write(repo.join(".ignore"), "!segredo.txt\n").unwrap();
+        std::fs::write(repo.join("segredo.txt"), "x").unwrap();
+        std::fs::write(repo.join("nota.txt"), "y").unwrap();
+        let _ = git(&["add", "nota.txt", ".gitignore", ".ignore"]);
+        let _ = git(&["commit", "-m", "base"]);
+        let lista = crate::t3::composer::index_files(&repo);
+        assert!(lista.iter().any(|p| p == "segredo.txt" || p.ends_with("/segredo.txt")), "o .ignore reabre o que o git esconde: {lista:?}");
+        assert!(lista.iter().any(|p| p == "nota.txt" || p.ends_with("/nota.txt")), "{lista:?}");
+    }
+    let _ = std::fs::remove_dir_all(&repo);
+}

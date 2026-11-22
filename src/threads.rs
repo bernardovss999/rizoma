@@ -303,20 +303,40 @@ impl Thread {
 
     /// Uma fila carregada do disco exige retomada explícita. O turno que ficou aberto não é reenviado.
     pub(crate) fn recover_interrupted(&mut self) {
-        if let Some(message) = self.messages.last_mut().filter(|m| m.role == Role::Agent && m.ok.is_none()) {
-            // Turno num executor que continua vivo (ou já terminou e gravou tudo): o app reencontra, não interrompe.
-            if !message.run_dir.is_empty() && crate::runner::recoverable(std::path::Path::new(&message.run_dir)) {
-                return;
-            }
+        let aberto = self.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_none());
+        if !aberto {
+            return;
+        }
+        // Turno num executor que continua vivo (ou já terminou e gravou tudo): o app reencontra, não interrompe.
+        let run_dir = self.messages.last().map(|m| m.run_dir.clone()).unwrap_or_default();
+        if !run_dir.is_empty() && crate::runner::recoverable(std::path::Path::new(&run_dir)) {
+            return;
+        }
+        let orientacao = self.messages.last_mut().and_then(|message| {
             if !message.text.is_empty() {
                 message.text.push_str("\n\n");
             }
-            message.text.push_str("A sessão foi interrompida. Envie uma mensagem para continuar.");
+            message.text.push_str("A sessão foi interrompida. A continuação ficou na fila: use Retomar fila.");
             message.ok = Some(false);
-            if let Some(text) = message.pending_orientation.take() {
-                self.queue.insert(0, Queued { text, ..Default::default() });
-            }
+            message.pending_orientation.take()
+        });
+        if let Some(text) = orientacao {
+            self.queue.insert(0, Queued { text, ..Default::default() });
         }
+        // O T3 manda continuar o turno cortado, no máximo três vezes. Aqui a frase entra na fila
+        // e só sai quando a pessoa retoma: reabrir o app não chama o modelo.
+        let prompt = crate::servico::continuacao::PROMPT;
+        let ja = self.queue.iter().any(|item| item.text == prompt);
+        if !self.archived && !ja && self.continuacoes_recentes() < crate::servico::continuacao::CORRENTE_MAXIMA {
+            self.enqueue(Queued { text: prompt.to_owned(), automatic: true, ..Default::default() });
+        }
+    }
+
+    fn continuacoes_recentes(&self) -> u32 {
+        let prompt = crate::servico::continuacao::PROMPT;
+        let nas_mensagens = self.messages.iter().filter(|m| m.role == Role::User && m.text.starts_with(prompt)).count();
+        let na_fila = self.queue.iter().filter(|item| item.text == prompt).count();
+        (nas_mensagens + na_fila) as u32
     }
 
     pub fn rename(&mut self, title: &str) -> bool {
