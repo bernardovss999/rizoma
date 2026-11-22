@@ -227,11 +227,54 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     .default_open(*open)
                     .show(ui, |ui| blocks_ui(ui, body, on_link));
             }
+            Block::Image { alt, url } => imagem_ui(ui, alt, url, on_link),
             Block::Rule => {
                 ui.separator();
             }
         }
         if espaco > 0.0 { ui.add_space(espaco); }
+    }
+}
+
+/// A pasta do projeto da conversa que está sendo desenhada (para imagens com caminho relativo).
+pub(in crate::desktop) fn pasta_do_markdown_id() -> egui::Id {
+    egui::Id::new("markdown-pasta-do-projeto")
+}
+
+/// Imagem local PNG do Markdown (`ChatMarkdownMedia.tsx`): até 480 px de largura, borda fina, clique abre no visualizador.
+/// Endereço remoto não é baixado (sem rede na tela): vira link com o texto alternativo.
+fn imagem_ui(ui: &mut Ui, alt: &str, url: &str, on_link: &mut dyn FnMut(&str)) {
+    let cwd = ui.data(|d| d.get_temp::<String>(pasta_do_markdown_id())).unwrap_or_default();
+    let caminho = match crate::t3::markdown::resolve_link_target(url, &cwd) {
+        Some(crate::t3::markdown::LinkTarget::Editor { path, .. }) => Some(path),
+        _ => None,
+    };
+    let id = egui::Id::new(("md-imagem", url, &cwd));
+    let textura = caminho.as_ref().and_then(|p| {
+        if let Some(pronta) = ui.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+            return pronta;
+        }
+        let carregada = crate::t3::markdown_blocos::decodificar_png(p).map(|(tam, rgba)| ui.ctx().load_texture(format!("md-{url}"), egui::ColorImage::from_rgba_unmultiplied(tam, &rgba), egui::TextureOptions::LINEAR));
+        ui.data_mut(|d| d.insert_temp(id, carregada.clone()));
+        carregada
+    });
+    match textura {
+        Some(t) => {
+            let natural = t.size_vec2();
+            let largura = natural.x.min(ui.available_width().min(480.0)).max(1.0);
+            let tam = vec2(largura, natural.y * largura / natural.x.max(1.0));
+            let resposta = ui.add(egui::Image::new((t.id(), tam)).corner_radius(raio::CONTROLE).sense(Sense::click())).on_hover_text(if alt.is_empty() { url } else { alt });
+            ui.painter().rect_stroke(resposta.rect, raio::CONTROLE, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+            if resposta.clicked() {
+                on_link(url);
+            }
+        }
+        None => {
+            let rotulo = if alt.is_empty() { url } else { alt };
+            if ui.add(egui::Label::new(RichText::new(format!("Imagem: {rotulo}")).color(crate::tema::c_link()).underline()).sense(Sense::click()).wrap()).on_hover_text(url).clicked() {
+                on_link(url);
+            }
+        }
     }
 }
 

@@ -58,8 +58,7 @@ impl Desktop {
                         ui.add_space(10.0);
                         self.group_tabs(ui, index);
                         if count == 0 {
-                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));
-                        }
+                            ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));                        }
                         for at in 0..count {
                             let key = format!("{}#{at}", thread.id);
                             let last = at + 1 == count;
@@ -146,7 +145,21 @@ impl Desktop {
                 let r = raio::BOLHA;
                 Frame::new().fill(crate::tema::c_bubble()).corner_radius(CornerRadius { nw: r, ne: r, sw: r, se: raio::LINHA }).inner_margin(margem(espaco::M + espaco::XXS, espaco::S + espaco::XXS)).show(ui, |ui| {
                     ui.set_max_width(lane * 0.8 - 28.0);
-                    ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
+                    if crate::t3::pedido_chips::tem_chip(&message.text) {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.wrap.max_width = ui.available_width();
+                        for trecho in crate::t3::pedido_chips::dividir(&message.text) {
+                            let chip = !matches!(trecho, crate::t3::pedido_chips::Trecho::Texto(_));
+                            let mut formato = egui::text::TextFormat::simple(if chip { FontId::monospace(tipo::LEITURA - 1.5) } else { FontId::proportional(tipo::LEITURA) }, c_ink());
+                            if chip {
+                                formato.background = crate::tema::c_md().codigo_bg;
+                            }
+                            job.append(&trecho.rotulo(), 0.0, formato);
+                        }
+                        ui.add(egui::Label::new(job).wrap().selectable(true));
+                    } else {
+                        ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
+                    }
                 });
             });
             ui.add_space(-espaco::XXS);
@@ -297,6 +310,7 @@ impl Desktop {
                 } else {
                     let context = ui.ctx().clone();
                     let cwd = thread.cwd.clone();
+                    ui.data_mut(|d| d.insert_temp(super::inicio::pasta_do_markdown_id(), cwd.clone()));
                     let mut open_link = |href: &str| {
                         let Some(target) = crate::t3::markdown::resolve_link_target(href, &cwd) else { return };
                         let context = context.clone();

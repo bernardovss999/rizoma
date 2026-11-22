@@ -57,6 +57,8 @@ pub enum Block {
     Rule,
     /// `<details><summary>..</summary>..</details>`: recolhível, fechado por padrão.
     Details { summary: String, open: bool, body: Vec<Block> },
+    /// `![alt](url)` sozinho em um parágrafo.
+    Image { alt: String, url: String },
 }
 
 /// Lê o texto inteiro em blocos.
@@ -401,6 +403,18 @@ fn math_block_open(line: &str) -> Option<&'static str> {
     }
 }
 
+/// `![alt](url)` sozinho no parágrafo (`ChatMarkdownMedia.tsx`): vira imagem em bloco, não link.
+fn so_imagem(text: &str) -> Option<(String, String)> {
+    let t = text.trim();
+    if !t.starts_with("![") || !t.ends_with(')') {
+        return None;
+    }
+    match parse_inline(t).as_slice() {
+        [Inline::Link { text, url }] if !url.is_empty() => Some((text.clone(), url.clone())),
+        _ => None,
+    }
+}
+
 fn parse_lines(lines: &[String]) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut i = 0;
@@ -520,7 +534,14 @@ fn parse_lines(lines: &[String]) -> Vec<Block> {
             text.push(l.trim_start().to_string());
             i += 1;
         }
-        let inline = parse_inline(&text.join("\n"));
+        let joined = text.join("\n");
+        if setext.is_none()
+            && let Some((alt, url)) = so_imagem(&joined)
+        {
+            blocks.push(Block::Image { alt, url });
+            continue;
+        }
+        let inline = parse_inline(&joined);
         blocks.push(match setext {
             Some(level) => Block::Heading { level, text: inline },
             None => Block::Paragraph(inline),

@@ -4,6 +4,21 @@
 
 use super::markdown::{to_plain, Align, Block, Inline};
 
+/// Maior PNG local que a conversa decodifica (o resto vira link).
+const PNG_MAX_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Lê um PNG local e devolve `([largura, altura], RGBA)`; `None` se não existe, é grande demais ou não é PNG.
+pub fn decodificar_png(caminho: &std::path::Path) -> Option<([usize; 2], Vec<u8>)> {
+    if caminho.extension().and_then(|e| e.to_str()).is_none_or(|e| !e.eq_ignore_ascii_case("png")) {
+        return None;
+    }
+    if std::fs::metadata(caminho).ok()?.len() > PNG_MAX_BYTES {
+        return None;
+    }
+    let img = image::open(caminho).ok()?.to_rgba8();
+    Some(([img.width() as usize, img.height() as usize], img.into_raw()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alerta {
     Nota,
