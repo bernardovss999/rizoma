@@ -134,3 +134,10 @@ fn paleta_oferece_reiniciar_a_sessao() {
     let fonte = include_str!("../../src/desktop/t3/paleta.rs");
     assert!(fonte.contains("Reiniciar a sessão do agente") && fonte.contains("Action::RestartSession"));
 }
+
+// A linha da thread só anunciava o título: o rótulo de acessibilidade agora diz o estado e se está fixada.
+#[test]
+fn rotulo_da_linha_diz_estado_e_fixada() {
+    assert_eq!(row_label("Ajustar menu", Status::Approval, true), "Ajustar menu, aguardando aprovação, fixada");
+    assert_eq!(row_label("Ajustar menu", Status::Ready, false), "Ajustar menu");
+}
