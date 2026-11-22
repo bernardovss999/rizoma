@@ -7,6 +7,7 @@ pub mod captura_janela;
 pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;
+pub mod busca_conversa;
 pub mod conversa_extras;
 pub mod diff;
 pub mod editar;
@@ -41,4 +42,6 @@ mod regressao_chat {
     mod tabela_e_arquivos;
     #[path = "../../../tests/regression/chat-erro-da-thread-virava-paragrafo.rs"]
     mod erro_da_thread;
+    #[path = "../../../tests/regression/chat-busca-na-conversa-e-orientacao.rs"]
+    mod busca_e_orientacao;
 }
