@@ -26,6 +26,18 @@ impl Desktop {
         let now = motion::get(ui.ctx()).now;
         let mut drawn = 0;
         let ir_ao_fim = Id::new(("rolar-ao-fim", &thread.id));
+        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+            self.t3.busca.0 = true;
+        }
+        if self.t3.busca.0 && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.t3.busca = (false, String::new(), 0, false);
+        }
+        let achados = if self.t3.busca.0 { crate::t3::busca_conversa::achados(self.threads[index].messages.iter().map(|m| m.text.as_str()), &self.t3.busca.1) } else { Vec::new() };
+        if self.t3.busca.0 {
+            self.barra_de_busca(ui, &achados);
+        }
+        let achado_atual = achados.get(self.t3.busca.2.min(achados.len().saturating_sub(1))).copied();
+        let rolar_ao_achado = std::mem::take(&mut self.t3.busca.3);
         let saida = egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
@@ -58,7 +70,10 @@ impl Desktop {
                                 && at + 2 < count
                                 && (y + height < wanted.top() || y > wanted.bottom())
                             {
-                                ui.allocate_space(vec2(lane, height));
+                                let (r, _) = ui.allocate_exact_size(vec2(lane, height), Sense::hover());
+                                if rolar_ao_achado && achado_atual == Some(at) {
+                                    ui.scroll_to_rect(r, Some(Align::Center));
+                                }
                                 ui.add_space(ENTRE_MENSAGENS);
                                 continue;
                             }
@@ -84,6 +99,14 @@ impl Desktop {
                                     Role::Agent => self.agent_message(ui, &thread, at, &message, last, lane, if last { run_started.map(|s| (now - s).max(0.0)) } else { None }),
                                 }
                             });
+                            if achados.contains(&at) {
+                                let r = Rect::from_min_max(pos2(ui.max_rect().left() - 6.0, before), pos2(ui.max_rect().right(), ui.cursor().top()));
+                                let forte = achado_atual == Some(at);
+                                ui.painter().rect_stroke(r, raio::LINHA, Stroke::new(if forte { 1.5_f32 } else { 1.0_f32 }, if forte { c_ink() } else { c_line() }), egui::StrokeKind::Outside);
+                                if rolar_ao_achado && forte {
+                                    ui.scroll_to_rect(r, Some(Align::Center));
+                                }
+                            }
                             if t >= 1.0 {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
@@ -182,6 +205,12 @@ impl Desktop {
                         tag(ui, "desfeito", c_aviso().gamma_multiply(0.25), DEEP);
                     }
                 });
+                for texto in &message.orientations {
+                    orientacao(ui, texto, true);
+                }
+                if let Some(texto) = &message.pending_orientation {
+                    orientacao(ui, texto, false);
+                }
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
@@ -423,7 +452,48 @@ impl Desktop {
     }
 }
 
+/// Orientação enviada no meio do turno (steer): linha discreta com o rótulo e o texto.
+fn orientacao(ui: &mut Ui, texto: &str, aceita: bool) {
+    Frame::new().fill(c_card()).corner_radius(raio::LINHA).inner_margin(margem(espaco::S, espaco::XS)).show(ui, |ui| {
+        ui.label(RichText::new(crate::t3::busca_conversa::rotulo_orientacao(aceita)).size(tipo::META).color(c_muted()));
+        ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_ink())).wrap().selectable(true));
+    });
+    ui.add_space(espaco::XXS);
+}
+
 impl Desktop {
+    /// Barra de busca da conversa (`ThreadFindBar`): campo, "n de m", anterior, próximo e fechar.
+    fn barra_de_busca(&mut self, ui: &mut Ui, achados: &[usize]) {
+        let total = achados.len();
+        ui.horizontal(|ui| {
+            let campo = ui.add(egui::TextEdit::singleline(&mut self.t3.busca.1).hint_text("Buscar na conversa").desired_width(220.0));
+            if campo.changed() {
+                self.t3.busca.2 = 0;
+                self.t3.busca.3 = true;
+            }
+            if !campo.has_focus() && self.t3.busca.1.is_empty() {
+                campo.request_focus();
+            }
+            let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let shift = ui.input(|i| i.modifiers.shift);
+            ui.label(RichText::new(crate::t3::busca_conversa::rotulo_contagem(self.t3.busca.2.min(total.saturating_sub(1)), if self.t3.busca.1.trim().is_empty() { 0 } else { total })).size(tipo::META).color(c_muted()));
+            let mut delta = 0;
+            if ghost_button(ui, Icon::ChevronDown, "Próximo").clicked() || (enter && !shift) {
+                delta = 1;
+            }
+            if ghost_button(ui, Icon::ChevronRight, "Anterior").clicked() || (enter && shift) {
+                delta = -1;
+            }
+            if delta != 0 {
+                self.t3.busca.2 = crate::t3::busca_conversa::passo(self.t3.busca.2, total, delta);
+                self.t3.busca.3 = true;
+            }
+            if ghost_button(ui, Icon::Close, "Fechar").clicked() {
+                self.t3.busca = (false, String::new(), 0, false);
+            }
+        });
+    }
+
     /// Banner de erro da thread (`ThreadErrorBanner`): mensagem, "Dispensar" e "Tentar de novo" (reenvia o pedido anterior).
     fn error_banner(&mut self, ui: &mut Ui, thread: &Thread, at: usize, key: &str, erro: &str) {
         let id = Id::new(("erro-dispensado", key));
