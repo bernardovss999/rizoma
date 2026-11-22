@@ -105,3 +105,4 @@ mod atividade_custom_igual_ao_preset_sai;
 mod guia_de_revisao_normaliza_trechos;
 mod resumo_de_uso_descarta_elemento_desconhecido;
 mod evento_de_projeto_distingue_ausente_de_nulo;
+mod diretivas_codex_nao_vazam_no_markdown;
