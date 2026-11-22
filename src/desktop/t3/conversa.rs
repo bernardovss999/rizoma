@@ -73,6 +73,7 @@ impl Desktop {
                     ui.vertical(|ui| {
                         ui.set_width(lane);
                         self.capture_hint(ui, index);
+                        self.estado_banners(ui, index);
                         self.approval_ui(ui, index);
                         self.queue_ui(ui, index);
                         self.t3_composer(ui, Some(index));
@@ -92,6 +93,7 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
 
     pub(in crate::desktop) fn stop_run(&mut self, index: usize) {
+        self.t3.estado.anotar_parada(&self.threads[index].id);
         let thread = &self.threads[index];
         let is_bot = matches!(thread.target, Target::Bot { .. });
         if let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) {

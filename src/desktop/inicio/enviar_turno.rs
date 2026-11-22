@@ -207,6 +207,7 @@ impl Desktop {
 
     /// A segunda metade de `dispatch_turn`: monta o pedido e inicia a sessão do CLI ou a entrega ao bot.
     pub(in crate::desktop) fn launch_turn(&mut self, ctx: &egui::Context, index: usize, prompt: String, images: Vec<String>, words: Option<(usize, usize)>, editing: bool) {
+        self.gravar_ramo_se_houver(index);
         let now = ctx.input(|i| i.time);
         let thread = &self.threads[index];
         let launch = match &thread.target {

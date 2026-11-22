@@ -465,6 +465,7 @@ impl Desktop {
         let mut move_thread: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let current_id = self.current.clone();
+        self.t3.estado.fixar_marca(current_id.as_deref(), current_id.as_ref().and_then(|id| self.t3.side.seen.get(id).copied()));
         self.t3.side.observe(&self.threads, current_id.as_deref());
         let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
         let found = logica::search(&self.threads, &query);
@@ -713,6 +714,9 @@ impl Desktop {
                             && let Some(age) = logica::age_label(now_ms, &thread.updated)
                         {
                             part(ui, &mut x, &age, SIDE_MUTED);
+                            if let Some(espera) = crate::t3::estado_conversa::menor_repintura(now_ms, &[logica::stamp_to_ms(&thread.updated)]) {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(espera));
+                            }
                         }
                         if snip.is_some() {
                         } else if thread.adds + thread.dels > 0 {

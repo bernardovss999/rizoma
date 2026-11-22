@@ -9,6 +9,7 @@ pub mod atalhos;
 pub mod composer;
 pub mod editor_rico;
 pub mod busca_conversa;
+pub mod estado_conversa;
 pub mod conversa_extras;
 pub mod pedido_chips;
 pub mod diff;

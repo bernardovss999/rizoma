@@ -22,6 +22,8 @@ Na conversa, o passo de comando mostra o `$`, o realce e a saída. O passo que f
 
 Paridade com o T3 Code v0.1.11, por área. Nesta fatia da conversa: abrir a conversa pai e a do subagente, aprovação da thread filha, trabalho em segundo plano, linha de setup da worktree, imagens vistas, quadro de página HTML e de app MCP, e a linha de evento (nascimento de subagente, passagem de contexto, troca de modelo e de conta, falha).
 
+A conversa passa a mostrar o estado do turno: Stop sem resposta com forçar parada, branch que mudou, limite de uso com retomada e soneca, pergunta pendente, marca de visita, anúncio de atividade, dobra dos turnos antigos, minimapa e realce da busca.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.
