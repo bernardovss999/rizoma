@@ -6,6 +6,7 @@ use super::*;
 mod painel_ferramenta;
 mod uso_assinaturas;
 mod automacoes_pagina;
+mod terminal_links;
 use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, money, status_ok, status_pt};
 
 fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
