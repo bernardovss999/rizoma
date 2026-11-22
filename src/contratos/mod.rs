@@ -37,6 +37,7 @@ pub mod nova_conversa;
 pub mod orquestrador;
 pub mod ordem_diff;
 pub mod painel_direito;
+pub mod pasta_e_previa;
 pub mod preview;
 pub mod provedor;
 pub mod projeto;

@@ -14,7 +14,7 @@ pub const OCIOSO_APOS_MS: i64 = 6 * 60_000;
 pub const ESPERA_DESCONECTADO_MS: i64 = 20_000;
 
 /// `useLiveRefresh`: o estado compartilhado entre as telas (sobrevive a desmontar e montar de novo).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ReleituraViva {
     ultima_por_tela: HashMap<String, i64>,
     pub ultima_interacao: i64,
@@ -39,6 +39,15 @@ impl ReleituraViva {
         let proximo = intervalo.filter(|_| visivel).map(|i| agora + i);
         self.temporizadores.insert(tela.to_owned(), (intervalo, proximo));
         ler
+    }
+
+    pub fn habilitada(&self, tela: &str) -> bool {
+        self.temporizadores.contains_key(tela)
+    }
+
+    /// Quando dispara o próximo temporizador (para pedir o redesenho).
+    pub fn proximo_disparo(&self) -> Option<i64> {
+        self.temporizadores.values().filter_map(|(_, p)| *p).min()
     }
 
     pub fn desabilitar(&mut self, tela: &str) {
@@ -107,7 +116,7 @@ impl AmbienteParado {
 }
 
 /// `useCommitOnBlur`: o campo mostra o rascunho durante o foco e grava ao sair, só se a pessoa mudou algo.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct RascunhoAoSair {
     rascunho: Option<String>,
     valor_no_foco: String,
