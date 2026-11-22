@@ -265,7 +265,16 @@ pub enum Event {
     Started { session_id: String },
     /// Trecho da resposta. Claude entrega em pedaços; os outros, um bloco por mensagem (blocos seguintes vêm com `\n\n` na frente).
     Text(String),
-    Tool { name: String, detail: String },
+    Tool {
+        name: String,
+        detail: String,
+        /// Saída do comando. Vazia quando o provedor ainda não mandou.
+        #[serde(default)]
+        output: String,
+        /// A saída foi cortada no começo ("Saída anterior oculta").
+        #[serde(default)]
+        truncated: bool,
+    },
     /// O agente principal disparou um subagente (Claude `Task`/`Agent`, Codex `collabAgentToolCall` `spawnAgent`).
     Subagent { id: String, name: String, model: String, task: String },
     /// Um passo de um subagente (Claude: `tool_use` com `parent_tool_use_id`).
@@ -410,6 +419,14 @@ impl Session {
             return remote.decide(id, allow);
         }
         self.live.as_ref().ok_or("Este provedor está sem canal de aprovação.")?.decide(id, allow)
+    }
+
+    /// "Sempre nesta sessão": o provedor recebe `acceptForSession` (Codex) ou a permissão de sessão (Claude).
+    pub fn decide_sessao(&self, id: &str) -> Result<(), String> {
+        if let Some(remote) = &self.remote {
+            return remote.decide_sessao(id);
+        }
+        self.live.as_ref().ok_or("Este provedor está sem canal de aprovação.")?.decide_sessao(id)
     }
 
     pub fn can_steer(&self) -> bool {
@@ -1176,6 +1193,27 @@ fn shorten(text: &str, max: usize) -> String {
     cut
 }
 
+fn eh_comando(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.contains("bash") || n.contains("shell") || n.contains("powershell") || n.contains("command") || n.contains("comando") || n == "exec"
+}
+
+/// O markdown do plano vem inteiro: `tool_detail` corta em 200 caracteres e não lê a chave `plan`.
+fn plano_do_input(name: &str, input: &Value) -> String {
+    if !crate::t3::atividade_blocos::eh_plano(name) {
+        return String::new();
+    }
+    str_of(input, "plan").or_else(|| str_of(input, "markdown")).unwrap_or("").to_string()
+}
+
+fn saida_agregada(item: &Value) -> String {
+    str_of(item, "aggregated_output")
+        .or_else(|| str_of(item, "aggregatedOutput"))
+        .or_else(|| str_of(item, "output"))
+        .unwrap_or("")
+        .to_string()
+}
+
 /// O que mostrar de uma chamada de ferramenta: o comando, o arquivo, o padrão ou o endereço, o que existir.
 fn tool_detail(input: &Value) -> String {
     for key in ["command", "file_path", "filePath", "notebook_path", "path", "pattern", "url", "query", "description", "prompt"] {
@@ -1267,7 +1305,7 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
                             });
                             continue;
                         }
-                        events.push(Event::Tool { name: name.to_string(), detail: tool_detail(&input) });
+                        events.push(Event::Tool { name: name.to_string(), detail: tool_detail(&input), output: plano_do_input(name, &input), truncated: false });
                         if name == "AskUserQuestion" {
                             let perguntas = crate::t3::pergunta::perguntas_do_claude(&input);
                             if !perguntas.is_empty() {
@@ -1387,8 +1425,7 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
             for denial in v.get("permission_denials").and_then(Value::as_array).into_iter().flatten() {
                 events.push(Event::Tool {
                     name: format!("Negado: {}", str_of(denial, "tool_name").unwrap_or("ferramenta")),
-                    detail: denial.get("tool_input").map(tool_detail).unwrap_or_default(),
-                });
+                    detail: denial.get("tool_input").map(tool_detail).unwrap_or_default(), output: String::new(), truncated: false });
             }
             let ok = v.get("is_error").and_then(Value::as_bool) != Some(true) && str_of(&v, "subtype").is_none_or(|s| s == "success");
             let summary = str_of(&v, "result")
@@ -1457,7 +1494,34 @@ pub fn parse_codex_line(line: &str) -> Vec<Event> {
                 Some("command_execution" | "commandExecution") if !completed => events.push(Event::Tool {
                     name: "Comando".into(),
                     detail: clean_command(str_of(item, "command").unwrap_or("")),
+                    output: String::new(),
+                    truncated: false,
                 }),
+                Some("command_execution" | "commandExecution") if completed => {
+                    let saida = saida_agregada(item);
+                    if !saida.is_empty() {
+                        events.push(Event::Tool {
+                            name: "Comando".into(),
+                            detail: clean_command(str_of(item, "command").unwrap_or("")),
+                            output: saida,
+                            truncated: item.get("truncated").and_then(Value::as_bool).unwrap_or(false),
+                        });
+                    }
+                    let codigo = item.get("exit_code").and_then(Value::as_i64).or_else(|| item.get("exitCode").and_then(Value::as_i64));
+                    if str_of(item, "status") == Some("failed") || codigo.is_some_and(|c| c != 0) {
+                        events.push(Event::ToolFailure);
+                    }
+                }
+                Some("plan") if completed => {
+                    if let Some(text) = str_of(item, "text").filter(|t| !t.trim().is_empty()) {
+                        events.push(Event::Tool {
+                            name: "proposed_plan".into(),
+                            detail: String::new(),
+                            output: text.to_string(),
+                            truncated: false,
+                        });
+                    }
+                }
                 Some("file_change" | "fileChange") if completed => {
                     if str_of(item, "status") != Some("failed") {
                         for change in item.get("changes").and_then(Value::as_array).into_iter().flatten() {
@@ -1469,12 +1533,10 @@ pub fn parse_codex_line(line: &str) -> Vec<Event> {
                 }
                 Some("mcp_tool_call" | "mcpToolCall") if !completed => events.push(Event::Tool {
                     name: format!("{}/{}", str_of(item, "server").unwrap_or("mcp"), str_of(item, "tool").unwrap_or("ferramenta")),
-                    detail: String::new(),
-                }),
+                    detail: String::new(), output: String::new(), truncated: false }),
                 Some("web_search" | "webSearch") if !completed => events.push(Event::Tool {
                     name: "Busca na web".into(),
-                    detail: shorten(str_of(item, "query").unwrap_or(""), 200),
-                }),
+                    detail: shorten(str_of(item, "query").unwrap_or(""), 200), output: String::new(), truncated: false }),
                 Some("reasoning") if completed => {
                     if let Some(text) = str_of(item, "text").filter(|t| !t.trim().is_empty()) {
                         events.push(Event::Thinking(format!("{}\n\n", text.trim())));
@@ -1487,8 +1549,7 @@ pub fn parse_codex_line(line: &str) -> Vec<Event> {
                 }
                 Some("error") if completed => events.push(Event::Tool {
                     name: "Aviso".into(),
-                    detail: shorten(str_of(item, "message").unwrap_or(""), 200),
-                }),
+                    detail: shorten(str_of(item, "message").unwrap_or(""), 200), output: String::new(), truncated: false }),
                 _ => {}
             }
         }
@@ -1559,7 +1620,8 @@ pub fn parse_opencode_line(line: &str) -> Vec<Event> {
             let name = str_of(part, "tool").unwrap_or("ferramenta");
             let state = part.get("state").unwrap_or(&Value::Null);
             let input = state.get("input").unwrap_or(&Value::Null);
-            events.push(Event::Tool { name: name.to_string(), detail: tool_detail(input) });
+            let output = if eh_comando(name) { str_of(state, "output").unwrap_or("").to_string() } else { plano_do_input(name, input) };
+            events.push(Event::Tool { name: name.to_string(), detail: tool_detail(input), output, truncated: false });
             if crate::provedores::opencode::comando_falhou(name, state) {
                 events.push(Event::ToolFailure);
             }
@@ -1604,12 +1666,25 @@ pub fn parse_hermes_line(line: &str) -> Vec<Event> {
                 events.push(Event::Text(text.to_string()));
             }
         }
-        Some("tool_use") => events.push(Event::Tool {
-            name: str_of(&v, "name").unwrap_or("ferramenta").to_string(),
-            detail: v.get("input").map(tool_detail).unwrap_or_default(),
-        }),
+        Some("tool_use") => {
+            let name = str_of(&v, "name").unwrap_or("ferramenta");
+            let input = v.get("input").cloned().unwrap_or(Value::Null);
+            events.push(Event::Tool {
+                name: name.to_string(),
+                detail: tool_detail(&input),
+                output: plano_do_input(name, &input),
+                truncated: false,
+            });
+        }
         Some("tool_result") => {
-            if v.get("is_error").and_then(Value::as_bool) != Some(true) {
+            let nome = str_of(&v, "name").unwrap_or("");
+            let bruto = str_of(&v, "output").unwrap_or("");
+            if eh_comando(nome) && !bruto.is_empty() {
+                events.push(Event::Tool { name: String::new(), detail: String::new(), output: bruto.to_string(), truncated: false });
+            }
+            if v.get("is_error").and_then(Value::as_bool) == Some(true) {
+                events.push(Event::ToolFailure);
+            } else if v.get("is_error").and_then(Value::as_bool) != Some(true) {
                 // a saída da ferramenta é um JSON dentro de uma string; `files_modified` lista o que mudou
                 let output = str_of(&v, "output").and_then(parse_json);
                 for path in output.as_ref().and_then(|o| o.get("files_modified")).and_then(Value::as_array).into_iter().flatten() {
@@ -1664,7 +1739,7 @@ pub fn parse_grok_line(line: &str) -> Vec<Event> {
         Some("tool_call") => {
             let name = str_of(&v, "toolName").or_else(|| str_of(&v, "title")).unwrap_or("ferramenta");
             let input = v.get("rawInput").cloned().unwrap_or(Value::Null);
-            events.push(Event::Tool { name: name.to_string(), detail: tool_detail(&input) });
+            events.push(Event::Tool { name: name.to_string(), detail: tool_detail(&input), output: plano_do_input(name, &input), truncated: false });
         }
         Some("tool_call_update") => {
             if str_of(&v, "status") == Some("completed")
@@ -1886,7 +1961,7 @@ mod tests {
         assert_eq!(
             parse_claude_line(CLAUDE_FERRAMENTA),
             vec![
-                Event::Tool { name: "Write".into(), detail: "C:\\proj\\nota.txt".into() },
+                Event::Tool { name: "Write".into(), detail: "C:\\proj\\nota.txt".into(), output: String::new(), truncated: false },
                 Event::Context { model: "claude-opus-5-5".into(), used: 2 + 29202 + 15557 },
             ]
         );
@@ -1918,7 +1993,7 @@ mod tests {
         assert_eq!(eventos[0], Event::Usage { input_tokens: 13, output_tokens: 7, cost_usd: Some(0.01), details: Some(TokenDetails {
             uncached: Some(3), cache_read: Some(10), cache_write: Some(0), reasoning: None,
         }) });
-        assert_eq!(eventos[1], Event::Tool { name: "Negado: Write".into(), detail: "C:\\proj\\nota.txt".into() });
+        assert_eq!(eventos[1], Event::Tool { name: "Negado: Write".into(), detail: "C:\\proj\\nota.txt".into(), output: String::new(), truncated: false });
         assert_eq!(eventos[2], Event::Error("Falhou no meio".into()));
         assert_eq!(eventos[3], Event::Done { ok: false, summary: "Falhou no meio".into() });
     }
@@ -2030,7 +2105,7 @@ mod tests {
         let eventos = parse_codex_line(CODEX_COMANDO);
         assert_eq!(eventos.len(), 1);
         match &eventos[0] {
-            Event::Tool { name, detail } => {
+            Event::Tool { name, detail, .. } => {
                 assert_eq!(name, "Comando");
                 assert!(detail.starts_with("$nota = Join-Path (Get-Location)"), "{detail}");
                 assert!(!detail.contains("powershell.exe"), "{detail}");
@@ -2086,7 +2161,7 @@ mod tests {
         assert_eq!(
             parse_opencode_line(OPENCODE_FERRAMENTA),
             vec![
-                Event::Tool { name: "write".into(), detail: "C:\\proj\\nota.txt".into() },
+                Event::Tool { name: "write".into(), detail: "C:\\proj\\nota.txt".into(), output: String::new(), truncated: false },
                 Event::FileChange { path: "C:\\proj\\nota.txt".into() },
             ]
         );
@@ -2123,7 +2198,7 @@ mod tests {
 
     #[test]
     fn hermes_ferramenta_texto_e_arquivos_modificados() {
-        assert_eq!(parse_hermes_line(HERMES_FERRAMENTA), vec![Event::Tool { name: "write_file".into(), detail: "nota.txt".into() }]);
+        assert_eq!(parse_hermes_line(HERMES_FERRAMENTA), vec![Event::Tool { name: "write_file".into(), detail: "nota.txt".into(), output: String::new(), truncated: false }]);
         assert_eq!(parse_hermes_line(HERMES_TEXTO), vec![Event::Text("\n\nfeito".into())]);
         assert_eq!(parse_hermes_line(HERMES_RESULTADO_FERRAMENTA), vec![Event::FileChange { path: "C:\\proj\\nota.txt".into() }]);
     }
@@ -2456,11 +2531,11 @@ mod tests {
     fn blocos_de_texto_vem_separados_por_linha_em_branco_e_o_streaming_nao() {
         let (mut blocos, rx) = fluxo(true);
         blocos.push(Event::Text("Vou criar.".into()));
-        blocos.push(Event::Tool { name: "Comando".into(), detail: String::new() });
+        blocos.push(Event::Tool { name: "Comando".into(), detail: String::new(), output: String::new(), truncated: false });
         blocos.push(Event::Text("feito".into()));
         assert_eq!(
             drena(&rx),
-            vec![Event::Text("Vou criar.".into()), Event::Tool { name: "Comando".into(), detail: String::new() }, Event::Text("\n\nfeito".into())]
+            vec![Event::Text("Vou criar.".into()), Event::Tool { name: "Comando".into(), detail: String::new(), output: String::new(), truncated: false }, Event::Text("\n\nfeito".into())]
         );
         let (mut pedacos, rx) = fluxo(false);
         pedacos.push(Event::Text("o".into()));

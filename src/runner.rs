@@ -42,7 +42,13 @@ pub struct State {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
     Cancel,
-    Decide { id: String, allow: bool },
+    Decide {
+        id: String,
+        allow: bool,
+        /// "Sempre nesta sessão". Ausente nos comandos antigos.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        session: bool,
+    },
     Steer { text: String },
 }
 
@@ -177,7 +183,11 @@ fn acompanhar(dir: &Path, title: &str, session: &Session, notify: &impl Fn(&str)
                 read_control += line.len() as u64;
                 match serde_json::from_str::<Command>(line.trim()) {
                     Ok(Command::Cancel) => session.cancel(),
-                    Ok(Command::Decide { id, allow }) => {
+                    Ok(Command::Decide { id, allow, session: true }) => {
+                        let _ = session.decide_sessao(&id);
+                        let _ = allow;
+                    }
+                    Ok(Command::Decide { id, allow, session: false }) => {
                         let _ = session.decide(&id, allow);
                     }
                     Ok(Command::Steer { text }) => {
@@ -259,9 +269,16 @@ impl Remote {
         self.state.lock().ok()?.approval.clone()
     }
     pub fn decide(&self, id: &str, allow: bool) -> Result<(), String> {
-        self.command(&Command::Decide { id: id.into(), allow })?;
+        self.command(&Command::Decide { id: id.into(), allow, session: false })?;
         if let Ok(mut state) = self.state.lock() {
             state.approval = None; // some da tela na hora; o executor confirma no próximo estado
+        }
+        Ok(())
+    }
+    pub fn decide_sessao(&self, id: &str) -> Result<(), String> {
+        self.command(&Command::Decide { id: id.into(), allow: true, session: true })?;
+        if let Ok(mut state) = self.state.lock() {
+            state.approval = None;
         }
         Ok(())
     }
