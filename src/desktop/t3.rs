@@ -343,6 +343,7 @@ pub(super) enum Action {
     File(String),
     ProjectSettings(String),
     CopyConversation,
+    RestartSession,
     Theme(&'static str),
     PaletteQuery(String),
     AddFolder,
