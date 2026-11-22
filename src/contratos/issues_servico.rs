@@ -103,7 +103,7 @@ impl Registro {
 /// Os rastreadores do app: o quadro local, as fichas do Linear (anotadas aqui) e o GitHub pela `gh` (a issue nova
 /// do GitHub continua no próprio GitHub).
 pub fn registro_padrao() -> Registro {
-    let local = Capacidades { create: true, comment: true, edit: true, set_state: true, ..Default::default() };
+    let local = Capacidades { create: true, comment: true, edit: true, set_state: true, labels: true, assignees: true, templates: true, ..Default::default() };
     let github = Capacidades { create: false, ..local };
     Registro::from_trackers(vec![
         Rastreador { kind: "local", nome: "Rizoma", host: LOCAL_HOST, standalone: false, caps: local },
@@ -211,6 +211,15 @@ pub fn mudar_estado(list: &mut [Issue], registro: &Registro, key: &str, category
         return Err(ErroIssue::NaoSuportado { operacao: "setState", oque: "mudar o estado da issue" });
     }
     super::issues::set_category(list, key, category, now_ms);
+    Ok(())
+}
+
+/// Fecha sem concluir: o estado vira "Não planejada" (o glifo cortado da lista).
+pub fn fechar_nao_planejada(list: &mut [Issue], registro: &Registro, key: &str, now_ms: i64) -> Result<(), ErroIssue> {
+    mudar_estado(list, registro, key, Category::Closed, now_ms)?;
+    if let Some(issue) = list.iter_mut().find(|i| i.key == key) {
+        issue.state = "Não planejada".into();
+    }
     Ok(())
 }
 
@@ -414,6 +423,10 @@ pub enum OperacaoGh {
     Fechar,
     Reabrir,
     Editar { title: String, body: String },
+    /// `gh issue close --reason "not planned"`: fechada sem concluir.
+    FecharNaoPlanejada,
+    Etiqueta { nome: String, acrescentar: bool },
+    Responsavel { login: String, acrescentar: bool },
 }
 
 /// Os argumentos da `gh` e o texto que vai pela entrada padrão (sem escapar nada na linha de comando).
@@ -433,6 +446,13 @@ pub fn gh_issue_args(key: &str, op: &OperacaoGh) -> Option<(Vec<String>, Option<
             (a, Some(body.trim().to_owned()))
         }
         OperacaoGh::Fechar => (base("close"), None),
+        OperacaoGh::FecharNaoPlanejada => {
+            let mut a = base("close");
+            a.extend(["--reason".to_owned(), "not planned".to_owned()]);
+            (a, None)
+        }
+        OperacaoGh::Etiqueta { nome, acrescentar } => (super::issues_extras::gh_args(key, super::issues_extras::Campo::Etiqueta, nome, *acrescentar)?, None),
+        OperacaoGh::Responsavel { login, acrescentar } => (super::issues_extras::gh_args(key, super::issues_extras::Campo::Responsavel, login, *acrescentar)?, None),
         OperacaoGh::Reabrir => (base("reopen"), None),
         OperacaoGh::Editar { title, body } => {
             let mut a = base("edit");
@@ -449,5 +469,8 @@ pub fn aplicar_gh(list: &mut [Issue], registro: &Registro, key: &str, op: &Opera
         OperacaoGh::Fechar => mudar_estado(list, registro, key, Category::Closed, now_ms),
         OperacaoGh::Reabrir => mudar_estado(list, registro, key, Category::Open, now_ms),
         OperacaoGh::Editar { title, body } => atualizar(list, registro, key, Mudanca { title: Some(title.clone()), body: Some(body.clone()), ..Default::default() }, now_ms),
+        OperacaoGh::FecharNaoPlanejada => fechar_nao_planejada(list, registro, key, now_ms),
+        // Etiquetas e responsáveis moram em `issues_extras`; quem chamou grava lá.
+        OperacaoGh::Etiqueta { .. } | OperacaoGh::Responsavel { .. } => Ok(()),
     }
 }
