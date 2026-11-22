@@ -24,7 +24,7 @@ mod padroes_view;
 mod subagentes_view;
 mod varias_ias_view;
 mod editar_view;
-mod ajustes;
+pub(crate) mod ajustes;
 #[cfg(test)]
 pub(crate) mod testes_cartoes;
 mod terminal_abas;

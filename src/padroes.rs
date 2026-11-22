@@ -13,6 +13,187 @@ pub const ACCESS: [&str; 4] = ["read", "edit", "approve", "full"];
 /// v0.1.3: o escuro passou a ser o padrão.
 pub const TEMA_VERSAO: u32 = 1;
 
+/// Preferências das páginas de Configurações que o T3 guarda além do tema e do modelo.
+/// Arquivo antigo sem o bloco continua válido: cada campo tem padrão.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Extras {
+    pub idioma: String,
+    pub formato_hora: String,
+    pub modo_notificacao: String,
+    pub avisos_no_app: bool,
+    pub agrupar_projetos: String,
+    pub ultimo_agrupamento: String,
+    pub ordem_projetos: String,
+    pub prateleira: bool,
+    pub confirmar_desafixar: bool,
+    pub confirmar_arquivar: bool,
+    pub confirmar_apagar: bool,
+    pub confirmar_terminal: bool,
+    pub confirmar_sair: String,
+    pub largura_chat: String,
+    pub esforco_exibicao: String,
+    pub contraste: i32,
+    pub editor: String,
+    pub quebra_linha: bool,
+    pub tabulacao: u8,
+    pub ordem_modelos: BTreeMap<String, Vec<String>>,
+    pub favoritos: Vec<String>,
+    pub modelos_custom: Vec<String>,
+    pub tema_importado_json: String,
+    pub usar_tema_importado: bool,
+    pub git_busca_seg: u32,
+    pub git_assinar: bool,
+    pub git_instrucoes: String,
+    pub git_seguir_modelo_pr: bool,
+    pub gerador_titulo: String,
+    pub gerador_commit: String,
+    pub provedores_desligados: Vec<String>,
+    pub versoes_anunciadas: BTreeMap<String, String>,
+    pub atalho_envio: String,
+    pub diff_lado_a_lado: bool,
+    pub diff_quebrar: bool,
+    pub titulo_automatico: bool,
+    pub arquivar_ao_fechar: bool,
+    pub worktree_automatico: bool,
+    pub navegador_zoom: i32,
+    pub tarefas_ligadas: bool,
+    pub laboratorio_barra_simples: bool,
+    pub precos_cache: BTreeMap<String, [f64; 2]>,
+    pub fonte_interface: String,
+    pub fonte_codigo: String,
+    pub mcp_extra: Vec<String>,
+}
+
+impl Default for Extras {
+    fn default() -> Self {
+        Self {
+            idioma: "system".into(),
+            formato_hora: "locale".into(),
+            modo_notificacao: "notifications".into(),
+            avisos_no_app: true,
+            agrupar_projetos: "repository".into(),
+            ultimo_agrupamento: "repository".into(),
+            ordem_projetos: "activity".into(),
+            prateleira: true,
+            confirmar_desafixar: true,
+            confirmar_arquivar: true,
+            confirmar_apagar: true,
+            confirmar_terminal: true,
+            confirmar_sair: "hold".into(),
+            largura_chat: "comfortable".into(),
+            esforco_exibicao: "label".into(),
+            contraste: 100,
+            editor: String::new(),
+            quebra_linha: true,
+            tabulacao: 4,
+            ordem_modelos: BTreeMap::new(),
+            favoritos: Vec::new(),
+            modelos_custom: Vec::new(),
+            tema_importado_json: String::new(),
+            usar_tema_importado: false,
+            git_busca_seg: 180,
+            git_assinar: false,
+            git_instrucoes: String::new(),
+            git_seguir_modelo_pr: true,
+            gerador_titulo: String::new(),
+            gerador_commit: String::new(),
+            provedores_desligados: Vec::new(),
+            versoes_anunciadas: BTreeMap::new(),
+            atalho_envio: "enter".into(),
+            diff_lado_a_lado: false,
+            diff_quebrar: true,
+            titulo_automatico: true,
+            arquivar_ao_fechar: false,
+            worktree_automatico: false,
+            navegador_zoom: 100,
+            tarefas_ligadas: true,
+            laboratorio_barra_simples: false,
+            precos_cache: BTreeMap::new(),
+            fonte_interface: "DM Sans".into(),
+            fonte_codigo: "DM Sans".into(),
+            mcp_extra: Vec::new(),
+        }
+    }
+}
+
+impl Extras {
+    pub fn normalized(mut self) -> Self {
+        self.idioma = um_de(&self.idioma, &["system", "pt-BR", "en"], "system");
+        self.formato_hora = um_de(&self.formato_hora, &["locale", "12-hour", "24-hour"], "locale");
+        self.modo_notificacao = um_de(&self.modo_notificacao, &["off", "notifications", "sound", "notifications-and-sound"], "notifications");
+        self.agrupar_projetos = um_de(&self.agrupar_projetos, &["separate", "repository", "repository_path"], "repository");
+        self.ultimo_agrupamento = um_de(&self.ultimo_agrupamento, &["repository", "repository_path"], "repository");
+        self.ordem_projetos = um_de(&self.ordem_projetos, &["activity", "name", "path"], "activity");
+        self.confirmar_sair = um_de(&self.confirmar_sair, &["direct", "hold", "double-click"], "hold");
+        self.largura_chat = um_de(&self.largura_chat, &["comfortable", "wide", "full"], "comfortable");
+        self.esforco_exibicao = um_de(&self.esforco_exibicao, &["label", "bars"], "label");
+        self.atalho_envio = um_de(&self.atalho_envio, &["enter", "mod-enter", "mod-enter-multiline"], "enter");
+        self.contraste = self.contraste.clamp(50, 150);
+        self.navegador_zoom = self.navegador_zoom.clamp(50, 200);
+        self.git_busca_seg = self.git_busca_seg.min(86_400);
+        if ![2, 4, 8].contains(&self.tabulacao) {
+            self.tabulacao = 4;
+        }
+        if !self.editor.is_empty() && !["vscode", "cursor", "zed", "notepad"].contains(&self.editor.as_str()) {
+            self.editor.clear();
+        }
+        limpar_lista(&mut self.favoritos);
+        limpar_lista(&mut self.modelos_custom);
+        limpar_lista(&mut self.provedores_desligados);
+        limpar_lista(&mut self.mcp_extra);
+        self.ordem_modelos.retain(|cli, ids| {
+            limpar_preservando_ordem(ids);
+            !cli.trim().is_empty() && !ids.is_empty()
+        });
+        self.versoes_anunciadas.retain(|cli, v| !cli.trim().is_empty() && !v.trim().is_empty());
+        self.precos_cache.retain(|modelo, p| !modelo.trim().is_empty() && p.iter().all(|v| v.is_finite() && *v >= 0.0));
+        self.git_instrucoes = self.git_instrucoes.trim().chars().take(2_000).collect();
+        self.gerador_titulo = self.gerador_titulo.trim().to_owned();
+        self.gerador_commit = self.gerador_commit.trim().to_owned();
+        self.fonte_interface = self.fonte_interface.trim().chars().take(40).collect();
+        self.fonte_codigo = self.fonte_codigo.trim().chars().take(40).collect();
+        if self.fonte_interface.is_empty() {
+            self.fonte_interface = "DM Sans".into();
+        }
+        if self.fonte_codigo.is_empty() {
+            self.fonte_codigo = "DM Sans".into();
+        }
+        if self.tema_importado_json.chars().count() > 200_000 {
+            self.tema_importado_json.clear();
+        }
+        if self.tema_importado_json.trim().is_empty() {
+            self.usar_tema_importado = false;
+        }
+        self
+    }
+}
+
+fn um_de(valor: &str, ok: &[&str], padrao: &str) -> String {
+    if ok.contains(&valor) { valor.to_owned() } else { padrao.to_owned() }
+}
+
+fn limpar_lista(itens: &mut Vec<String>) {
+    limpar_preservando_ordem(itens);
+    itens.sort();
+    itens.dedup();
+}
+
+fn limpar_preservando_ordem(itens: &mut Vec<String>) {
+    for item in itens.iter_mut() {
+        *item = item.trim().to_owned();
+    }
+    itens.retain(|s| !s.is_empty());
+    let mut vistos = Vec::new();
+    itens.retain(|s| {
+        if vistos.iter().any(|v: &String| v == s) {
+            return false;
+        }
+        vistos.push(s.clone());
+        true
+    });
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Padroes {
@@ -54,11 +235,13 @@ pub struct Padroes {
     /// v0.1.6: Configurações › Aparência › "Reduzir movimento": tudo vai direto ao estado final (`desktop/movimento`).
     /// Arquivo antigo sem o campo fica desligado (com movimento).
     pub reduzir_movimento: bool,
+    /// Páginas de Configurações da v0.1.7 (idioma, modelos, editor, código-fonte, tema importado).
+    pub extras: Extras,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true, abertura: true, reduzir_movimento: false }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true, abertura: true, reduzir_movimento: false, extras: Extras::default() }
     }
 }
 
@@ -92,6 +275,7 @@ impl Padroes {
         self.hidden_models.dedup();
         self.exe_paths.retain(|cli, path| !cli.trim().is_empty() && !path.trim().is_empty());
         self.default_target = self.default_target.trim().to_owned();
+        self.extras = self.extras.normalized();
         self
     }
 }
