@@ -1,0 +1,265 @@
+//! Regras puras da barra lateral, portadas de `apps/web/src/components/Sidebar.logic.ts` do t3code:
+//! estado da thread (`resolveSidebarThreadStatus`, `resolveThreadStatusPill`, `hasUnseenCompletion`),
+//! busca (`searchSidebarThreads`), ordenação (`sortThreadsForSidebar`) e idade (`relative_time`).
+//! Sem egui: tudo aqui roda em teste.
+
+use crate::t3::keys::{fold_query, rank};
+use crate::t3::timeline::relative_time;
+use crate::threads::{Role, Thread};
+
+/// O que a thread está fazendo, do mais urgente ao mais calmo (a ordem do `enum` é a da urgência).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Status {
+    /// O agente espera uma autorização ("Pending Approval").
+    Approval,
+    /// Rodando um turno ("Working").
+    Working,
+    /// O último turno falhou ("Failed").
+    Failed,
+    /// Plano pronto para revisar, ainda não visto ("Plan Ready").
+    PlanReady,
+    /// Terminou e a pessoa ainda não abriu ("Completed").
+    Unread,
+    /// Nada a avisar.
+    Ready,
+}
+
+impl Status {
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Status::Approval => Some("Aguardando aprovação"),
+            Status::Working => Some("Trabalhando"),
+            Status::Failed => Some("Falhou"),
+            Status::PlanReady => Some("Plano pronto"),
+            Status::Unread => Some("Concluída"),
+            Status::Ready => None,
+        }
+    }
+}
+
+/// Entradas do estado: o que a janela sabe da thread agora.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StatusInput {
+    pub running: bool,
+    pub approval: bool,
+    pub failed: bool,
+    /// A última atividade é posterior à última vez em que a pessoa abriu a thread.
+    pub unseen: bool,
+    pub plan_mode: bool,
+    /// A última mensagem é do agente (há o que ler).
+    pub answered: bool,
+}
+
+/// Mesma precedência do t3code: aprovação, trabalhando, falha não vista, plano pronto, concluída não vista.
+pub fn resolve_status(input: StatusInput) -> Status {
+    if input.approval {
+        Status::Approval
+    } else if input.running {
+        Status::Working
+    } else if input.failed && input.unseen {
+        // Uma falha que a pessoa já abriu assenta em "pronta", como no t3code (`resolveSidebarRowStatus`).
+        Status::Failed
+    } else if input.unseen && input.answered && input.plan_mode && !input.failed {
+        Status::PlanReady
+    } else if input.unseen && input.answered && !input.failed {
+        Status::Unread
+    } else {
+        Status::Ready
+    }
+}
+
+/// Monta as entradas a partir da thread. `seen_ms` é a data (ms) da última visita; `None` = nunca observada.
+pub fn status_of(thread: &Thread, running: bool, approval: bool, seen_ms: Option<u64>) -> Status {
+    let unseen = seen_ms.is_some_and(|seen| stamp_to_ms(&thread.updated) > seen);
+    resolve_status(StatusInput {
+        running,
+        approval,
+        failed: thread.failed(),
+        unseen,
+        plan_mode: thread.work_mode() == "plan",
+        answered: thread.messages.last().is_some_and(|m| m.role != Role::User),
+    })
+}
+
+pub fn stamp_to_ms(stamp: &str) -> u64 {
+    super::t3::stamp_ms(stamp)
+}
+
+/// Idade para o rótulo da linha. Thread sem data (ou com data ilegível) não mostra idade: antes virava "20776d",
+/// os dias desde 1970.
+pub fn age_label(now_ms: u64, stamp: &str) -> Option<String> {
+    let then = stamp_to_ms(stamp);
+    (then > 0).then(|| relative_time(now_ms, then))
+}
+
+/// Contador da pasta recolhida (`hiddenThreads.length` do t3code): só com a pasta fechada e threads escondidas.
+pub fn hidden_count(collapsed: bool, threads: usize) -> Option<usize> {
+    (collapsed && threads > 0).then_some(threads)
+}
+
+/// Como a lista de cada projeto é ordenada.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Sort {
+    /// Última atividade primeiro (o padrão do t3code, `updated_at`).
+    #[default]
+    Updated,
+    /// Criadas há menos tempo primeiro (`created_at`).
+    Created,
+}
+
+impl Sort {
+    pub const ALL: [Sort; 2] = [Sort::Updated, Sort::Created];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Sort::Updated => "Última atividade",
+            Sort::Created => "Criação",
+        }
+    }
+}
+
+/// Ordena índices de `threads`: fixadas primeiro, depois pela data do critério (a mais nova antes; sem data, no fim),
+/// com empate na ordem de entrada.
+pub fn order_threads(threads: &[Thread], mut list: Vec<usize>, sort: Sort) -> Vec<usize> {
+    let key = |i: usize| {
+        let t = &threads[i];
+        let (first, second) = match sort {
+            Sort::Updated => (&t.updated, &t.created),
+            Sort::Created => (&t.created, &t.updated),
+        };
+        stamp_to_ms(if first.is_empty() { second } else { first })
+    };
+    list.sort_by(|a, b| threads[*b].pinned.cmp(&threads[*a].pinned).then(key(*b).cmp(&key(*a))));
+    list
+}
+
+/// Grupos por projeto da barra lateral: o projeto com a atividade mais recente primeiro, depois as threads de cada um
+/// em `order_threads`. Arquivadas ficam de fora; `query` vazio mostra tudo.
+pub fn groups(threads: &[Thread], sort: Sort, query: &str) -> Vec<(String, Vec<usize>)> {
+    let matches = search(threads, query);
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    for (index, thread) in threads.iter().enumerate() {
+        if thread.archived || !matches.as_ref().is_none_or(|found| found.contains(&index)) {
+            continue;
+        }
+        match out.iter_mut().find(|(project, _)| *project == thread.project) {
+            Some((_, list)) => list.push(index),
+            None => out.push((thread.project.clone(), vec![index])),
+        }
+    }
+    let activity = |list: &Vec<usize>| list.iter().map(|i| stamp_to_ms(&threads[*i].updated)).max().unwrap_or(0);
+    for (_, list) in &mut out {
+        *list = order_threads(threads, std::mem::take(list), sort);
+    }
+    // estável: projetos empatados ficam na ordem em que as threads apareceram
+    out.sort_by_key(|(_, list)| std::cmp::Reverse(activity(list)));
+    out
+}
+
+/// `searchSidebarThreads`: com `query` vazio devolve `None` (sem filtro). Casa no título e no projeto (por palavras,
+/// sem acento) e, depois, em threads cujas mensagens contêm a busca. Devolve os índices, títulos primeiro.
+pub fn search(threads: &[Thread], query: &str) -> Option<Vec<usize>> {
+    let folded = fold_query(query);
+    if folded.is_empty() {
+        return None;
+    }
+    let subjects: Vec<String> = threads.iter().map(|t| format!("{} {}", t.title, t.project)).collect();
+    let refs: Vec<&str> = subjects.iter().map(String::as_str).collect();
+    let mut found: Vec<usize> = rank(query, &refs).into_iter().map(|(i, _, _)| i).collect();
+    for (i, thread) in threads.iter().enumerate() {
+        if !found.contains(&i) && thread.messages.iter().any(|m| fold_query(&m.text).contains(&folded)) {
+            found.push(i);
+        }
+    }
+    Some(found)
+}
+
+/// As ids na ordem em que a barra lateral as mostra, para os atalhos de thread anterior e seguinte.
+pub fn visible_order(threads: &[Thread], sort: Sort) -> Vec<String> {
+    groups(threads, sort, "").into_iter().flat_map(|(_, list)| list).map(|i| threads[i].id.clone()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread(id: &str, title: &str, project: &str, created: &str, updated: &str) -> Thread {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": title, "project": project, "created": created, "updated": updated,
+            "target": {"kind": "cli", "label": "Claude Code"}
+        })).unwrap()
+    }
+
+    // Casos de `resolveSidebarThreadStatus` do t3code: aprovação vence trabalho; falha só até ser vista.
+    #[test]
+    fn precedencia_do_estado() {
+        let s = |f: &dyn Fn(&mut StatusInput)| {
+            let mut input = StatusInput::default();
+            f(&mut input);
+            resolve_status(input)
+        };
+        assert_eq!(s(&|_| {}), Status::Ready);
+        assert_eq!(s(&|i| { i.running = true; i.approval = true; }), Status::Approval);
+        assert_eq!(s(&|i| i.running = true), Status::Working);
+        assert_eq!(s(&|i| { i.failed = true; i.unseen = true; }), Status::Failed);
+        assert_eq!(s(&|i| i.failed = true), Status::Ready, "falha já vista assenta em pronta");
+        assert_eq!(s(&|i| { i.unseen = true; i.answered = true; }), Status::Unread);
+        assert_eq!(s(&|i| { i.unseen = true; i.answered = true; i.plan_mode = true; }), Status::PlanReady);
+        assert_eq!(s(&|i| { i.unseen = true; }), Status::Ready, "sem resposta nada a ler");
+    }
+
+    #[test]
+    fn idade_sem_data_nao_vira_dias_desde_1970() {
+        assert_eq!(age_label(1_800_000_000_000, ""), None);
+        assert_eq!(age_label(1_800_000_000_000, "lixo"), None);
+        assert_eq!(age_label(stamp_to_ms("2026-11-19 12:00:00") + 3 * 3_600_000, "2026-11-19 12:00:00").as_deref(), Some("3h"));
+    }
+
+    #[test]
+    fn fixadas_primeiro_e_ordenacao_por_atividade_ou_criacao() {
+        let threads = vec![
+            thread("a", "A", "p", "2026-11-01 10:00:00", "2026-11-10 10:00:00"),
+            thread("b", "B", "p", "2026-11-05 10:00:00", "2026-11-06 10:00:00"),
+            thread("c", "C", "p", "2026-11-02 10:00:00", "2026-11-12 10:00:00"),
+        ];
+        let ids = |sort| order_threads(&threads, vec![0, 1, 2], sort);
+        assert_eq!(ids(Sort::Updated), vec![2, 0, 1]);
+        assert_eq!(ids(Sort::Created), vec![1, 2, 0]);
+        let mut pinned = threads.clone();
+        pinned[1].pinned = true;
+        assert_eq!(order_threads(&pinned, vec![0, 1, 2], Sort::Updated), vec![1, 2, 0]);
+        let sem_data = vec![thread("x", "X", "p", "", ""), thread("y", "Y", "p", "", "2026-11-01 00:00:00")];
+        assert_eq!(order_threads(&sem_data, vec![0, 1], Sort::Updated), vec![1, 0], "sem data vai para o fim");
+    }
+
+    #[test]
+    fn projetos_pela_atividade_mais_recente_e_arquivadas_fora() {
+        let mut threads = vec![
+            thread("a", "A", "velho", "", "2026-11-01 10:00:00"),
+            thread("b", "B", "novo", "", "2026-11-18 10:00:00"),
+            thread("c", "C", "velho", "", "2026-11-19 10:00:00"),
+            thread("d", "D", "novo", "", "2026-11-20 10:00:00"),
+        ];
+        threads[3].archived = true;
+        let g = groups(&threads, Sort::Updated, "");
+        assert_eq!(g.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), vec!["velho", "novo"]);
+        assert_eq!(g[0].1, vec![2, 0]);
+        assert_eq!(visible_order(&threads, Sort::Updated), vec!["c", "a", "b"]);
+    }
+
+    #[test]
+    fn busca_por_titulo_sem_acento_projeto_e_conteudo() {
+        let mut threads = vec![
+            thread("a", "Revisão do cabeçalho", "site", "", "2026-11-01 10:00:00"),
+            thread("b", "Outra coisa", "api", "", "2026-11-02 10:00:00"),
+            thread("c", "Sem relação", "api", "", "2026-11-03 10:00:00"),
+        ];
+        threads[2].messages.push(serde_json::from_value(serde_json::json!({"role": "user", "text": "ajuste o CABEÇALHO aqui"})).unwrap());
+        assert_eq!(search(&threads, "  "), None);
+        assert_eq!(search(&threads, "cabecalho"), Some(vec![0, 2]), "título primeiro, depois o conteúdo");
+        assert_eq!(search(&threads, "api"), Some(vec![1, 2]));
+        assert_eq!(search(&threads, "zzz"), Some(vec![]));
+        let g = groups(&threads, Sort::Updated, "cabecalho");
+        assert_eq!(g.iter().map(|(p, l)| (p.as_str(), l.len())).collect::<Vec<_>>(), vec![("api", 1), ("site", 1)]);
+    }
+}

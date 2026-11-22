@@ -1,0 +1,177 @@
+//! Abrir e criar conversas, executar as ações da paleta e dos atalhos, catálogo de modelos e leitura do git.
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT (apps/web/src/components/ChatView.tsx, keybindings).
+
+use super::*;
+
+impl Desktop {
+    pub(in crate::desktop) fn current_index(&self) -> Option<usize> {
+        self.current.as_ref().and_then(|id| self.threads.iter().position(|t| &t.id == id))
+    }
+
+    pub(in crate::desktop) fn open_thread(&mut self, id: &str) {
+        if let Some(thread) = self.threads.iter().find(|t| t.id == id) {
+            self.access = thread.access_kind().to_owned();
+            self.edit = self.access != "read";
+            self.project = thread.project.clone();
+            self.t3.effort = thread.effort.clone();
+            self.t3.mode = thread.work_mode().to_owned();
+            self.t3.plan = self.t3.mode == "plan";
+            self.t3.model = thread.model.clone();
+            self.t3.mcp = thread.mcp;
+            if !thread.account.is_empty() {
+                self.ag.account = thread.account.clone();
+            }
+        }
+        self.current = Some(id.to_owned());
+        self.t3.focus_composer = true;
+    }
+
+    pub(in crate::desktop) fn new_thread(&mut self) {
+        self.current = None;
+        self.t3.new_worktree = false;
+        self.t3.new_verify_command.clear();
+        self.t3.verify_edit = None;
+        self.composer.clear();
+        self.t3.focus_composer = true;
+        self.apply_project_defaults();
+    }
+
+    pub(in crate::desktop) fn run_action(&mut self, ctx: &egui::Context, action: Action) {
+        match action {
+            Action::NewThread => self.new_thread(),
+            Action::OpenThread(id) => self.open_thread(&id),
+            Action::ToggleDiff => self.t3.diff_open = !self.t3.diff_open,
+            Action::ToggleTerminal => {
+                self.t3.term_open = !self.t3.term_open;
+                self.t3.abas.focus = self.t3.term_open;
+            }
+            Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
+            Action::Shortcuts => self.t3.keys_open = true,
+            Action::Go(page) => {
+                self.page = match page {
+                    1 => Page::Memory,
+                    2 => Page::Graph,
+                    3 => Page::Auto,
+                    _ => Page::Apps,
+                }
+            }
+            Action::Target(target) => {
+                self.target = Some(target);
+                self.t3.model.clear();
+                self.t3.effort.clear();
+                self.new_thread();
+            }
+            Action::Project(id) => {
+                self.project = id;
+                self.new_thread();
+            }
+            Action::Recurso(recurso) => self.run_recurso(ctx, recurso),
+        }
+    }
+
+    /// Os atalhos do Início: os padrões do t3code, com as trocas da pessoa (`atalhos.json`, janela "Atalhos de teclado").
+    pub(in crate::desktop) fn t3_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.t3.keys_capture.is_some() {
+            return; // a janela de atalhos está esperando uma tecla nova
+        }
+        self.foco_keys(ctx);
+        let mut action = None;
+        let mut palette = false;
+        let mut thread_step: Option<bool> = None;
+        let mut thread_key: Option<&str> = None;
+        let keys = self.t3.keys.clone();
+        ctx.input_mut(|i| {
+            if i.consume_key(Modifiers::COMMAND, Key::U) {
+                // `usage.open` do t3code (`mod+u`): abre o Uso.
+                action = Some(Action::Go(4));
+            }
+            for (command, _) in crate::t3::atalhos::CONFIGURABLE {
+                let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
+                if !i.consume_key(modifiers, key) {
+                    continue;
+                }
+                match *command {
+                    "commandPalette.toggle" => palette = true,
+                    "chat.new" => action = Some(Action::NewThread),
+                    "diff.toggle" => action = Some(Action::ToggleDiff),
+                    "terminal.toggle" => action = Some(Action::ToggleTerminal),
+                    "sidebar.toggle" => action = Some(Action::ToggleSidebar),
+                    "thread.previous" => thread_step = Some(false),
+                    "thread.next" => thread_step = Some(true),
+                    "thread.rename" | "thread.menu" | "composer.dictate" => thread_key = Some(*command),
+                    _ => {}
+                }
+                break;
+            }
+        });
+        if let Some(command) = thread_key {
+            self.thread_key_command(ctx, command);
+        }
+        if let Some(next) = thread_step {
+            let order = super::barra_logica::visible_order(&self.threads, self.t3.side.sort);
+            if let Some(id) = crate::t3::timeline::adjacent(&order, self.current.as_ref(), next) {
+                action = Some(Action::OpenThread(id));
+            }
+        }
+        if palette {
+            self.t3.palette = match self.t3.palette {
+                Some(_) => None,
+                None => Some(Palette { query: String::new(), index: 0, focus: true }),
+            };
+        }
+        if let Some(action) = action {
+            self.run_action(ctx, action);
+        }
+    }
+
+    /// Lê os modelos e os esforços do CLI em segundo plano (alguns rodam o próprio CLI: um a dois segundos).
+    pub(in crate::desktop) fn ensure_catalog(&mut self, ctx: &egui::Context, label: &str) {
+        if let Some(rx) = &self.t3.catalog_rx
+            && let Ok((key, catalog)) = rx.try_recv()
+        {
+            self.t3.catalogs.insert(key, catalog);
+            self.t3.catalog_rx = None;
+        }
+        if label.is_empty() || self.t3.catalogs.contains_key(label) || self.t3.catalog_rx.is_some() {
+            return;
+        }
+        let (Some(provider), Some(Harness { delivery: harness::Delivery::Cli { exe, .. }, .. })) =
+            (provider_of(label), self.harnesses.iter().find(|h| h.label == label).cloned())
+        else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        let (key, wake) = (label.to_owned(), ctx.clone());
+        thread::spawn(move || {
+            let catalog = crate::t3::models::load(provider, &exe);
+            let _ = sender.send((key, catalog));
+            wake.request_repaint();
+        });
+        self.t3.catalog_rx = Some(receiver);
+    }
+
+    /// O branch e o estado do git da pasta, lidos em segundo plano a cada 8 s.
+    pub(in crate::desktop) fn poll_git(&mut self, ctx: &egui::Context, cwd: &str) {
+        if let Some(rx) = &self.t3.git_rx
+            && let Ok((key, info)) = rx.try_recv()
+        {
+            self.t3.git.insert(key, info);
+            self.t3.git_rx = None;
+        }
+        let now = ctx.input(|i| i.time);
+        let due = now - self.t3.git_at > 8.0 || !self.t3.git.contains_key(cwd);
+        if cwd.is_empty() || self.t3.git_rx.is_some() || !due {
+            return;
+        }
+        self.t3.git_at = now;
+        let (sender, receiver) = mpsc::channel();
+        let (key, wake) = (cwd.to_owned(), ctx.clone());
+        thread::spawn(move || {
+            let info = diff::git_status(std::path::Path::new(&key));
+            let _ = sender.send((key, info));
+            wake.request_repaint();
+        });
+        self.t3.git_rx = Some(receiver);
+    }
+}

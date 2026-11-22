@@ -1,0 +1,24 @@
+//! Bug: as chaves das Configurações eram caixas de marcar do egui; a chave nova (`Switch` do T3) tem de ligar, desligar e manter o rótulo.
+
+use super::*;
+use egui_kittest::kittest::Queryable;
+
+#[test]
+fn chave_da_abertura_liga_e_desliga_com_o_rotulo_de_sempre() {
+    let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(1280.0, 4000.0)).build_eframe(|cc| {
+        let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+        app.motion_on = false;
+        app.page = Page::Settings;
+        app
+    });
+    h.run_steps(6);
+    let rotulo = "Abertura animada ao abrir o Rizoma (um clique ou tecla pula)";
+    let antes = h.state_mut().padroes().abertura;
+    h.get_by_label(rotulo).click();
+    h.run_steps(4);
+    assert_eq!(h.state_mut().padroes().abertura, !antes, "a chave troca o valor");
+    h.get_by_label(rotulo).click();
+    h.run_steps(4);
+    assert_eq!(h.state_mut().padroes().abertura, antes);
+}
