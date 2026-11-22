@@ -63,3 +63,6 @@ mod diff_de_revisao_poe_fonte_antes_do_teste;
 mod agendador_isola_fonte_que_falha;
 mod issue_ligada_acha_so_as_conversas_dela;
 mod lista_aberta_nao_escorrega_a_linha;
+mod scripts_do_t3_json_aparecem;
+mod fechar_aba_do_painel_libera_e_confirma;
+mod remover_projeto_nao_apaga_conversa_nova;
