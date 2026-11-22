@@ -18,6 +18,7 @@ mod cerebro;
 mod segundo_plano;
 mod oficina;
 mod agenda_view;
+mod issues_view;
 mod atalhos;
 mod pergunta_view;
 mod ditado;
