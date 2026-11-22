@@ -8,6 +8,9 @@
 use super::*;
 mod visao_markdown;
 pub(in crate::desktop) use visao_markdown::*;
+mod paragrafo_fluido;
+mod formula_ui;
+mod video_ui;
 mod abrir_links;
 pub(in crate::desktop) use abrir_links::*;
 mod acompanhar_turnos;

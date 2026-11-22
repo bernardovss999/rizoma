@@ -10,8 +10,8 @@
 //! - `apps/web/src/markdown-incremental.ts` (cerca de código ainda aberta durante o streaming);
 //! - `apps/web/src/markdownListIndentation.test.tsx` e `packages/shared` `markdownListIndentation` (item de lista com
 //!   recuo exagerado continua texto da lista, não vira código).
-//! O t3code usa `react-markdown`/`remark-gfm`; este leitor foi escrito do zero e cobre o subconjunto acima (não há
-//! bloco de código por recuo de 4 espaços, HTML nem notas de rodapé).
+//! O t3code usa `react-markdown`/`remark-gfm`; este leitor foi escrito do zero e cobre o subconjunto acima.
+//! O bloco por recuo de 4 espaços está em `polimento::codigo_por_recuo` (não há HTML cru).
 
 use std::path::{Path, PathBuf};
 
@@ -423,6 +423,12 @@ fn parse_lines(lines: &[String]) -> Vec<Block> {
         let line = &lines[i];
         if is_blank(line) {
             i += 1;
+            continue;
+        }
+        // ENCAIXE: c-polimento, bloco de código por recuo de 4 espaços.
+        if let Some((code, next)) = crate::t3::polimento::codigo_por_recuo::ler(lines, i) {
+            blocks.push(Block::CodeBlock { lang: String::new(), code, closed: true });
+            i = next;
             continue;
         }
         if let Some((ch, n, lang)) = fence_open(line) {

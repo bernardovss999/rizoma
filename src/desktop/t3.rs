@@ -28,6 +28,8 @@ pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
 const LANE: f32 = largura::CONVERSA;
 mod cabecalho_chat;
 mod linha_do_tempo;
+mod fade_lista;
+mod meta_uso;
 mod painel_diff;
 mod paleta;
 mod nova_conversa;
