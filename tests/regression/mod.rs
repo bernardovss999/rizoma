@@ -76,3 +76,4 @@ mod issue_ganha_etiqueta_responsavel_e_modelo;
 mod releitura_viva_respeita_piso_e_ocio;
 mod copiar_nao_troca_o_texto_puro;
 mod conversa_nova_nao_pisa_no_rascunho;
+mod armazem_local_tenta_de_novo;
