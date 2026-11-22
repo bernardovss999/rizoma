@@ -22,7 +22,7 @@ use eframe::egui::{CornerRadius, Id, Key, KeyboardShortcut, Modifiers, Popup, Re
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
+pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(150, 150, 150); // ENCAIXE o-voz-ui: cinza neutro.
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px e para os
 /// seletores do compositor caberem com o nome): `largura::CONVERSA` da biblioteca.
 const LANE: f32 = largura::CONVERSA;
@@ -437,7 +437,6 @@ impl Desktop {
                     self.context_chips(ui);
                     ui.add_space(4.0);
                 }
-                self.ditado_indicador(ui);
                 if let Some(index) = current {
                     self.pergunta_painel(ui, index);
                 }
@@ -451,8 +450,9 @@ impl Desktop {
                 let picked = self.menu_keys(ui);
                 // v0.1.6: o campo cresce e encolhe em altura animada, como o campo de chat de referência (ease-out curto
                 // enquanto se digita, mola ao limpar), em vez de saltar linhas inteiras (`movimento::altura_animada`).
+                let congelado = self.ditado_congela_editor(); // ENCAIXE o-voz-ui: o ditado congela o campo (T3 freezesEditor).
                 let edit = movimento::altura_animada(ui, Id::new("t3-compositor-altura"), |ui| ui.add(
-                    egui::TextEdit::multiline(&mut self.composer)
+                    egui::TextEdit::multiline(&mut self.composer).interactive(!congelado)
                         .id(Id::new(super::agentico::COMPOSER_ID))
                         .frame(false)
                         .hint_text(RichText::new(hint).color(c_muted()))
@@ -468,6 +468,7 @@ impl Desktop {
                 let menu_open = !self.ag.menu.is_empty() || picked.is_some();
                 self.composer_menu(ui, &edit, picked);
                 self.recursos_do_compositor(ui, &edit, menu_open);
+                self.ditado_indicador(ui); // ENCAIXE o-voz-ui: a prévia ao vivo do ditado fica abaixo do campo, como no T3.
                 let enter = !menu_open && edit.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
                 ui.add_space(6.0);
                 // Os seletores mostram ícone e nome. Em janela estreita encolhem por etapas (modo, acesso e conta viram
@@ -739,10 +740,10 @@ impl Desktop {
                                 self.stop_run(index);
                             }
                         } else {
-                            let ready = has_text && target.is_some();
+                            let ready = (has_text || self.ditado_bloqueia_envio()) && target.is_some(); // ENCAIXE o-voz-ui
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
                             let clicked = round_button(ui, Icon::Send, ENVIAR, c_destaque(), c_sobre_destaque(), ready).on_hover_text(tip).clicked();
-                            if (clicked || enter) && ready {
+                            if (clicked || enter) && ready && !self.ditado_enviar_depois(ui.ctx()) {
                                 self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {
                                     self.send(ui.ctx());

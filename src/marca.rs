@@ -30,7 +30,7 @@ pub fn textura(ctx: &egui::Context) -> Option<TextureHandle> {
     }
     let rgba = image::load_from_memory(PNG).ok()?.into_rgba8();
     let tamanho = [rgba.width() as usize, rgba.height() as usize];
-    let textura = ctx.load_texture("marca-rizoma", ColorImage::from_rgba_unmultiplied(tamanho, rgba.as_raw()), TextureOptions::LINEAR);
+    let textura = ctx.load_texture("marca-rizoma", ColorImage::from_rgba_unmultiplied(tamanho, rgba.as_raw()), TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..TextureOptions::LINEAR });
     ctx.data_mut(|d| d.insert_temp(id, textura.clone()));
     Some(textura)
 }

@@ -6,7 +6,7 @@ use super::icones::{Icon, icon};
 use super::*;
 use eframe::egui::{Id, Key};
 
-const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
+const SIDE_MUTED: Color32 = Color32::from_rgb(150, 150, 150); // ENCAIXE o-voz-ui: cinza neutro.
 
 pub(super) struct Aba {
     pub id: u64,
@@ -198,7 +198,7 @@ impl Desktop {
         let output_height = (ui.available_height() - 34.0).max(50.0);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), output_height), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Tela do terminal"));
-        ui.painter().rect_filled(rect, 4, Color32::from_rgb(11, 13, 16));
+        ui.painter().rect_filled(rect, 4, Color32::from_rgb(10, 10, 10)); // ENCAIXE o-voz-ui: preto neutro.
         if response.clicked() { response.request_focus(); }
         if self.t3.abas.focus && self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended {
             response.request_focus();
@@ -360,8 +360,8 @@ fn draw_terminal(
     focused: bool,
 ) {
     let origin = pos2(rect.left() + 7.0, rect.top() + 5.0);
-    let default_fg = Color32::from_rgb(221, 224, 228);
-    let default_bg = Color32::from_rgb(11, 13, 16);
+    let default_fg = Color32::from_rgb(224, 224, 224); // ENCAIXE o-voz-ui: cinza neutro.
+    let default_bg = Color32::from_rgb(10, 10, 10); // ENCAIXE o-voz-ui: preto neutro.
     for row in 0..frame.rows {
         for col in 0..frame.cols {
             let Some(cell) = frame.cell(row, col) else { continue };

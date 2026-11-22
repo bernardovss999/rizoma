@@ -51,6 +51,12 @@ pub(super) mod textos {
 /// A Rizoma Serifa (subconjunto renomeado da Linux Libertine G, OFL 1.1: `assets/Rizoma-Serifa-OFL.txt`), regular e
 /// itálica, para o título da abertura.
 pub(super) fn instalar_fontes(fonts: &mut FontDefinitions) {
+    // v0.1.7: o Inter médio (500), o "font-medium" dos botões e rótulos do T3, na família `medio`. As famílias `dm` e
+    // `dm-bold` (nomes antigos) agora carregam o Inter 400 e 600 (`desktop.rs`), a fonte que o T3 embute.
+    fonts.font_data.insert("medio".into(), FontData::from_static(include_bytes!("../../assets/inter-500.ttf")).into());
+    let mut medio = vec!["medio".to_owned()];
+    medio.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(FontFamily::Name("medio".into()), medio);
     for (nome, bytes) in [
         (pintura::SERIFA, include_bytes!("../../assets/rizoma-serifa-400.ttf").as_slice()),
         (pintura::SERIFA_ITALICA, include_bytes!("../../assets/rizoma-serifa-400-italica.ttf").as_slice()),
