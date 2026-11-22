@@ -21,6 +21,8 @@ pub mod markdown;
 pub mod markdown_blocos;
 pub mod markdown_ancoras;
 pub mod markdown_notas;
+
+pub mod markdown_conversa;
 pub mod realce;
 pub mod arquivos_alterados;
 pub mod atividade;
@@ -60,4 +62,7 @@ mod regressao_chat {
     mod notas_de_rodape;
     #[path = "../../../tests/regression/chat-ancora-de-titulo-abria-link-vazio.rs"]
     mod ancora_de_titulo;
+
+    #[path = "../../../tests/regression/chat-markdown-chip-titulo-cerca-e-midia.rs"]
+    mod markdown_chip_titulo_cerca_e_midia;
 }

@@ -24,6 +24,8 @@ Paridade com o T3 Code v0.1.11, por área. Nesta fatia da conversa: abrir a conv
 
 A conversa passa a mostrar o estado do turno: Stop sem resposta com forçar parada, branch que mudou, limite de uso com retomada e soneca, pergunta pendente, marca de visita, anúncio de atividade, dobra dos turnos antigos, minimapa e realce da busca.
 
+Transporte do T3 Code v0.1.11, em fatias. Na conversa, o caminho dentro de código inline vira um chip com linha e coluna, o link mostra o host, outra conversa abre pelo esquema `t3-thread`, `<br>` e `<kbd>` aparecem como quebra e tecla, os títulos h4–h6 têm tamanho e id próprios, a cerca mostra o selo da linguagem e o título, um flowchart mermaid simples vira diagrama, a página HTML abre num quadro, a imagem amplia com zoom, o vídeo vira cartão e o cartão de arquivos usa o rótulo `+1.2k`.
+
 ### v0.1.6 — 21/11/2026
 
 O app inteiro vira a página assentada da abertura, contando uma história em capítulos: cada tela é uma folha editorial (papel com grão, título em Rizoma Serifa com o capítulo em itálico na cor de gravura, pílula de ação, faixa de gravura na base e legenda do capítulo no rodapé). Sete gravuras novas em preto e branco (rede, olhos, mãos, portal, escada, oficina e nuvens) entram em estados vazios e cabeçalhos, com o duotone feito no código. As cores passam a vir dos papéis do tema. Motor de movimento próprio (mola com passada, rolagem inercial estilo Lenis, gavetas, virada de página, aperto de botão, orbe vivo) e chave Reduzir movimento em Configurações › Aparência; o app parado volta a gastar quase nada de CPU. Logo nova do Rizoma na janela, na barra de tarefas e na abertura. O carregador de imagens da abertura passa a respeitar o limite de textura da GPU.
