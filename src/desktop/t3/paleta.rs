@@ -4,14 +4,32 @@
 
 use super::*;
 
+/// `RECENT_THREAD_LIMIT` de `CommandPalette.logic.ts`.
+const RECENT_THREAD_LIMIT: usize = 12;
+
 impl Desktop {
-    pub(in crate::desktop) fn palette_items(&self) -> Vec<(&'static str, String, String, Action)> {
+    pub(in crate::desktop) fn palette_items(&self, query: &str) -> Vec<(&'static str, String, String, Action)> {
         let mut items = vec![
             ("Ações", "Nova thread".to_owned(), self.t3.keys.label_for("chat.new"), Action::NewThread),
             ("Ações", "Alternar o diff".to_owned(), self.t3.keys.label_for("diff.toggle"), Action::ToggleDiff),
             ("Ações", "Alternar o terminal".to_owned(), self.t3.keys.label_for("terminal.toggle"), Action::ToggleTerminal),
             ("Ações", "Alternar a barra lateral".to_owned(), self.t3.keys.label_for("sidebar.toggle"), Action::ToggleSidebar),
+            ("Ações", "Nova thread sem projeto".to_owned(), self.t3.keys.label_for("chat.newWithoutProject"), Action::Project(String::new())),
+            ("Ações", "Voltar".to_owned(), self.t3.keys.label_for("navigation.back"), Action::Go(6)),
+            ("Ações", "Avançar".to_owned(), self.t3.keys.label_for("navigation.forward"), Action::Go(7)),
+            ("Ações", "Reabrir a visão fechada".to_owned(), self.t3.keys.label_for("view.reopenClosed"), Action::Go(8)),
             ("Ações", "Atalhos de teclado".to_owned(), "trocar as teclas".to_owned(), Action::Shortcuts),
+            ("Ações", "Abrir Ajustes".to_owned(), "Ctrl+,".to_owned(), Action::Go(5)),
+            ("Ações", "Aparência: tema claro, escuro ou do sistema".to_owned(), "em Ajustes".to_owned(), Action::Go(5)),
+            ("Ações", "Aparência: tema claro".to_owned(), "em Ajustes".to_owned(), Action::Theme("light")),
+            ("Ações", "Aparência: tema escuro".to_owned(), "em Ajustes".to_owned(), Action::Theme("dark")),
+            ("Ações", "Aparência: tema do sistema".to_owned(), "em Ajustes".to_owned(), Action::Theme("system")),
+            ("Ações", "Reiniciar a sessão do agente".to_owned(), "para o turno e recomeça no próximo envio".to_owned(), Action::RestartSession),
+            ("Ações", "Copiar a conversa".to_owned(), "thread aberta".to_owned(), Action::CopyConversation),
+            ("Ações", "Buscar no conteúdo do projeto".to_owned(), "?".to_owned(), Action::PaletteQuery("?".into())),
+            ("Adicionar projeto", "Adicionar uma pasta como projeto".to_owned(), "escolher a pasta".to_owned(), Action::AddFolder),
+            ("Adicionar projeto", "Clonar repositório Git".to_owned(), "cole o endereço".to_owned(), Action::PaletteQuery("https://".into())),
+            ("Adicionar projeto", "Criar repositório novo".to_owned(), "digite o nome".to_owned(), Action::PaletteQuery("novo ".into())),
             ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
             ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
             ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
@@ -28,14 +46,41 @@ impl Desktop {
                 items.push(("Nova thread com", bot.name.clone(), "bot do OpenBot".into(), Action::Target(Target::Bot { id: bot.id.clone(), name: bot.name.clone() })));
             }
         }
-        let mut order: Vec<usize> = (0..self.threads.len()).collect();
+        let mut order: Vec<usize> = (0..self.threads.len()).filter(|i| !self.threads[*i].archived).collect();
         order.sort_by(|a, b| self.threads[*b].updated.cmp(&self.threads[*a].updated));
-        for index in order.into_iter().take(40) {
+        // `RECENT_THREAD_LIMIT` do T3: sem busca, só as 12 mais recentes; com busca, todas, e as que só casam no conteúdo
+        // das mensagens entram depois (`CommandPaletteLookups.ts`).
+        let searching = !query.trim().is_empty();
+        let limit = if searching { order.len() } else { RECENT_THREAD_LIMIT };
+        let group = if searching { "Threads" } else { "Threads recentes" };
+        for index in order.iter().copied().take(limit) {
             let thread = &self.threads[index];
-            items.push(("Threads", thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
+            items.push((group, thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
+        }
+        if searching {
+            for index in super::super::barra_logica::search(&self.threads, query).unwrap_or_default() {
+                let thread = &self.threads[index];
+                if !thread.archived && !items.iter().any(|item| matches!(&item.3, Action::OpenThread(id) if *id == thread.id)) {
+                    items.push(("Threads", thread.title.clone(), "na conversa".to_owned(), Action::OpenThread(thread.id.clone())));
+                }
+            }
         }
         for project in &self.projects {
             items.push(("Nova thread no projeto", project.title.clone(), String::new(), Action::Project(project.id.clone())));
+        }
+        for project in &self.projects {
+            items.push(("Projetos", format!("Configurações do projeto {}", project.title), String::new(), Action::ProjectSettings(project.id.clone())));
+        }
+        for project in &self.projects {
+            let pinned = self.t3.side.prefs.is_pinned(&project.id);
+            items.push(("Projetos", format!("{} o projeto {}", if pinned { "Desafixar" } else { "Fixar" }, project.title), String::new(), Action::PinProject(project.id.clone())));
+        }
+        let typed = query.trim();
+        if crate::t3::navegacao::is_git_url(typed) {
+            items.push(("Adicionar projeto", format!("Clonar {typed}"), "escolher a pasta".to_owned(), Action::CloneRepo(typed.to_owned())));
+        }
+        if let Some(name) = typed.strip_prefix("novo ").and_then(crate::t3::navegacao::folder_name) {
+            items.push(("Adicionar projeto", format!("Criar repositório novo {name}"), "escolher a pasta".to_owned(), Action::NewRepo(name)));
         }
         items.extend(self.recurso_palette_items().into_iter().map(|(group, title, hint, recurso)| (group, title, hint, Action::Recurso(recurso))));
         items
@@ -55,9 +100,41 @@ impl Desktop {
             movimento::pular_para(ctx, aberta.with("t"), 0.0);
         }
         let foco = movimento::animar(ctx, aberta.with("t"), 1.0, 0.22, movimento::Curva::Sai);
-        let all = self.palette_items();
-        let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&palette.query, &item.1).map(|score| (score, i))).collect();
-        if !palette.query.trim().is_empty() {
+        let files_mode = palette.query.starts_with('/');
+        let content_mode = palette.query.starts_with('?');
+        let all = if files_mode {
+            // `filePicker.toggle`: a paleta vira lista de arquivos da pasta da thread (lida uma vez e guardada).
+            let root = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).map(|t| t.cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_default();
+            let key = Id::new(("arquivos-da-paleta", root.clone()));
+            let files: Vec<String> = match ctx.data(|d| d.get_temp::<Vec<String>>(key)) {
+                Some(files) => files,
+                None => {
+                    let files = if root.is_empty() { Vec::new() } else { crate::t3::navegacao::list_files(std::path::Path::new(&root), 5000) };
+                    ctx.data_mut(|d| d.insert_temp(key, files.clone()));
+                    files
+                }
+            };
+            files.into_iter().map(|path| ("Arquivos", path.clone(), String::new(), Action::File(path))).collect()
+        } else if content_mode {
+            // `ProjectContentSearchDialog`: as linhas dos arquivos da pasta da thread que contêm o texto (guardadas por busca).
+            let root = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).map(|t| t.cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_default();
+            let text = palette.query.trim_start_matches('?').trim().to_owned();
+            let key = Id::new(("conteudo-da-paleta", root.clone(), text.clone()));
+            let hits: Vec<crate::t3::navegacao::ContentHit> = match ctx.data(|d| d.get_temp(key)) {
+                Some(hits) => hits,
+                None => {
+                    let hits = if root.is_empty() || text.chars().count() < 2 { Vec::new() } else { crate::t3::navegacao::search_content(std::path::Path::new(&root), &text, 60) };
+                    ctx.data_mut(|d| d.insert_temp(key, hits.clone()));
+                    hits
+                }
+            };
+            hits.into_iter().map(|hit| ("Conteúdo", format!("{}:{}  {}", hit.path, hit.line, hit.text), String::new(), Action::File(hit.path))).collect()
+        } else {
+            self.palette_items(&palette.query)
+        };
+        let search_text = palette.query.trim_start_matches(['/', '?']).to_owned();
+        let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| if content_mode { Some((0, i)) } else { palette_score(&search_text, &item.1).map(|score| (score, i)) }).collect();
+        if !search_text.trim().is_empty() {
             matches.sort_by_key(|m| std::cmp::Reverse(m.0));
         }
         matches.truncate(60);
@@ -105,7 +182,7 @@ impl Desktop {
                                 egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(10, 7))
                                     .frame(false)
                                     .font(FontId::proportional(16.5))
-                                    .hint_text("Buscar comandos, projetos e threads…")
+                                    .hint_text(if content_mode { "Buscar texto nos arquivos do projeto…" } else if files_mode { "Buscar arquivos do projeto…" } else { "Buscar comandos, projetos e threads…" })
                                     .desired_width(f32::INFINITY),
                             );
                             if palette.focus {
@@ -121,7 +198,7 @@ impl Desktop {
                             let lugar_do_destaque = ui.painter().add(egui::Shape::Noop);
                             let mut destaque: Option<Rect> = None;
                             if matches.is_empty() {
-                                ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(c_muted()));
+                                ui.label(RichText::new(if content_mode { "Digite ao menos 2 letras (com uma thread de pasta aberta)." } else if files_mode { "Nenhum arquivo com esse nome (abra uma thread com pasta)." } else { "Nenhum comando, projeto ou thread com esse nome." }).size(13.5).color(c_muted()));
                             }
                             let mut group = "";
                             for (position, (_, index)) in matches.iter().enumerate() {
@@ -179,3 +256,56 @@ impl Desktop {
         self.t3.palette = Some(palette);
     }
 }
+
+
+impl Desktop {
+    /// `CommandPaletteAddProject`: escolhe a pasta de destino, roda `work` fora da janela e abre a conversa nova no resultado.
+    fn add_repo(&mut self, ctx: &egui::Context, work: impl FnOnce(std::path::PathBuf) -> std::result::Result<std::path::PathBuf, String> + Send + 'static) {
+        if self.cb.bg.dialog {
+            self.notice("Já há uma janela de escolha aberta.", false);
+            return;
+        }
+        self.cb.bg.dialog = true;
+        self.background(
+            ctx,
+            move || crate::pick::pick_folder().map(|parent| work(std::path::PathBuf::from(parent))),
+            |d, result| {
+                d.cb.bg.dialog = false;
+                match result {
+                    Some(Ok(dest)) => {
+                        d.new_thread();
+                        d.cwd = dest.to_string_lossy().into_owned();
+                        d.notice("Projeto pronto: a conversa nova abre nessa pasta.", false);
+                    }
+                    Some(Err(error)) => d.notice(format!("Não deu certo: {error}"), true),
+                    None => {}
+                }
+            },
+        );
+    }
+
+    pub(in crate::desktop) fn clone_repo(&mut self, ctx: &egui::Context, url: String) {
+        let Some(name) = crate::t3::navegacao::repo_name_from_url(&url) else {
+            self.notice("Não entendi o endereço do repositório.", true);
+            return;
+        };
+        self.notice(format!("Escolha a pasta onde “{name}” será clonado."), false);
+        self.add_repo(ctx, move |parent| {
+            crate::gitops::git_output(&parent, &["clone", &url, &name])?;
+            Ok(parent.join(&name))
+        });
+    }
+
+    pub(in crate::desktop) fn new_repo(&mut self, ctx: &egui::Context, name: String) {
+        self.notice(format!("Escolha a pasta onde “{name}” será criado."), false);
+        self.add_repo(ctx, move |parent| {
+            let dest = parent.join(&name);
+            std::fs::create_dir(&dest).map_err(|e| format!("não consegui criar a pasta: {e}"))?;
+            crate::gitops::git_output(&dest, &["init"])?;
+            Ok(dest)
+        });
+    }
+}
+#[cfg(test)]
+#[path = "../../../tests/regression/paleta-navegacao-sem-projeto-e-recentes.rs"]
+mod regressao_paleta;

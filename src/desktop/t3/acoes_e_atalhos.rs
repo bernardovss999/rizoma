@@ -51,6 +51,10 @@ impl Desktop {
             }
             Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
             Action::Shortcuts => self.t3.keys_open = true,
+            Action::Go(6) => self.nav_step(false),
+            Action::Go(7) => self.nav_step(true),
+            Action::Go(8) => self.reopen_closed(),
+            Action::Go(5) => self.page = Page::Settings,
             Action::Go(page) => {
                 self.page = match page {
                     1 => Page::Memory,
@@ -70,6 +74,42 @@ impl Desktop {
                 self.new_thread();
             }
             Action::Recurso(recurso) => self.run_recurso(ctx, recurso),
+            Action::PinProject(id) => {
+                self.t3.side.prefs.toggle_pin(&id);
+                self.save_nav_prefs();
+            }
+            Action::ProjectSettings(id) => self.open_project_settings(ctx, &id),
+            Action::CopyConversation => match self.current_index() {
+                Some(index) => {
+                    ctx.copy_text(super::super::barra_logica::conversation_text(&self.threads[index]));
+                    self.notice("Conversa copiada.", false);
+                }
+                None => self.notice("Abra uma thread para copiar a conversa.", true),
+            },
+            Action::RestartSession => match self.current_index() {
+                Some(index) => {
+                    if self.runs.contains_key(&self.threads[index].id) {
+                        self.stop_run(index);
+                    }
+                    self.notice("Sessão reiniciada: o próximo envio começa um turno novo.", false);
+                }
+                None => self.notice("Abra uma thread para reiniciar a sessão.", true),
+            },
+            Action::Theme(mode) => self.set_theme(mode),
+            Action::PaletteQuery(query) => self.t3.palette = Some(Palette { query, index: 0, focus: true }),
+            Action::AddFolder => self.pick_in_background(ctx, super::segundo_plano::Dialog::Folder, |d, path| {
+                d.new_thread();
+                d.cwd = path;
+            }),
+            Action::CloneRepo(url) => self.clone_repo(ctx, url),
+            Action::NewRepo(name) => self.new_repo(ctx, name),
+            Action::File(path) => {
+                if !self.composer.is_empty() && !self.composer.ends_with(' ') {
+                    self.composer.push(' ');
+                }
+                self.composer.push_str(&format!("@{path} "));
+                self.t3.focus_composer = true;
+            }
         }
     }
 
@@ -78,6 +118,7 @@ impl Desktop {
         if self.t3.keys_capture.is_some() {
             return; // a janela de atalhos está esperando uma tecla nova
         }
+        self.nav_keys(ctx);
         self.foco_keys(ctx);
         let mut action = None;
         let mut palette = false;

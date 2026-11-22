@@ -70,6 +70,9 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+8", "thread.jump.8", "!modelPickerOpen", "Ir para a thread 8"),
     b("mod+9", "thread.jump.9", "!modelPickerOpen", "Ir para a thread 9"),
     b("mod+l", "composer.focus", "!terminalFocus", "Focar o compositor"),
+    b("mod+shift+t", "view.reopenClosed", "", "Reabrir a última visão fechada"),
+    b("mod+shift+n", "chat.newLocal", "!terminalFocus", "Nova thread neste projeto"),
+    b("mod+alt+n", "chat.newWithoutProject", "!terminalFocus", "Nova thread sem projeto"),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -33,7 +33,8 @@ impl Desktop {
                         // Título da conversa: o degrau de leitura em negrito (fora do teto de `bold`, que é dos cartões).
                         ui.add(egui::Label::new(RichText::new(&thread.title).font(font(tipo::LEITURA, "dm-bold")).color(c_ink())).truncate());
                         let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
-                        let mut parts = vec![project];
+                        // `WorkspaceBreadcrumb.tsx`: o projeto é um link que mostra a barra lateral com o grupo aberto.
+                        let mut parts: Vec<String> = Vec::new();
                         match &thread.target {
                             Target::Cli { .. } | Target::Agent { .. } => {
                                 if let Some(branch) = git.as_ref().and_then(|g| g.branch.clone()) {
@@ -47,7 +48,17 @@ impl Desktop {
                             }
                             Target::Bot { .. } => parts.push("bot do OpenBot".into()),
                         }
-                        ui.add(egui::Label::new(RichText::new(parts.join("  ·  ")).size(tipo::META).color(c_muted())).truncate());
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let link = ui.add(egui::Label::new(RichText::new(&project).size(tipo::META).color(c_muted())).sense(Sense::click()));
+                            if labeled(link.on_hover_text("Mostrar o projeto na barra lateral").on_hover_cursor(egui::CursorIcon::PointingHand), &project).clicked() {
+                                self.t3.side_open = true;
+                                self.t3.collapsed.remove(&thread.project);
+                            }
+                            if !parts.is_empty() {
+                                ui.label(RichText::new(format!("›  {}", parts.join("  ·  "))).size(tipo::META).color(c_muted()));
+                            }
+                        });
                     });
                 });
             });

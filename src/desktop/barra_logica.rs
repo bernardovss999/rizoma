@@ -12,6 +12,8 @@ use crate::threads::{Role, Thread};
 pub enum Status {
     /// O agente espera uma autorização ("Pending Approval").
     Approval,
+    /// O agente fez uma pergunta e espera a resposta ("Awaiting Input").
+    Awaiting,
     /// Rodando um turno ("Working").
     Working,
     /// O último turno falhou ("Failed").
@@ -28,6 +30,7 @@ impl Status {
     pub fn label(self) -> Option<&'static str> {
         match self {
             Status::Approval => Some("Aguardando aprovação"),
+            Status::Awaiting => Some("Aguardando resposta"),
             Status::Working => Some("Trabalhando"),
             Status::Failed => Some("Falhou"),
             Status::PlanReady => Some("Plano pronto"),
@@ -37,11 +40,24 @@ impl Status {
     }
 }
 
+/// Rótulo de acessibilidade da linha (T3 `resolveSidebarRowAccessibility`): título, estado e se está fixada.
+pub fn row_label(title: &str, status: Status, pinned: bool) -> String {
+    let mut label = title.to_owned();
+    if let Some(state) = status.label() {
+        label = format!("{label}, {}", state.to_lowercase());
+    }
+    if pinned {
+        label.push_str(", fixada");
+    }
+    label
+}
+
 /// Entradas do estado: o que a janela sabe da thread agora.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StatusInput {
     pub running: bool,
     pub approval: bool,
+    pub awaiting: bool,
     pub failed: bool,
     /// A última atividade é posterior à última vez em que a pessoa abriu a thread.
     pub unseen: bool,
@@ -54,6 +70,8 @@ pub struct StatusInput {
 pub fn resolve_status(input: StatusInput) -> Status {
     if input.approval {
         Status::Approval
+    } else if input.awaiting && !input.running {
+        Status::Awaiting
     } else if input.running {
         Status::Working
     } else if input.failed && input.unseen {
@@ -74,6 +92,7 @@ pub fn status_of(thread: &Thread, running: bool, approval: bool, seen_ms: Option
     resolve_status(StatusInput {
         running,
         approval,
+        awaiting: !running && thread.messages.last().is_some_and(|m| m.role == Role::Agent && m.ok.is_some() && !m.questions.is_empty()),
         failed: thread.failed(),
         unseen,
         plan_mode: thread.work_mode() == "plan",
@@ -156,6 +175,27 @@ pub fn groups(threads: &[Thread], sort: Sort, query: &str) -> Vec<(String, Vec<u
     out
 }
 
+/// A seção de uma thread na lista do projeto (`resolveSidebarThreadSection`).
+pub fn section_of_thread(thread: &Thread, now_ms: u64) -> crate::t3::navegacao::Section {
+    crate::t3::navegacao::section_of(crate::t3::navegacao::is_snoozed(thread.snoozed_until, now_ms), thread.settled, thread.pinned)
+}
+
+/// `groups` com as preferências da pessoa: projeto do escopo, fixados e ordem manual dos projetos e, dentro de cada
+/// projeto, as seções fixadas, ativas, adiadas e concluídas (nessa ordem; estável).
+pub fn groups_with(threads: &[Thread], sort: Sort, query: &str, prefs: &crate::t3::navegacao::Prefs, now_ms: u64) -> Vec<(String, Vec<usize>)> {
+    let mut out = groups(threads, sort, query);
+    if !prefs.scope.is_empty() {
+        out.retain(|(project, _)| *project == prefs.scope);
+    }
+    for (_, list) in &mut out {
+        list.sort_by_key(|i| section_of_thread(&threads[*i], now_ms));
+    }
+    let names: Vec<String> = out.iter().map(|(p, _)| p.clone()).collect();
+    let order = crate::t3::navegacao::order_projects(names, prefs);
+    out.sort_by_key(|(p, _)| order.iter().position(|x| x == p).unwrap_or(usize::MAX));
+    out
+}
+
 /// `searchSidebarThreads`: com `query` vazio devolve `None` (sem filtro). Casa no título e no projeto (por palavras,
 /// sem acento) e, depois, em threads cujas mensagens contêm a busca. Devolve os índices, títulos primeiro.
 pub fn search(threads: &[Thread], query: &str) -> Option<Vec<usize>> {
@@ -172,6 +212,27 @@ pub fn search(threads: &[Thread], query: &str) -> Option<Vec<usize>> {
         }
     }
     Some(found)
+}
+
+/// `ThreadSearchMatch.tsx`: o trecho da mensagem que casou com a busca (só quando o título e o projeto não casam),
+/// com reticências nas pontas. `None` se a busca está vazia ou casou no título.
+pub fn snippet(thread: &Thread, query: &str) -> Option<String> {
+    let folded = fold_query(query);
+    if folded.is_empty() || fold_query(&format!("{} {}", thread.title, thread.project)).contains(&folded) {
+        return None;
+    }
+    for message in &thread.messages {
+        let text = message.text.replace('\n', " ");
+        let hay = fold_query(&text);
+        let Some(byte) = hay.find(&folded) else { continue };
+        let at = hay[..byte].chars().count();
+        let chars: Vec<char> = text.chars().collect();
+        let start = at.saturating_sub(14).min(chars.len());
+        let end = (at + folded.chars().count() + 30).min(chars.len());
+        let body: String = chars[start..end].iter().collect();
+        return Some(format!("{}{}{}", if start > 0 { "…" } else { "" }, body.trim(), if end < chars.len() { "…" } else { "" }));
+    }
+    None
 }
 
 /// As ids na ordem em que a barra lateral as mostra, para os atalhos de thread anterior e seguinte.
@@ -262,4 +323,61 @@ mod tests {
         let g = groups(&threads, Sort::Updated, "cabecalho");
         assert_eq!(g.iter().map(|(p, l)| (p.as_str(), l.len())).collect::<Vec<_>>(), vec![("api", 1), ("site", 1)]);
     }
+}
+
+/// Texto da conversa para copiar (menu da thread): título e cada mensagem com o papel.
+pub fn conversation_text(thread: &Thread) -> String {
+    let mut out = format!("# {}\n", thread.title);
+    for m in thread.messages.iter().filter(|m| !m.text.trim().is_empty()) {
+        let who = match m.role {
+            Role::User => "Você",
+            Role::Agent => "Rizoma",
+            Role::Note => "Nota",
+        };
+        out.push_str(&format!("\n## {who}\n{}\n", m.text.trim()));
+    }
+    out
+}
+
+
+/// Título novo a partir do primeiro pedido do usuário (menu "Gerar o título de novo").
+pub fn regenerated_title(thread: &Thread) -> Option<String> {
+    let first = thread.messages.iter().find(|m| matches!(m.role, Role::User) && !m.text.trim().is_empty())?;
+    crate::textgen::derive_title(&first.text)
+}
+
+/// `getFallbackThreadIdAfterDelete`: a thread que abre quando a aberta é apagada: a seguinte na lista, senão a anterior.
+pub fn fallback_after_delete(order: &[String], deleted: &[String], current: &str) -> Option<String> {
+    let at = order.iter().position(|id| id == current)?;
+    let keep = |id: &&String| !deleted.contains(id);
+    order[at + 1..].iter().find(keep).or_else(|| order[..at].iter().rev().find(keep)).cloned()
+}
+#[cfg(test)]
+#[path = "../../tests/regression/lateral-secoes-adiadas-e-projetos-fixados.rs"]
+mod secoes;
+
+/// Arrastar a thread para a pasta de outro projeto a muda para lá (`planSidebarThreadDrop`): o projeto e a pasta de
+/// trabalho passam a ser os dele. Recusa soltar no mesmo projeto ou num projeto sem pasta conhecida.
+pub fn move_thread_to_project(threads: &mut [Thread], thread_id: &str, project: &str) -> bool {
+    let Some(cwd) = threads.iter().find(|t| t.project == project && !t.cwd.is_empty()).map(|t| t.cwd.clone()) else {
+        return false;
+    };
+    match threads.iter_mut().find(|t| t.id == thread_id) {
+        Some(thread) if thread.project != project => {
+            thread.project = project.to_owned();
+            thread.cwd = cwd;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `useSnoozeWakeClock`: as threads cujo adiamento venceu voltam sozinhas à lista; devolve os títulos para o aviso "acordou".
+pub fn wake_due(threads: &mut [Thread], now_ms: u64) -> Vec<String> {
+    let mut woken = Vec::new();
+    for thread in threads.iter_mut().filter(|t| t.snoozed_until > 0 && !crate::t3::navegacao::is_snoozed(t.snoozed_until, now_ms)) {
+        thread.snoozed_until = 0;
+        woken.push(thread.title.clone());
+    }
+    woken
 }

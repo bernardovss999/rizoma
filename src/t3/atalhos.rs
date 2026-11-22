@@ -18,6 +18,14 @@ pub const CONFIGURABLE: &[(&str, &str)] = &[
     ("thread.next", "Próxima thread"),
     ("thread.rename", "Renomear a thread"),
     ("thread.menu", "Abrir o menu da thread"),
+    ("navigation.back", "Voltar"),
+    ("navigation.forward", "Avançar"),
+    ("view.reopenClosed", "Reabrir a última visão fechada"),
+    ("thread.pin", "Fixar a thread"),
+    ("chat.newLocal", "Nova thread neste projeto"),
+    ("chat.newWithoutProject", "Nova thread sem projeto"),
+    ("thread.copyReference", "Copiar referência da thread"),
+    ("filePicker.toggle", "Abrir arquivo do projeto"),
 ];
 
 /// A tecla padrão de um comando (`mod+k`), do `keys::DEFAULTS`.
@@ -51,6 +59,17 @@ impl Custom {
             }
         }
         custom
+    }
+
+    /// `KeybindingsConfigWarning.tsx`: o que do `atalhos.json` foi ignorado (arquivo ilegível ou comando/tecla inválidos).
+    pub fn warnings(raw: &str) -> Vec<String> {
+        let Ok(map) = serde_json::from_str::<BTreeMap<String, String>>(raw.trim_start_matches('\u{feff}')) else {
+            return vec!["o arquivo de atalhos não pôde ser lido".into()];
+        };
+        map.into_iter()
+            .filter(|(command, key)| !(CONFIGURABLE.iter().any(|(c, _)| c == command) && parse_shortcut(key).is_some_and(|s| valid(&s))))
+            .map(|(command, key)| format!("{command} = {key}"))
+            .collect()
     }
 
     pub fn to_json(&self) -> String {
@@ -187,9 +206,9 @@ mod tests {
         let k = |key: &str, shift: bool| Pressed { ctrl: true, shift, key: key.into(), ..Default::default() };
         assert_eq!(c.command_for(&k("k", false)), Some("commandPalette.toggle"));
         assert_eq!(c.command_for(&k("[", true)), Some("thread.previous"));
-        c.set("commandPalette.toggle", "mod+shift+p").unwrap();
+        c.set("commandPalette.toggle", "mod+shift+y").unwrap();
         assert_eq!(c.command_for(&k("k", false)), None, "o padrão antigo deixa de valer");
-        assert_eq!(c.command_for(&k("p", true)), Some("commandPalette.toggle"));
+        assert_eq!(c.command_for(&k("y", true)), Some("commandPalette.toggle"));
     }
 
     #[test]
