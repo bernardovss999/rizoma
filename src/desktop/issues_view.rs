@@ -192,6 +192,35 @@ fn iniciar_linear(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path,
     st.linear = Some(slot);
 }
 
+/// Escrita numa issue do Linear pela API, no mesmo trilho da `gh` (a cópia local só muda quando o Linear aceita).
+fn iniciar_escrita_linear(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path, key: &str, op: OperacaoGh) {
+    if st.escrita.is_some() {
+        st.nota = "Espere a escrita anterior terminar.".into();
+        return;
+    }
+    let slot: Arc<Mutex<Option<std::result::Result<String, String>>>> = Arc::default();
+    let (saida, wake, pasta, chave_issue, operacao) = (slot.clone(), ctx.clone(), dir.to_path_buf(), key.to_owned(), op.clone());
+    let _ = std::thread::Builder::new().name("issues-linear-escrita".into()).spawn(move || {
+        let chave = crate::contratos::linear_api::ler_chave(&pasta);
+        let feito = crate::contratos::linear_api::escrever(chave.as_deref(), &chave_issue, &operacao).map_err(|e| e.to_string());
+        if let Ok(mut s) = saida.lock() {
+            *s = Some(feito);
+        }
+        wake.request_repaint();
+    });
+    st.nota = "Enviando ao Linear…".into();
+    st.escrita = Some((key.to_owned(), op, slot));
+}
+
+/// Manda a escrita para o rastreador da issue: Linear pela API, GitHub pela `gh`.
+fn iniciar_escrita(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path, issue: &Issue, op: OperacaoGh) {
+    if issue.tracker == "linear" {
+        iniciar_escrita_linear(st, ctx, dir, &issue.key, op);
+    } else {
+        iniciar_gh(st, ctx, dir, &issue.key, op);
+    }
+}
+
 fn do_github(issue: &Issue) -> bool {
     issue.tracker == "github"
 }
@@ -282,7 +311,7 @@ impl Desktop {
                         OperacaoGh::Responsavel { login, acrescentar } => mudou_extras |= extras_mod::alterar(&mut extras, &key, Campo::Responsavel, login, *acrescentar),
                         _ => {}
                     }
-                    st.nota = format!("{key} atualizada no GitHub.");
+                    st.nota = if key.contains('#') { format!("{key} atualizada no GitHub.") } else { format!("{key} atualizada no Linear.") };
                     st.comentario.clear();
                     st.editando = None;
                     mudou = true;
@@ -415,8 +444,8 @@ impl Desktop {
                         escolha = Some(OperacaoGh::Reabrir);
                     }
                     if let Some(op) = escolha {
-                        if do_github(issue) {
-                            iniciar_gh(&mut st, ui.ctx(), dir, &issue.key, op);
+                        if do_github(issue) || (issue.tracker == "linear" && linear_ligado) {
+                            iniciar_escrita(&mut st, ui.ctx(), dir, issue, op);
                         } else {
                             let feito = match op {
                                 OperacaoGh::FecharNaoPlanejada => servico::fechar_nao_planejada(&mut list, &registro, &issue.key, now),
@@ -446,7 +475,7 @@ impl Desktop {
                         let mut fechar = false;
                         ui.horizontal(|ui| {
                             let salvar = small_btn(ui, "Salvar").clicked();
-                            if salvar && do_github(issue) && !titulo.trim().is_empty() {
+                            if salvar && (do_github(issue) || (issue.tracker == "linear" && linear_ligado)) && !titulo.trim().is_empty() {
                                 para_gh = Some(OperacaoGh::Editar { title: titulo.clone(), body: corpo.clone() });
                             } else if salvar {
                                 let mudanca = Mudanca { title: Some(titulo.clone()), body: Some(corpo.clone()), ..Default::default() };
@@ -544,7 +573,7 @@ impl Desktop {
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut st.comentario).hint_text("Comentário").desired_width(280.0));
                         let publicar = small_btn(ui, "Publicar").clicked();
-                        if publicar && do_github(issue) && !st.comentario.trim().is_empty() {
+                        if publicar && (do_github(issue) || (issue.tracker == "linear" && linear_ligado)) && !st.comentario.trim().is_empty() {
                             para_gh = Some(OperacaoGh::Comentar(st.comentario.clone()));
                         } else if publicar {
                             match servico::comentar(&mut list, &registro, &issue.key, &st.comentario, now) {
@@ -559,7 +588,7 @@ impl Desktop {
                     });
                 }
                 if let Some(op) = para_gh.take() {
-                    iniciar_gh(&mut st, ui.ctx(), dir, &issue.key, op);
+                    iniciar_escrita(&mut st, ui.ctx(), dir, issue, op);
                 }
                 ui.add_space(4.0);
                 let chave = servico::key_of_issue(issue);
