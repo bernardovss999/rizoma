@@ -13,6 +13,9 @@ pub mod formulas;
 pub mod keys;
 pub mod limits;
 pub mod markdown;
+pub mod markdown_blocos;
+pub mod realce;
+pub mod arquivos_alterados;
 pub mod atividade;
 pub mod html_render;
 pub mod models;
@@ -26,3 +29,13 @@ pub mod varias_ias;
 pub mod timeline;
 pub mod voz;
 pub mod migracao;
+
+#[cfg(test)]
+mod regressao_chat {
+    #[path = "../../../tests/regression/chat-codigo-sem-realce-e-sem-colapso.rs"]
+    mod codigo;
+    #[path = "../../../tests/regression/chat-alerta-do-github-aparecia-como-citacao.rs"]
+    mod alerta;
+    #[path = "../../../tests/regression/chat-tabela-sem-copiar-e-cartao-de-arquivos-plano.rs"]
+    mod tabela_e_arquivos;
+}

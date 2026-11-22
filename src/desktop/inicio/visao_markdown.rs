@@ -159,48 +159,57 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 }
                 ui.spacing_mut().item_spacing.y = espaco_anterior;
             }
-            Block::CodeBlock { lang, code, .. } => {
-                Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(raio::CONTROLE).stroke(Stroke::new(1.0_f32, c_line())).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(if lang.is_empty() { "código" } else { lang.as_str() }).monospace().size(tipo::META).color(c_muted()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if small_btn(ui, "Copiar").clicked() {
-                                ui.ctx().copy_text(code.clone());
-                            }
-                            super::recursos::html_button(ui, lang, code);
-                        });
-                    });
-                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(code.trim_end()).monospace().size(tipo::MONO).color(c_ink())).selectable(true).extend());
-                    });
-                });
-            }
+            Block::CodeBlock { lang, code, .. } => codigo_ui(ui, lang, code),
             Block::Quote(inner) => {
+                let alerta = crate::t3::markdown_blocos::alerta(inner);
+                let (corpo, titulo) = match &alerta {
+                    Some((tipo_alerta, corpo)) => (corpo.as_slice(), Some(tipo_alerta.titulo())),
+                    None => (inner.as_slice(), None),
+                };
                 let response = Frame::new()
                     .inner_margin(Margin { left: 14, right: 0, top: 0, bottom: 0 })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        blocks_ui(ui, inner, on_link);
+                        if let Some(titulo) = titulo {
+                            ui.label(bold(titulo, tipo::CONTROLE, c_ink()));
+                        }
+                        blocks_ui(ui, corpo, on_link);
                     })
                     .response;
                 let bar = Rect::from_min_max(response.rect.left_top(), pos2(response.rect.left() + 3.0, response.rect.bottom()));
-                ui.painter().rect_filled(bar, 2, c_muted().gamma_multiply(0.45));
+                ui.painter().rect_filled(bar, 2, if titulo.is_some() { c_ink().gamma_multiply(0.7) } else { c_muted().gamma_multiply(0.45) });
             }
-            Block::Table { header, rows, .. } => {
-                egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).show(ui, |ui| {
-                    egui::Grid::new(ui.next_auto_id()).striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
-                        for cell in header {
-                            inline_label_with_links(ui, cell, 14.0, true, on_link);
+            Block::Table { header, align, rows } => {
+                let id = ui.next_auto_id();
+                egui::ScrollArea::horizontal().id_salt(id).show(ui, |ui| {
+                    egui::Grid::new(id).striped(true).spacing(vec2(18.0, 6.0)).show(ui, |ui| {
+                        let celula = |ui: &mut Ui, i: usize, cell: &Vec<md::Inline>, negrito: bool, on_link: &mut dyn FnMut(&str)| {
+                            let lado = match align.get(i).copied().unwrap_or(md::Align::None) {
+                                md::Align::Right => Align::Max,
+                                md::Align::Center => Align::Center,
+                                _ => Align::Min,
+                            };
+                            ui.with_layout(Layout::top_down(lado), |ui| inline_label_with_links(ui, cell, 14.0, negrito, on_link));
+                        };
+                        for (i, cell) in header.iter().enumerate() {
+                            celula(ui, i, cell, true, on_link);
                         }
                         ui.end_row();
                         for row in rows {
-                            for cell in row {
-                                inline_label_with_links(ui, cell, 14.0, false, on_link);
+                            for (i, cell) in row.iter().enumerate() {
+                                celula(ui, i, cell, false, on_link);
                             }
                             ui.end_row();
                         }
                     });
+                });
+                ui.horizontal(|ui| {
+                    if small_btn(ui, "Copiar Markdown").clicked() {
+                        ui.ctx().copy_text(crate::t3::markdown_blocos::tabela_markdown(header, align, rows));
+                    }
+                    if small_btn(ui, "Copiar CSV").clicked() {
+                        ui.ctx().copy_text(crate::t3::markdown_blocos::tabela_csv(header, rows));
+                    }
                 });
             }
             Block::Math(tex) => {
@@ -218,4 +227,72 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
         }
         if espaco > 0.0 { ui.add_space(espaco); }
     }
+}
+
+fn cor_do_tom(tom: crate::t3::realce::Tom) -> Color32 {
+    use crate::t3::realce::Tom;
+    match tom {
+        Tom::Palavra | Tom::Tipo => c_ink(),
+        Tom::Normal => mix(c_ink(), c_muted(), 0.3),
+        Tom::Texto => mix(c_ink(), c_muted(), 0.55),
+        Tom::Numero => mix(c_ink(), c_muted(), 0.45),
+        Tom::Comentario | Tom::Pontuacao => c_muted(),
+        Tom::Adicao => crate::tema::c_add_fg(),
+        Tom::Remocao => crate::tema::c_del_fg(),
+        Tom::Cabecalho => c_muted(),
+    }
+}
+
+/// O código com realce em tons de cinza, "Mostrar mais" nos blocos longos e quebra de linha opcional.
+fn codigo_ui(ui: &mut Ui, lang: &str, code: &str) {
+    use crate::t3::{markdown_blocos as blocos, realce};
+    let id = ui.next_auto_id();
+    let (aberto, quebra) = ui.data(|d| d.get_temp::<(bool, bool)>(id)).unwrap_or((false, false));
+    let mut estado = (aberto, quebra);
+    Frame::new().fill(crate::tema::c_md().bloco_bg).corner_radius(raio::CONTROLE).stroke(Stroke::new(1.0_f32, c_line())).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if lang.is_empty() { "código" } else { lang }).monospace().size(tipo::META).color(c_muted()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if small_btn(ui, "Copiar").clicked() {
+                    ui.ctx().copy_text(code.to_owned());
+                }
+                if small_btn(ui, if quebra { "Sem quebra" } else { "Quebrar linhas" }).clicked() {
+                    estado.1 = !estado.1;
+                }
+                super::recursos::html_button(ui, lang, code);
+            });
+        });
+        let linhas = realce::linhas(lang, code.trim_end());
+        let total = linhas.len();
+        let mostrar = blocos::linhas_visiveis(total, aberto);
+        let mut job = egui::text::LayoutJob::default();
+        let fonte = FontId::monospace(tipo::MONO);
+        for (n, linha) in linhas.iter().take(mostrar).enumerate() {
+            for (tom, texto) in linha {
+                let mut formato = egui::text::TextFormat::simple(fonte.clone(), cor_do_tom(*tom));
+                formato.italics = *tom == realce::Tom::Comentario;
+                job.append(texto, 0.0, formato);
+            }
+            if n + 1 < mostrar {
+                job.append("
+", 0.0, egui::text::TextFormat::simple(fonte.clone(), c_ink()));
+            }
+        }
+        if quebra {
+            job.wrap.max_width = ui.available_width();
+            ui.add(egui::Label::new(job).selectable(true).wrap());
+        } else {
+            egui::ScrollArea::horizontal().id_salt(id).show(ui, |ui| {
+                ui.add(egui::Label::new(job).selectable(true).extend());
+            });
+        }
+        if total > mostrar || (aberto && total > blocos::LINHAS_ANTES_DE_RECOLHER + 4) {
+            let rotulo = if aberto { "Mostrar menos".to_owned() } else { format!("Mostrar mais {} linhas", total - mostrar) };
+            if small_btn(ui, &rotulo).clicked() {
+                estado.0 = !estado.0;
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, estado));
 }
