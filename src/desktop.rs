@@ -8,6 +8,7 @@ mod inicio;
 mod mapa;
 mod paineis;
 mod t3;
+mod selecao;
 mod barra_lateral;
 pub(crate) mod barra_logica;
 mod agentico;

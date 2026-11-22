@@ -451,6 +451,7 @@ impl Desktop {
                     None => "Escolha um destino abaixo…".into(),
                 };
                 self.edit_banner(ui);
+                self.chips_do_compositor(ui);
                 let picked = self.menu_keys(ui);
                 // v0.1.6: o campo cresce e encolhe em altura animada, como o campo de chat de referência (ease-out curto
                 // enquanto se digita, mola ao limpar), em vez de saltar linhas inteiras (`movimento::altura_animada`).

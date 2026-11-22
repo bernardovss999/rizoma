@@ -8,6 +8,7 @@ pub mod checkpoint;
 pub mod atalhos;
 pub mod composer;
 pub mod busca_conversa;
+pub mod selecao;
 pub mod conversa_extras;
 pub mod pedido_chips;
 pub mod diff;
