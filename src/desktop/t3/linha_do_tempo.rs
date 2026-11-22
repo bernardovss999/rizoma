@@ -34,10 +34,11 @@ impl Desktop {
         }
         let achados = if self.t3.busca.0 { crate::t3::busca_conversa::achados(self.threads[index].messages.iter().map(|m| m.text.as_str()), &self.t3.busca.1) } else { Vec::new() };
         if self.t3.busca.0 {
-            self.barra_de_busca(ui, &achados);
+            self.barra_de_busca(ui, &achados, index);
         }
         let achado_atual = achados.get(self.t3.busca.2.min(achados.len().saturating_sub(1))).copied();
         let rolar_ao_achado = std::mem::take(&mut self.t3.busca.3);
+        self.estado_preparar_timeline(ui, index);
         let saida = egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
@@ -60,18 +61,25 @@ impl Desktop {
                         if count == 0 {
                             ui.label(RichText::new("Envie uma mensagem para começar a conversa.").color(c_muted()));                        }
                         for at in 0..count {
+                            if self.estado_antes_da_mensagem(ui, at) {
+                                continue;
+                            }
                             let key = format!("{}#{at}", thread.id);
                             let last = at + 1 == count;
                             let sig = timeline_sig(&self.threads[index].messages[at], lane);
                             let y = ui.cursor().top() - top;
                             let cached = self.t3.heights.get(&key).filter(|(s, _)| *s == sig).map(|(_, h)| *h);
+                            let pular = self.t3.estado.pular == Some(at);
                             if let Some(height) = cached
                                 && at + 2 < count
                                 && (y + height < wanted.top() || y > wanted.bottom())
                             {
                                 let (r, _) = ui.allocate_exact_size(vec2(lane, height), Sense::hover());
-                                if rolar_ao_achado && achado_atual == Some(at) {
+                                if (rolar_ao_achado && achado_atual == Some(at)) || pular {
                                     ui.scroll_to_rect(r, Some(Align::Center));
+                                    if pular {
+                                        self.t3.estado.pular = None;
+                                    }
                                 }
                                 ui.add_space(ENTRE_MENSAGENS);
                                 continue;
@@ -85,7 +93,7 @@ impl Desktop {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
                                 match message.role {
-                                    Role::User => self.user_bubble(ui, &message, lane, &key, if run_started.is_none() { Some(at) } else { None }),
+                                    Role::User => self.user_bubble(ui, &message, lane, &key, if run_started.is_none() { Some(at) } else { None }, &thread.id),
                                     Role::Note => {
                                         // Aviso do sistema (ex.: "Conversa passada de X para Y"), como o `TimelineSystemDivider`
                                         // do t3code: fio fino e texto cinza pequeno; quebra a linha dentro da coluna.
@@ -102,22 +110,31 @@ impl Desktop {
                                 let r = Rect::from_min_max(pos2(ui.max_rect().left() - 6.0, before), pos2(ui.max_rect().right(), ui.cursor().top()));
                                 let forte = achado_atual == Some(at);
                                 ui.painter().rect_stroke(r, raio::LINHA, Stroke::new(if forte { 1.5_f32 } else { 1.0_f32 }, if forte { c_ink() } else { c_line() }), egui::StrokeKind::Outside);
-                                if rolar_ao_achado && forte {
+                                if (rolar_ao_achado && forte) || pular {
                                     ui.scroll_to_rect(r, Some(Align::Center));
+                                    if pular {
+                                        self.t3.estado.pular = None;
+                                    }
                                 }
+                            } else if pular {
+                                ui.scroll_to_rect(Rect::from_min_max(pos2(ui.max_rect().left(), before), pos2(ui.max_rect().right(), ui.cursor().top())), Some(Align::Center));
+                                self.t3.estado.pular = None;
                             }
                             if t >= 1.0 {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
                             ui.add_space(ENTRE_MENSAGENS);
                         }
+                        self.estado_fim_da_timeline(ui, index);
                         ui.add_space(6.0);
                     });
                 });
-                if ui.data_mut(|d| d.remove_temp::<bool>(ir_ao_fim)).unwrap_or(false) {
+                if ui.data_mut(|d| d.remove_temp::<bool>(ir_ao_fim)).unwrap_or(false) || self.t3.estado.ir_ao_fim {
+                    self.t3.estado.ir_ao_fim = false;
                     ui.scroll_to_cursor(Some(Align::BOTTOM));
                 }
             });
+        self.estado_minimapa(ui, index, saida.inner_rect);
         let longe = saida.content_size.y - (saida.state.offset.y + saida.inner_rect.height());
         if longe > 240.0 {
             let pos = pos2(saida.inner_rect.center().x, saida.inner_rect.bottom() - 14.0);
@@ -137,7 +154,7 @@ impl Desktop {
     /// 16 px e só o texto dentro. A hora e "Editar" ficam embaixo da bolha, em cinza. Até a v0.1.4 iam dentro dela, em
     /// cor de link, e uma frase curta virava uma bolha com o dobro da altura.
     /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
-    pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, key: &str, editable: Option<usize>) {
+    pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, key: &str, editable: Option<usize>, thread_id: &str) {
         // Como o t3code (`group-hover:opacity-100`): a hora e "Editar" só aparecem com o mouse sobre a mensagem.
         let visivel = revelar(ui, key, false);
         let linha = ui.scope(|ui| {
@@ -157,6 +174,8 @@ impl Desktop {
                             job.append(&trecho.rotulo(), 0.0, formato);
                         }
                         ui.add(egui::Label::new(job).wrap().selectable(true));
+                    } else if self.t3.busca.0 {
+                        super::estado_ui::texto_realcado(ui, &message.text, &self.t3.busca.1, tipo::LEITURA);
                     } else {
                         ui.add(egui::Label::new(RichText::new(&message.text).size(tipo::LEITURA).color(c_ink())).wrap().selectable(true));
                     }
@@ -179,6 +198,11 @@ impl Desktop {
                         && ghost_button_rotulado(ui, Icon::Pencil, "Editar", "Editar este pedido").on_hover_text("Editar este pedido e refazer a conversa a partir dele").clicked()
                     {
                         self.start_edit(at);
+                    }
+                    if let Some(at) = editable
+                        && ghost_button_rotulado(ui, Icon::Branch, "Voltar até aqui", "Voltar a conversa até esta mensagem").clicked()
+                    {
+                        self.pedir_volta(thread_id, at);
                     }
                 });
             });
@@ -477,7 +501,7 @@ fn orientacao(ui: &mut Ui, texto: &str, aceita: bool) {
 
 impl Desktop {
     /// Barra de busca da conversa (`ThreadFindBar`): campo, "n de m", anterior, próximo e fechar.
-    fn barra_de_busca(&mut self, ui: &mut Ui, achados: &[usize]) {
+    fn barra_de_busca(&mut self, ui: &mut Ui, achados: &[usize], index: usize) {
         let total = achados.len();
         ui.horizontal(|ui| {
             let campo = ui.add(egui::TextEdit::singleline(&mut self.t3.busca.1).hint_text("Buscar na conversa").desired_width(220.0));
@@ -506,6 +530,11 @@ impl Desktop {
                 self.t3.busca = (false, String::new(), 0, false);
             }
         });
+        if let Some(at) = achados.get(self.t3.busca.2.min(total.saturating_sub(1))).copied()
+            && let Some(janela) = crate::t3::estado_conversa::trecho(&self.threads[index].messages[at].text, &self.t3.busca.1)
+        {
+            super::estado_ui::realcar_trecho(ui, &janela, &self.t3.busca.1);
+        }
     }
 
     /// Banner de erro da thread (`ThreadErrorBanner`): mensagem, "Dispensar" e "Tentar de novo" (reenvia o pedido anterior).
