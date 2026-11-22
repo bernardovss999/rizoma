@@ -154,7 +154,8 @@ fn fence_open(line: &str) -> Option<(char, usize, String)> {
     if ch == '`' && info.contains('`') {
         return None;
     }
-    Some((ch, n, info.split_whitespace().next().unwrap_or("").to_string()))
+    // A info inteira fica no bloco (`ts title=notas.ts`). O primeiro token é a linguagem; o resto é título.
+    Some((ch, n, info.to_string()))
 }
 
 fn fence_close(line: &str, ch: char, n: usize) -> bool {
@@ -440,7 +441,7 @@ fn parse_lines(lines: &[String]) -> Vec<Block> {
                 code.push(l[indent_of(l).min(indent)..].to_string());
                 i += 1;
             }
-            if closed && lang.eq_ignore_ascii_case("math") {
+            if closed && lang.split_whitespace().next().unwrap_or("").eq_ignore_ascii_case("math") {
                 blocks.push(Block::Math(code.join("\n")));
             } else {
                 blocks.push(Block::CodeBlock { lang, code: code.join("\n"), closed });
