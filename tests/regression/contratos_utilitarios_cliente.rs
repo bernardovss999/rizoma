@@ -66,8 +66,11 @@ fn caminho_para_copiar_segue_o_host() {
 fn idioma_escolhe_catalogo_e_formato() {
     let sup = ["en", "pt-BR", "zh", "ja"];
     assert_eq!(resolve_locale("pt-BR", &[], &sup, "en"), "pt-BR");
-    let e = resolve_locale_selection(SYSTEM_LANGUAGE, &["pt_BR", "en-US"], &sup, "en");
-    assert_eq!(e, EscolhaDeIdioma { catalog_locale: "pt-BR".into(), formatting_locale: "pt-BR".into() });
+    let e = resolve_locale_selection(SYSTEM_LANGUAGE, &["pt-br", "en-US"], &sup, "en");
+    assert_eq!(e, EscolhaDeIdioma { catalog_locale: "pt-BR".into(), formatting_locale: "pt-br".into() });
+    // Como no T3, "pt_BR" não casa com "pt-BR" exato nem com um "pt" solto; segue para a próxima tag.
+    let e = resolve_locale_selection(SYSTEM_LANGUAGE, &["pt_BR", "en_US"], &sup, "ja");
+    assert_eq!(e, EscolhaDeIdioma { catalog_locale: "en".into(), formatting_locale: "en-US".into() });
     let e = resolve_locale_selection("system", &["en-GB"], &sup, "pt-BR");
     assert_eq!((e.catalog_locale.as_str(), e.formatting_locale.as_str()), ("en", "en-GB"));
     // Chinês tradicional só casa com o locale exato; o nosso `zh` é simplificado.
