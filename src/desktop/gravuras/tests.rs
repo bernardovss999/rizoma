@@ -117,7 +117,8 @@ fn encaixe_nao_deforma_e_fica_na_caixa() {
 fn cabecalho_e_base_so_em_tela_que_cabe() {
     assert_eq!(lado_do_cabecalho(420.0), None, "coluna estreita não leva placa");
     let lado = lado_do_cabecalho(1152.0).unwrap();
-    assert!((88.0..=150.0).contains(&lado));
+    // v0.1.7: a placa do cabeçalho cresceu (era de 88 a 150 px; "as gravuras estão minúsculas").
+    assert!((128.0..=200.0).contains(&lado));
     assert!(caixa_das_nuvens(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))).is_none());
     let area = Rect::from_min_size(pos2(256.0, 40.0), vec2(1400.0, 860.0));
     let nuvens = caixa_das_nuvens(area).unwrap();

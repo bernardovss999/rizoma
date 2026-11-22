@@ -101,7 +101,9 @@ impl Encaixe {
     }
 
     fn opcoes(self) -> TextureOptions {
-        if self == Encaixe::Textura { TextureOptions::LINEAR_REPEAT } else { TextureOptions::LINEAR }
+        // v0.1.7: com mipmap: a gravura grande reduzida à janela não serrilha (pedido "está pixelado").
+        let base = if self == Encaixe::Textura { TextureOptions::LINEAR_REPEAT } else { TextureOptions::LINEAR };
+        TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..base }
     }
 }
 

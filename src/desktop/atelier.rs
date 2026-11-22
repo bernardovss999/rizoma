@@ -125,7 +125,8 @@ pub(in crate::desktop) fn cores_do_tema(escuro: bool) -> Cores {
         sobre_pilula: p.sobre_destaque,
         foco: p.foco,
         forca_da_faixa: if escuro { 0.34 } else { 0.5 },
-        grao: if escuro { 0.025 } else { 0.05 },
+        // v0.1.7: quase liso como o fundo do T3 (a interface "amadora" vinha em parte do papel marmorizado).
+        grao: if escuro { 0.006 } else { 0.02 },
     }
 }
 
@@ -515,10 +516,58 @@ pub(in crate::desktop) fn raio_da_pilula(altura: f32) -> u8 {
 
 // ── faixa de gravura ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/// A altura da faixa numa janela de `janela` px: 6 % dela, entre a altura de um controle e 56 px (37 px na janela mínima
-/// de 620, 51 px na de 850).
-pub(in crate::desktop) fn altura_da_faixa(janela: f32) -> f32 {
-    (janela * 0.06).clamp(altura::CONTROLE, 56.0)
+/// A altura da faixa da base. v0.1.7: zero — a tira recortada da oficina saiu de todas as telas (pedido do Bernardo:
+/// "as gravuras estão minúsculas e cortadas"); a oficina aparece inteira no Início vazio ([`oficina_inteira`]).
+pub(in crate::desktop) fn altura_da_faixa(_janela: f32) -> f32 {
+    0.0
+}
+
+/// Largura máxima da oficina inteira (a coluna da conversa).
+pub(in crate::desktop) const OFICINA_MAX: f32 = 840.0;
+/// Abaixo desta largura de coluna a oficina não aparece (ficaria pequena demais para ler a gravura).
+pub(in crate::desktop) const OFICINA_MIN: f32 = 280.0;
+
+/// A caixa da oficina inteira numa coluna de `largura`: a largura toda (até [`OFICINA_MAX`]) e a altura da proporção da
+/// imagem, sem corte. `None` em coluna estreita.
+pub(in crate::desktop) fn caixa_da_oficina(largura: f32, imagem: Vec2) -> Option<Vec2> {
+    if !largura.is_finite() || largura < OFICINA_MIN || imagem.x <= 0.0 || imagem.y <= 0.0 {
+        return None;
+    }
+    let w = largura.min(OFICINA_MAX);
+    Some(vec2(w, w * imagem.y / imagem.x))
+}
+
+/// Abaixo desta altura visível a oficina não encolhe mais para caber: fica no tamanho natural, mais abaixo na rolagem.
+pub(in crate::desktop) const OFICINA_ALTURA_MIN: f32 = 150.0;
+
+/// A caixa da oficina que cabe em `visivel` px de altura até o pé da janela: a natural, se couber; senão, encolhida
+/// inteira (proporção da imagem) até a altura visível, para não aparecer cortada pela borda de baixo.
+pub(in crate::desktop) fn caixa_da_oficina_visivel(largura: f32, imagem: Vec2, visivel: f32) -> Option<Vec2> {
+    let natural = caixa_da_oficina(largura, imagem)?;
+    if natural.y <= visivel || visivel < OFICINA_ALTURA_MIN {
+        return Some(natural);
+    }
+    Some(vec2(visivel * imagem.x / imagem.y, visivel))
+}
+
+/// A oficina inteira, sem corte e na proporção dela, ocupando a largura da coluna no estado vazio do Início, na cor de
+/// gravura do tema. Encolhe para caber no que resta da janela; ocupa o espaço no layout.
+pub(in crate::desktop) fn oficina_inteira(ui: &mut Ui) {
+    let Some(oficina) = na_placa(ui.ctx(), Imagem::Oficina) else { return };
+    let [w, h] = oficina.textura.size();
+    let visivel = ui.clip_rect().bottom() - ui.cursor().top() - espaco::L;
+    let Some(tamanho) = caixa_da_oficina_visivel(ui.available_width(), vec2(w as f32, h as f32), visivel) else { return };
+    let c = cores();
+    let m = motion::get(ui.ctx());
+    let chegada = if m.on { ease_out_cubic(progress(m.now, oficina.chegou, 0.6)) } else { 1.0 };
+    if chegada < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    ui.vertical_centered(|ui| {
+        let (rect, _) = ui.allocate_exact_size(tamanho, Sense::hover());
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        ui.painter().image(oficina.textura.id(), rect, uv, c.gravura.gamma_multiply(c.forca_da_faixa * chegada));
+    });
 }
 
 /// O deslocamento da respiração agora, em px: ±[`RESPIRO`] num ciclo de 6 s, só quando o app já anima em repouso
@@ -671,8 +720,9 @@ impl Imagem {
 
     fn opcoes(self) -> TextureOptions {
         match self {
-            Imagem::Grao => TextureOptions::LINEAR_REPEAT,
-            Imagem::Oficina => TextureOptions::LINEAR,
+            // v0.1.7: com mipmap, a gravura reduzida não serrilha.
+            Imagem::Grao => TextureOptions { mipmap_mode: Some(eframe::egui::TextureFilter::Linear), ..TextureOptions::LINEAR_REPEAT },
+            Imagem::Oficina => TextureOptions { mipmap_mode: Some(eframe::egui::TextureFilter::Linear), ..TextureOptions::LINEAR },
         }
     }
 

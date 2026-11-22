@@ -376,7 +376,9 @@ impl Desktop {
             }
         }
         let rtl = editor_rico::direcao_do_texto(&self.composer) == Some(Direcao::Rtl);
+        let congelado = self.ditado_congela_editor(); // ENCAIXE o-voz-ui: o ditado congela o campo (T3 freezesEditor).
         let mut campo = egui::TextEdit::multiline(&mut self.composer)
+            .interactive(!congelado)
             .id(id)
             .frame(false)
             .hint_text(RichText::new(dica).color(c_muted()))

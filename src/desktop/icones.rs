@@ -55,6 +55,14 @@ pub enum Icon {
     Bot,
     FolderOpen,
     ArrowUp,
+    /// `arrow-down` (mover na lista de microfones).
+    ArrowDown,
+    /// `circle-alert` (pílula de erro do ditado).
+    Alert,
+    /// `pause` (teste de microfone).
+    Pause,
+    /// `grip-vertical` (arrastar para reordenar).
+    Grip,
 }
 
 impl Icon {
@@ -181,6 +189,14 @@ fn lucide(icon: Icon) -> &'static [El] {
         Icon::Sort => &[P("m21 16-4 4-4-4"), P("M17 20V4"), P("m3 8 4-4 4 4"), P("M7 4v16")],
         // mic
         Icon::Mic => &[P("M12 19v3"), P("M19 10v2a7 7 0 0 1-14 0v-2"), R(9.0, 2.0, 6.0, 13.0, 3.0)],
+        // arrow-down
+        Icon::ArrowDown => &[P("M12 5v14"), P("m19 12-7 7-7-7")],
+        // circle-alert
+        Icon::Alert => &[C(12.0, 12.0, 10.0), P("M12 8v4"), P("M12 16h.01")],
+        // pause
+        Icon::Pause => &[R(14.0, 4.0, 4.0, 16.0, 1.0), R(6.0, 4.0, 4.0, 16.0, 1.0)],
+        // grip-vertical
+        Icon::Grip => &[Dot(9.0, 12.0), Dot(9.0, 5.0), Dot(9.0, 19.0), Dot(15.0, 12.0), Dot(15.0, 5.0), Dot(15.0, 19.0)],
         // user
         Icon::User => &[P("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"), C(12.0, 7.0, 4.0)],
         // plug
@@ -579,7 +595,7 @@ fn textura(ctx: &egui::Context, marca: Marca) -> TextureHandle {
     const SIZE: usize = 128;
     let (d, view, evenodd) = marca.data();
     let pixels = rasterize(d, view, evenodd, SIZE).into_iter().map(|a| Color32::from_rgba_premultiplied(a, a, a, a)).collect();
-    let tex = ctx.load_texture(format!("marca-{marca:?}"), ColorImage::new([SIZE, SIZE], pixels), TextureOptions::LINEAR);
+    let tex = ctx.load_texture(format!("marca-{marca:?}"), ColorImage::new([SIZE, SIZE], pixels), TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..TextureOptions::LINEAR });
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     tex
 }
@@ -610,13 +626,13 @@ mod tests {
     use super::*;
     use eframe::egui::{self, pos2};
 
-    const TODOS: [Icon; 45] = [
+    const TODOS: [Icon; 49] = [
         Icon::Search, Icon::Plus, Icon::Folder, Icon::Chat, Icon::ChevronDown, Icon::ChevronRight, Icon::Bars, Icon::Gear,
         Icon::Branch, Icon::Terminal, Icon::External, Icon::Clip, Icon::Send, Icon::Stop, Icon::Copy, Icon::Check,
         Icon::Close, Icon::File, Icon::Pencil, Icon::Eye, Icon::Globe, Icon::Wrench, Icon::Bolt,
         Icon::Refresh, Icon::Memory, Icon::Sidebar, Icon::Lock, Icon::Calendar, Icon::Play, Icon::More,
         Icon::Pin, Icon::Archive, Icon::Sort, Icon::Mic, Icon::User, Icon::Plug, Icon::Cpu, Icon::LockOpen,
-        Icon::Shield, Icon::ListChecks, Icon::SquarePen, Icon::Bot, Icon::FolderOpen, Icon::ArrowUp, Icon::Clip,
+        Icon::Shield, Icon::ListChecks, Icon::SquarePen, Icon::Bot, Icon::FolderOpen, Icon::ArrowUp, Icon::Clip, Icon::ArrowDown, Icon::Alert, Icon::Pause, Icon::Grip,
     ];
 
     /// Todo ícone desenha alguma coisa e fica dentro do quadrado pedido (com a folga do traço).

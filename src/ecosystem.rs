@@ -14,13 +14,13 @@ use eframe::egui::{
 use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path};
 
-const NAVY: Color32 = Color32::from_rgb(4, 44, 62);
-const NODE: Color32 = Color32::from_rgb(12, 60, 80);
-const INK: Color32 = Color32::from_rgb(7, 28, 45);
+const NAVY: Color32 = Color32::from_rgb(12, 12, 12); // ENCAIXE o-voz-ui: só preto, branco e cinza.
+const NODE: Color32 = Color32::from_rgb(30, 30, 30); // ENCAIXE o-voz-ui
+const INK: Color32 = Color32::from_rgb(12, 12, 12); // ENCAIXE o-voz-ui
 /// O grafo é desenhado sobre o azul-marinho fixo: as ligações acesas usam a menta da Sett (`--cyan`, o destaque do tema).
 const MINT: Color32 = crate::tema::SETT_CYAN;
-const PAPER: Color32 = Color32::from_rgb(248, 244, 237);
-const PALE: Color32 = Color32::from_rgb(195, 225, 224);
+const PAPER: Color32 = Color32::from_rgb(245, 245, 245); // ENCAIXE o-voz-ui
+const PALE: Color32 = Color32::from_rgb(178, 178, 178); // ENCAIXE o-voz-ui
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Logo {
@@ -482,7 +482,7 @@ pub fn show(ui: &mut Ui, eco: &Ecosystem, logos: &Logos, since: f64, selected: O
     }
     let node = |rect: Rect, logo: Logo, title: &str, note: &str, hot: bool, alpha: f32| {
         let lift = rect.translate(vec2(0.0, 8.0 * (1.0 - alpha)));
-        painter.rect_filled(lift, 14, mix(NODE, Color32::from_rgb(18, 78, 100), if hot { 1.0 } else { 0.0 }).gamma_multiply(alpha));
+        painter.rect_filled(lift, 14, mix(NODE, Color32::from_rgb(52, 52, 52), if hot { 1.0 } else { 0.0 }).gamma_multiply(alpha));
         painter.rect_stroke(
             lift,
             14,
