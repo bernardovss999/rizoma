@@ -11,6 +11,7 @@ pub mod ativos;
 pub mod base;
 pub mod busca_modelos;
 pub mod cliente;
+pub mod desfazer_conversa;
 pub mod contexto;
 pub mod comandos;
 pub mod eventos;
