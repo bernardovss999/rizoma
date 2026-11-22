@@ -1,5 +1,6 @@
 mod notas_ultrapassam_orcamento;
 mod anexo_arrastar_e_colar;
+mod soltura_na_barra_acumula;
 mod anexo_limites_do_turno;
 mod turno_concluido_aparece_como_falha;
 mod fila_perdida_ao_reabrir;

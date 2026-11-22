@@ -25,6 +25,8 @@ pub(super) struct Estado {
     ultimos_arquivos: Vec<Anexo>,
     texto_antes: String,
     pub(super) consumiu: bool,
+    /// A faixa em repouso mostra três cartões; o resto abre ao clicar em “+N”.
+    faixa_aberta: bool,
     miniaturas: HashMap<String, TextureHandle>,
     habilidades: Vec<String>,
     habilidades_pasta: String,
@@ -107,6 +109,7 @@ impl Desktop {
                 self.comp.arquivos.clear();
             }
             self.comp.chave = chave;
+            self.comp.faixa_aberta = false;
             self.comp.texto_antes = self.composer.clone();
             self.t3.focus_composer = true;
         } else if let Some(caminhos) = self.comp.fila.consumir(&chave) {
@@ -201,21 +204,52 @@ impl Desktop {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Solte para anexar", FontId::proportional(tipo::SECUNDARIO), c_ink());
             ui.add_space(4.0);
         }
-        if self.ag.images.is_empty() && self.comp.arquivos.is_empty() && self.comp.avisos.is_empty() {
+        let mencoes = crate::t3::composer::mentions(&self.composer);
+        if self.ag.images.is_empty() && self.comp.arquivos.is_empty() && self.comp.avisos.is_empty() && mencoes.is_empty() {
             return;
         }
+        let mut ordem: Vec<(bool, usize)> = Vec::new();
+        for i in 0..self.ag.images.len() {
+            ordem.push((true, i));
+        }
+        for i in 0..self.comp.arquivos.len() {
+            ordem.push((false, i));
+        }
+        let (visiveis, resto) = if self.comp.faixa_aberta {
+            (ordem.len(), 0)
+        } else {
+            anexos::contagem_de_miniaturas(ordem.len())
+        };
         let mut tira_img = None;
         let mut tira_arq = None;
+        let mut tira_mencao = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(espaco::LINHA, espaco::LINHA);
-            for (i, caminho) in self.ag.images.clone().into_iter().enumerate() {
-                if self.ficha_imagem(ui, &caminho) {
-                    tira_img = Some(i);
+            for (imagem, indice) in ordem.into_iter().take(visiveis) {
+                if imagem {
+                    let caminho = self.ag.images[indice].clone();
+                    if self.ficha_imagem(ui, &caminho) {
+                        tira_img = Some(indice);
+                    }
+                } else {
+                    let anexo = self.comp.arquivos[indice].clone();
+                    if self.ficha_arquivo(ui, &anexo) {
+                        tira_arq = Some(indice);
+                    }
                 }
             }
-            for (i, anexo) in self.comp.arquivos.clone().into_iter().enumerate() {
-                if self.ficha_arquivo(ui, &anexo) {
-                    tira_arq = Some(i);
+            if resto > 0 {
+                let (rect, resposta) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+                ui.painter().rect_filled(rect, raio::LINHA, c_ink().gamma_multiply(0.06));
+                ui.painter().rect_stroke(rect, raio::LINHA, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, format!("+{resto}"), FontId::proportional(tipo::SECUNDARIO), c_ink());
+                if super::labeled(resposta, &format!("+{resto}")).clicked() {
+                    self.comp.faixa_aberta = true;
+                }
+            }
+            for caminho in &mencoes {
+                if self.ficha_mencao(ui, caminho) {
+                    tira_mencao = Some(caminho.clone());
                 }
             }
         });
@@ -225,6 +259,12 @@ impl Desktop {
         }
         if let Some(i) = tira_arq {
             self.comp.arquivos.remove(i);
+        }
+        if self.ag.images.len() + self.comp.arquivos.len() <= anexos::MINIATURAS_VISIVEIS {
+            self.comp.faixa_aberta = false;
+        }
+        if let Some(caminho) = tira_mencao {
+            self.composer = crate::t3::composer::tirar_mencao(&self.composer, &caminho);
         }
         for aviso in &self.comp.avisos {
             ui.label(RichText::new(aviso).size(tipo::META).color(c_ink()));
@@ -255,6 +295,38 @@ impl Desktop {
         let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 28.0);
         resposta.on_hover_text(caminho);
         clicou
+    }
+
+    fn ficha_mencao(&self, ui: &mut Ui, caminho: &str) -> bool {
+        let nome = caminho.rsplit(['/', '\\']).next().unwrap_or(caminho);
+        let (rect, resposta) = ui.allocate_exact_size(vec2(148.0, 28.0), Sense::click());
+        ui.painter().rect_filled(rect, raio::SELO, c_ink().gamma_multiply(0.06));
+        ui.painter().rect_stroke(rect, raio::SELO, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);
+        let galeria = ui.painter().layout(nome.to_owned(), font(tipo::META, "dm-bold"), c_ink(), 96.0);
+        ui.painter().galley(pos2(rect.left() + 8.0, rect.center().y - galeria.size().y / 2.0), galeria, c_ink());
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), Vec2::splat(10.0)), Icon::Close, c_muted());
+        let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 24.0);
+        let resposta = super::labeled(resposta, &format!("Menção {nome}"));
+        resposta.on_hover_text(caminho);
+        clicou
+    }
+
+    /// Soltar arquivos numa conversa da barra: a fila espera essa conversa abrir.
+    pub(in crate::desktop) fn compositor_enfileirar_soltura(&mut self, ui: &mut Ui, thread_id: &str) {
+        if self.comp.consumiu {
+            return;
+        }
+        let caminhos: Vec<String> = ui.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.as_ref().map(|p| p.display().to_string())).collect());
+        if caminhos.is_empty() {
+            return;
+        }
+        self.comp.fila.enfileirar(thread_id, caminhos);
+        ui.input_mut(|i| i.raw.dropped_files.clear());
+        self.comp.consumiu = true;
+    }
+
+    pub(in crate::desktop) fn compositor_limpar_fila(&mut self, thread_id: &str) {
+        self.comp.fila.limpar_thread(thread_id);
     }
 
     fn ficha_arquivo(&self, ui: &mut Ui, anexo: &Anexo) -> bool {
@@ -325,6 +397,9 @@ impl Desktop {
             self.composer = editor_rico::aplicar(&antes, &edicao);
         }
         self.comp.texto_antes = self.composer.clone();
+        if let Some(lingua) = editor_rico::linguagem_do_bloco(&self.composer) {
+            ui.label(RichText::new(format!("Bloco de código · {lingua}")).size(tipo::META).color(c_muted()));
+        }
         self.comp.ultimo_prompt = self.composer.clone();
         self.comp.ultimas_imagens = self.ag.images.clone();
         self.comp.ultimos_arquivos = self.comp.arquivos.clone();

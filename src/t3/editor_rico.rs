@@ -151,6 +151,23 @@ pub fn tipo_da_troca(antes: &str, depois: &str) -> TipoMudanca {
     }
 }
 
+/// O nome da primeira linguagem conhecida num bloco cercado. Sem nome, ou nome fora da lista, não marca.
+pub fn linguagem_do_bloco(texto: &str) -> Option<&'static str> {
+    let mut resto = texto;
+    while let Some(pos) = resto.find("```") {
+        let depois = &resto[pos + 3..];
+        let linha = depois.lines().next().unwrap_or("");
+        if let Some((_, rotulo)) = LINGUAGENS.iter().find(|(id, _)| !id.is_empty() && *id == linha.trim()) {
+            return Some(rotulo);
+        }
+        resto = if depois.is_empty() { "" } else { &depois[1.min(depois.len())..] };
+        if resto.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
 pub fn rodape_compacto(largura: f32, acoes_largas: bool) -> bool {
     largura < if acoes_largas { COMPACTO_LARGO } else { COMPACTO }
 }
@@ -588,6 +605,8 @@ mod tests {
         assert_eq!(bloqueio_varios_modelos(2, false, true, true), Some("needs-new-git-thread"));
         assert_eq!(bloqueio_varios_modelos(2, true, true, true), None);
         assert_eq!(LINGUAGENS.iter().find(|(id, _)| *id == "rust").unwrap().1, "Rust");
+        assert_eq!(linguagem_do_bloco("antes\n```rust\nfn main() {}\n```"), Some("Rust"));
+        assert_eq!(linguagem_do_bloco("```\nsem nome\n```"), None);
         assert_eq!(PLACEHOLDER.contains("$"), true);
         assert_eq!(ATRASO_DESFAZER_MS, 1000);
     }
