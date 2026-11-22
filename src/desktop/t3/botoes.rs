@@ -24,6 +24,8 @@ pub(in crate::desktop) fn fonte_fantasma() -> FontId {
 pub(in crate::desktop) fn pill_button(ui: &mut Ui, which: Icon, label: &str, active: bool) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(label.to_owned(), fonte_fantasma(), c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, PILL_HEIGHT), Sense::click());
+    // v0.1.6: apertada encolhe para 0,98 e volta na mola (`movimento::apertar`).
+    let rect = movimento::apertar(ui, &response, rect);
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
     let fundo = if active { camada(estado::SELECIONADO, 1.0 + 0.4 * hover) } else { camada(estado::HOVER, hover) };
     ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
@@ -40,6 +42,7 @@ pub(in crate::desktop) fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option
     let galley = ui.painter().layout_no_wrap(if compact { String::new() } else { label.to_owned() }, fonte_fantasma(), c_ink());
     let lead = if logo.is_some() || which.is_some() { 22.0 } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + lead + 34.0, PILL_HEIGHT), if enabled { Sense::click() } else { Sense::hover() });
+    let rect = movimento::apertar(ui, &response, rect);
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, estado::TRANSICAO);
     // Controles do compositor do t3code: botão fantasma, o hover só acende um fundo neutro.
     let apertado = response.is_pointer_button_down_on() && enabled;
@@ -100,7 +103,13 @@ pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label:
         let economia = seletor_largura(galley.size().x, false) - largura;
         ui.data_mut(|d| *d.get_temp_mut_or_default::<f32>(id) += economia);
     }
+    // v0.1.6 (`MorphingText` da referência): outro nome anda a largura na mola; virar só ícone (ou voltar) é direto.
+    let id_largura = ui.next_auto_id().with("largura");
+    let era_compacto = ui.data(|d| d.get_temp::<bool>(id_largura.with("compacto")));
+    ui.data_mut(|d| d.insert_temp(id_largura.with("compacto"), compacto));
+    let largura = movimento::largura_que_troca(ui, id_largura, largura, era_compacto != Some(compacto));
     let (rect, response) = ui.allocate_exact_size(vec2(largura, SELETOR_ALTURA), Sense::click());
+    let rect = movimento::apertar(ui, &response, rect);
     let aberto = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, estado::TRANSICAO);
     // `hover:bg-accent data-pressed:bg-accent`; apertado (sem menu aberto), a camada de pressionado.
@@ -117,8 +126,9 @@ pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label:
     // O nome em tinta (como o `text-foreground/80` do T3), que sobe para a tinta cheia no hover.
     let texto = mix(c_muted(), c_ink(), 0.75 + 0.25 * hover);
     if !compacto {
+        // O nome novo entra com fade e zoom de 95 % a 100 %, o antigo sai em fade (`movimento::texto_que_troca`).
         let x = rect.left() + 8.0 + 18.0 + 6.0;
-        ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley, texto);
+        movimento::texto_que_troca(ui, response.id.with("nome"), galley, pos2(x, rect.center().y), texto);
     }
     let response = labeled(response, label);
     if compacto { response.on_hover_text(label) } else { response }
@@ -178,26 +188,63 @@ pub(in crate::desktop) fn round_button(ui: &mut Ui, which: Icon, size: f32, fill
     }
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, 0.12);
-    let press = if response.is_pointer_button_down_on() && enabled { 0.94 } else { 1.0 + 0.05 * hover };
-    let raio = size / 2.0 * press;
+    // v0.1.6: o aperto (0,94) desce em 0,08 s e volta na mola, em vez de saltar; o hover continua crescendo 5 %.
+    let press = movimento::aperto(ui, &response, 0.94);
+    let raio = size / 2.0 * press * (1.0 + 0.05 * hover);
+    // Trocar entre enviar e parar (o turno começou ou acabou) é uma troca de estado: a cor cruza e o ícone novo cresce
+    // de 50 % a 100 % enquanto o antigo encolhe (os `scale-50 → scale-100` da referência), em 0,3 s.
+    let troca_id = response.id.with("troca");
+    let antes: Option<(Icon, Color32, Color32)> = ui.data(|d| d.get_temp(troca_id));
+    let anterior = antes.filter(|(icone_antes, _, _)| *icone_antes != which);
+    if anterior.is_some() || antes.is_none() {
+        ui.data_mut(|d| d.insert_temp(troca_id, (which, fill, color)));
+    }
+    let troca_tempo = troca_id.with("t");
+    if anterior.is_some() {
+        movimento::pular_para(ui.ctx(), troca_tempo, 0.0);
+    }
+    let troca = movimento::animar(ui.ctx(), troca_tempo, 1.0, 0.3, movimento::Curva::Mola).max(0.0);
+    let saindo = ui.data(|d| d.get_temp::<(Icon, Color32, Color32)>(troca_id.with("antes")));
+    if let Some(saiu) = anterior {
+        ui.data_mut(|d| d.insert_temp(troca_id.with("antes"), saiu));
+    }
+    let saindo = anterior.or(saindo).filter(|_| troca < 1.0);
     // Parar: `bg-destructive/90`; o enviar mantém a cor cheia.
-    let cheio = if which == Icon::Stop { fill.gamma_multiply(0.9) } else { fill };
+    let cheio_de = |icone: Icon, cor: Color32| if icone == Icon::Stop { cor.gamma_multiply(0.9) } else { cor };
+    let cheio = match saindo {
+        Some((icone_antes, fill_antes, _)) => mix(cheio_de(icone_antes, fill_antes), cheio_de(which, fill), troca.min(1.0)),
+        None => cheio_de(which, fill),
+    };
     if enabled {
         // `shadow-xs`: sombra de 1 px da própria cor, a 24%.
-        ui.painter().circle_filled(rect.center() + vec2(0.0, 1.0), raio + 0.5, fill.gamma_multiply(0.24));
+        ui.painter().circle_filled(rect.center() + vec2(0.0, 1.0), raio + 0.5, cheio.gamma_multiply(0.24));
         ui.painter().circle_filled(rect.center(), raio, mix(cheio, Color32::WHITE, hover * 0.18));
     } else {
         // `disabled:bg-foreground/12 disabled:text-muted-foreground`.
         ui.painter().circle_filled(rect.center(), raio, camada(0.12, 1.0));
     }
+    let desenhar_icone = |icone: Icon, cor: Color32, escala: f32| {
+        if escala <= 0.01 {
+            return;
+        }
+        if icone == Icon::Stop {
+            // O quadrado de 12 px com cantos de 1,5 do T3, em vez do glifo cheio.
+            ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::splat(icone::MINI * escala)), 1.5 * escala, cor);
+        } else {
+            // `size-4` fixo (16 px); em botões menores, metade do diâmetro.
+            let lado = if size >= 30.0 { icone::PADRAO } else { size * 0.5 };
+            icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(lado * escala)), icone, cor);
+        }
+    };
     let cor = if enabled { color } else { c_muted() };
-    if which == Icon::Stop {
-        // O quadrado de 12 px com cantos de 1,5 do T3, em vez do glifo cheio.
-        ui.painter().rect_filled(Rect::from_center_size(rect.center(), Vec2::splat(icone::MINI)), 1.5, cor);
-    } else {
-        // `size-4` fixo (16 px); em botões menores, metade do diâmetro.
-        let lado = if size >= 30.0 { icone::PADRAO } else { size * 0.5 };
-        icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(lado)), which, cor);
+    match saindo {
+        Some((icone_antes, _, cor_antes)) => {
+            let p = troca.min(1.0);
+            let cor_antes = if enabled { cor_antes } else { c_muted() };
+            desenhar_icone(icone_antes, cor_antes.gamma_multiply(1.0 - p), 1.0 - 0.5 * p);
+            desenhar_icone(which, cor.gamma_multiply(p), 0.5 + 0.5 * troca);
+        }
+        None => desenhar_icone(which, cor, 1.0),
     }
     labeled(response, which.name())
 }
@@ -206,6 +253,7 @@ pub(in crate::desktop) fn round_button(ui: &mut Ui, which: Icon, size: f32, fill
 /// camada neutra no hover e a de selecionado quando `ligado`.
 pub(in crate::desktop) fn botao_icone_fantasma(ui: &mut Ui, which: Icon, size: f32, ligado: bool, enabled: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
+    let rect = movimento::apertar(ui, &response, rect);
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, estado::TRANSICAO);
     let fundo = if response.is_pointer_button_down_on() && enabled {
         camada(estado::PRESSIONADO, 1.0)
@@ -230,6 +278,7 @@ pub(in crate::desktop) fn ghost_button(ui: &mut Ui, which: Icon, label: &str) ->
 pub(in crate::desktop) fn ghost_button_rotulado(ui: &mut Ui, which: Icon, label: &str, rotulo: &str) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(tipo::SECUNDARIO), c_muted());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, altura::PEQUENO), Sense::click());
+    let rect = movimento::apertar(ui, &response, rect);
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
     ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
     let color = mix(c_muted(), c_ink(), hover);

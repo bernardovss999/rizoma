@@ -51,11 +51,14 @@ pub struct Padroes {
     pub mcp: bool,
     /// v0.1.5: a abertura animada ao abrir o app (Configurações › Aparência). Arquivo antigo sem o campo fica ligado.
     pub abertura: bool,
+    /// v0.1.6: Configurações › Aparência › "Reduzir movimento": tudo vai direto ao estado final (`desktop/movimento`).
+    /// Arquivo antigo sem o campo fica desligado (com movimento).
+    pub reduzir_movimento: bool,
 }
 
 impl Default for Padroes {
     fn default() -> Self {
-        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true, abertura: true }
+        Self { mode: "create".into(), access: "full".into(), effort: "medium".into(), account: String::new(), models: BTreeMap::new(), theme: crate::tema::PADRAO.into(), theme_version: TEMA_VERSAO, prices: BTreeMap::new(), hidden_models: Vec::new(), notify: Default::default(), exe_paths: BTreeMap::new(), default_target: String::new(), voice_model: String::new(), voice_language: "pt".into(), mcp: true, abertura: true, reduzir_movimento: false }
     }
 }
 

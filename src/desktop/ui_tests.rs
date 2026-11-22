@@ -363,7 +363,14 @@ fn previa_interativa_sem_index_html_explica_o_que_configurar() {
     h.get_by_label("Abrir interativa").click();
     until(&mut h, "mensagem da prévia interativa", |h| h.query_by_label_contains("Não achei index.html").is_some());
     drop(h);
-    std::fs::remove_dir_all(&cwd).unwrap();
+    // Limpeza: no Windows um vigia em segundo plano ainda pode segurar a pasta ("arquivo em uso", código 32); tenta de novo
+    // por até 5 s e, se ainda assim não soltar, deixa a pasta temporária para o sistema (a asserção do teste já passou).
+    for _ in 0..50 {
+        if std::fs::remove_dir_all(&cwd).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 // ----- loop de 19/11: bifurcar, fixar e arquivar -----
@@ -940,4 +947,4 @@ fn aba_automacoes_comeca_pelo_que_fazer_e_recolhe_o_mapa() {
     assert!(status.top() < details.top(), "o estado vem antes dos detalhes");
     assert!(h.query_by_label("Esteiras entre bots").is_none(), "o mapa das esteiras fica recolhido");
     h.get_by_label("Rotinas dos bots");
-}
+}

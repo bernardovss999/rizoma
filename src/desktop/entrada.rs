@@ -27,9 +27,9 @@
 //! abertura.
 
 mod composicao;
-mod imagens;
+pub(super) mod imagens;
 mod linha;
-mod pintura;
+pub(super) mod pintura;
 
 use super::*;
 use self::imagens::Imagens;
@@ -82,7 +82,7 @@ pub(super) fn deve_abrir(c: Condicoes) -> bool {
 
 /// Windows › Acessibilidade › Efeitos visuais › "Efeitos de animação" (`SPI_GETCLIENTAREAANIMATION`), lido uma vez ao
 /// abrir pela `user32.dll` que o processo já usa (com a `libloading` do projeto, sem crate nova).
-fn sistema_pede_menos_movimento() -> bool {
+pub(super) fn sistema_pede_menos_movimento() -> bool {
     #[cfg(windows)]
     {
         type Spi = unsafe extern "system" fn(u32, u32, *mut std::ffi::c_void, u32) -> i32;
@@ -118,11 +118,27 @@ pub(super) struct Entrada {
     congelada: Option<f32>,
     imagens: Imagens,
     medidas: Option<composicao::Medidas>,
+    /// v0.1.6: os textos diagramados nos poucos tamanhos fixos da abertura (título e subtítulo crescem por escala, sem
+    /// tamanho de fonte novo por quadro) e se eles já foram aquecidos no atlas de fonte.
+    textos: pintura::Textos,
+    aquecida: bool,
+    /// v0.1.6: a cena do quadro, reaproveitada (sem alocar listas novas a cada quadro).
+    cena: linha::Cena,
 }
 
 impl Entrada {
     pub(super) fn nova(agora: f64, imagens: Imagens) -> Self {
-        Self { criada: agora, inicio: None, saida: None, congelada: None, imagens, medidas: None }
+        Self {
+            criada: agora,
+            inicio: None,
+            saida: None,
+            congelada: None,
+            imagens,
+            medidas: None,
+            textos: pintura::Textos::default(),
+            aquecida: false,
+            cena: linha::Cena::vazia(),
+        }
     }
 
     fn acertar_relogio(&mut self, agora: f64) {
@@ -165,7 +181,7 @@ impl Entrada {
         let relogio = self.inicio.is_some() || self.congelada.is_some();
         let medidas = *self.medidas.get_or_insert_with(|| pintura::medir(ctx));
         let comp = composicao::compor(tela, medidas);
-        let cena = linha::cena(self.tempo(agora), &comp);
+        linha::cena_em(self.tempo(agora), &comp, &mut self.cena);
         let cores = pintura::cores();
         let mut pular = false;
         egui::Area::new(Id::new("rizoma-entrada")).order(Order::Foreground).fixed_pos(tela.min).constrain(false).show(ctx, |ui| {
@@ -174,11 +190,17 @@ impl Entrada {
             fundo.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, textos::ROTULO));
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(opacidade);
+            if !self.aquecida {
+                // v0.1.6: no primeiro quadro (atrás do papel, enquanto as imagens abrem), todo texto da abertura entra no
+                // atlas de fonte de uma vez; no meio da coreografia, nenhum glifo novo (o atlas crescendo era engasgo).
+                pintura::aquecer(&painter, &comp, &cores, &mut self.textos);
+                self.aquecida = true;
+            }
             if !relogio {
                 // Esperando as imagens (no máximo 0,4 s): só o papel, para nada aparecer pela metade.
                 painter.rect_filled(tela, 0.0, cores.fundo);
             } else {
-                pintura::desenhar(&painter, &comp, &cena, &self.imagens, &cores);
+                pintura::desenhar(&painter, &comp, &self.cena, &self.imagens, &cores, &mut self.textos);
             }
             pular = fundo.clicked() || fundo.secondary_clicked() || fundo.middle_clicked();
         });
@@ -203,7 +225,8 @@ impl Desktop {
         }
         let condicoes = Condicoes {
             preferencia: self.padroes().abertura,
-            animacoes: self.motion_on,
+            // v0.1.6: a chave "Reduzir movimento" também leva direto ao Início.
+            animacoes: self.motion_on && !self.padroes().reduzir_movimento,
             menos_movimento: sistema_pede_menos_movimento(),
             abertura_normal: true,
         };

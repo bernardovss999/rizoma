@@ -102,7 +102,7 @@ impl Desktop {
         let chains: Vec<(String, String, u32)> = fontes.chains.iter().map(|c| (c.from.clone(), c.to.clone(), c.count)).collect();
         if chains.is_empty() {
             card(ui, |ui| {
-                ui.label(RichText::new("Nenhuma mensagem entre bots nos últimos 30 dias. Escolha um bot abaixo para configurar.").color(c_muted()));
+                gravuras::vazio(ui, gravuras::Placa::Rede, RichText::new("Nenhuma mensagem entre bots nos últimos 30 dias. Escolha um bot abaixo para configurar.").color(c_muted()));
             });
             return;
         }
@@ -123,7 +123,7 @@ impl Desktop {
         let left_bar = rect.left() + 18.0 + label_w;
         let right_bar = rect.right() - 18.0 - label_w - bar_w;
         painter.text(pos2(rect.left() + 18.0, rect.top() + 26.0), Align2::LEFT_CENTER, "Quem entrega", font(17.0, "space"), PAPER);
-        painter.text(pos2(rect.right() - 18.0, rect.top() + 26.0), Align2::RIGHT_CENTER, "Quem recebe", font(17.0, "space"), MINT);
+        painter.text(pos2(rect.right() - 18.0, rect.top() + 26.0), Align2::RIGHT_CENTER, "Quem recebe", font(17.0, "space"), crate::tema::papeis_lateral().destaque);
         painter.text(
             pos2(rect.center().x, rect.top() + 26.0),
             Align2::CENTER_CENTER,
@@ -162,11 +162,11 @@ impl Desktop {
         for ribbon in &shown {
             let outgoing = focus == Some(ribbon.from);
             let color = if focus.is_none() {
-                MINT.gamma_multiply(0.22)
+                crate::tema::papeis_lateral().destaque.gamma_multiply(0.22)
             } else if outgoing {
-                MINT.gamma_multiply(0.78)
+                crate::tema::papeis_lateral().destaque.gamma_multiply(0.78)
             } else {
-                Color32::from_rgb(255, 196, 120).gamma_multiply(0.72)
+                crate::tema::papeis_lateral().aviso.gamma_multiply(0.72)
             };
             painter.add(ribbon_curve(left_bar + bar_w, right_bar, ribbon.left, ribbon.right, color, focus.is_some()));
         }
@@ -184,10 +184,10 @@ impl Desktop {
             for ribbon in shown.iter().filter(|r| r.from == f || r.to == f) {
                 let outgoing = ribbon.from == f;
                 let (x, span) = if outgoing { (right_bar - 22.0, ribbon.right) } else { (left_bar + bar_w + 22.0, ribbon.left) };
-                let galley = painter.layout_no_wrap(ribbon.count.to_string(), font(11.5, "dm-bold"), c_ink());
+                let galley = painter.layout_no_wrap(ribbon.count.to_string(), font(11.5, "dm-bold"), c_sobre_destaque());
                 let pill = Rect::from_center_size(pos2(x, (span.0 + span.1) / 2.0), galley.size() + vec2(10.0, 4.0));
-                painter.rect_filled(pill, 8, if outgoing { MINT } else { Color32::from_rgb(255, 196, 120) });
-                painter.galley(pill.center() - galley.size() / 2.0, galley, c_ink());
+                painter.rect_filled(pill, 8, if outgoing { crate::tema::papeis_lateral().destaque } else { crate::tema::papeis_lateral().aviso });
+                painter.galley(pill.center() - galley.size() / 2.0, galley, c_sobre_destaque());
             }
         }
         for (index, lane) in lanes.iter().enumerate() {
@@ -216,13 +216,13 @@ impl Desktop {
             painter.text(pos2(tile.right() + 9.0, mid), Align2::LEFT_CENTER, fit(&name, label_w - 80.0), name_font.clone(), PAPER.gamma_multiply(alpha));
             if lane.sent > 0 {
                 painter.text(pos2(left_bar - 8.0, mid), Align2::RIGHT_CENTER, lane.sent.to_string(), FontId::proportional(12.5), PALE.gamma_multiply(alpha));
-                painter.rect_filled(Rect::from_min_max(pos2(left_bar, lane.y0), pos2(left_bar + bar_w, lane.y1)), 3, MINT.gamma_multiply(alpha));
+                painter.rect_filled(Rect::from_min_max(pos2(left_bar, lane.y0), pos2(left_bar + bar_w, lane.y1)), 3, crate::tema::papeis_lateral().destaque.gamma_multiply(alpha));
             } else {
                 painter.rect_filled(Rect::from_min_max(pos2(left_bar, lane.y0), pos2(left_bar + bar_w, lane.y1)), 3, PALE.gamma_multiply(0.12));
             }
             // Direita: barra, quanto recebeu, nome, logo.
             if lane.received > 0 {
-                painter.rect_filled(Rect::from_min_max(pos2(right_bar, lane.y0), pos2(right_bar + bar_w, lane.y1)), 3, MINT.gamma_multiply(alpha));
+                painter.rect_filled(Rect::from_min_max(pos2(right_bar, lane.y0), pos2(right_bar + bar_w, lane.y1)), 3, crate::tema::papeis_lateral().destaque.gamma_multiply(alpha));
                 painter.text(pos2(right_bar + bar_w + 8.0, mid), Align2::LEFT_CENTER, lane.received.to_string(), FontId::proportional(12.5), PALE.gamma_multiply(alpha));
             } else {
                 painter.rect_filled(Rect::from_min_max(pos2(right_bar, lane.y0), pos2(right_bar + bar_w, lane.y1)), 3, PALE.gamma_multiply(0.12));
@@ -268,7 +268,7 @@ impl Desktop {
         let mut close = false;
         Frame::new()
             .fill(c_card())
-            .stroke(Stroke::new(1.0_f32, TEAL.gamma_multiply(0.7)))
+            .stroke(Stroke::new(1.0_f32, c_destaque_texto().gamma_multiply(0.7)))
             .corner_radius(CONTROL_RADIUS)
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
@@ -375,7 +375,7 @@ impl Desktop {
                     for routine in &routines {
                         ui.horizontal_wrapped(|ui| {
                             if routine.active {
-                                tag(ui, "ativa", TEAL.gamma_multiply(0.3), DEEP);
+                                tag(ui, "ativa", c_destaque().gamma_multiply(0.3), DEEP);
                             } else {
                                 tag(ui, "pausada", c_line().gamma_multiply(0.7), c_muted());
                             }
@@ -427,12 +427,12 @@ mod tests {
 
     #[test]
     fn fita_fina_ainda_aparece() {
-        let egui::Shape::CubicBezier(curve) = ribbon_curve(0.0, 100.0, (10.0, 10.2), (50.0, 50.1), MINT, true) else {
+        let egui::Shape::CubicBezier(curve) = ribbon_curve(0.0, 100.0, (10.0, 10.2), (50.0, 50.1), crate::tema::SETT_CYAN, true) else {
             panic!("a fita é uma curva");
         };
         assert!(curve.stroke.width >= 1.6, "espessura mínima visível");
         assert!((curve.points[0].y - 10.1).abs() < 0.01);
-        let quiet = ribbon_curve(0.0, 100.0, (0.0, 40.0), (0.0, 40.0), MINT, false);
+        let quiet = ribbon_curve(0.0, 100.0, (0.0, 40.0), (0.0, 40.0), crate::tema::SETT_CYAN, false);
         let egui::Shape::CubicBezier(quiet) = quiet else { panic!("curva") };
         assert!(quiet.stroke.width <= 2.2, "sem foco a fita fica fina");
     }

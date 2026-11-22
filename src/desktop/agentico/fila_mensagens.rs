@@ -71,7 +71,7 @@ impl Desktop {
                     ui.add(egui::Label::new(RichText::new(text).size(tipo::CORPO).color(c_muted())).truncate()).on_hover_text(&queued.text);
                 });
             });
-            let cor = if editando_esta { MINT } else { c_muted().gamma_multiply(0.4) };
+            let cor = if editando_esta { c_foco() } else { c_muted().gamma_multiply(0.4) };
             contorno_tracejado(ui.painter(), balao.response.rect, raio::BOLHA as f32, Stroke::new(1.0_f32, cor));
             if !editando_esta {
                 // Ações embaixo e à direita, fantasmas de 24 px (`Button size="xs" variant="ghost-muted"`).

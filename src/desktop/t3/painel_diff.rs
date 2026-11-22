@@ -105,8 +105,14 @@ impl Desktop {
                 "Esta thread ainda não tem diff. Ele aparece quando o agente edita arquivos numa pasta com git."
             };
             // Vazio: frase curta, cinza e centrada (`DiffPanel`, `text-xs text-muted-foreground/70`).
+            // v0.1.6: com a pasta limpa (jornada fechada), a placa da escada em cima da frase.
             ui.add_space(espaco::XL);
-            ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(text).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
+            let frase = RichText::new(text).size(tipo::SECUNDARIO).color(c_muted());
+            if self.t3.diff.live && !self.t3.diff.loading && self.t3.diff.note.is_empty() {
+                gravuras::vazio_centrado(ui, gravuras::Placa::Escada, frase);
+            } else {
+                ui.vertical_centered(|ui| ui.add(egui::Label::new(frase).wrap()));
+            }
             return;
         }
         let picked = self.t3.diff.picked.clone().filter(|p| files.iter().any(|f| f.path() == p)).unwrap_or_else(|| files[0].path().to_owned());

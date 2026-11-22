@@ -55,7 +55,7 @@ impl Desktop {
                     };
                     ui.label(RichText::new(source).size(tipo::SECUNDARIO).color(c_muted()));
                     if !self.codex_note.is_empty() {
-                        ui.label(RichText::new(format!("Não li da conta agora: {}", self.codex_note)).size(tipo::SECUNDARIO).color(CORAL));
+                        ui.label(RichText::new(format!("Não li da conta agora: {}", self.codex_note)).size(tipo::SECUNDARIO).color(c_perigo()));
                     }
                 }
             }
@@ -137,7 +137,7 @@ impl Desktop {
             self.fontes.as_ref().map(|f| f.bots.len()).unwrap_or(0),
             self.harnesses.len()
         );
-        masthead(ui, "Uso", "contas, bots e ferramentas", &subtitle, 2);
+        masthead_placa(ui, "Uso", "contas, bots e ferramentas", &subtitle, gravuras::Placa::Portal);
         content(ui, |ui| {
             if !self.atividade_pronta {
                 self.atividade_cache = self
@@ -300,7 +300,7 @@ impl Desktop {
             if !fontes.errors.is_empty() || !self.fontes_error.is_empty() {
                 section_title(ui, "Fontes que não li agora", "");
                 if !self.fontes_error.is_empty() {
-                    ui.label(RichText::new(&self.fontes_error).size(tipo::SECUNDARIO).color(CORAL));
+                    ui.label(RichText::new(&self.fontes_error).size(tipo::SECUNDARIO).color(c_perigo()));
                 }
                 for error in &fontes.errors {
                     // A frase em português na tela; a exceção crua fica na dica, para diagnóstico.
@@ -316,11 +316,11 @@ impl Desktop {
 /// mesmos cortes do `UsageRow` do T3 (`used >= 90` erro, `>= 80` aviso).
 pub(in crate::desktop) fn cor_do_limite(usado: f64) -> Color32 {
     if usado >= 90.0 {
-        CORAL
+        c_perigo()
     } else if usado >= 80.0 {
-        AMBER
+        c_aviso()
     } else {
-        TEAL
+        c_sucesso()
     }
 }
 

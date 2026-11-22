@@ -67,7 +67,7 @@ impl Desktop {
             ui.close();
         }
         if !thread.worktree_from.is_empty() {
-            ui.label(bold("Worktree Git", 12.5, TEAL)).on_hover_text(&thread.worktree_from);
+            ui.label(bold("Worktree Git", 12.5, c_destaque_texto())).on_hover_text(&thread.worktree_from);
         }
         if ui.button("Copiar o caminho da pasta").clicked() {
             ui.ctx().copy_text(thread.cwd.clone());

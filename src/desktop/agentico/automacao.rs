@@ -20,7 +20,7 @@ impl Desktop {
             self.ag.auto_bot = bots.first().map(|b| b.id.clone());
         }
         let Some(bot) = self.ag.auto_bot.clone().and_then(|id| fontes.bots.iter().find(|b| b.id == id).cloned()) else {
-            ui.label(RichText::new("Nenhum bot com rotina.").color(c_muted()));
+            crate::desktop::gravuras::vazio(ui, crate::desktop::gravuras::Placa::Maos, RichText::new("Nenhum bot com rotina.").color(c_muted()));
             return;
         };
         // Bot escolhido e "+ Nova rotina", como no mockup.
@@ -82,7 +82,7 @@ impl Desktop {
                 let switch = Rect::from_min_size(pos2(row.left() + cols[2], row.center().y - 10.0), vec2(36.0, 20.0));
                 let response = ui.interact(switch, ui.id().with(("chave", &routine.id)), Sense::click());
                 let on = motion::toggle(ui.ctx(), response.id.with("v"), routine.active, 0.2);
-                ui.painter().rect_filled(switch, 10, mix(c_line(), TEAL, on));
+                ui.painter().rect_filled(switch, 10, mix(c_line(), c_destaque(), on));
                 ui.painter().circle_filled(pos2(switch.left() + 10.0 + 16.0 * on, switch.center().y), 7.5, Color32::WHITE);
                 ui.painter().text(pos2(switch.right() + 8.0, row.center().y), Align2::LEFT_CENTER, if routine.active { "Ativa" } else { "Pausada" }, FontId::proportional(13.0), c_ink());
                 if response.on_hover_text(if routine.active { "Pausar (pede confirmação)" } else { "Retomar (pede confirmação)" }).clicked() {

@@ -66,8 +66,8 @@ impl Desktop {
         let shown = ui.ctx().animate_value_with_time(response.id.with("v"), pct as f32, if motion::get(ui.ctx()).on { 0.5 } else { 0.0 });
         // Como a barra de uso do T3: neutro até 80%, depois aviso e erro.
         let color = match tone {
-            2 => CORAL,
-            1 => AMBER,
+            2 => c_perigo(),
+            1 => c_aviso(),
             _ => c_ink().gamma_multiply(0.8),
         };
         let c = rect.center();
@@ -101,7 +101,8 @@ impl Desktop {
         }
         let first_view = self.ag.seen_threads.insert(thread.to_owned());
         let at = *self.ag.seen.entry(key.to_owned()).or_insert(if first_view { -100.0 } else { m.now });
-        let t = ease_out_cubic(progress(m.now, at, 0.35));
+        // v0.1.6 (capítulo II, "texto entra como tinta que seca"): aparece mais devagar e assenta sem tranco.
+        let t = movimento::sai(progress(m.now, at, 0.5));
         if t < 1.0 {
             ui.ctx().request_repaint();
         }

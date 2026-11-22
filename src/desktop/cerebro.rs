@@ -483,7 +483,7 @@ impl Desktop {
                 ui.spinner();
                 ui.label(RichText::new(what).size(13.0).color(c_muted()));
             } else if !self.cb.capture.note.is_empty() {
-                ui.label(RichText::new(&self.cb.capture.note).size(13.0).color(if self.cb.capture.error { CORAL } else { TEAL }));
+                ui.label(RichText::new(&self.cb.capture.note).size(13.0).color(if self.cb.capture.error { c_perigo() } else { c_sucesso() }));
             }
         });
     }

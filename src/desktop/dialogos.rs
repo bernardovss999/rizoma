@@ -165,7 +165,7 @@ impl Desktop {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
         let center = rect.center();
         let painter = ui.painter();
-        painter.circle_filled(center, 13.0 * grow, MINT);
+        painter.circle_filled(center, 13.0 * grow, c_destaque());
         let points = [vec2(-5.5, 0.5), vec2(-1.5, 4.5), vec2(6.0, -4.0)].map(|p| center + p);
         let first = (draw * 2.0).min(1.0);
         let second = (draw * 2.0 - 1.0).max(0.0);

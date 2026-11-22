@@ -311,7 +311,7 @@ impl Desktop {
                     }
                 });
                 if let Some(result) = &last.verification {
-                    ui.label(bold(result.label(), 12.0, if result.failed() { CORAL } else { TEAL }));
+                    ui.label(bold(result.label(), 12.0, if result.failed() { c_perigo() } else { c_sucesso() }));
                     if result.failed() { ui.collapsing("Saída da verificação", |ui| { ui.label(&result.detail); }); }
                 }
                 divider(ui);
@@ -369,13 +369,13 @@ impl Desktop {
             let note = self.ag.limits_note.get(&key).cloned().unwrap_or_else(|| if self.ag.loading.contains(&key) { "Lendo o uso da conta…".into() } else { "Sem leitura ainda. Clique em Atualizar agora.".into() });
             ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
         } else {
-            limits_card(ui, &windows, now_secs, TEAL);
+            limits_card(ui, &windows, now_secs, c_sucesso());
         }
         let codex = self.codex_live.clone().or_else(|| self.fontes.as_ref().and_then(|f| f.subs.codex.clone()));
         if let Some(codex) = codex {
             divider(ui);
             section_title(ui, &format!("ChatGPT / Codex · {}", plan_name(&codex.plan)));
-            limits_card(ui, &codex_windows(&codex), now_secs, TEAL);
+            limits_card(ui, &codex_windows(&codex), now_secs, c_sucesso());
             let source = if codex.live { "da conta, agora" } else { "do último turno gravado" };
             ui.label(RichText::new(format!("lido {source} · {}", codex.at)).size(tipo::META).color(c_muted()));
         }
@@ -386,7 +386,7 @@ impl Desktop {
             match fontes.subs.desktop.clone() {
                 Some(desktop) => {
                     let list = desktop_windows(&desktop);
-                    limits_card(ui, &list, now_secs, TEAL);
+                    limits_card(ui, &list, now_secs, c_sucesso());
                     let when = if desktop.fetched_at.is_empty() { "data desconhecida".to_owned() } else { desktop.fetched_at.clone() };
                     ui.label(RichText::new(format!("última leitura do app · {when}")).size(tipo::META).color(c_muted()))
                         .on_hover_text("O Claude Desktop grava o uso dele de tempos em tempos. Se o app está fechado há horas, o número pode estar velho.");
@@ -466,18 +466,18 @@ impl Desktop {
             }
             let dot = pos2(rect.left() + 16.0, rect.center().y);
             if active {
-                painter.circle_filled(dot, 5.0, TEAL);
-                painter.circle_stroke(dot, 8.0, Stroke::new(1.5_f32, TEAL));
+                painter.circle_filled(dot, 5.0, c_destaque_texto());
+                painter.circle_stroke(dot, 8.0, Stroke::new(1.5_f32, c_destaque_texto()));
             } else {
                 painter.circle_stroke(dot, 8.0, Stroke::new(1.5_f32, c_muted()));
             }
             painter.text(pos2(rect.left() + 34.0, rect.center().y - 8.0), Align2::LEFT_CENTER, &name, font(14.0, "dm-bold"), c_ink());
             if !plan.is_empty() {
-                let color = if plan == "Sem login" { CORAL } else { c_muted() };
+                let color = if plan == "Sem login" { c_perigo() } else { c_muted() };
                 painter.text(pos2(rect.left() + 34.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &plan, FontId::proportional(12.0), color);
             }
             if active {
-                painter.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, "Em uso", FontId::proportional(12.5), TEAL);
+                painter.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, "Em uso", FontId::proportional(12.5), c_destaque_texto());
             }
             let mut acted = false;
             if !active && hovered {
@@ -521,7 +521,7 @@ impl Desktop {
                     ui.add_space(34.0);
                     ui.label(RichText::new(format!("Remover “{name}” do Rizoma?")).size(tipo::SECUNDARIO).color(c_ink()))
                         .on_hover_text("A pasta de login fica no disco; dá para adicionar de novo depois.");
-                    if ui.add(egui::Button::new(bold("Remover", 12.5, Color32::WHITE)).fill(CORAL).corner_radius(CONTROL_RADIUS)).clicked() {
+                    if ui.add(egui::Button::new(bold("Remover", 12.5, crate::tema::texto_legivel(Color32::WHITE, c_perigo()))).fill(c_perigo()).corner_radius(CONTROL_RADIUS)).clicked() {
                         self.remove_account(&ctx, &account.id);
                         ctx.data_mut(|d| d.remove::<String>(remove_id()));
                     }
@@ -560,7 +560,7 @@ impl Desktop {
                     let ready = !self.ag.new_account.trim().is_empty();
                     ui.horizontal(|ui| {
                         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                        if ui.add_enabled(ready, egui::Button::new(bold("Continuar", tipo::CORPO, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() || (enter && ready) {
+                        if ui.add_enabled(ready, egui::Button::new(bold("Continuar", tipo::CORPO, c_sobre_destaque())).fill(c_destaque()).corner_radius(CONTROL_RADIUS)).clicked() || (enter && ready) {
                             ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Kind));
                         }
                         if small_btn(ui, "Cancelar").clicked() {
@@ -571,7 +571,7 @@ impl Desktop {
                 AddStep::Kind => {
                     ui.label(bold(format!("Como “{}” paga o Claude?", self.ag.new_account.trim()), tipo::CORPO, c_ink()));
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(bold("Assinatura (Pro ou Max)", tipo::CORPO, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
+                        if ui.add(egui::Button::new(bold("Assinatura (Pro ou Max)", tipo::CORPO, c_sobre_destaque())).fill(c_destaque()).corner_radius(CONTROL_RADIUS)).clicked() {
                             self.add_account(false);
                             ctx.data_mut(|d| d.insert_temp(add_step_id(), AddStep::Login));
                         }
@@ -588,7 +588,7 @@ impl Desktop {
                     ui.label(bold("Entre na sua conta no console que abriu.", tipo::CORPO, c_ink()));
                     ui.label(RichText::new("Quando terminar, volte aqui e clique em Pronto.").size(tipo::SECUNDARIO).color(c_muted()));
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(bold("Pronto", tipo::CORPO, DEEP)).fill(MINT).corner_radius(CONTROL_RADIUS)).clicked() {
+                        if ui.add(egui::Button::new(bold("Pronto", tipo::CORPO, c_sobre_destaque())).fill(c_destaque()).corner_radius(CONTROL_RADIUS)).clicked() {
                             let account = self.account_of(&self.ag.account.clone());
                             self.ag.status.remove(&account.id);
                             self.refresh_claude(&ctx, &account);

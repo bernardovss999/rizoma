@@ -298,8 +298,8 @@ pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
     // Nunca barra preenchida com 0%: o rótulo e a barra dizem a mesma coisa.
     let shown = bar_shown(shown, used);
     let fill = match limits::used_tone(w) {
-        2 => CORAL,
-        1 => AMBER,
+        2 => c_perigo(),
+        1 => c_aviso(),
         _ => tone,
     };
     let painter = ui.painter();
@@ -414,7 +414,7 @@ mod tests {
                     ui.allocate_ui(vec2(width, 200.0), |ui| {
                         let top = ui.cursor().top();
                         let w = Window { id: "seven_day_fable".into(), label: "Semana · Fable".into(), used: 81.0, resets_at: Some(10_000), minutes: Some(10_080) };
-                        limit_row(ui, &w, 0, TEAL);
+                        limit_row(ui, &w, 0, c_sucesso());
                         heights.push(ui.cursor().top() - top);
                     });
                 }

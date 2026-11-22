@@ -8,12 +8,13 @@
 //! as seleções e as medidas saem todos nesses cinzas.
 
 use super::composicao::{
-    Composicao, ENTRELINHA_SEM_SERIFA, ENTRELINHA_SERIFA, FONTE_PEQUENA, FONTE_SUBTITULO, LADO_MARCA, LARGURA_SUBTITULO,
-    Medidas,
+    Composicao, ENTRELINHA_SEM_SERIFA, ENTRELINHA_SERIFA, FONTE_PEQUENA, FONTE_SUBTITULO, FONTE_TITULO_INICIAL,
+    FONTE_TITULO_PEQUENO, LADO_MARCA, LARGURA_SUBTITULO, Medidas,
 };
 use super::imagens::{Encaixe, Imagens, Pronta, Tratamento, Visual};
 use super::linha::{Caixa, Cena, CursorNaTela, Eixo, Medida, Peca, Selecao};
 use super::textos;
+use crate::desktop::movimento::GaleriaEscalavel;
 use crate::motion::mix;
 use crate::tema::{c_bright, c_card, c_ink, c_line, c_muted, c_paper, luminancia};
 use eframe::egui::{
@@ -128,6 +129,74 @@ pub fn medir(ctx: &egui::Context) -> Medidas {
             marca: medir(job_marca(FONTE_PEQUENA, tinta)),
         }
     })
+}
+
+/// v0.1.6: o título e o subtítulo, que crescem durante a abertura, diagramados em poucos tamanhos fixos e escalados
+/// (`movimento::GaleriaEscalavel`). Antes o tamanho da fonte mudava a cada quadro (arredondado): o texto andava aos
+/// degraus de 1 px e cada tamanho novo rasterizava glifos no atlas de fonte, que crescia no meio da coreografia.
+#[derive(Default)]
+pub struct Textos {
+    /// (lugar, galeria): 1 e 2 são as linhas do título sem serifa, 3 e 4 com serifa, 5 o subtítulo.
+    galerias: Vec<(u8, GaleriaEscalavel)>,
+}
+
+impl Textos {
+    /// A galeria de `job` escalada `k` vezes. O egui guarda a diagramação: enquanto o texto, o tamanho e a cor não
+    /// mudam, a base é a mesma e a cópia escalada é refeita no lugar.
+    fn escalada(&mut self, p: &Pincel, lugar: u8, job: LayoutJob, k: f32) -> Arc<Galley> {
+        let base = p.layout(job);
+        let i = match self.galerias.iter().position(|(l, _)| *l == lugar) {
+            Some(i) => {
+                if !self.galerias[i].1.de(&base) {
+                    self.galerias[i].1 = GaleriaEscalavel::nova(base);
+                }
+                i
+            }
+            None => {
+                self.galerias.push((lugar, GaleriaEscalavel::nova(base)));
+                self.galerias.len() - 1
+            }
+        };
+        self.galerias[i].1.em(k)
+    }
+}
+
+/// Os tamanhos em que o título é diagramado: o da colagem (sem serifa), o pequeno depois de endireitar e o final.
+fn ancoras_do_titulo(c: &Composicao) -> [f32; 3] {
+    [FONTE_TITULO_INICIAL * c.s, FONTE_TITULO_PEQUENO * c.s, c.fonte_titulo].map(|t| t.max(6.0))
+}
+
+/// O tamanho de diagramação para um tamanho pedido (a menor âncora que não é menor que ele: a textura nunca é
+/// ampliada) e a escala que leva até o pedido. Parado numa âncora, a escala é 1 e o texto sai nítido como sempre.
+fn tamanho_de_desenho(exato: f32, ancoras: &[f32]) -> (f32, f32) {
+    let acima = ancoras.iter().copied().filter(|a| *a >= exato - 1e-3).fold(f32::INFINITY, f32::min);
+    let tamanho = if acima.is_finite() { acima } else { ancoras.iter().copied().fold(1.0, f32::max) };
+    let k = exato / tamanho;
+    (tamanho, if (k - 1.0).abs() < 1e-4 { 1.0 } else { k })
+}
+
+/// Diagrama uma vez todo texto da abertura nos tamanhos em que ele vai aparecer: os glifos entram no atlas de fonte no
+/// primeiro quadro (atrás do papel, enquanto as imagens abrem) e nenhum entra no meio da coreografia.
+pub fn aquecer(painter: &Painter, c: &Composicao, cores: &Cores, galerias: &mut Textos) {
+    let p = Pincel::novo(painter);
+    let [inicial, pequeno, final_] = ancoras_do_titulo(c);
+    for (tamanho, serifa) in [(inicial, false), (pequeno, false), (pequeno, true), (final_, true)] {
+        let lugar = if serifa { 3 } else { 1 };
+        galerias.escalada(&p, lugar, job_titulo_1(tamanho, serifa, cores.tinta), 1.0);
+        galerias.escalada(&p, lugar + 1, job_titulo_2(tamanho, serifa, cores.tinta), 1.0);
+    }
+    galerias.escalada(&p, 5, job_subtitulo(c, cores), 1.0);
+    p.layout(LayoutJob::single_section(textos::PILULA_IA.into(), formato(SEM_SERIFA_NEGRITO, FONTE_PEQUENA * c.s, cores.fundo)));
+    p.layout(job_marca(FONTE_PEQUENA * c.s, cores.tinta));
+    let mono = |texto: &str, tamanho: f32| LayoutJob::single_section(texto.into(), TextFormat { font_id: FontId::monospace(tamanho), color: cores.fundo, ..Default::default() });
+    // Os rótulos dos cursores (`cursor`) e os números das medidas (`medida`), nos tamanhos deles.
+    p.layout(mono("claude codex grok opencode hermes", 10.0 * (c.s * 1.15).clamp(0.85, 1.4)));
+    p.layout(mono("0123456789-", 9.5 * c.s.clamp(0.8, 1.3)));
+}
+
+/// O subtítulo no tamanho final (as outras escalas saem dele).
+fn job_subtitulo(c: &Composicao, cores: &Cores) -> LayoutJob {
+    job_centralizado(textos::SUBTITULO, formato(SEM_SERIFA, FONTE_SUBTITULO * c.s, cores.suave), LARGURA_SUBTITULO * c.s)
 }
 
 /// O pincel: o pintor da camada da abertura e um tesselador para as formas giradas.
@@ -341,28 +410,31 @@ fn pilula_ia(p: &mut Pincel, caixa: Caixa, escala: f32, alfa: f32, s: f32, cores
     p.texto(galley, centro, caixa.angulo, alfa);
 }
 
-fn titulo(p: &mut Pincel, c: &Composicao, cena: &Cena, cores: &Cores) {
+fn titulo(p: &mut Pincel, c: &Composicao, cena: &Cena, cores: &Cores, galerias: &mut Textos) {
     let pose = cena.pose(Peca::Titulo);
     let caixa = cena.caixa(Peca::Titulo);
-    let tamanho = (c.fonte_titulo * pose.escala).round().max(6.0);
+    // O tamanho exato da pose, contínuo; o texto é diagramado numa âncora e escalado até ele.
+    let exato = (c.fonte_titulo * pose.escala).max(6.0);
+    let (tamanho, k) = tamanho_de_desenho(exato, &ancoras_do_titulo(c));
     for (serifa, alfa) in [(false, 1.0 - cena.serifa), (true, cena.serifa)] {
         if alfa <= 0.001 {
             continue;
         }
-        let entrelinha = if serifa { ENTRELINHA_SERIFA } else { ENTRELINHA_SEM_SERIFA } * tamanho;
+        let entrelinha = if serifa { ENTRELINHA_SERIFA } else { ENTRELINHA_SEM_SERIFA } * exato;
         let giro = Rot2::from_angle(caixa.angulo);
-        let l1 = p.layout(job_titulo_1(tamanho, serifa, cores.tinta));
-        let l2 = p.layout(job_titulo_2(tamanho, serifa, cores.tinta));
+        let lugar = if serifa { 3 } else { 1 };
+        let l1 = galerias.escalada(p, lugar, job_titulo_1(tamanho, serifa, cores.tinta), k);
+        let l2 = galerias.escalada(p, lugar + 1, job_titulo_2(tamanho, serifa, cores.tinta), k);
         p.texto(l1, caixa.centro + giro * vec2(0.0, -entrelinha / 2.0), caixa.angulo, alfa * pose.alfa);
         p.texto(l2, caixa.centro + giro * vec2(0.0, entrelinha / 2.0), caixa.angulo, alfa * pose.alfa);
     }
 }
 
-fn subtitulo(p: &mut Pincel, c: &Composicao, cena: &Cena, cores: &Cores) {
+fn subtitulo(p: &mut Pincel, c: &Composicao, cena: &Cena, cores: &Cores, galerias: &mut Textos) {
     let pose = cena.pose(Peca::Subtitulo);
     let caixa = cena.caixa(Peca::Subtitulo);
-    let k = c.s * pose.escala;
-    let galley = p.layout(job_centralizado(textos::SUBTITULO, formato(SEM_SERIFA, FONTE_SUBTITULO * k, cores.suave), LARGURA_SUBTITULO * k));
+    // Diagramado no tamanho final e escalado pela pose: as mesmas quebras de linha em qualquer escala.
+    let galley = galerias.escalada(p, 5, job_subtitulo(c, cores), pose.escala);
     p.texto(galley, caixa.centro, caixa.angulo, pose.alfa);
 }
 
@@ -495,7 +567,7 @@ fn marca(p: &Pincel, c: &Composicao, imagens: &Imagens, cores: &Cores) {
 }
 
 /// Desenha a cena inteira.
-pub fn desenhar(painter: &Painter, c: &Composicao, cena: &Cena, imagens: &Imagens, cores: &Cores) {
+pub fn desenhar(painter: &Painter, c: &Composicao, cena: &Cena, imagens: &Imagens, cores: &Cores, galerias: &mut Textos) {
     let mut p = Pincel::novo(painter);
     let s = c.s;
     painter.rect_filled(c.tela, 0.0, cores.fundo);
@@ -509,10 +581,15 @@ pub fn desenhar(painter: &Painter, c: &Composicao, cena: &Cena, imagens: &Imagen
         match peca {
             Peca::Nuvens => imagem_ou_substituto(&mut p, imagens, Encaixe::Nuvens, caixa, pose.alfa * cores.nuvens_alfa, cores, false),
             Peca::PilulaIa => pilula_ia(&mut p, caixa, pose.escala, pose.alfa, s, cores),
-            Peca::Titulo => titulo(&mut p, c, cena, cores),
-            Peca::Subtitulo => subtitulo(&mut p, c, cena, cores),
+            Peca::Titulo => titulo(&mut p, c, cena, cores, galerias),
+            Peca::Subtitulo => subtitulo(&mut p, c, cena, cores, galerias),
             Peca::Moldura => moldura(&mut p, imagens, caixa, pose.alfa, cores, s),
-            Peca::Busto => imagem_ou_substituto(&mut p, imagens, Encaixe::Busto, caixa, pose.alfa, cores, false),
+            Peca::Busto => {
+                // v0.1.6: o busto da colagem acompanha o ponteiro com o olhar, uns poucos px numa mola sem balanço
+                // (`movimento::olhar`); a coreografia é a mesma.
+                let olhar = crate::desktop::movimento::olhar(painter.ctx(), egui::Id::new("entrada-busto-olhar"), caixa.centro, 4.0 * s);
+                imagem_ou_substituto(&mut p, imagens, Encaixe::Busto, Caixa { centro: caixa.centro + olhar, ..caixa }, pose.alfa, cores, false)
+            }
             Peca::Oficina => imagem_ou_substituto(&mut p, imagens, Encaixe::Oficina, caixa, pose.alfa, cores, true),
             Peca::Mao => imagem_ou_substituto(&mut p, imagens, Encaixe::Mao, caixa, pose.alfa, cores, false),
         }
@@ -532,6 +609,14 @@ pub fn desenhar(painter: &Painter, c: &Composicao, cena: &Cena, imagens: &Imagen
     }
     marca(&p, c, imagens, cores);
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/abertura-titulo-cresce-aos-saltos.rs"]
+mod abertura_titulo_cresce_aos_saltos;
+
+#[cfg(test)]
+#[path = "../../../tests/regression/abertura-tempo-por-quadro.rs"]
+mod abertura_tempo_por_quadro;
 
 /// Testes: R = G = B, com 2 níveis de folga para o arredondamento.
 #[cfg(test)]

@@ -44,13 +44,13 @@ pub(in crate::desktop) fn live_badge(ui: &mut Ui, app: &Desktop) {
     let fresh = (m.now - app.live_at) < 4.0 && !app.live_note.is_empty();
     let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
     let glow = if fresh { 0.5 + 0.5 * ((m.now * 6.0) as f32).sin() } else { 0.0 };
-    ui.painter().circle_filled(dot.center(), 4.5 + glow * 1.5, if app.fontes.is_some() { TEAL } else { c_line() });
+    ui.painter().circle_filled(dot.center(), 4.5 + glow * 1.5, if app.fontes.is_some() { c_sucesso() } else { c_line() });
     let text = match (&app.fontes, fresh) {
         (Some(_), true) => format!("ao vivo · {}", app.live_note),
         (Some(fontes), false) => format!("ao vivo · lido às {}", fontes.read_at.rsplit(' ').next().unwrap_or("")),
         (None, _) => "lendo as fontes…".into(),
     };
-    ui.label(RichText::new(text).size(tipo::CONTROLE).color(if fresh { TEAL } else { c_muted() }));
+    ui.label(RichText::new(text).size(tipo::CONTROLE).color(if fresh { c_sucesso() } else { c_muted() }));
     if fresh {
         ui.ctx().request_repaint();
     }
@@ -74,10 +74,10 @@ pub(in crate::desktop) fn hover_line(hover: f32) -> Color32 {
     mix(c_line(), mix(c_line(), c_ink(), 0.35), hover)
 }
 
-/// Botão principal: a única superfície com a cor de destaque cheia (como `variant="default"` do t3code).
+/// Botão principal: a única superfície com a cor de destaque cheia. v0.1.6: é a pílula do ateliê (`atelier::pilula`),
+/// cheia no destaque do tema, sem degradê, com o texto que se lê sobre ele nos dois temas.
 pub(in crate::desktop) fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    // Texto que se lê sobre a menta nos dois temas (no escuro a tinta é clara e sumia na menta).
-    animated_button(ui, bold(label, tipo::CONTROLE, crate::tema::texto_legivel(c_ink(), MINT)), (MINT, MINT_LIGHT), None, CONTROL_RADIUS)
+    atelier::pilula(ui, label)
 }
 
 /// Botão contornado neutro (`variant="outline"`).
@@ -202,7 +202,7 @@ pub(in crate::desktop) fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
     ui.painter().rect_filled(rect, 3, c_line().gamma_multiply(0.6));
     let fraction = (pct / 100.0).clamp(0.0, 1.0) as f32;
-    let color = if pct >= 85.0 { CORAL } else if pct >= 60.0 { AMBER } else { TEAL };
+    let color = if pct >= 85.0 { c_perigo() } else if pct >= 60.0 { c_aviso() } else { c_sucesso() };
     let m = motion::get(ui.ctx());
     let shown = if m.on { ease_out_cubic(progress(m.now, m.now - 10.0, 0.6)) } else { 1.0 };
     let filled = Rect::from_min_size(rect.min, vec2(rect.width() * fraction * shown, rect.height()));
@@ -217,12 +217,13 @@ pub(in crate::desktop) fn content(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 
 /// `content` com outra largura máxima (Configurações usa a coluna de leitura, `largura::LEITURA`).
 pub(in crate::desktop) fn content_em(ui: &mut Ui, max: f32, add: impl FnOnce(&mut Ui)) {
-    let enter = motion::get(ui.ctx()).enter;
+    // v0.1.6: virar a página (`movimento::folha`): fade, sobe um pouco e desliza na direção do capítulo.
+    let folha = movimento::folha(ui.ctx());
     ui.add_space(espaco::L);
     em_coluna(ui, max, |ui| {
-        ui.multiply_opacity(enter);
-        ui.add_space(8.0 * (1.0 - enter));
-        add(ui);
+        ui.multiply_opacity(folha.alfa);
+        ui.add_space(folha.dy);
+        movimento::deslocar(ui, folha.dx, add);
     });
     ui.add_space(espaco::XL);
 }
@@ -276,6 +277,8 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
     let id = ui.next_auto_id().with("card");
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.18);
+    // Lugar do grão do papel (`gravuras::grao`): entre o fundo do cartão e o conteúdo.
+    let mut grao = None;
     // Cartão de grupo do t3code (`SettingsGroup`): borda de 1 px, raio de 12 px, folga de 16 × 12, sem sombra; o hover
     // só escurece a borda.
     let response = Frame::new()
@@ -285,6 +288,7 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
         .inner_margin(margem(espaco::L, espaco::M))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
+            grao = Some(ui.painter().add(egui::Shape::Noop));
             // Dentro de `ui.columns` o layout é justificado e o egui espaçaria as letras do texto quebrado.
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 let top = ui.cursor().top();
@@ -301,6 +305,9 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
             });
         })
         .response;
+    if let Some(slot) = grao {
+        gravuras::grao(ui, slot, response.rect, raio::CARTAO);
+    }
     motion::remember_hover(&ctx, id, response.contains_pointer());
 }
 
@@ -326,7 +333,7 @@ pub(in crate::desktop) fn reveal(ui: &mut Ui, index: usize, since: f64, add: imp
 }
 
 /// Título de uma linha do cabeçalho: "Bots e" + "automações" vira "Bots e automações"; nos demais, o complemento
-/// vem depois, em cinza ("Uso  contas, bots e ferramentas").
+/// vem depois, em cinza ("Uso, *o portal*   contas, bots e ferramentas").
 pub(in crate::desktop) fn masthead_title(title: &str, accent: &str) -> (String, String) {
     if title.ends_with(" e") || title.ends_with(" de") {
         (format!("{title} {accent}"), String::new())
@@ -335,30 +342,49 @@ pub(in crate::desktop) fn masthead_title(title: &str, accent: &str) -> (String, 
     }
 }
 
-/// Cabeçalho de página no desenho do t3code (`WorkspacePageHeader` + `WorkspacePageContainer`): título de 20 px em
-/// negrito, complemento e subtítulo em cinza, na mesma coluna centralizada do conteúdo e sem fio embaixo (o T3 separa
-/// por espaço). Até a v0.1.4 o título tinha 17 px, o mesmo tamanho dos títulos de seção, e não marcava a página.
+/// Cabeçalho de página no desenho do t3code (`WorkspacePageHeader` + `WorkspacePageContainer`): título, complemento e
+/// subtítulo em cinza, na mesma coluna centralizada do conteúdo e sem fio embaixo (o T3 separa por espaço). v0.1.6: o
+/// título é o da folha do ateliê (`atelier::cabecalho`), na Rizoma Serifa com o capítulo da página em itálico na cor de
+/// gravura ("Uso, *o portal*"); até a v0.1.5 era DM Sans negrito de 20 px.
+///
+/// v0.1.6: a página larga ganha as nuvens na base (`gravuras::base_larga`), a ociosidade da história.
 pub(in crate::desktop) fn masthead(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, _icon: usize) {
-    masthead_em(ui, largura::PAGINA, title, accent, subtitle);
+    masthead_em(ui, largura::PAGINA, title, accent, subtitle, None);
 }
 
-/// `masthead` alinhado a uma coluna de outra largura (a mesma passada a `content_em`).
-pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent: &str, subtitle: &str) {
+/// `masthead` com a placa de gravura da página (`gravuras`) encostada à direita do cabeçalho, sem mudar a altura dele
+/// (o texto só fica mais estreito).
+pub(in crate::desktop) fn masthead_placa(ui: &mut Ui, title: &str, accent: &str, subtitle: &str, placa: gravuras::Placa) {
+    masthead_em(ui, largura::PAGINA, title, accent, subtitle, Some(placa));
+}
+
+/// `masthead` alinhado a uma coluna de outra largura (a mesma passada a `content_em`), com ou sem placa.
+pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent: &str, subtitle: &str, placa: Option<gravuras::Placa>) {
     let (title, accent) = masthead_title(title, accent);
-    ui.add_space(espaco::M + espaco::XXS);
+    gravuras::base_larga(ui);
+    let respiro = espaco::M + espaco::XXS;
+    ui.add_space(respiro);
     em_coluna(ui, max, |ui| {
-        ui.spacing_mut().item_spacing.y = espaco::XXS;
-        // Sem a altura mínima de controle: a linha do título mede só o texto.
-        ui.spacing_mut().interact_size.y = 0.0;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = espaco::S;
-            ui.label(bold(title, tipo::TITULO_PAGINA, c_ink()));
-            if !accent.is_empty() {
-                ui.label(RichText::new(accent).size(tipo::CORPO).color(c_muted()));
+        let coluna = ui.available_width();
+        let (esquerda, topo) = (ui.cursor().left(), ui.cursor().top());
+        let lado = placa.and_then(|_| gravuras::lado_do_cabecalho(coluna));
+        ui.scope(|ui| {
+            if let Some(lado) = lado {
+                ui.set_max_width(coluna - lado - espaco::L);
+            }
+            ui.spacing_mut().item_spacing.y = espaco::XXS;
+            // Sem a altura mínima de controle: a linha do título mede só o texto.
+            ui.spacing_mut().interact_size.y = 0.0;
+            atelier::cabecalho(ui, &title, &accent);
+            if !subtitle.is_empty() {
+                ui.label(RichText::new(subtitle).size(tipo::SECUNDARIO).color(c_muted()));
             }
         });
-        if !subtitle.is_empty() {
-            ui.label(RichText::new(subtitle).size(tipo::SECUNDARIO).color(c_muted()));
+        if let (Some(placa), Some(lado)) = (placa, lado) {
+            // A placa ocupa o respiro de cima e a altura do texto, encostada na margem direita da coluna.
+            let fundo = ui.min_rect().bottom();
+            let caixa = Rect::from_min_max(pos2(esquerda + coluna - lado, topo - respiro + espaco::XS), pos2(esquerda + coluna, fundo + espaco::XS));
+            gravuras::pintar(ui, placa, caixa, gravuras::Lado::Direita, 0.75);
         }
     });
 }

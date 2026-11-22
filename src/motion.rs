@@ -91,7 +91,8 @@ impl Default for Motion {
     }
 }
 
-fn key() -> Id {
+/// Onde o `Motion` do quadro fica guardado (o motor de movimento lê junto com o próprio estado, num acesso só).
+pub(crate) fn key() -> Id {
     Id::new("rizoma-motion")
 }
 

@@ -265,7 +265,7 @@ impl Desktop {
         ui.horizontal(|ui| {
             if parar {
                 let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                ui.painter().circle_filled(dot.center(), 4.0, CORAL);
+                ui.painter().circle_filled(dot.center(), 4.0, c_perigo());
             } else {
                 ui.spinner();
             }
@@ -297,8 +297,8 @@ impl Desktop {
         let p = ui.painter();
         let centro = rect.center();
         let (fundo, tinta) = match &estado {
-            EstadoMic::Gravando(_) => (CORAL, Color32::WHITE),
-            EstadoMic::Erro(_) => (mix(c_bright(), CORAL, 0.22), CORAL),
+            EstadoMic::Gravando(_) => (c_perigo(), crate::tema::texto_legivel(Color32::WHITE, c_perigo())),
+            EstadoMic::Erro(_) => (mix(c_bright(), c_perigo(), 0.22), c_perigo()),
             _ => (c_bright(), if tem_modelo { c_ink() } else { c_muted() }),
         };
         p.circle_filled(centro, tamanho / 2.0, mix(fundo, Color32::WHITE, hover * 0.12));
@@ -398,7 +398,7 @@ impl Desktop {
             let linha = |ui: &mut Ui, ok: bool, peca: &str, detalhe: String| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 4.0, if ok { TEAL } else { CORAL });
+                    ui.painter().circle_filled(r.center(), 4.0, if ok { c_sucesso() } else { c_perigo() });
                     ui.allocate_ui_with_layout(vec2(120.0, 20.0), Layout::left_to_right(Align::Center), |ui| {
                         ui.set_min_width(120.0);
                         ui.label(RichText::new(peca).size(13.0).color(c_ink()));
@@ -413,10 +413,10 @@ impl Desktop {
             linha(ui, d.curl.is_some(), "curl", d.curl.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "não encontrado".into()));
             let faltas = d.faltas(&python);
             if faltas.is_empty() {
-                ui.label(RichText::new("Tudo pronto. Falta só ter um modelo baixado abaixo.").size(12.5).color(TEAL));
+                ui.label(RichText::new("Tudo pronto. Falta só ter um modelo baixado abaixo.").size(12.5).color(c_sucesso()));
             }
             for falta in faltas {
-                ui.add(egui::Label::new(RichText::new(format!("{}: {}", falta.peca, falta.instrucao)).size(12.5).color(CORAL)).wrap());
+                ui.add(egui::Label::new(RichText::new(format!("{}: {}", falta.peca, falta.instrucao)).size(12.5).color(c_perigo())).wrap());
             }
         });
 
@@ -442,7 +442,7 @@ impl Desktop {
             ui.label(bold("Modelos de transcrição", 14.0, c_ink()));
             ui.label(RichText::new("Whisper em formato CTranslate2 (faster-whisper), do Hugging Face. Velocidade comparada ao large; qualidade medida para português.").size(12.0).color(c_muted()));
             if pasta.is_none() {
-                ui.label(RichText::new("Sem pasta local nesta sessão: não dá para baixar modelos.").size(12.5).color(CORAL));
+                ui.label(RichText::new("Sem pasta local nesta sessão: não dá para baixar modelos.").size(12.5).color(c_perigo()));
             }
             for m in modelos::CATALOGO.iter() {
                 ui.add_space(6.0);
@@ -452,13 +452,13 @@ impl Desktop {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(bold(m.nome, 14.0, c_ink()));
                     if m.recomendado {
-                        tag(ui, "Recomendado", MINT.gamma_multiply(0.55), DEEP);
+                        tag(ui, "Recomendado", c_destaque().gamma_multiply(0.55), DEEP);
                     }
                     if ativo == Some(m.id) {
-                        tag(ui, "Em uso", TEAL.gamma_multiply(0.35), DEEP);
+                        tag(ui, "Em uso", c_destaque().gamma_multiply(0.35), DEEP);
                     }
                     if m.so_ingles {
-                        tag(ui, "Só inglês", AMBER.gamma_multiply(0.3), DEEP);
+                        tag(ui, "Só inglês", c_aviso().gamma_multiply(0.3), DEEP);
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
@@ -467,7 +467,7 @@ impl Desktop {
                     let (r, _) = ui.allocate_exact_size(vec2(5.0 * 9.0, 12.0), Sense::hover());
                     for i in 0..5u8 {
                         let c = pos2(r.left() + 4.0 + i as f32 * 9.0, r.center().y);
-                        ui.painter().circle_filled(c, 3.2, if i < m.nota_pt { TEAL } else { c_line() });
+                        ui.painter().circle_filled(c, 3.2, if i < m.nota_pt { c_destaque_texto() } else { c_line() });
                     }
                     ui.label(RichText::new(format!("{} · {} · {}", m.qualidade_pt, m.velocidade, modelos::formatar_bytes(m.tamanho()))).size(12.5).color(c_muted()));
                 });
@@ -476,7 +476,7 @@ impl Desktop {
                     let feito = progresso.feito.load(Ordering::Relaxed);
                     let pct = modelos::percentual(feito, m.tamanho());
                     ui.horizontal(|ui| {
-                        ui.add(egui::ProgressBar::new(pct as f32 / 100.0).desired_width(260.0).desired_height(8.0).fill(TEAL));
+                        ui.add(egui::ProgressBar::new(pct as f32 / 100.0).desired_width(260.0).desired_height(8.0).fill(c_destaque_texto()));
                         ui.label(RichText::new(format!("{pct} % · {} de {}", modelos::formatar_bytes(feito), modelos::formatar_bytes(m.tamanho()))).size(12.5).color(c_muted()));
                         if small_btn(ui, "Cancelar").clicked() {
                             cancelar = Some(progresso.clone());
@@ -487,7 +487,7 @@ impl Desktop {
                     ui.horizontal_wrapped(|ui| match &onde {
                         Some(onde) => {
                             if ativo == Some(m.id) {
-                                ui.label(RichText::new("Modelo do ditado").size(12.5).color(TEAL));
+                                ui.label(RichText::new("Modelo do ditado").size(12.5).color(c_destaque_texto()));
                             } else if small_btn(ui, "Usar este").clicked() {
                                 p.voice_model = m.id.to_owned();
                             }
@@ -511,7 +511,7 @@ impl Desktop {
                     });
                 }
                 if let Some(falha) = self.ag.ditado.falhas.get(m.id) {
-                    ui.add(egui::Label::new(RichText::new(falha).size(12.5).color(CORAL)).wrap());
+                    ui.add(egui::Label::new(RichText::new(falha).size(12.5).color(c_perigo())).wrap());
                 }
             }
         });

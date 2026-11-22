@@ -51,7 +51,7 @@ impl Desktop {
                     ui.label(RichText::new("Lendo o Git da pasta…").size(tipo::CORPO).color(c_muted()));
                 });
             } else {
-                ui.label(RichText::new(&self.ex.git.note).size(tipo::CORPO).color(CORAL));
+                ui.label(RichText::new(&self.ex.git.note).size(tipo::CORPO).color(c_perigo()));
             }
             return;
         };
@@ -65,18 +65,18 @@ impl Desktop {
                 ui.label(RichText::new("sem ramo remoto ainda").size(tipo::CONTROLE).color(c_muted()));
             }
             if status.on_default() {
-                ui.label(RichText::new("· ramo principal").size(tipo::CONTROLE).color(AMBER));
+                ui.label(RichText::new("· ramo principal").size(tipo::CONTROLE).color(c_aviso()));
             }
         });
         divider(ui);
         section_title(ui, &format!("Alterações ({})", status.changed.len()));
         if status.changed.is_empty() {
-            ui.label(RichText::new("Nada para commit.").size(tipo::CORPO).color(c_muted()));
+            gravuras::vazio(ui, gravuras::Placa::Escada, RichText::new("Nada para commit.").size(tipo::CORPO).color(c_muted()));
         } else {
             egui::ScrollArea::vertical().id_salt("git-alteracoes").max_height(110.0).show(ui, |ui| {
                 for (code, path) in status.changed.iter().take(200) {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{code:>2}")).monospace().size(tipo::SECUNDARIO).color(TEAL));
+                        ui.label(RichText::new(format!("{code:>2}")).monospace().size(tipo::SECUNDARIO).color(c_destaque_texto()));
                         ui.label(RichText::new(path).size(tipo::CONTROLE).color(c_ink()));
                     });
                 }
@@ -182,7 +182,7 @@ impl Desktop {
                 ui.spinner();
                 ui.label(RichText::new(what).size(tipo::CONTROLE).color(c_muted()));
             } else if !self.ex.git.note.is_empty() {
-                ui.label(RichText::new(&self.ex.git.note).size(tipo::CONTROLE).color(if self.ex.git.error { CORAL } else { TEAL }));
+                ui.label(RichText::new(&self.ex.git.note).size(tipo::CONTROLE).color(if self.ex.git.error { c_perigo() } else { c_sucesso() }));
             }
         });
     }

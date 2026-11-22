@@ -32,10 +32,10 @@ pub(super) fn section_title(ui: &mut Ui, title: &str, note: &str) {
 
 fn status_tag(ui: &mut Ui, status: &str) {
     let (fill, text) = match status_ok(status) {
-        Some(true) => (MINT.gamma_multiply(0.55), DEEP),
-        Some(false) => (CORAL.gamma_multiply(0.28), DEEP),
+        Some(true) => (c_destaque().gamma_multiply(0.55), DEEP),
+        Some(false) => (c_perigo().gamma_multiply(0.28), DEEP),
         None if status.is_empty() => (c_line().gamma_multiply(0.6), c_muted()),
-        None => (AMBER.gamma_multiply(0.3), DEEP),
+        None => (c_aviso().gamma_multiply(0.3), DEEP),
     };
     tag(ui, status_pt(status), fill, text);
 }

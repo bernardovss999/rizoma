@@ -109,7 +109,8 @@ pub enum Curva {
     EntraSai,
     /// Saída para fora da tela: acelera.
     Acelera,
-    /// Chegada: rápida e assentando, sem passar do alvo.
+    /// Chegada: rápida e assentando, sem passar do alvo. Desde a v0.1.6 começa sem tranco (velocidade zero no início,
+    /// `cubic-bezier(0.25, 0, 0.2, 1)`): o `ease_out_cubic` de antes saltava do repouso para 3× a velocidade média.
     Freia,
 }
 
@@ -119,7 +120,7 @@ pub fn curva(c: Curva, x: f32) -> f32 {
         Curva::Linear => x,
         Curva::EntraSai => cubic_bezier(0.65, 0.0, 0.35, 1.0, x),
         Curva::Acelera => x * x * x,
-        Curva::Freia => ease_out_cubic(x),
+        Curva::Freia => cubic_bezier(0.25, 0.0, 0.2, 1.0, x),
     }
 }
 
@@ -509,6 +510,22 @@ pub struct Cena {
 }
 
 impl Cena {
+    /// Uma cena vazia, para reaproveitar quadro a quadro em `cena_em` (as listas guardam a capacidade).
+    pub fn vazia() -> Self {
+        let pose = Pose { centro: Pos2::ZERO, escala: 1.0, angulo: 0.0, alfa: 0.0 };
+        let caixa = Caixa { centro: Pos2::ZERO, tamanho: Vec2::ZERO, angulo: 0.0 };
+        Cena {
+            poses: [pose; PECAS],
+            caixas: [caixa; PECAS],
+            serifa: 0.0,
+            cursores: Vec::with_capacity(CURSORES.len()),
+            selecoes: Vec::with_capacity(SELECOES.len()),
+            medidas: Vec::with_capacity(MEDIDAS.len()),
+            cliques: Vec::with_capacity(CLIQUES.len()),
+            vinheta: 0.0,
+        }
+    }
+
     pub fn pose(&self, peca: Peca) -> Pose {
         self.poses[peca.indice()]
     }
@@ -539,6 +556,36 @@ fn resolver_ponto(ponto: Ponto, cena_caixas: &[Caixa; PECAS], c: &Composicao) ->
     }
 }
 
+/// O passo `i` é uma parada? O primeiro, o último e os que começam ou terminam um trecho segurando a mesma peça (o mesmo
+/// ponto dos dois lados): ali a velocidade é zero. Nos outros pontos o cursor passa sem parar (v0.1.6: antes cada trecho
+/// era um ease-in-out separado e o cursor parava em todo ponto, até logo depois de entrar na tela).
+fn e_parada(passos: &[Passo], i: usize) -> bool {
+    i == 0 || i + 1 >= passos.len() || passos[i - 1].onde == passos[i].onde || passos[i + 1].onde == passos[i].onde
+}
+
+/// A velocidade (px por segundo do vídeo) com que o cursor passa pelo ponto `i`: a do Catmull-Rom (do ponto anterior
+/// ao seguinte), limitada a 1,5× a velocidade média do trecho mais lento dos dois lados, para a curva não fazer laço nem
+/// passar longe dos pontos; zero nas paradas.
+fn tangente(passos: &[Passo], i: usize, caixas: &[Caixa; PECAS], c: &Composicao) -> Vec2 {
+    if e_parada(passos, i) {
+        return Vec2::ZERO;
+    }
+    let ponto = |j: usize| resolver_ponto(passos[j].onde, caixas, c);
+    let (a, p, b) = (ponto(i - 1), ponto(i), ponto(i + 1));
+    let (ta, tb) = ((passos[i].t - passos[i - 1].t).max(1e-4), (passos[i + 1].t - passos[i].t).max(1e-4));
+    let m = (b - a) / (ta + tb);
+    let limite = 1.5 * ((p - a).length() / ta).min((b - p).length() / tb);
+    let n = m.length();
+    if n > limite && n > 0.0 { m * (limite / n) } else { m }
+}
+
+/// Curva de Hermite de `a` a `b` com as velocidades `va` e `vb` (já multiplicadas pela duração do trecho).
+fn hermite(a: Pos2, b: Pos2, va: Vec2, vb: Vec2, s: f32) -> Pos2 {
+    let (s2, s3) = (s * s, s * s * s);
+    let (h00, h10, h01, h11) = (2.0 * s3 - 3.0 * s2 + 1.0, s3 - 2.0 * s2 + s, 3.0 * s2 - 2.0 * s3, s3 - s2);
+    (a.to_vec2() * h00 + va * h10 + b.to_vec2() * h01 + vb * h11).to_pos2()
+}
+
 fn cursor_em(cursor: &Cursor, t: f32, caixas: &[Caixa; PECAS], c: &Composicao) -> Option<CursorNaTela> {
     let passos = cursor.passos;
     let primeiro = passos.first()?;
@@ -550,7 +597,15 @@ fn cursor_em(cursor: &Cursor, t: f32, caixas: &[Caixa; PECAS], c: &Composicao) -
         Some(proximo) => {
             let k = fracao(t, passos[i].t, proximo.t);
             let (a, b) = (resolver_ponto(passos[i].onde, caixas, c), resolver_ponto(proximo.onde, caixas, c));
-            (a + (b - a) * curva(EntraSai, k), passos[i].alfa + (proximo.alfa - passos[i].alfa) * k)
+            let ponta = if e_parada(passos, i) && e_parada(passos, i + 1) {
+                // Entre duas paradas: o arrasto de sempre.
+                a + (b - a) * curva(EntraSai, k)
+            } else {
+                let dt = proximo.t - passos[i].t;
+                hermite(a, b, tangente(passos, i, caixas, c) * dt, tangente(passos, i + 1, caixas, c) * dt, k)
+            };
+            // A opacidade entra e sai sem quina (smoothstep), não em linha reta.
+            (ponta, passos[i].alfa + (proximo.alfa - passos[i].alfa) * k * k * (3.0 - 2.0 * k))
         }
         None => (resolver_ponto(passos[i].onde, caixas, c), passos[i].alfa),
     };
@@ -567,6 +622,13 @@ fn janela(t: f32, de: f32, ate: f32) -> f32 {
 
 /// A cena inteira em `t`, o instante da abertura (0 a `DURACAO`).
 pub fn cena(t: f32, c: &Composicao) -> Cena {
+    let mut cena = Cena::vazia();
+    cena_em(t, c, &mut cena);
+    cena
+}
+
+/// `cena` escrita em `saida`, reaproveitando as listas do quadro anterior (a abertura não aloca por quadro).
+pub fn cena_em(t: f32, c: &Composicao, saida: &mut Cena) {
     // Do relógio da abertura para o tempo do vídeo, em que as tabelas estão escritas: tudo estica por igual.
     let t = (t / RITMO).clamp(0.0, DURACAO_NO_VIDEO);
     let serifa = serifa(t);
@@ -581,15 +643,15 @@ pub fn cena(t: f32, c: &Composicao) -> Cena {
         let pose = poses[p.indice()];
         Caixa { centro: pose.centro, tamanho: tamanho(p, &pose, serifa, c), angulo: pose.angulo }
     });
-    let cursores = CURSORES.iter().filter_map(|cur| cursor_em(cur, t, &caixas, c)).collect();
-    let selecoes = SELECOES
-        .iter()
-        .filter_map(|&(peca, _cursor, de, ate, tracejada)| {
-            let alfa = janela(t, de, ate) * poses[peca.indice()].alfa;
-            (alfa > 0.001).then(|| Selecao { caixa: caixas[peca.indice()].crescida(6.0 * c.s), alfa, tracejada })
-        })
-        .collect();
-    let medidas = MEDIDAS
+    saida.cursores.clear();
+    saida.cursores.extend(CURSORES.iter().filter_map(|cur| cursor_em(cur, t, &caixas, c)));
+    saida.selecoes.clear();
+    saida.selecoes.extend(SELECOES.iter().filter_map(|&(peca, _cursor, de, ate, tracejada)| {
+        let alfa = janela(t, de, ate) * poses[peca.indice()].alfa;
+        (alfa > 0.001).then(|| Selecao { caixa: caixas[peca.indice()].crescida(6.0 * c.s), alfa, tracejada })
+    }));
+    saida.medidas.clear();
+    saida.medidas.extend(MEDIDAS
         .iter()
         .filter_map(|&(de_peca, alvo, eixo, _cursor, de, ate, tracejar)| {
             let alfa = janela(t, de, ate);
@@ -623,21 +685,25 @@ pub fn cena(t: f32, c: &Composicao) -> Cena {
                 alfa,
                 alvo: if tracejar { caixa_alvo } else { None },
             })
-        })
-        .collect();
-    let cliques = CLIQUES
-        .iter()
-        .filter_map(|&(cursor, instante)| {
-            let k = fracao(t, instante, instante + 0.4);
-            if t < instante || k >= 1.0 {
-                return None;
-            }
-            let ponta = cursor_em(&CURSORES[cursor], t, &caixas, c)?.ponta;
-            Some(Clique { centro: ponta, raio: (4.0 + 20.0 * ease_out_cubic(k)) * c.s, alfa: 1.0 - k })
-        })
-        .collect();
-    Cena { poses, caixas, serifa, cursores, selecoes, medidas, cliques, vinheta: curva(EntraSai, fracao(t, 2.6, 3.2)) }
+        }));
+    saida.cliques.clear();
+    saida.cliques.extend(CLIQUES.iter().filter_map(|&(cursor, instante)| {
+        let k = fracao(t, instante, instante + 0.4);
+        if t < instante || k >= 1.0 {
+            return None;
+        }
+        let ponta = cursor_em(&CURSORES[cursor], t, &caixas, c)?.ponta;
+        Some(Clique { centro: ponta, raio: (4.0 + 20.0 * ease_out_cubic(k)) * c.s, alfa: 1.0 - k })
+    }));
+    saida.poses = poses;
+    saida.caixas = caixas;
+    saida.serifa = serifa;
+    saida.vinheta = curva(EntraSai, fracao(t, 2.6, 3.2));
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/abertura-cursor-para-em-cada-ponto.rs"]
+mod abertura_cursor_para_em_cada_ponto;
 
 #[cfg(test)]
 mod tests {

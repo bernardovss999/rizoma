@@ -77,7 +77,7 @@ impl Desktop {
             });
         }
         if !self.of.preview.note.is_empty() {
-            ui.label(RichText::new(&self.of.preview.note).size(12.5).color(if self.of.preview.shots.is_empty() { CORAL } else { TEAL }));
+            ui.label(RichText::new(&self.of.preview.note).size(12.5).color(if self.of.preview.shots.is_empty() { c_perigo() } else { c_sucesso() }));
         }
         if self.of.preview.textures.is_empty() {
             return;

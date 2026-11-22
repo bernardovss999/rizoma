@@ -68,7 +68,12 @@ impl Desktop {
                     });
                 });
             });
-        egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| self.t3_timeline(ui, index));
+        // v0.1.6: abrir outra conversa vira a página (a mesma folha, outro capítulo da conversa).
+        let folha = movimento::folha_por_chave(ui.ctx(), Id::new("t3-folha-da-conversa"), Id::new(&thread.id).value());
+        egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| {
+            ui.multiply_opacity(folha.alfa);
+            movimento::deslocar(ui, folha.dx, |ui| self.t3_timeline(ui, index));
+        });
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -99,7 +104,7 @@ impl Desktop {
         let Some(session) = self.runs.get(&id).and_then(|run| run.session.as_ref()) else { return; };
         let Some(approval) = session.approval() else {
             if self.runs.get(&id).is_some_and(|run| run.verifying) {
-                ui.label(bold("Verificando o resultado…", tipo::SECUNDARIO, TEAL));
+                ui.label(bold("Verificando o resultado…", tipo::SECUNDARIO, c_destaque_texto()));
             }
             return;
         };

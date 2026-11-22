@@ -53,7 +53,7 @@ impl Desktop {
                     "APPROVED" => " · aprovou",
                     _ => "",
                 };
-                ui.label(RichText::new(format!("{}{tag}{place}", note.author)).size(12.0).color(TEAL));
+                ui.label(RichText::new(format!("{}{tag}{place}", note.author)).size(12.0).color(c_destaque_texto()));
                 if !note.body.trim().is_empty() {
                     ui.label(RichText::new(note.body.trim().chars().take(600).collect::<String>()).size(12.5));
                 }
@@ -110,7 +110,7 @@ impl Desktop {
         section_title(ui, "Acompanhar a CI");
         let watching = !self.threads[index].watch_pr.is_empty();
         if watching {
-            ui.label(RichText::new(format!("Acompanhando {} a cada 2 minutos.", self.threads[index].watch_pr)).size(12.5).color(TEAL));
+            ui.label(RichText::new(format!("Acompanhando {} a cada 2 minutos.", self.threads[index].watch_pr)).size(12.5).color(c_destaque_texto()));
             let mut fix = self.threads[index].watch_fix;
             if ui.checkbox(&mut fix, "Quando falhar, pedir a correção ao agente sozinho").changed() {
                 self.threads[index].watch_fix = fix;
@@ -156,12 +156,12 @@ impl Desktop {
         });
         if let Some(list) = self.of.issues.clone() {
             if list.is_empty() {
-                ui.label(RichText::new("Nenhuma issue aberta.").size(12.5).color(c_muted()));
+                crate::desktop::gravuras::vazio(ui, crate::desktop::gravuras::Placa::Nuvens, RichText::new("Nenhuma issue aberta.").size(12.5).color(c_muted()));
             }
             egui::ScrollArea::vertical().id_salt("issues").max_height(150.0).show(ui, |ui| {
                 for issue in list {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("#{}", issue.number)).size(12.5).color(TEAL));
+                        ui.label(RichText::new(format!("#{}", issue.number)).size(12.5).color(c_destaque_texto()));
                         ui.label(RichText::new(&issue.title).size(13.0));
                         if ui.small_button("Trabalhar nesta").clicked() && !self.of.issues_busy {
                             self.of.issues_busy = true;
@@ -200,7 +200,7 @@ impl Desktop {
             ui.label(bold(format!("{}. {}", i + 1, stop.title), 14.0, c_ink()));
             ui.label(RichText::new(&stop.summary).size(13.0));
             if !stop.attention.trim().is_empty() {
-                ui.label(RichText::new(format!("Para você decidir: {}", stop.attention)).size(12.5).color(AMBER));
+                ui.label(RichText::new(format!("Para você decidir: {}", stop.attention)).size(12.5).color(c_aviso()));
             }
             if !stop.files.is_empty() {
                 ui.label(RichText::new(stop.files.join(" · ")).size(11.5).color(c_muted()));
@@ -208,7 +208,7 @@ impl Desktop {
             ui.add_space(4.0);
         }
         if !self.of.note.is_empty() {
-            ui.label(RichText::new(&self.of.note).size(12.5).color(CORAL));
+            ui.label(RichText::new(&self.of.note).size(12.5).color(c_perigo()));
         }
     }
 }

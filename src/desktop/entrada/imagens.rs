@@ -11,7 +11,7 @@
 //!
 //! | Encaixe | Arquivo | Tamanho (proporção) | Papel na coreografia | Prompt |
 //! |---|---|---|---|---|
-//! | `Logo` | `logo.png` | 256×256 (1:1), fundo transparente | marca no topo, parada o tempo todo, com "RIZOMA" ao lado | não é prompt: a logo nova (R branco no quadrado preto), só sem o fundo cinza |
+//! | `Logo` | `logo.png` (cópia de `assets/logos/rizoma.png`; o app lê a logo de `crate::marca`) | 256×256 (1:1), quadrado preto opaco | marca no topo, parada o tempo todo, com "RIZOMA" ao lado | não é prompt: o maior quadro de `assets/logos/rizoma.ico` |
 //! | `Oficina` | `oficina.png` | 2172×724 (3:1), fundo transparente; a de hoje tem tinta desde a borda de cima (`composicao::CABECAS`) | começa pequena e torta à esquerda; 2,55–3,0 s endireita e cresce até a largura toda, presa à base | gravura P&B (prompt abaixo) |
 //! | `Nuvens` | `nuvens.png` | 2172×724 (3:1), fundo transparente ou branco; massa à esquerda | 3,65–4,3 s nasce atrás da 2ª linha do título | gravura P&B (prompt abaixo) |
 //! | `Moldura` | `moldura.png` | 1200×900 (4:3) | quadro emoldurado da colagem, no alto à direita; 0,8–1,1 s sai por baixo | Prompt 3 (memória) |
@@ -82,10 +82,10 @@ impl Encaixe {
         f.largura as f32 / f.altura as f32
     }
 
-    /// Os bytes embutidos pelo `build.rs`, se o arquivo existia na compilação.
+    /// Os bytes embutidos pelo `build.rs`, se o arquivo existia na compilação; a logo vem sempre de `crate::marca`.
     pub fn embutido(self) -> Option<&'static [u8]> {
         match self {
-            Encaixe::Logo => gerado::LOGO,
+            Encaixe::Logo => Some(crate::marca::PNG),
             Encaixe::Oficina => gerado::OFICINA,
             Encaixe::Nuvens => gerado::NUVENS,
             Encaixe::Moldura => gerado::MOLDURA,
@@ -124,12 +124,19 @@ const LADO_MAXIMO: u32 = 4096;
 /// Decodifica o PNG do encaixe. `None` (arquivo ausente, formato que não é PNG, imagem vazia) = substituto. O que sai é
 /// sempre sem matiz: máscara branca (gravura) ou tons de cinza (o resto, inclusive a logo).
 pub fn decodificar(encaixe: Encaixe, bytes: Option<&[u8]>) -> Option<Decodificada> {
+    decodificar_ate(encaixe, bytes, LADO_MAXIMO)
+}
+
+/// Como `decodificar`, mas com o lado máximo que a GPU aceita (`max_texture_side` do contexto). Defeito da v0.1.5: o limite
+/// era fixo em 4096 e a oficina e as nuvens (2172 px) estouravam numa GPU de 2048; o app caía ao abrir a textura.
+pub fn decodificar_ate(encaixe: Encaixe, bytes: Option<&[u8]>, lado_maximo: u32) -> Option<Decodificada> {
+    let lado_maximo = lado_maximo.clamp(1, LADO_MAXIMO);
     let mut rgba = image::load_from_memory(bytes?).ok()?.into_rgba8();
     if rgba.width() == 0 || rgba.height() == 0 {
         return None;
     }
-    if rgba.width().max(rgba.height()) > LADO_MAXIMO {
-        let k = LADO_MAXIMO as f32 / rgba.width().max(rgba.height()) as f32;
+    if rgba.width().max(rgba.height()) > lado_maximo {
+        let k = lado_maximo as f32 / rgba.width().max(rgba.height()) as f32;
         let (w, h) = (((rgba.width() as f32 * k) as u32).max(1), ((rgba.height() as f32 * k) as u32).max(1));
         rgba = image::imageops::resize(&rgba, w, h, image::imageops::FilterType::Triangle);
     }
@@ -214,7 +221,7 @@ impl Imagens {
     }
 
     fn carregar_uma(ctx: &egui::Context, encaixe: Encaixe, bytes: Option<&[u8]>) -> Option<Pronta> {
-        let d = decodificar(encaixe, bytes)?;
+        let d = decodificar_ate(encaixe, bytes, ctx.input(|i| i.max_texture_side) as u32)?;
         let textura = ctx.load_texture(format!("entrada-{encaixe:?}"), d.imagem, encaixe.opcoes());
         Some(Pronta { textura, tratamento: d.tratamento })
     }
@@ -373,7 +380,13 @@ mod tests {
         let mut nomes = Vec::new();
         for encaixe in Encaixe::TODOS {
             let f = encaixe.ficha();
-            assert!(build.contains(&format!("\"{}\"", f.arquivo)), "{} falta no build.rs", f.arquivo);
+            // v0.1.6: a logo saiu do build.rs e é carregada só por `crate::marca` (um ponto único para a marca).
+            if encaixe == Encaixe::Logo {
+                assert!(!build.contains(&format!("\"{}\"", f.arquivo)), "a logo voltou ao build.rs");
+                assert_eq!(encaixe.embutido(), Some(crate::marca::PNG));
+            } else {
+                assert!(build.contains(&format!("\"{}\"", f.arquivo)), "{} falta no build.rs", f.arquivo);
+            }
             assert!(f.largura > 0 && f.altura > 0 && !f.papel.is_empty() && !f.prompt.is_empty());
             nomes.push(f.arquivo);
         }
@@ -384,3 +397,7 @@ mod tests {
         assert!((Encaixe::Nuvens.proporcao() - 3.0).abs() < 0.01);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/abertura-textura-passa-do-limite-da-gpu.rs"]
+mod abertura_textura_passa_do_limite_da_gpu;

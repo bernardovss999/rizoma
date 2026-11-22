@@ -62,8 +62,8 @@ pub(in crate::desktop) fn context_bar(ui: &mut Ui, used: u64, window: u64, model
     // tinta a 80% (aviso e erro nas cores deles) e nunca menor que 6 px.
     let bar = Rect::from_min_max(pos2(row.left(), row.center().y - 1.5), pos2(row.right() - label.size().x - 14.0, row.center().y + 1.5));
     let color = match tone {
-        2 => CORAL,
-        1 => AMBER,
+        2 => c_perigo(),
+        1 => c_aviso(),
         _ => c_ink().gamma_multiply(0.8),
     };
     let shown = ui.ctx().animate_value_with_time(ui.id().with("contexto"), pct as f32 / 100.0, if motion::get(ui.ctx()).on { 0.6 } else { 0.0 });
@@ -79,7 +79,7 @@ pub(in crate::desktop) fn context_bar(ui: &mut Ui, used: u64, window: u64, model
 pub(in crate::desktop) fn result_row(ui: &mut Ui, which: Icon, title: &str, place: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.1);
-    ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, MINT_LIGHT.gamma_multiply(0.45 * hover));
+    ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 9, c_destaque_hover().gamma_multiply(0.45 * hover));
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), which, c_ink());
     let room = rect.width() - 56.0;
     let title = fit_text(ui, title, font(14.5, "dm-bold"), room);
@@ -153,7 +153,7 @@ pub(in crate::desktop) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> e
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     let press = if response.is_pointer_button_down_on() { 0.97 } else { 1.0 };
     let r = Rect::from_center_size(rect.center(), rect.size() * press);
-    ui.painter().rect_filled(r, CONTROL_RADIUS, mix(MINT, MINT_LIGHT, h));
+    ui.painter().rect_filled(r, CONTROL_RADIUS, mix(c_destaque(), c_destaque_hover(), h));
     icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, DEEP);
     ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), DEEP);
     labeled(response, label)
@@ -244,7 +244,7 @@ pub(in crate::desktop) fn removable_chip(ui: &mut Ui, which: Icon, label: &str, 
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(12.0)), which, c_ink());
     ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     let x = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0));
-    icon(ui.painter(), x, Icon::Close, mix(c_muted(), CORAL, h));
+    icon(ui.painter(), x, Icon::Close, mix(c_muted(), c_perigo(), h));
     let clicked_x = response.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 24.0);
     response.on_hover_text(hover);
     clicked_x

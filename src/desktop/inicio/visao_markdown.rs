@@ -139,7 +139,7 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                                 let mark = Rect::from_center_size(rect.center(), Vec2::splat(13.0));
                                 ui.painter().rect_stroke(mark, 3, Stroke::new(1.2_f32, c_muted()), StrokeKind::Inside);
                                 if done {
-                                    super::icones::icon(ui.painter(), mark.shrink(1.5), super::icones::Icon::Check, TEAL);
+                                    super::icones::icon(ui.painter(), mark.shrink(1.5), super::icones::Icon::Check, c_destaque_texto());
                                 }
                             }
                             None if *ordered => {

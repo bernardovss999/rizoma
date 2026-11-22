@@ -149,9 +149,9 @@ pub(super) fn chave(ui: &mut Ui, valor: &mut bool, rotulo: &str) -> egui::Respon
     let t = motion::toggle(ui.ctx(), resposta.id.with("chave"), ligada, 0.2);
     let hover = motion::toggle(ui.ctx(), resposta.id.with("chave-h"), resposta.hovered(), estado::TRANSICAO);
     let desligada = mix(c_line(), c_ink(), 0.12 + 0.08 * hover);
-    ui.painter().rect_filled(rect, 255, mix(desligada, MINT, t));
+    ui.painter().rect_filled(rect, 255, mix(desligada, c_destaque(), t));
     if resposta.has_focus() {
-        ui.painter().rect_stroke(rect.expand(2.0), 255, Stroke::new(2.0_f32, MINT), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(rect.expand(2.0), 255, Stroke::new(2.0_f32, c_foco()), egui::StrokeKind::Outside);
     }
     let polegar = CHAVE.y - 4.0;
     let x = egui::lerp(rect.left() + 2.0 + polegar / 2.0..=rect.right() - 2.0 - polegar / 2.0, t);
@@ -163,7 +163,7 @@ pub(super) fn chave(ui: &mut Ui, valor: &mut bool, rotulo: &str) -> egui::Respon
 impl Desktop {
     pub(super) fn settings_page(&mut self, ui: &mut Ui) {
         // Formulário: coluna de leitura (o "readable" do T3), não a largura inteira da janela.
-        masthead_em(ui, largura::LEITURA, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.");
+        masthead_em(ui, largura::LEITURA, "Configurações", "", "Aparência, padrões das conversas novas e atalhos. Tudo fica em arquivos locais do Rizoma.", Some(gravuras::Placa::Busto));
         content_em(ui, largura::LEITURA, |ui| {
             let mut p = self.padroes();
             let before = p.clone();
@@ -182,6 +182,8 @@ impl Desktop {
                 });
                 // v0.1.5: a abertura (`entrada.rs`); sem animação ou com menos movimento no Windows, ela não roda.
                 linha_chave(ui, l, "Abertura animada ao abrir o Rizoma", "Um clique ou tecla pula. Sem animação ou com menos movimento no Windows, ela não roda.", "Abertura animada ao abrir o Rizoma (um clique ou tecla pula)", &mut p.abertura);
+                // v0.1.6: o movimento do app inteiro (`movimento.rs`); ligada, tudo vai direto ao estado final.
+                linha_chave(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar. A abertura também não roda.", "Reduzir movimento", &mut p.reduzir_movimento);
             });
 
             self.secao_voz(ui, &mut p);
@@ -215,7 +217,7 @@ impl Desktop {
                 };
                 grupo(ui, |ui, l| {
                     linha_controle(ui, l, cli, &detalhe, 110.0, |ui| {
-                        tag(ui, if found.is_some() { "instalado" } else { "não encontrado" }, if found.is_some() { MINT.gamma_multiply(0.55) } else { CORAL.gamma_multiply(0.28) }, DEEP);
+                        tag(ui, if found.is_some() { "instalado" } else { "não encontrado" }, if found.is_some() { c_destaque().gamma_multiply(0.55) } else { c_perigo().gamma_multiply(0.28) }, DEEP);
                     });
                     let caminho = found.clone().unwrap_or_else(|| "Sem executável. Informe o caminho abaixo.".into());
                     linha_pilha(ui, l, "Executável", &caminho, |ui| {
@@ -234,7 +236,7 @@ impl Desktop {
                         if let Some(path) = p.exe_paths.get(cli) {
                             let existe = std::path::Path::new(path).is_file();
                             let note = if existe { "Caminho escolhido por você." } else { "Esse arquivo não existe; o Rizoma ignora o caminho." };
-                            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(if existe { TEAL } else { CORAL }));
+                            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(if existe { c_sucesso() } else { c_perigo() }));
                         }
                         ui.data_mut(|d| d.insert_temp(id, draft));
                     });

@@ -23,8 +23,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 pub(super) const SIDE_MUTED: Color32 = Color32::from_rgb(148, 188, 196);
-pub(super) const ADD_SIDE: Color32 = Color32::from_rgb(92, 230, 160);
-pub(super) const DEL_SIDE: Color32 = Color32::from_rgb(255, 150, 130);
 /// Largura máxima da coluna da conversa (46rem no t3code, um pouco mais larga aqui pela fonte de 15 px e para os
 /// seletores do compositor caberem com o nome): `largura::CONVERSA` da biblioteca.
 const LANE: f32 = largura::CONVERSA;
@@ -147,6 +145,7 @@ fn pill_width(ui: &Ui, label: &str) -> f32 {
 /// O botão "…" do cabeçalho (mais ações): quadrado fantasma, como os botões de ícone do `ChatHeader` do t3code.
 fn more_button(ui: &mut Ui) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(HEADER_MORE, PILL_HEIGHT), Sense::click());
+    let rect = movimento::apertar(ui, &response, rect);
     let aberto = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() || aberto, estado::TRANSICAO);
     ui.painter().rect_filled(rect, CONTROL_RADIUS, camada(estado::HOVER, hover));
@@ -421,9 +420,12 @@ impl Desktop {
         };
         let can_steer = current.and_then(|index| self.runs.get(&self.threads[index].id))
             .and_then(|run| run.session.as_ref()).is_some_and(|s| s.can_steer());
+        // v0.1.6, capítulo I ("a página assenta, a pílula respira"): na conversa nova, depois que a página assenta, a
+        // borda do compositor respira duas vezes e para; escrever para na hora (`movimento::respiro`).
+        let respiro = movimento::respiro(ui.ctx(), Id::new("t3-compositor-respiro"), self.page_at, current.is_none() && self.composer.trim().is_empty());
         let composer_rect = Frame::new()
             .fill(c_card())
-            .stroke(Stroke::new(1.0_f32, c_line()))
+            .stroke(Stroke::new(1.0_f32, mix(c_line(), c_ink(), 0.4 * respiro)))
             // `--shadow-composer` do t3code: sombra curta, quase só a borda; raio de 16 px como o `ComposerSurface`.
             .corner_radius(raio::BOLHA)
             .shadow(Shadow { offset: [0, 1], blur: 3, spread: 0, color: c_ink().gamma_multiply(0.06) })
@@ -447,7 +449,9 @@ impl Desktop {
                 };
                 self.edit_banner(ui);
                 let picked = self.menu_keys(ui);
-                let edit = ui.add(
+                // v0.1.6: o campo cresce e encolhe em altura animada, como o campo de chat de referência (ease-out curto
+                // enquanto se digita, mola ao limpar), em vez de saltar linhas inteiras (`movimento::altura_animada`).
+                let edit = movimento::altura_animada(ui, Id::new("t3-compositor-altura"), |ui| ui.add(
                     egui::TextEdit::multiline(&mut self.composer)
                         .id(Id::new(super::agentico::COMPOSER_ID))
                         .frame(false)
@@ -456,7 +460,7 @@ impl Desktop {
                         .desired_width(f32::INFINITY)
                         .font(FontId::proportional(tipo::LEITURA))
                         .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
-                );
+                ));
                 if self.t3.focus_composer && self.t3.palette.is_none() {
                     edit.request_focus();
                     self.t3.focus_composer = false;
@@ -729,7 +733,7 @@ impl Desktop {
                         ui.spacing_mut().item_spacing.x = espaco::XS;
                         let has_text = !self.composer.trim().is_empty() || (!self.contexts.is_empty() && running);
                         if running && !has_text {
-                            if round_button(ui, Icon::Stop, ENVIAR, CORAL, Color32::WHITE, true).on_hover_text("Parar").clicked()
+                            if round_button(ui, Icon::Stop, ENVIAR, c_perigo(), crate::tema::texto_legivel(Color32::WHITE, c_perigo()), true).on_hover_text("Parar").clicked()
                                 && let Some(index) = current
                             {
                                 self.stop_run(index);
@@ -737,7 +741,7 @@ impl Desktop {
                         } else {
                             let ready = has_text && target.is_some();
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
-                            let clicked = round_button(ui, Icon::Send, ENVIAR, MINT, DEEP, ready).on_hover_text(tip).clicked();
+                            let clicked = round_button(ui, Icon::Send, ENVIAR, c_destaque(), c_sobre_destaque(), ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready {
                                 self.apply_edit(ui.ctx());
                                 if !self.send_many(ui.ctx()) {
@@ -760,7 +764,7 @@ impl Desktop {
                         }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
                         // Clipe de papel (Lucide `Paperclip`) em botão fantasma, como o anexo do compositor do t3code.
-                        let clip = round_button(ui, Icon::Clip, altura::PADRAO, if open { MINT } else { c_ink().gamma_multiply(0.06) }, if open { DEEP } else { c_ink() }, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
+                        let clip = round_button(ui, Icon::Clip, altura::PADRAO, if open { c_destaque() } else { c_ink().gamma_multiply(0.06) }, if open { c_sobre_destaque() } else { c_ink() }, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
                         self.ag.clip_rect = Some(clip.rect);
                         if clip.clicked() {
                             self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);

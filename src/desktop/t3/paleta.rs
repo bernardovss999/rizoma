@@ -42,9 +42,19 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn t3_palette(&mut self, ctx: &egui::Context) {
+        // v0.1.6 (capítulo III, "a lupa que foca"): a paleta entra em foco (fade e sobe) e o destaque desliza até o
+        // item escolhido (`movimento`).
+        let aberta = Id::new("t3-paleta-aberta");
         let Some(mut palette) = self.t3.palette.take() else {
+            ctx.data_mut(|d| d.insert_temp(aberta, false));
             return;
         };
+        let abrindo = !ctx.data(|d| d.get_temp::<bool>(aberta)).unwrap_or(false);
+        ctx.data_mut(|d| d.insert_temp(aberta, true));
+        if abrindo {
+            movimento::pular_para(ctx, aberta.with("t"), 0.0);
+        }
+        let foco = movimento::animar(ctx, aberta.with("t"), 1.0, 0.22, movimento::Curva::Sai);
         let all = self.palette_items();
         let mut matches: Vec<(u32, usize)> = all.iter().enumerate().filter_map(|(i, item)| palette_score(&palette.query, &item.1).map(|score| (score, i))).collect();
         if !palette.query.trim().is_empty() {
@@ -71,14 +81,15 @@ impl Desktop {
         let screen = ctx.screen_rect();
         let backdrop = egui::Area::new(Id::new("t3-paleta-fundo")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, 0, if crate::tema::escuro() { Color32::BLACK.gamma_multiply(0.45) } else { DEEP.gamma_multiply(0.35) });
+            ui.painter().rect_filled(rect, 0, (if crate::tema::escuro() { Color32::BLACK.gamma_multiply(0.45) } else { DEEP.gamma_multiply(0.35) }).gamma_multiply(foco));
             response.clicked()
         });
         let width = 580.0_f32.min(screen.width() - 40.0);
         egui::Area::new(Id::new("t3-paleta"))
             .order(egui::Order::Tooltip)
-            .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + (screen.height() * 0.12).max(70.0)))
+            .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + (screen.height() * 0.12).max(70.0) + 10.0 * (1.0 - foco)))
             .show(ctx, |ui| {
+                ui.multiply_opacity(foco);
                 Frame::new()
                     .fill(c_card())
                     .stroke(Stroke::new(1.0_f32, c_line()))
@@ -107,6 +118,8 @@ impl Desktop {
                         });
                         ui.separator();
                         egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                            let lugar_do_destaque = ui.painter().add(egui::Shape::Noop);
+                            let mut destaque: Option<Rect> = None;
                             if matches.is_empty() {
                                 ui.label(RichText::new("Nenhum comando, projeto ou thread com esse nome.").size(13.5).color(c_muted()));
                             }
@@ -120,8 +133,10 @@ impl Desktop {
                                 }
                                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
                                 let active = position == palette.index;
-                                if active || response.hovered() {
-                                    ui.painter().rect_filled(rect, 8, if active { MINT.gamma_multiply(if crate::tema::escuro() { 0.22 } else { 0.45 }) } else { c_ink().gamma_multiply(0.05) });
+                                if active {
+                                    destaque = Some(rect);
+                                } else if response.hovered() {
+                                    ui.painter().rect_filled(rect, 8, c_ink().gamma_multiply(0.05));
                                 }
                                 if active && (up || down) {
                                     ui.scroll_to_rect(rect, None);
@@ -131,6 +146,17 @@ impl Desktop {
                                 if response.clicked() {
                                     chosen = Some(*index);
                                 }
+                            }
+                            if let Some(alvo) = destaque {
+                                // Em coordenadas do conteúdo, para o destaque não arrastar atrás da rolagem.
+                                let topo = ui.min_rect().top();
+                                let id = aberta.with("destaque");
+                                if abrindo {
+                                    movimento::pular_para(ui.ctx(), id, alvo.top() - topo);
+                                }
+                                let y = topo + movimento::animar(ui.ctx(), id, alvo.top() - topo, 0.18, movimento::Curva::Gaveta);
+                                let cor = c_selecao();
+                                ui.painter().set(lugar_do_destaque, egui::Shape::rect_filled(Rect::from_min_size(pos2(alvo.left(), y), alvo.size()), 8, cor));
                             }
                         });
                         ui.separator();

@@ -19,7 +19,7 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn automations(&mut self, ui: &mut Ui) {
-        masthead(ui, "Bots e", "automações", "Crie, rode e acompanhe.", 3);
+        masthead_placa(ui, "Bots e", "automações", "Crie, rode e acompanhe.", gravuras::Placa::Maos);
         content(ui, |ui| {
             self.bots_sections(ui);
             // 1. O que está acontecendo: rodando agora e o que falhou, cada um leva à lista filtrada.
@@ -53,7 +53,7 @@ impl Desktop {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let running = if running_local == 0 { "Nada rodando agora".to_owned() } else { format!("{running_local} rodando agora") };
-            ui.label(RichText::new(running).size(tipo::CONTROLE).color(if running_local > 0 { TEAL } else { c_muted() }));
+            ui.label(RichText::new(running).size(tipo::CONTROLE).color(if running_local > 0 { c_destaque_texto() } else { c_muted() }));
             ui.label(RichText::new("·").color(c_muted()));
             ui.label(RichText::new(format!("{active} de {total} rotinas ativas")).size(tipo::CONTROLE).color(c_muted()));
             ui.label(RichText::new("·").color(c_muted()));
@@ -63,7 +63,7 @@ impl Desktop {
                 n => format!("{n} com falha"),
             };
             if failing > 0 {
-                if ui.add(egui::Label::new(RichText::new(fail_text).size(tipo::CONTROLE).color(CORAL).underline()).sense(Sense::click())).on_hover_text("Mostrar só as rotinas com falha").clicked() {
+                if ui.add(egui::Label::new(RichText::new(fail_text).size(tipo::CONTROLE).color(c_perigo()).underline()).sense(Sense::click())).on_hover_text("Mostrar só as rotinas com falha").clicked() {
                     self.auto_filter = 3;
                 }
             } else {
@@ -135,7 +135,7 @@ impl Desktop {
             ui.set_min_height(44.0);
             // Bolinha de estado: verde ativa, vazia pausada, coral com falha.
             let (dot, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-            let color = if routine_failed(routine) { CORAL } else if routine.active { TEAL } else { c_muted() };
+            let color = if routine_failed(routine) { c_perigo() } else if routine.active { c_sucesso() } else { c_muted() };
             if routine.active {
                 ui.painter().circle_filled(dot.center(), 4.5, color);
             } else {
@@ -156,7 +156,7 @@ impl Desktop {
                 ui.add(egui::Label::new(RichText::new(next).size(tipo::SECUNDARIO).color(c_ink())).truncate());
                 let last = if routine.last_status.is_empty() { "nunca rodou".to_owned() } else { format!("última: {}", status_pt(&routine.last_status)) };
                 let tone = match status_ok(&routine.last_status) {
-                    Some(false) => CORAL,
+                    Some(false) => c_perigo(),
                     _ => c_muted(),
                 };
                 let mut tip = format!("7 dias: {} ok, {} com falha", routine.ok7, routine.failed7);
@@ -275,7 +275,7 @@ impl Desktop {
             }
             sub_title(ui, "Workflows", "Os fluxos visuais do OpenBot.");
             if fontes.workflows.is_empty() {
-                ui.label(RichText::new("Nenhum workflow criado.").color(c_muted()));
+                gravuras::vazio(ui, gravuras::Placa::Maos, RichText::new("Nenhum workflow criado.").color(c_muted()));
             }
             for flow in &fontes.workflows {
                 card(ui, |ui| {
@@ -307,7 +307,7 @@ impl Desktop {
                         if routine.archived {
                             tag(ui, "canal arquivado", c_line().gamma_multiply(0.7), c_muted());
                         } else if routine.active {
-                            tag(ui, "ativa", TEAL.gamma_multiply(0.3), DEEP);
+                            tag(ui, "ativa", c_destaque().gamma_multiply(0.3), DEEP);
                         } else {
                             tag(ui, "pausada", c_line().gamma_multiply(0.7), c_muted());
                         }
@@ -359,4 +359,4 @@ mod testes_automacoes {
         assert!(routine_matches(&pausada, 2) && !routine_matches(&pausada, 1));
         assert!([&ok, &semana, &pausada].iter().all(|r| routine_matches(r, 0)));
     }
-}
+}

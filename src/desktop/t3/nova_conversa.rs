@@ -28,7 +28,9 @@ impl Desktop {
             }
         }
         if self.t3.glide {
-            ui.scroll_with_delta(vec2(0.0, -18.0));
+            // v0.1.6: 1080 px/s em qualquer taxa de quadros (eram 18 px por quadro: o dobro a 120 fps, metade a 30).
+            let dt = ui.input(|i| i.stable_dt);
+            ui.scroll_with_delta(vec2(0.0, movimento::deslize_do_meio(dt)));
             ui.ctx().request_repaint();
         }
     }
@@ -92,7 +94,7 @@ impl Desktop {
     /// Thread nova: a chamada grande no centro, o compositor e o estado do ecossistema.
     pub(in crate::desktop) fn t3_draft(&mut self, ui: &mut Ui) {
         let height = ui.available_height();
-        egui::ScrollArea::vertical().id_salt("t3-rascunho").auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("t3-rascunho").auto_shrink([false, false]).suave(ui, "t3-rascunho").show(ui, |ui| {
             self.note_glide(ui);
             let full = ui.available_width();
             let lane = (full - 40.0).min(LANE);
@@ -106,10 +108,12 @@ impl Desktop {
                     ui.add_space((height * 0.18).clamp(espaco::M, 180.0));
                     let m = motion::get(ui.ctx());
                     let shown = |delay: f64| if m.on { ease_out_cubic(progress(m.now, self.page_at + delay, 0.55)) } else { 1.0 };
-                    // Chamada do t3code (`DraftHeroHeadline`): uma linha, peso normal, sem cor de destaque.
+                    // Chamada do t3code (`DraftHeroHeadline`), uma linha de peso normal; v0.1.6: no título da folha do
+                    // ateliê, a Rizoma Serifa com "trabalhar" em itálico na cor de gravura (capítulo I, a semente).
                     let (rect, _) = ui.allocate_exact_size(vec2(lane, 40.0), Sense::hover());
                     let t = shown(0.0);
-                    ui.painter().text(pos2(rect.center().x, rect.center().y + 6.0 * (1.0 - t)), Align2::CENTER_CENTER, "Em que vamos trabalhar?", font(tipo::HEROI, "dm"), c_ink().gamma_multiply(t));
+                    let chamada = [("Em que vamos ", false), ("trabalhar", true), ("?", false)];
+                    atelier::pintar_titulo(ui.painter(), pos2(rect.center().x, rect.center().y + 6.0 * (1.0 - t)), Align2::CENTER_CENTER, &chamada, atelier::TITULO, t);
                     let project = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_else(|| self.project.clone());
                     ui.vertical_centered(|ui| {
                         ui.label(RichText::new(project.clone()).size(tipo::CONTROLE).color(c_muted()));

@@ -19,6 +19,7 @@ mod handoff;
 mod harness;
 mod ledger;
 mod local;
+mod marca;
 mod mcp;
 mod motion;
 mod openbot;

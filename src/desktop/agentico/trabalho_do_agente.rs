@@ -17,7 +17,8 @@ impl Desktop {
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), Sense::click());
         let hover = motion::toggle(ui.ctx(), id.with("h"), response.hovered(), estado::TRANSICAO);
         icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(icone::MINI)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
-        let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 2.6) as f32).sin().abs() } else { 1.0 };
+        // v0.1.6: brilho num cosseno liso a 30 fps (o `|sin|` de antes tinha quina e redesenhava a 16 fps).
+        let shine = if live && message.text.is_empty() { movimento::brilho_vivo(ui.ctx(), 1.2, 0.55) } else { 1.0 };
         let head_rect = ui.painter().text(pos2(rect.left() + 20.0, rect.center().y), Align2::LEFT_CENTER, head, FontId::proportional(tipo::CORPO), mix(c_muted(), c_ink(), hover).gamma_multiply(shine));
         if !open {
             let room = rect.right() - head_rect.right() - 12.0;
@@ -57,19 +58,19 @@ impl Desktop {
                 let (bar, _) = ui.allocate_exact_size(vec2(90.0, 6.0), Sense::hover());
                 ui.painter().rect_filled(bar, 3, c_line().gamma_multiply(0.6));
                 let f = ui.ctx().animate_value_with_time(ui.id().with(("plano", message.at.as_str())), done as f32 / message.todos.len().max(1) as f32, 0.3);
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * f, bar.height())), 3, TEAL);
+                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * f, bar.height())), 3, c_destaque_texto());
             });
             for todo in &message.todos {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), Sense::hover());
                 let mark = Rect::from_center_size(pos2(rect.left() + 9.0, rect.center().y), Vec2::splat(13.0));
                 match todo.status.as_str() {
                     "completed" => {
-                        ui.painter().rect_filled(mark, 4, TEAL);
+                        ui.painter().rect_filled(mark, 4, c_destaque_texto());
                         icon(ui.painter(), mark.shrink(1.5), Icon::Check, Color32::WHITE);
                     }
                     "in_progress" => {
-                        ui.painter().rect_stroke(mark, 4, Stroke::new(1.4_f32, TEAL), StrokeKind::Inside);
-                        ui.painter().rect_filled(mark.shrink(4.0), 2, TEAL);
+                        ui.painter().rect_stroke(mark, 4, Stroke::new(1.4_f32, c_destaque_texto()), StrokeKind::Inside);
+                        ui.painter().rect_filled(mark.shrink(4.0), 2, c_destaque_texto());
                     }
                     _ => {
                         ui.painter().rect_stroke(mark, 4, Stroke::new(1.2_f32, c_muted()), StrokeKind::Inside);

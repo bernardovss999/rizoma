@@ -68,7 +68,14 @@ impl Desktop {
         ui.add_space(14.0);
         egui::Frame::new().fill(c_card()).stroke(egui::Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Boas-vindas ao Rizoma").size(12.0).color(c_muted()));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // v0.1.6: a logo nova do Rizoma ao lado do nome (`marca::textura`).
+                if let Some(logo) = crate::marca::textura(ui.ctx()) {
+                    ui.add(egui::Image::new((logo.id(), egui::Vec2::splat(18.0))).corner_radius(4));
+                }
+                ui.label(RichText::new("Boas-vindas ao Rizoma").size(12.0).color(c_muted()));
+            });
             ui.label(bold(crate::t3::boas_vindas::headline(ready), 14.0, c_ink()));
             ui.add_space(2.0);
             // Lista de agentes da página de boas-vindas do t3code: ponto de estado + nome, sem texto colorido.
@@ -76,7 +83,7 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 3.0, if line.found { TEAL } else { c_line() });
+                    ui.painter().circle_filled(dot.center(), 3.0, if line.found { c_sucesso() } else { c_line() });
                     if line.found {
                         ui.label(RichText::new(line.label).size(13.0).color(c_ink()));
                         ui.label(RichText::new("pronto").size(12.0).color(c_muted()));
@@ -283,7 +290,7 @@ impl Desktop {
         self.t3.rec.last_text = self.composer.clone();
         let left = rascunho::chars_left(&self.composer);
         if left < 0 {
-            ui.label(RichText::new(format!("{} caracteres a mais que o limite de {}. Encurte ou divida o pedido.", -left, rascunho::MAX_MESSAGE_CHARS)).size(12.0).color(CORAL));
+            ui.label(RichText::new(format!("{} caracteres a mais que o limite de {}. Encurte ou divida o pedido.", -left, rascunho::MAX_MESSAGE_CHARS)).size(12.0).color(c_perigo()));
         }
     }
 }

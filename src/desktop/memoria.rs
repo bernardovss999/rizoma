@@ -129,7 +129,7 @@ pub(super) fn preview_beside(content_width: f32) -> bool {
 
 impl Desktop {
     pub(super) fn memoria_page(&mut self, ui: &mut Ui) {
-        masthead(ui, "Memória", "Obsidian + AI Memory", "Procure uma nota, leia aqui e leve para a conversa.", 0);
+        masthead_placa(ui, "Memória", "Obsidian + AI Memory", "Procure uma nota, leia aqui e leve para a conversa.", gravuras::Placa::Moldura);
         // Só nas capturas de tela: busca pronta (RIZOMA_PREVIEW_QUERY) e primeira nota aberta (RIZOMA_PREVIEW_OPEN).
         #[cfg(feature = "preview")]
         {
@@ -180,7 +180,7 @@ impl Desktop {
 
 fn step(ui: &mut Ui, n: &str, title: &str, text: &str) {
     ui.horizontal(|ui| {
-        tag(ui, n, MINT.gamma_multiply(0.6), DEEP);
+        tag(ui, n, c_destaque().gamma_multiply(0.6), DEEP);
         ui.label(bold(title, 15.0, c_ink()));
     });
     ui.label(RichText::new(text).size(13.0).color(c_muted()));
@@ -190,7 +190,7 @@ fn step(ui: &mut Ui, n: &str, title: &str, text: &str) {
 fn origin_tag(ui: &mut Ui, source: &Source) {
     match source {
         Source::Vault => tag(ui, "Obsidian", crate::tema::c_obsidian(), DEEP),
-        Source::Memory(_) => tag(ui, "AI Memory", MINT.gamma_multiply(0.55), DEEP),
+        Source::Memory(_) => tag(ui, "AI Memory", c_destaque().gamma_multiply(0.55), DEEP),
     }
 }
 

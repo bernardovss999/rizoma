@@ -149,7 +149,7 @@ impl Desktop {
                                 }
                                 ui.label(RichText::new(format!("{} · {}", doc.date(), human_size(doc.size))).size(12.0).color(c_muted()));
                                 for t in doc.tags.iter().take(3) {
-                                    ui.label(RichText::new(format!("#{t}")).size(12.0).color(TEAL));
+                                    ui.label(RichText::new(format!("#{t}")).size(12.0).color(c_destaque_texto()));
                                 }
                             });
                             if group != Group::Folder {

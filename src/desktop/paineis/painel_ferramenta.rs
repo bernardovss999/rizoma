@@ -12,7 +12,7 @@ impl Desktop {
         let mut close = false;
         Frame::new()
             .fill(c_card())
-            .stroke(Stroke::new(1.0_f32, TEAL.gamma_multiply(0.7)))
+            .stroke(Stroke::new(1.0_f32, c_destaque_texto().gamma_multiply(0.7)))
             .corner_radius(CONTROL_RADIUS)
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {

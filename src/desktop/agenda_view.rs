@@ -512,7 +512,7 @@ impl Desktop {
             ui.add_space(8.0);
         }
         if list.is_empty() && self.agenda.form.is_none() {
-            ui.label(RichText::new("Nenhuma automação ainda. Comece por um modelo:").size(13.0).color(c_ink()));
+            gravuras::vazio(ui, gravuras::Placa::Mao, RichText::new("Nenhuma automação ainda. Comece por um modelo:").size(13.0).color(c_ink()));
             for (i, m) in agenda::MODELOS.iter().enumerate() {
                 ui.horizontal(|ui| {
                     if small_btn(ui, "Usar").clicked() {

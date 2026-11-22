@@ -206,6 +206,8 @@ impl Desktop {
             return;
         };
         let title = self.projects.iter().find(|p| p.id == id).map(|p| p.title.clone()).unwrap_or_else(|| id.clone());
+        // Capítulo VIII da história, a oficina: a gravura em faixa no topo do projeto.
+        crate::desktop::gravuras::faixa(ui, crate::desktop::gravuras::Placa::Oficina);
         ui.label(RichText::new(format!("Vale para as conversas novas de “{title}”. As instruções valem em todo turno das conversas do projeto.")).size(12.5).color(c_muted()));
         divider(ui);
         section_title(ui, "Instruções fixas para o agente");
@@ -214,7 +216,7 @@ impl Desktop {
         ui.add(egui::TextEdit::singleline(&mut draft).hint_text("[\"npm\",\"test\"]").desired_width(f32::INFINITY));
         let parsed = crate::verify::parse_command(&draft);
         if let Err(error) = &parsed {
-            ui.label(RichText::new(error).size(12.0).color(CORAL));
+            ui.label(RichText::new(error).size(12.0).color(c_perigo()));
         }
         divider(ui);
         egui::Grid::new("projeto-grade").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
@@ -278,11 +280,11 @@ impl Desktop {
                 }
             }
             if !cfg.cwd.is_empty() && self.dir_exists(&cfg.cwd) == Some(false) {
-                ui.label(RichText::new("Essa pasta não existe.").size(12.0).color(CORAL));
+                ui.label(RichText::new("Essa pasta não existe.").size(12.0).color(c_perigo()));
             }
         });
         if !self.of.note.is_empty() {
-            ui.label(RichText::new(&self.of.note).size(12.5).color(CORAL));
+            ui.label(RichText::new(&self.of.note).size(12.5).color(c_perigo()));
         }
         if close {
             self.close_overlay(ui.ctx());

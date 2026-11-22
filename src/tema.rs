@@ -1,8 +1,10 @@
 //! Tema claro, escuro ou do sistema (as `Appearance` do T3 Code: `theme` = `light` | `dark` | `system`).
 //!
 //! O Rizoma desenha com poucas cores nomeadas. As que mudam de um tema para o outro (texto, cartão, linha, fundo da
-//! página) são lidas daqui por `c_ink()`, `c_muted()`, `c_card()`, `c_line()`, `c_paper()` e `c_bright()`; as que não
-//! mudam (menta, verde-água, coral, o azul da barra lateral e o `DEEP` do texto sobre menta) continuam constantes.
+//! página) são lidas daqui por `c_ink()`, `c_muted()`, `c_card()`, `c_line()`, `c_paper()` e `c_bright()`. Desde a
+//! v0.1.6 o destaque, o foco, a seleção e as cores de estado também vêm daqui (`c_destaque()`, `c_foco()`,
+//! `c_sucesso()`, `c_perigo()`, `c_aviso()`, `c_selecao()`…), no lugar da menta, do verde-água, do coral e do âmbar
+//! soltos nas telas; só o azul da barra lateral e o `DEEP` dos selos continuam constantes.
 //! O padrão é o escuro (pedido do Bernardo para a v0.1.3); `padroes.rs` migra uma vez quem tinha o claro gravado pelo
 //! padrão antigo.
 //!
@@ -88,7 +90,8 @@ pub const ESCURA: Paleta = Paleta {
 };
 
 /// Os papéis de cor do t3code, com a identidade da Sett. `fundo`, `superficie`, `elevada`, `divisor`, `texto` e
-/// `texto_2` são os mesmos da `Paleta`; os outros são novos e ainda não são lidos pelo resto do app.
+/// `texto_2` são os mesmos da `Paleta`; destaque, foco, sucesso, perigo, aviso e seleção são lidos pelas telas pelos
+/// `c_*` abaixo (v0.1.6). `borda` ainda não tem leitor.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Papeis {
@@ -124,7 +127,6 @@ pub struct Papeis {
     pub selecao: Color32,
 }
 
-#[allow(dead_code)]
 pub fn papeis(escuro: bool) -> Papeis {
     if escuro {
         let p = ESCURA;
@@ -173,9 +175,51 @@ pub fn papeis(escuro: bool) -> Papeis {
     }
 }
 
-#[allow(dead_code)]
 pub fn c_papeis() -> Papeis {
     papeis(escuro())
+}
+
+// v0.1.6: os papéis que as telas leem no lugar da menta, do verde-água, do coral e do âmbar soltos de `desktop.rs`.
+/// Fundo do botão principal, da chave ligada, do enviar e dos selos positivos: a menta da Sett.
+pub fn c_destaque() -> Color32 {
+    c_papeis().destaque
+}
+/// O hover do destaque: a menta a meio caminho da `--menta-claro` (styles.css:30), igual nos dois temas.
+pub fn c_destaque_hover() -> Color32 {
+    let (a, b) = (SETT_CYAN, SETT_MENTA_CLARO);
+    let meio = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
+    Color32::from_rgb(meio(a.r(), b.r()), meio(a.g(), b.g()), meio(a.b(), b.b()))
+}
+/// Texto e ícone sobre o destaque.
+pub fn c_sobre_destaque() -> Color32 {
+    c_papeis().sobre_destaque
+}
+/// O destaque como texto, ícone, traço ou barra sobre o fundo (menta no escuro, verde-texto no claro).
+pub fn c_destaque_texto() -> Color32 {
+    c_papeis().destaque_texto
+}
+/// O anel de foco do teclado.
+pub fn c_foco() -> Color32 {
+    c_papeis().foco
+}
+pub fn c_sucesso() -> Color32 {
+    c_papeis().sucesso
+}
+pub fn c_perigo() -> Color32 {
+    c_papeis().perigo
+}
+pub fn c_aviso() -> Color32 {
+    c_papeis().aviso
+}
+/// Fundo do item escolhido (linha da paleta, resultado, seleção de texto).
+pub fn c_selecao() -> Color32 {
+    c_papeis().selecao
+}
+
+/// A barra lateral, o terminal e os quadros de fundo azul-marinho fixo (mapa das esteiras, grafo do ecossistema) são
+/// escuros nos dois temas: o que se pinta neles lê os papéis do escuro (menta, emerald-400, red-400, amber-400).
+pub fn papeis_lateral() -> Papeis {
+    papeis(true)
 }
 
 /// O tema de uma instalação nova e de um valor ausente ou inválido.

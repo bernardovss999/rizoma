@@ -136,7 +136,7 @@ impl Desktop {
                     ui.add_sized([280.0, 24.0], egui::Label::new(RichText::new(*label).size(14.0).color(c_ink())).halign(Align::LEFT));
                     let waiting = self.t3.keys_capture.as_deref() == Some(*command);
                     let shown = if waiting { "Aperte as teclas…".to_owned() } else { self.t3.keys.label_for(command) };
-                    ui.add_sized([150.0, 24.0], egui::Label::new(RichText::new(shown).monospace().size(13.5).color(if waiting { AMBER } else { TEAL })));
+                    ui.add_sized([150.0, 24.0], egui::Label::new(RichText::new(shown).monospace().size(13.5).color(if waiting { c_aviso() } else { c_destaque_texto() })));
                     if ui.button(if waiting { "Cancelar" } else { "Mudar" }).on_hover_text(format!("Trocar o atalho de “{label}”")).clicked() {
                         self.t3.keys_capture = if waiting { None } else { Some((*command).to_owned()) };
                         self.t3.keys_note.clear();
@@ -150,7 +150,7 @@ impl Desktop {
             }
             if !self.t3.keys_note.is_empty() {
                 ui.add_space(6.0);
-                ui.label(RichText::new(&self.t3.keys_note).size(13.0).color(if self.t3.keys_note.starts_with("Pronto") || self.t3.keys_note.contains("voltou") { TEAL } else { CORAL }));
+                ui.label(RichText::new(&self.t3.keys_note).size(13.0).color(if self.t3.keys_note.starts_with("Pronto") || self.t3.keys_note.contains("voltou") { c_sucesso() } else { c_perigo() }));
             }
         });
         if !open {

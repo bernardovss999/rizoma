@@ -45,10 +45,10 @@ impl SideState {
 
 fn status_color(status: Status) -> Option<Color32> {
     match status {
-        Status::Approval | Status::Working => Some(AMBER),
-        Status::Failed => Some(Color32::from_rgb(255, 120, 100)),
+        Status::Approval | Status::Working => Some(crate::tema::papeis_lateral().aviso),
+        Status::Failed => Some(crate::tema::papeis_lateral().perigo),
         Status::PlanReady => Some(VIOLET),
-        Status::Unread => Some(MINT),
+        Status::Unread => Some(crate::tema::papeis_lateral().destaque),
         Status::Ready => None,
     }
 }
@@ -253,11 +253,11 @@ impl Desktop {
         let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
         let found = logica::search(&self.threads, &query);
         let groups = logica::groups(&self.threads, sort, &query);
-        let m = motion::get(ui.ctx());
         egui::ScrollArea::vertical()
             .id_salt("t3-threads")
             .max_height((ui.available_height() - footer).max(120.0))
             .auto_shrink([false, false])
+            .suave(ui, "t3-threads")
             .show(ui, |ui| {
                 let width = ui.available_width();
                 // Vazio do t3code: frase curta e cinza, com folga, alinhada ao recuo dos nomes.
@@ -353,10 +353,10 @@ impl Desktop {
                         let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click());
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         if selected || hover > 0.0 {
-                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, PAPER.gamma_multiply(if selected { 0.12 } else { 0.06 * hover }));
+                            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
                         }
                         if self.t3.foco.marks(&thread.id) {
-                            ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, Stroke::new(1.5_f32, MINT), StrokeKind::Inside);
+                            ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, Stroke::new(1.5_f32, crate::tema::papeis_lateral().foco), StrokeKind::Inside);
                         }
                         // Sem ícone de balão em cada linha (o t3code mostra só o título): o recuo alinha com o nome do projeto.
                         let text_x = rect.left() + 32.0;
@@ -394,8 +394,8 @@ impl Desktop {
                             if x > text_x {
                                 x = ui.painter().text(pos2(x + 5.0, y), Align2::LEFT_CENTER, "·", FontId::proportional(tipo::META), SIDE_MUTED).right() + 5.0;
                             }
-                            let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(tipo::META), ADD_SIDE);
-                            ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(tipo::META), DEL_SIDE);
+                            let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(tipo::META), crate::tema::papeis_lateral().sucesso);
+                            ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(tipo::META), crate::tema::papeis_lateral().perigo);
                         } else {
                             part(ui, &mut x, thread.target.label(), SIDE_MUTED);
                         }
@@ -426,9 +426,8 @@ impl Desktop {
                         }
                         if let Some(color) = status_color(status) {
                             if status == Status::Working {
-                                let pulse = 0.5 + 0.5 * ((m.now * 5.0) as f32).sin();
-                                ui.painter().circle_filled(dot, 4.0 + pulse * 1.5, color);
-                                ui.ctx().request_repaint_after(Duration::from_millis(60));
+                                // v0.1.6: o orbe vivo (respira a 30 fps e reage quando a thread muda), no lugar do pulso a 16 fps.
+                                movimento::orbe(ui, response.id.with("orbe"), dot, 4.5, color, thread.messages.len() as u64);
                             } else if status == Status::Approval {
                                 ui.painter().circle_stroke(dot, 5.0, Stroke::new(2.0_f32, color));
                             } else if !row_hover {
@@ -533,7 +532,7 @@ impl Desktop {
             let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
             let on = self.ag.overlay == Some(overlay);
             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
-            ui.painter().rect_filled(rect, CONTROL_RADIUS, if on { MINT.gamma_multiply(0.22) } else { PAPER.gamma_multiply(0.07 * hover) });
+            ui.painter().rect_filled(rect, CONTROL_RADIUS, if on { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.07 * hover) });
             icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), which, PALE);
             ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(tipo::CORPO), PAPER);
             if labeled(response, label).clicked() {
@@ -542,7 +541,7 @@ impl Desktop {
         }
         let (rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
         let live = self.fontes.is_some();
-        ui.painter().circle_filled(pos2(rect.left() + 16.0, rect.center().y), 3.5, if live { MINT } else { SIDE_MUTED });
+        ui.painter().circle_filled(pos2(rect.left() + 16.0, rect.center().y), 3.5, if live { crate::tema::papeis_lateral().destaque } else { SIDE_MUTED });
         let text = match &self.fontes {
             Some(f) => format!("ao vivo · {} bots · {} rotinas ativas", f.bots.len(), f.routines.iter().filter(|r| r.active).count()),
             None => "lendo o ecossistema…".into(),

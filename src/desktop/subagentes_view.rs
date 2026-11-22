@@ -24,7 +24,7 @@ impl Desktop {
             let open = self.t3.open_groups.contains(&card);
             let frame = Frame::new()
                 .fill(c_card())
-                .stroke(Stroke::new(1.0_f32, if sub.status.live() { TEAL.gamma_multiply(0.6) } else { c_line() }))
+                .stroke(Stroke::new(1.0_f32, if sub.status.live() { c_destaque_texto().gamma_multiply(0.6) } else { c_line() }))
                 .corner_radius(raio::BOLHA)
                 .inner_margin(margem(espaco::M + espaco::XXS, espaco::S))
                 .show(ui, |ui| {
@@ -38,8 +38,8 @@ impl Desktop {
                             tag(ui, &crate::t3::models::versioned_label(&sub.model, &sub.model), PALE.gamma_multiply(0.6), c_ink());
                         }
                         let (color, text) = match sub.status {
-                            Status::Running => (TEAL, subagentes::status_label(sub, now_ms)),
-                            Status::Failed | Status::Stopped => (CORAL, subagentes::status_label(sub, now_ms)),
+                            Status::Running => (c_destaque_texto(), subagentes::status_label(sub, now_ms)),
+                            Status::Failed | Status::Stopped => (c_perigo(), subagentes::status_label(sub, now_ms)),
                             Status::Done => (c_muted(), subagentes::status_label(sub, now_ms)),
                         };
                         ui.label(RichText::new(text).size(tipo::SECUNDARIO).color(color));

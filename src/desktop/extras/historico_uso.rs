@@ -73,7 +73,7 @@ impl Desktop {
             let c = m.surface_cost.get(surface).copied().unwrap_or(0.0);
             ui.label(RichText::new(format!("{surface}: {} · {} pedidos", fontes::money(c), int_br(tokens.requests))).size(tipo::SECUNDARIO).color(c_muted()));
         }
-        if ui.add(egui::Label::new(RichText::new("Ver a matriz completa").size(tipo::CONTROLE).color(TEAL).underline()).sense(Sense::click())).clicked() {
+        if ui.add(egui::Label::new(RichText::new("Ver a matriz completa").size(tipo::CONTROLE).color(c_destaque_texto()).underline()).sense(Sense::click())).clicked() {
             self.page = Page::Apps;
             self.close_overlay(&ui.ctx().clone());
         }
@@ -126,7 +126,7 @@ impl Desktop {
             self.ex.read / 1_000_000, self.ex.scan_secs
         ));
         if !self.ex.note.is_empty() {
-            ui.label(RichText::new(&self.ex.note).size(tipo::CONTROLE).color(CORAL));
+            ui.label(RichText::new(&self.ex.note).size(tipo::CONTROLE).color(c_perigo()));
         }
         // Pasta compartilhada: junta várias máquinas. Fica num controle pequeno; a explicação vai no hover.
         ui.horizontal_wrapped(|ui| {
@@ -316,7 +316,7 @@ impl Desktop {
                 let h = (*v / max) as f32 * (rect.height() - 16.0);
                 let x = rect.left() + i as f32 * bar;
                 let r = Rect::from_min_max(pos2(x + 2.0, rect.bottom() - 14.0 - h), pos2(x + bar - 2.0, rect.bottom() - 14.0));
-                ui.painter().rect_filled(r, 3, TEAL.gamma_multiply(0.85));
+                ui.painter().rect_filled(r, 3, c_destaque_texto().gamma_multiply(0.85));
                 let hit = ui.interact(r.expand2(vec2(0.0, 20.0)), Id::new(("uso-dia", i)), Sense::hover());
                 hit.on_hover_text(format!("{day}: {}", fontes::money(*v)));
             }
@@ -494,4 +494,4 @@ mod testes_historico {
         assert_eq!(super::super::bar_shown(0.13, 0), 0.0);
         assert_eq!(super::super::bar_shown(0.39, 39), 0.39);
     }
-}
+}

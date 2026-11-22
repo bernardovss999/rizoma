@@ -97,7 +97,7 @@ impl Desktop {
                 });
             }
             if !estado.erro.is_empty() {
-                ui.label(RichText::new(estado.erro.clone()).size(tipo::SECUNDARIO).color(Color32::from_rgb(255, 120, 100)));
+                ui.label(RichText::new(estado.erro.clone()).size(tipo::SECUNDARIO).color(c_perigo()));
             }
             ui.horizontal(|ui| {
                 if perguntas.len() > 1 {

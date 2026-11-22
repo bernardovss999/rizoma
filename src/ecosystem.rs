@@ -17,7 +17,8 @@ use std::{collections::HashMap, fs, path::Path};
 const NAVY: Color32 = Color32::from_rgb(4, 44, 62);
 const NODE: Color32 = Color32::from_rgb(12, 60, 80);
 const INK: Color32 = Color32::from_rgb(7, 28, 45);
-const MINT: Color32 = Color32::from_rgb(98, 242, 221);
+/// O grafo é desenhado sobre o azul-marinho fixo: as ligações acesas usam a menta da Sett (`--cyan`, o destaque do tema).
+const MINT: Color32 = crate::tema::SETT_CYAN;
 const PAPER: Color32 = Color32::from_rgb(248, 244, 237);
 const PALE: Color32 = Color32::from_rgb(195, 225, 224);
 

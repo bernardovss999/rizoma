@@ -156,7 +156,7 @@ impl Desktop {
                             response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &tab.title));
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                             ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(if selected { 0.16 } else { 0.04 + 0.06 * hover }));
-            let dot = if tab.ended { Color32::from_rgb(255, 170, 150) } else if tab.session.is_some() { MINT } else { SIDE_MUTED };
+            let dot = if tab.ended { crate::tema::papeis_lateral().perigo } else if tab.session.is_some() { crate::tema::papeis_lateral().destaque } else { SIDE_MUTED };
                             ui.painter().circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.0, dot);
                             ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, if selected { PAPER } else { SIDE_MUTED });
                             let close = Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), Vec2::splat(16.0));
@@ -185,7 +185,7 @@ impl Desktop {
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
                     ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 + 0.08 * hover));
                     ui.painter().rect_stroke(rect, 9, Stroke::new(1.0_f32, PALE.gamma_multiply(0.35)), StrokeKind::Inside);
-                    let tint = if id == 2 && running { Color32::from_rgb(255, 170, 150) } else { PAPER };
+                    let tint = if id == 2 && running { crate::tema::papeis_lateral().perigo } else { PAPER };
                     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, tint);
                     if response.clicked() {
                         match id { 0 => close_all = true, 1 => clear = true, _ if running => interrupt = true, _ => restart = true }
@@ -244,7 +244,7 @@ impl Desktop {
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, hint, font(12.5, "dm"), SIDE_MUTED);
         }
         if let Some(error) = &self.t3.abas.tabs[active].error {
-            ui.label(RichText::new(error).size(11.5).color(Color32::from_rgb(255, 170, 150)));
+            ui.label(RichText::new(error).size(11.5).color(crate::tema::papeis_lateral().perigo));
         }
 
         if let Some(shell) = chosen_shell {
@@ -381,7 +381,7 @@ fn draw_terminal(
     }
     if focused && let Some((row, col)) = frame.cursor && row < frame.rows && col < frame.cols {
         let cursor = Rect::from_min_size(pos2(origin.x + f32::from(col) * char_width, origin.y + f32::from(row) * line_height), vec2(char_width, line_height));
-        painter.rect_stroke(cursor, 0.0, Stroke::new(1.0_f32, MINT.gamma_multiply(0.85)), StrokeKind::Inside);
+        painter.rect_stroke(cursor, 0.0, Stroke::new(1.0_f32, crate::tema::papeis_lateral().foco.gamma_multiply(0.85)), StrokeKind::Inside);
     }
     let _ = font_size;
 }

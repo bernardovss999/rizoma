@@ -36,14 +36,25 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+/// v0.1.6: as placas de gravura da interface (cabeçalhos, estados vazios, grão dos cartões, base das telas largas).
+mod gravuras;
 /// A abertura animada, do app abrindo até o Início (`desktop/entrada/`).
 mod entrada;
+/// v0.1.6: o motor de movimento (curvas, animadores, rolagem inercial, gavetas, virada de página, toque).
+mod movimento;
+pub(in crate::desktop) use movimento::RolagemSuave;
+/// v0.1.6: o quadro comum de toda tela depois da abertura (papel com grão, título em serifa, pílula, faixa de gravura)
+/// e a história do app em capítulos (`../HISTORIA.md`).
+mod atelier;
 pub(in crate::desktop) use componentes::*;
 /// v0.1.5: a biblioteca de padrões (espaços, tipos, raios, alturas, larguras e estados) que todas as telas usam.
 mod estilo;
 pub(in crate::desktop) use estilo::{altura, camada, coluna, degrau, espaco, estado, icone, largura, margem, raio, tipo};
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+#[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
+mod cores_telas_pintavam_menta_e_coral_soltos;
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};
@@ -53,7 +64,10 @@ use crate::local::{Hit, Inventory, Local, Note, Project, Result, slugify};
 use crate::motion::{self, Motion, ease_out_back, ease_out_cubic, mix, progress};
 use crate::threads::{Context, Target, Thread};
 use self::icones::{Icon, icon};
-use crate::tema::{c_bright, c_card, c_ink, c_line, c_muted, c_paper};
+use crate::tema::{
+    c_aviso, c_bright, c_card, c_destaque, c_destaque_hover, c_destaque_texto, c_foco, c_ink, c_line, c_muted, c_paper,
+    c_perigo, c_selecao, c_sobre_destaque, c_sucesso,
+};
 use eframe::egui::{
     self, Align, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame,
     Layout, Margin, Rect, RichText, Sense, Shadow, Stroke, StrokeKind, Ui, Vec2,
@@ -70,15 +84,19 @@ use std::{
 const NAVY: Color32 = Color32::from_rgb(4, 44, 62);
 /// Azul-escuro fixo: texto sobre menta, olhos e fundos que não mudam com o tema (o texto do tema é `c_ink()`).
 const DEEP: Color32 = Color32::from_rgb(7, 28, 45);
+// v0.1.6: as telas pintam com os papéis de `tema.rs` (`c_destaque`, `c_destaque_texto`, `c_foco`, `c_sucesso`,
+// `c_perigo`, `c_aviso`, `c_selecao`; na barra lateral, no terminal e nos quadros azul-marinho, `papeis_lateral()`).
+// A menta, o verde-água, o coral e o âmbar soltos de antes ficam só nos testes que provam o caso de cada bug antigo.
+#[cfg(test)]
 const MINT: Color32 = Color32::from_rgb(98, 242, 221);
 const PAPER: Color32 = Color32::from_rgb(248, 244, 237);
 const PALE: Color32 = Color32::from_rgb(195, 225, 224);
+#[cfg(test)]
 const TEAL: Color32 = Color32::from_rgb(38, 170, 152);
-const MINT_LIGHT: Color32 = Color32::from_rgb(158, 250, 236);
 /// Separador “de → para” das esteiras, num caractere que as fontes do app têm.
 const ARROW: &str = "  ›  ";
+#[cfg(test)]
 const CORAL: Color32 = Color32::from_rgb(214, 92, 70);
-const AMBER: Color32 = Color32::from_rgb(214, 160, 40);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -286,6 +304,18 @@ struct Desktop {
     preview_send: Option<(String, String)>,
 }
 
+/// A janela: título, tamanho e o ícone da logo (barra de título e de tarefas), que vem de `crate::marca`.
+fn janela(width: f32, height: f32) -> egui::ViewportBuilder {
+    let viewport = egui::ViewportBuilder::default()
+        .with_title(format!("Rizoma v{}", env!("CARGO_PKG_VERSION")))
+        .with_inner_size([width, height])
+        .with_min_inner_size([860.0, 620.0]);
+    match crate::marca::icone_janela() {
+        Some(icone) => viewport.with_icon(icone),
+        None => viewport,
+    }
+}
+
 pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> eframe::Result {
     #[cfg(feature = "preview")]
     let height: f32 = std::env::var("RIZOMA_PREVIEW_HEIGHT")
@@ -302,10 +332,7 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
     #[cfg(not(feature = "preview"))]
     let width = 1280.0;
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(format!("Rizoma v{}", env!("CARGO_PKG_VERSION")))
-            .with_inner_size([width, height])
-            .with_min_inner_size([860.0, 620.0]),
+        viewport: janela(width, height),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
@@ -645,7 +672,6 @@ impl Desktop {
     fn frame(&mut self, ctx: &egui::Context) {
         use crate::vigia::stage;
         let now = ctx.input(|input| input.time);
-        let focused = ctx.input(|input| input.focused);
         self.apply_theme(ctx);
         // A abertura fica por cima de tudo e segura teclado e cliques; o resto do quadro (dados, Início) segue por baixo.
         self.quadro_entrada(ctx, now);
@@ -655,6 +681,8 @@ impl Desktop {
         }
         self.report_thread_save_error();
         if self.page != self.shown_page {
+            // v0.1.6: trocar de tela vira a página na direção do capítulo (`movimento::folha`).
+            movimento::virar(ctx, movimento::capitulo(self.shown_page), movimento::capitulo(self.page));
             self.nav_from = self.nav_pos;
             self.page_at = now;
             self.shown_page = self.page;
@@ -663,9 +691,12 @@ impl Desktop {
             self.feedback_at = now;
             self.feedback_fresh = false;
         }
-        // Animações de transição continuam em todos os painéis. O efeito decorativo contínuo
-        // só roda no Início sem conversa, para não renderizar a aplicação inteira em repouso.
-        let ambient = self.motion_on && focused && self.page == Page::Home && self.current.is_none();
+        // v0.1.6: o movimento liga ou não neste quadro: a variável de ambiente (ou os testes), o Windows pedindo menos
+        // movimento e a chave "Reduzir movimento" (`movimento::preferencia`).
+        let mexe = movimento::preferencia(ctx, self.motion_on, self.t3.padroes.as_ref().is_some_and(|p| p.reduzir_movimento));
+        // Nenhum efeito decorativo contínuo: o do Início sem conversa pedia um quadro a cada 50 ms sem desenhar nada
+        // (sobra da onda do cabeçalho). Os sinais vivos de `movimento` pedem os próprios quadros só enquanto aparecem.
+        let ambient = false;
         if ambient {
             self.phase += (now - self.last_frame).clamp(0.0, 0.1) as f32;
         }
@@ -673,21 +704,19 @@ impl Desktop {
         motion::store(
             ctx,
             Motion {
-                on: self.motion_on,
+                on: mexe,
                 ambient,
                 now,
-                enter: if self.motion_on { ease_out_cubic(progress(now, self.page_at, 0.42)) } else { 1.0 },
+                enter: if mexe { ease_out_cubic(progress(now, self.page_at, 0.42)) } else { 1.0 },
                 phase: self.phase,
             },
         );
-        if self.motion_on {
-            let latest = [self.page_at, self.feedback_at, self.hits_at, self.sent_at.unwrap_or(0.0), self.live_at]
-                .into_iter()
-                .fold(0.0, f64::max);
+        if mexe {
+            // Sem o `live_at`: cada arquivo vigiado que mudava forçava 1,6 s de quadros no app inteiro (com um CLI
+            // rodando por fora, sem parar). O selo "ao vivo" pede os próprios quadros quando está na tela.
+            let latest = [self.page_at, self.feedback_at, self.hits_at, self.sent_at.unwrap_or(0.0)].into_iter().fold(0.0, f64::max);
             if now - latest < 1.6 {
                 ctx.request_repaint();
-            } else if ambient {
-                ctx.request_repaint_after(Duration::from_millis(50));
             }
         }
         // Sem foco e sem animação, ainda acorda a cada 5 s para os relógios e as sessões.
@@ -741,15 +770,49 @@ impl Desktop {
             unsafe { std::env::remove_var("RIZOMA_PREVIEW_EDIT") };
             self.open_editor(&fontes, routine);
         }
+        // v0.1.6: cada tela é uma folha do ateliê (`atelier.rs`). O papel com grão vai uma vez para a janela inteira, no
+        // fundo; cabeçalho, rodapé, faixa e página ficam sobre ele, sem fundo próprio.
+        atelier::folha(ctx);
         stage("cabecalho");
-        egui::TopBottomPanel::top("header").show_separator_line(false).frame(Frame::new().fill(c_paper())).show(ctx, |ui| self.header(ui));
+        egui::TopBottomPanel::top("header").show_separator_line(false).frame(atelier::sobre_o_papel()).show(ctx, |ui| self.header(ui));
+        // A história (`../HISTORIA.md`): depois do cabeçalho, onde a aba pode ter mudado, o livro escolhe o capítulo da
+        // folha; o título da página e a legenda do rodapé leem dele.
+        let conversa = self.current.as_deref();
+        // A busca (paleta) e as janelas de Uso, Automações, Git e projeto só abrem por cima do Início.
+        let por_cima = match self.page {
+            Page::Home if self.t3.palette.is_some() => Some(atelier::Capitulo::Olhar),
+            Page::Home => self.ag.overlay.and_then(atelier::capitulo_da_janela),
+            _ => None,
+        };
+        atelier::virar_pagina(
+            ctx,
+            atelier::Momento {
+                agora: now,
+                pagina: atelier::capitulo_da_pagina(self.page, conversa.is_some()),
+                por_cima,
+                conversa: conversa.map(egui::Id::new),
+                trabalhando: conversa.is_some_and(|id| self.runs.contains_key(id)),
+                rodando: !self.runs.is_empty(),
+                gesto: ctx.input(|i| !i.events.is_empty()),
+            },
+        );
         stage("rodape");
         // Barra de estado discreta (o t3code não tem faixa escura embaixo): 11,5 px, cinza, borda fina em cima.
         egui::TopBottomPanel::bottom("footer")
-            .frame(Frame::new().fill(c_paper()).inner_margin(Margin::symmetric(16, 4)))
+            .frame(atelier::sobre_o_papel().inner_margin(Margin::symmetric(16, 4)))
             .show(ctx, |ui| self.footer(ui));
+        // A faixa de gravura na base de toda folha, entre a página e o rodapé; respira só no Início em repouso, e a raiz
+        // dela cresce com as conversas guardadas.
+        let respiro = atelier::respiro(&motion::get(ctx));
+        let conversas = self.threads.len();
+        egui::TopBottomPanel::bottom("gravura")
+            .exact_height(atelier::altura_da_faixa(ctx.screen_rect().height()))
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(atelier::sobre_o_papel())
+            .show(ctx, |ui| atelier::faixa(ui, respiro, conversas));
         stage("pagina");
-        egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(atelier::sobre_o_papel()).show(ctx, |ui| {
             let scroll = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink([false, false]);
             #[cfg(feature = "preview")]
             let scroll = match std::env::var("RIZOMA_PREVIEW_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
@@ -762,7 +825,7 @@ impl Desktop {
                 self.home(ui);
                 return;
             }
-            scroll.show(ui, |ui| match self.page {
+            scroll.suave(ui, self.page as u8).show(ui, |ui| match self.page {
                 Page::Home => {}
                 Page::Graph => { stage("grafo"); self.graph_page(ui) }
                 Page::Memory => { stage("memoria"); self.memoria_page(ui) }
@@ -1021,8 +1084,8 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
         w.fg_stroke.color = paleta.ink;
     }
     visuals.extreme_bg_color = paleta.card;
-    // Seleção (texto, item escolhido de menu) em menta suave: o destaque cheio fica para o botão principal.
-    visuals.selection.bg_fill = mix(paleta.card, MINT, if escuro { 0.30 } else { 0.45 });
+    // Seleção (texto, item escolhido de menu) no papel `selecao` (menta suave): o destaque cheio fica para o botão principal.
+    visuals.selection.bg_fill = crate::tema::papeis(escuro).selecao;
     visuals.selection.stroke = Stroke::new(1.0_f32, paleta.ink);
     visuals.window_fill = paleta.paper;
     visuals.window_stroke = Stroke::new(1.0_f32, paleta.line);
@@ -1045,3 +1108,7 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
     visuals.window_shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: sombra.gamma_multiply(if escuro { 0.55 } else { 0.18 }) };
     visuals
 }
+
+#[cfg(test)]
+#[path = "../tests/regression/logo-antiga-em-algum-lugar.rs"]
+mod logo_antiga_em_algum_lugar;

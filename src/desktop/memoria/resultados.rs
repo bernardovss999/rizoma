@@ -47,7 +47,7 @@ impl Desktop {
                 1 | 2 => "Nada nessa fonte. Tente “Obsidian e AI Memory”, menos palavras ou outra grafia.",
                 _ => "Nenhuma nota tem essas palavras. Tente menos palavras ou um sinônimo. Acentos e plural não importam.",
             };
-            ui.label(RichText::new(hint).color(c_muted()));
+            gravuras::vazio(ui, gravuras::Placa::Olhos, RichText::new(hint).color(c_muted()));
             return;
         }
         let since = self.hits_at;
@@ -69,8 +69,8 @@ impl Desktop {
     /// Uma linha de resultado. Devolve se foi clicada.
     pub(in crate::desktop) fn memoria_row(&self, ui: &mut Ui, index: usize, row: &Row, selected: bool) -> bool {
         let frame = Frame::new()
-            .fill(if selected { MINT.gamma_multiply(0.22) } else { c_card() })
-            .stroke(Stroke::new(1.0_f32, if selected { TEAL } else { c_line() }))
+            .fill(if selected { c_selecao() } else { c_card() })
+            .stroke(Stroke::new(1.0_f32, if selected { c_foco() } else { c_line() }))
             .corner_radius(10)
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
@@ -83,7 +83,7 @@ impl Desktop {
                     origin_tag(ui, &source);
                     if let Some(project) = &row.project {
                         let title = self.projects.iter().find(|p| p.id == *project).map(|p| p.title.clone()).unwrap_or_else(|| project.clone());
-                        ui.label(RichText::new(title).size(12.5).color(TEAL));
+                        ui.label(RichText::new(title).size(12.5).color(c_destaque_texto()));
                     }
                     ui.add(egui::Label::new(RichText::new(&row.path).size(12.0).color(c_muted())).truncate());
                 });

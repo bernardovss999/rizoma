@@ -58,7 +58,7 @@ impl Desktop {
         if !full {
             ui.horizontal_wrapped(|ui| {
                 origin_tag(ui, &Source::Vault);
-                ui.label(RichText::new(&obsidian_state).size(12.5).color(if obsidian_ok { c_muted() } else { CORAL }));
+                ui.label(RichText::new(&obsidian_state).size(12.5).color(if obsidian_ok { c_muted() } else { c_perigo() }));
                 ui.add_space(8.0);
                 origin_tag(ui, &Source::Memory(String::new()));
                 ui.label(RichText::new(&memory_state).size(12.5).color(c_muted()));
@@ -79,7 +79,7 @@ impl Desktop {
                     ui.label(bold("Seu caderno de notas", 15.0, c_ink()));
                 });
                 ui.label(RichText::new("As notas que você escreve no Obsidian: ideias, clientes, estudos, registros.").size(13.0).color(c_muted()));
-                ui.label(RichText::new(&obsidian_state).size(13.0).color(if obsidian_ok { TEAL } else { CORAL }));
+                ui.label(RichText::new(&obsidian_state).size(13.0).color(if obsidian_ok { c_sucesso() } else { c_perigo() }));
                 if small_btn(ui, "+ Nota nova").on_hover_text("Cria uma nota na entrada do vault.").clicked() {
                     *new_note = true;
                 }
@@ -92,7 +92,7 @@ impl Desktop {
                     ui.label(bold("O que as IAs guardam", 15.0, c_ink()));
                 });
                 ui.label(RichText::new("Decisões, regras e fatos de cada projeto, que o Claude e o Codex lembram nas próximas conversas.").size(13.0).color(c_muted()));
-                ui.label(RichText::new(&memory_state).size(13.0).color(TEAL));
+                ui.label(RichText::new(&memory_state).size(13.0).color(c_sucesso()));
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Projeto").size(13.0).color(c_muted()));
                     let label = projects.iter().find(|p| p.id == *chosen).map(|p| p.title.clone()).unwrap_or_else(|| chosen.clone());

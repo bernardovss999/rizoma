@@ -4,7 +4,7 @@ use super::*;
 
 impl Desktop {
     pub(in crate::desktop) fn graph_page(&mut self, ui: &mut Ui) {
-        masthead(ui, "Bots e", "automações", "Clique numa ferramenta ou num modelo: conta, uso e os bots ligados a ele.", 2);
+        masthead_placa(ui, "Bots e", "automações", "Clique numa ferramenta ou num modelo: conta, uso e os bots ligados a ele.", gravuras::Placa::Rede);
         content(ui, |ui| {
             self.bots_sections(ui);
             ui.horizontal_wrapped(|ui| live_badge(ui, self));

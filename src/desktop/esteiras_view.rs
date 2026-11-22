@@ -186,10 +186,10 @@ impl Desktop {
                     match change.ok {
                         None => {
                             ui.spinner();
-                            tag(ui, &change.status, AMBER.gamma_multiply(0.3), DEEP);
+                            tag(ui, &change.status, c_aviso().gamma_multiply(0.3), DEEP);
                         }
-                        Some(true) => tag(ui, &change.status, MINT.gamma_multiply(0.6), DEEP),
-                        Some(false) => tag(ui, &change.status, CORAL.gamma_multiply(0.3), DEEP),
+                        Some(true) => tag(ui, &change.status, c_destaque().gamma_multiply(0.6), DEEP),
+                        Some(false) => tag(ui, &change.status, c_perigo().gamma_multiply(0.3), DEEP),
                     }
                     ui.label(bold(&change.label, 14.0, c_ink()));
                     ui.label(RichText::new(format!("via {}", change.via)).size(12.5).color(c_muted()));
@@ -316,7 +316,7 @@ impl Desktop {
                     ui.add(egui::TextEdit::multiline(&mut editor.instruction).desired_rows(10).desired_width(f32::INFINITY));
                 });
                 if !editor.error.is_empty() {
-                    ui.label(RichText::new(&editor.error).color(CORAL));
+                    ui.label(RichText::new(&editor.error).color(c_perigo()));
                 }
                 ui.horizontal(|ui| {
                     if primary(ui, "Revisar alteração").clicked() {
@@ -820,7 +820,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             );
             let ready = !creator.name.trim().is_empty() && !creator.instruction.trim().is_empty();
             if !creator.error.is_empty() {
-                ui.label(RichText::new(&creator.error).color(CORAL));
+                ui.label(RichText::new(&creator.error).color(c_perigo()));
             }
             ui.add_space(6.0);
             if ui.add_enabled_ui(ready, |ui| primary(ui, "Próximo")).inner.clicked() {
@@ -892,7 +892,7 @@ pub(super) fn wizard_ui(ui: &mut Ui, creator: &mut Creator, bots: &[BotInfo], co
             ui.add_space(4.0);
             ui.label(RichText::new(format!("{coordinator} recebe o pedido e cria a rotina com openbot.create_routine. Ela nasce ativa.")).size(12.5).color(c_muted()));
             if !creator.error.is_empty() {
-                ui.label(RichText::new(&creator.error).color(CORAL));
+                ui.label(RichText::new(&creator.error).color(c_perigo()));
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {

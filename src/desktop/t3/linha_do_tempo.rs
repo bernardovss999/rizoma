@@ -29,6 +29,8 @@ impl Desktop {
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
             .auto_shrink([false, false])
+            // v0.1.6: rolagem inercial; grudada no fim, cada linha nova da resposta desliza em vez de saltar.
+            .suave(ui, ("t3-conversa", &thread.id))
             .show_viewport(ui, |ui, viewport| {
                 self.note_glide(ui);
                 let top = ui.max_rect().top();
@@ -148,20 +150,21 @@ impl Desktop {
                     ui.label(bold(thread.target.label(), tipo::CORPO, c_ink()));
                     ui.label(RichText::new(clock(&message.at)).size(tipo::META).color(c_muted()));
                     if message.ok == Some(false) {
-                        tag(ui, "com erro", CORAL.gamma_multiply(0.22), DEEP);
+                        tag(ui, "com erro", c_perigo().gamma_multiply(0.22), DEEP);
                     }
                     if !message.model.is_empty() {
                         tag(ui, &crate::t3::models::versioned_label(&message.model, ""), PALE.gamma_multiply(0.6), DEEP);
                     }
                     if message.reverted {
-                        tag(ui, "desfeito", AMBER.gamma_multiply(0.25), DEEP);
+                        tag(ui, "desfeito", c_aviso().gamma_multiply(0.25), DEEP);
                     }
                 });
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
                 if self.t3.rec.tools.shows_thinking_label(live) {
-                    ui.label(RichText::new("Pensando…").size(tipo::CORPO).color(c_muted()));
+                    // v0.1.6: o orbe vivo do agente pensando (respira e dá um pulo quando chega passo ou texto).
+                    pensando(ui, &key, "Pensando…", (message.tools.len() + message.text.len() + message.thinking.len()) as u64);
                 }
                 if self.t3.rec.tools.shows_group(steps, live, message.ok) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
@@ -185,7 +188,8 @@ impl Desktop {
                     ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
                     let cor = mix(c_muted(), c_ink(), if open { 0.5 + 0.5 * hover } else { hover });
                     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), Vec2::splat(icone::MINI)), if open { Icon::ChevronDown } else { Icon::ChevronRight }, cor);
-                    let shine = if live { 0.55 + 0.45 * ((ui.ctx().input(|i| i.time) * 3.0) as f32).sin().abs() } else { 1.0 };
+                    // v0.1.6: brilho num cosseno liso a 30 fps (o `|sin|` tinha quina e só redesenhava a 4 fps).
+                    let shine = if live { movimento::brilho_vivo(ui.ctx(), 1.05, 0.55) } else { 1.0 };
                     ui.painter().galley_with_override_text_color(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, if live { c_ink().gamma_multiply(shine) } else { cor });
                     if response.clicked() {
                         let (set, other) = if live { (&mut self.t3.closed_groups, open) } else { (&mut self.t3.open_groups, !open) };
@@ -220,7 +224,7 @@ impl Desktop {
                 self.todos_ui(ui, message);
                 if message.text.is_empty() && live {
                     if steps == 0 && message.thinking.is_empty() {
-                        ui.label(RichText::new("Esperando a primeira resposta…").size(tipo::CORPO).color(c_muted()));
+                        pensando(ui, &key, "Esperando a primeira resposta…", 0);
                     }
                 } else {
                     let context = ui.ctx().clone();
@@ -347,6 +351,17 @@ fn revelar(ui: &Ui, chave: &str, sempre: bool) -> f32 {
     let id = Id::new(("acoes-visiveis", chave));
     let dentro = ui.data(|d| d.get_temp::<Rect>(id)).zip(ui.input(|i| i.pointer.hover_pos())).is_some_and(|(r, p)| r.contains(p));
     motion::toggle(ui.ctx(), id.with("t"), sempre || dentro, 0.2)
+}
+
+/// Uma linha de "pensando" (v0.1.6): o orbe vivo na tinta e o rótulo com o brilho que pulsa. `novidade` muda quando
+/// chega passo ou texto (o orbe reage).
+fn pensando(ui: &mut Ui, chave: &str, rotulo: &str, novidade: u64) {
+    let fonte = FontId::proportional(tipo::CORPO);
+    let galley = ui.painter().layout_no_wrap(rotulo.to_owned(), fonte, c_muted());
+    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, altura::PEQUENO), Sense::hover());
+    movimento::orbe(ui, Id::new(("orbe", chave)), pos2(rect.left() + 6.0, rect.center().y), 3.5, c_ink(), novidade);
+    let brilho = movimento::brilho_vivo(ui.ctx(), 1.6, 0.6);
+    ui.painter().galley_with_override_text_color(pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0), galley, c_muted().gamma_multiply(brilho));
 }
 
 /// Guarda onde a mensagem ficou, para o [`revelar`] do quadro seguinte.

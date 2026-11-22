@@ -12,37 +12,41 @@ impl Desktop {
         let current = self.current_index();
         let cwd = current.map(|i| self.threads[i].cwd.clone()).unwrap_or_else(|| self.cwd.clone());
         self.poll_git(ui.ctx(), &cwd);
-        // Barra lateral, terminal e diff deslizam ao abrir e fechar (a duração vem de `style.animation_time`).
+        // Barra lateral, terminal e diff deslizam ao abrir e fechar com o conteúdo à vista (v0.1.6, `movimento::gaveta`;
+        // o `show_animated_inside` do egui mostrava um painel vazio durante a animação).
         // Largura do t3code (256 px). O máximo acompanha a janela: na mínima (860 px) a barra não passa de ~30% e a
         // conversa fica com o resto (antes 284 px fixos, um terço da janela).
         let janela = ui.ctx().screen_rect().width();
-        egui::SidePanel::left("t3-barra")
+        let faixa_da_barra = largura::BARRA_LATERAL_MIN..=largura_maxima_da_barra(janela);
+        let barra = egui::SidePanel::left("t3-barra")
             .resizable(true)
             .show_separator_line(false)
             .default_width(largura::BARRA_LATERAL)
-            .width_range(largura::BARRA_LATERAL_MIN..=largura_maxima_da_barra(janela))
-            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: espaco::M as i8, right: espaco::M as i8, top: espaco::M as i8, bottom: espaco::S as i8 }))
-            .show_animated_inside(ui, self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some()), |ui| self.t3_sidebar(ui));
+            .width_range(faixa_da_barra.clone())
+            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: espaco::M as i8, right: espaco::M as i8, top: espaco::M as i8, bottom: espaco::S as i8 }));
+        let barra_aberta = self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some());
+        movimento::gaveta_lateral(ui, barra, Id::new("t3-barra"), movimento::Lado::Esquerda, barra_aberta, largura::BARRA_LATERAL, faixa_da_barra, |ui| self.t3_sidebar(ui));
         // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
         let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
         self.t3.term_height = self.t3.term_height.min(limit).max(120.0);
-        egui::TopBottomPanel::bottom("t3-terminal")
+        let terminal = egui::TopBottomPanel::bottom("t3-terminal")
             .resizable(false)
             .show_separator_line(false)
             .exact_height(self.t3.term_height)
-            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }))
-            .show_animated_inside(ui, self.t3.term_open, |ui| self.t3_terminal_abas(ui, &cwd));
+            .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: 18, right: 14, top: 10, bottom: 10 }));
+        let altura_do_terminal = self.t3.term_height;
+        movimento::gaveta_de_baixo(ui, terminal, Id::new("t3-terminal"), altura_do_terminal, self.t3.term_open, |ui| self.t3_terminal_abas(ui, &cwd));
         let (diff_min, diff_max) = diff_width_range(ui.available_width());
-        egui::SidePanel::right("t3-diff")
+        let diff = egui::SidePanel::right("t3-diff")
             .resizable(true)
             .default_width(470.0f32.clamp(diff_min, diff_max))
             .width_range(diff_min..=diff_max)
-            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }))
-            .show_animated_inside(ui, self.t3.diff_open && current.is_some(), |ui| {
-                if let Some(index) = current {
-                    self.t3_diff(ui, index);
-                }
-            });
+            .frame(Frame::new().fill(c_paper()).inner_margin(Margin { left: 16, right: 14, top: 14, bottom: 8 }));
+        movimento::gaveta_lateral(ui, diff, Id::new("t3-diff"), movimento::Lado::Direita, self.t3.diff_open && current.is_some(), 470.0f32.clamp(diff_min, diff_max), diff_min..=diff_max, |ui| {
+            if let Some(index) = current {
+                self.t3_diff(ui, index);
+            }
+        });
         egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| match current {
             Some(index) => self.t3_chat(ui, index),
             None => self.t3_draft(ui),

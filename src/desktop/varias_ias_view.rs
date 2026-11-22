@@ -130,7 +130,7 @@ impl Desktop {
 /// Fundo e texto do botão "Várias IAs". O fundo era `Color32::WHITE` fixo com o texto do tema: no escuro o texto
 /// claro ficava quase invisível sobre o branco. Agora o fundo acompanha o tema (e o texto sobre a menta é escuro).
 fn many_colors(chosen: usize) -> (Color32, Color32) {
-    if chosen >= 2 { (MINT, DEEP) } else { (c_card(), c_ink()) }
+    if chosen >= 2 { (c_destaque(), c_sobre_destaque()) } else { (c_card(), c_ink()) }
 }
 
 #[cfg(test)]
