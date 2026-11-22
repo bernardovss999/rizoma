@@ -84,7 +84,12 @@ pub(in crate::desktop) fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], s
                 if italic { rich = rich.italics(); }
                 if strike { rich = rich.strikethrough(); }
                 let response = ui.add(egui::Label::new(rich).sense(Sense::click()).wrap()).on_hover_text(url);
-                if response.clicked() { on_link(url); }
+                if response.clicked() {
+                    match crate::t3::markdown_ancoras::alvo(url).and_then(|s| ui.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("md-ancora", s))))) {
+                        Some(rect) => ui.scroll_to_rect(rect, Some(egui::Align::TOP)),
+                        None => on_link(url),
+                    }
+                }
             }
             Inline::LineBreak => { ui.end_row(); }
         }
@@ -124,7 +129,11 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     3 => tipo::TITULO_SECAO,
                     _ => tipo::CORPO,
                 };
+                let topo = ui.cursor().top();
                 inline_label_with_links(ui, text, size, true, on_link);
+                let rect = egui::Rect::from_min_max(egui::pos2(ui.max_rect().left(), topo), egui::pos2(ui.max_rect().right(), ui.cursor().top()));
+                let slug = crate::t3::markdown_ancoras::slug(&md::to_plain(text));
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("md-ancora", slug)), rect));
             }
             Block::Paragraph(text) => inline_label_with_links(ui, text, tipo::LEITURA, false, on_link),
             Block::List { ordered, start, items } => {

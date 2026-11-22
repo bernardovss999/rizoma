@@ -17,6 +17,7 @@ pub mod keys;
 pub mod limits;
 pub mod markdown;
 pub mod markdown_blocos;
+pub mod markdown_ancoras;
 pub mod markdown_notas;
 pub mod realce;
 pub mod arquivos_alterados;
@@ -52,4 +53,6 @@ mod regressao_chat {
     mod imagem_e_mencoes;
     #[path = "../../../tests/regression/chat-notas-de-rodape-apareciam-literais.rs"]
     mod notas_de_rodape;
+    #[path = "../../../tests/regression/chat-ancora-de-titulo-abria-link-vazio.rs"]
+    mod ancora_de_titulo;
 }
