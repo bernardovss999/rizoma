@@ -48,6 +48,10 @@ impl Desktop {
             }
             Action::ToggleSidebar => self.t3.side_open = !self.t3.side_open,
             Action::Shortcuts => self.t3.keys_open = true,
+            Action::Go(6) => self.nav_step(false),
+            Action::Go(7) => self.nav_step(true),
+            Action::Go(8) => self.reopen_closed(),
+            Action::Go(5) => self.page = Page::Settings,
             Action::Go(page) => {
                 self.page = match page {
                     1 => Page::Memory,
