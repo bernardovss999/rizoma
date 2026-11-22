@@ -74,6 +74,7 @@ impl Desktop {
     /// Lê as preferências da navegação (`navegacao.json`) na primeira vez e registra o lugar e as visões fechadas.
     pub(super) fn nav_sync(&mut self) {
         let side = &mut self.t3.side;
+        let first_load = !side.prefs_loaded;
         if !side.prefs_loaded {
             side.prefs_loaded = true;
             if let Some(local) = &self.local
@@ -82,6 +83,14 @@ impl Desktop {
                 side.prefs = crate::t3::navegacao::Prefs::parse(&raw);
             }
         }
+        let mut aviso = None;
+        if first_load && let Some(local) = &self.local && let Ok(raw) = std::fs::read_to_string(local.data_path("atalhos.json")) {
+            let ignorados = crate::t3::atalhos::Custom::warnings(&raw);
+            if !ignorados.is_empty() {
+                aviso = Some(format!("Atalhos ignorados, voltaram ao padrão: {}", ignorados.join("; ")));
+            }
+        }
+        let side = &mut self.t3.side;
         side.nav.visit(self.current.clone());
         if let Some(thread) = self.current.clone().and_then(|id| self.threads.iter_mut().find(|t| t.id == id))
             && thread.marked_unread
@@ -98,6 +107,9 @@ impl Desktop {
         }
         side.was_diff = self.t3.diff_open;
         side.was_term = self.t3.term_open;
+        if let Some(texto) = aviso {
+            self.notice(texto, true);
+        }
     }
 
     pub(super) fn save_nav_prefs(&self) {

@@ -37,3 +37,26 @@ fn nome_de_pasta_recusa_separadores_e_so_pontos() {
     assert_eq!(folder_name(""), None);
     assert_eq!(folder_name("x:y"), None);
 }
+
+// Largura da barra lateral voltava ao padrão a cada abertura: a preferência volta do arquivo e só grava se mudou.
+#[test]
+fn largura_da_barra_persiste_e_so_grava_quando_muda() {
+    let prefs = Prefs::parse(r#"{"sidebar_width": 312.5}"#);
+    assert_eq!(prefs.sidebar_width, 312.5);
+    assert_eq!(Prefs::parse("{}").sidebar_width, 0.0);
+    assert_eq!(Prefs::parse(&prefs.to_json()).sidebar_width, 312.5);
+    assert!(width_changed(0.0, 300.0));
+    assert!(!width_changed(300.0, 300.4));
+    assert!(!width_changed(300.0, f32::NAN));
+}
+
+// Arquivo de atalhos inválido voltava ao padrão sem avisar: agora a lista do que foi ignorado vira aviso.
+#[test]
+fn atalhos_ignorados_sao_listados_para_o_aviso() {
+    use crate::t3::atalhos::Custom;
+    assert!(Custom::warnings("{}").is_empty());
+    assert_eq!(Custom::warnings("não é json").len(), 1);
+    let ignorados = Custom::warnings(r#"{"comando.que.nao.existe": "mod+k", "sidebar.toggle": "x"}"#);
+    assert_eq!(ignorados.len(), 2);
+    assert!(ignorados.iter().any(|t| t.contains("comando.que.nao.existe")));
+}

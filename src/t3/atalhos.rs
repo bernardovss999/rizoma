@@ -61,6 +61,17 @@ impl Custom {
         custom
     }
 
+    /// `KeybindingsConfigWarning.tsx`: o que do `atalhos.json` foi ignorado (arquivo ilegível ou comando/tecla inválidos).
+    pub fn warnings(raw: &str) -> Vec<String> {
+        let Ok(map) = serde_json::from_str::<BTreeMap<String, String>>(raw.trim_start_matches('\u{feff}')) else {
+            return vec!["o arquivo de atalhos não pôde ser lido".into()];
+        };
+        map.into_iter()
+            .filter(|(command, key)| !(CONFIGURABLE.iter().any(|(c, _)| c == command) && parse_shortcut(key).is_some_and(|s| valid(&s))))
+            .map(|(command, key)| format!("{command} = {key}"))
+            .collect()
+    }
+
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(&self.0).unwrap_or_else(|_| "{}".into())
     }

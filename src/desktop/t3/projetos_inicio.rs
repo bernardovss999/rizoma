@@ -18,14 +18,25 @@ impl Desktop {
         // conversa fica com o resto (antes 284 px fixos, um terço da janela).
         let janela = ui.ctx().screen_rect().width();
         let faixa_da_barra = largura::BARRA_LATERAL_MIN..=largura_maxima_da_barra(janela);
+        let guardada = self.t3.side.prefs.sidebar_width;
+        let largura_inicial = if guardada > 0.0 { guardada.clamp(*faixa_da_barra.start(), *faixa_da_barra.end()) } else { largura::BARRA_LATERAL };
         let barra = egui::SidePanel::left("t3-barra")
             .resizable(true)
             .show_separator_line(false)
-            .default_width(largura::BARRA_LATERAL)
+            .default_width(largura_inicial)
             .width_range(faixa_da_barra.clone())
             .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: espaco::M as i8, right: espaco::M as i8, top: espaco::M as i8, bottom: espaco::S as i8 }));
         let barra_aberta = self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some());
-        movimento::gaveta_lateral(ui, barra, Id::new("t3-barra"), movimento::Lado::Esquerda, barra_aberta, largura::BARRA_LATERAL, faixa_da_barra, |ui| self.t3_sidebar(ui));
+        movimento::gaveta_lateral(ui, barra, Id::new("t3-barra"), movimento::Lado::Esquerda, barra_aberta, largura_inicial, faixa_da_barra, |ui| self.t3_sidebar(ui));
+        if barra_aberta && !ui.ctx().input(|i| i.pointer.any_down()) {
+            if let Some(estado) = egui::containers::panel::PanelState::load(ui.ctx(), Id::new("t3-barra")) {
+                let largura = estado.rect.width();
+                if crate::t3::navegacao::width_changed(self.t3.side.prefs.sidebar_width, largura) {
+                    self.t3.side.prefs.sidebar_width = largura;
+                    self.save_nav_prefs();
+                }
+            }
+        }
         // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
         let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);
         self.t3.term_height = self.t3.term_height.min(limit).max(120.0);
