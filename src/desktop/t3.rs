@@ -342,6 +342,16 @@ pub(super) enum Action {
     Target(Target),
     Project(String),
     Recurso(super::recursos::Recurso),
+    PinProject(String),
+    File(String),
+    ProjectSettings(String),
+    CopyConversation,
+    RestartSession,
+    Theme(&'static str),
+    PaletteQuery(String),
+    AddFolder,
+    CloneRepo(String),
+    NewRepo(String),
 }
 
 /// `aaaa-mm-dd hh:mm:ss` em milissegundos (relógio local; só serve para diferenças).

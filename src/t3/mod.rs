@@ -25,6 +25,7 @@ pub mod arquivos_alterados;
 pub mod atividade;
 pub mod html_render;
 pub mod models;
+pub mod navegacao;
 pub mod pergunta;
 pub mod prompt_links;
 pub mod rascunho;

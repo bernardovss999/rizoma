@@ -13,6 +13,27 @@ impl Desktop {
                 self.t3.side_open = true;
             }
         }
+        self.nav_buttons(ui);
+    }
+
+    /// Voltar e avançar do cabeçalho (`WorkspacePageHeader.tsx`, `navigationHistory.ts`): setas de 30 px, apagadas sem destino.
+    fn nav_buttons(&mut self, ui: &mut Ui) {
+        for forward in [false, true] {
+            let enabled = if forward { self.t3.side.nav.can_forward() } else { self.t3.side.nav.can_back() };
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            let color = if !enabled { c_muted().gamma_multiply(0.4) } else if response.hovered() { c_ink() } else { c_muted() };
+            let (c, d) = (rect.center(), 5.5_f32);
+            let dir = if forward { 1.0 } else { -1.0 };
+            let stroke = Stroke::new(1.6_f32, color);
+            let p = ui.painter();
+            p.line_segment([pos2(c.x - dir * d, c.y), pos2(c.x + dir * d, c.y)], stroke);
+            p.line_segment([pos2(c.x + dir * d, c.y), pos2(c.x + dir * (d - 4.5), c.y - 4.5)], stroke);
+            p.line_segment([pos2(c.x + dir * d, c.y), pos2(c.x + dir * (d - 4.5), c.y + 4.5)], stroke);
+            let tip = if forward { format!("Avançar ({})", self.t3.keys.label_for("navigation.forward")) } else { format!("Voltar ({})", self.t3.keys.label_for("navigation.back")) };
+            if labeled(response.on_hover_text(tip), if forward { "Ir para a visão seguinte" } else { "Ir para a visão anterior" }).clicked() && enabled {
+                self.nav_step(forward);
+            }
+        }
     }
 
     /// O conteúdo do menu "Abrir em" (terminal com o CLI, Claude interativo, Explorador, caminho da pasta).
