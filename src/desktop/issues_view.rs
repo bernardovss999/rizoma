@@ -1,0 +1,461 @@
+//! A seção de issues da aba Automações no molde do painel de issues do T3: filtros, busca, lista paginada com o
+//! rastreador de cada ficha, detalhe com edição, comentários, troca de estado e as conversas ligadas.
+//!
+//! O estado da tela fica na memória do egui (sem campo novo em `Desktop`).
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT — o serviço de issues
+//! (`apps/server/src/issue/*`), portado em `crate::contratos::issues_servico`.
+
+use super::*;
+use crate::contratos::issues::{self, Category, Issue, ListState};
+use crate::contratos::issues_servico::{self as servico, ConversaRef, Mudanca, OperacaoGh};
+use std::sync::{Arc, Mutex};
+
+type Vindas = std::result::Result<(String, Vec<(u64, String, String, String)>), String>;
+type Escrita = (String, OperacaoGh, Arc<Mutex<Option<std::result::Result<String, String>>>>);
+
+#[derive(Clone)]
+struct IssuesUi {
+    filtro: ListState,
+    busca: String,
+    mostrar: usize,
+    aberta: Option<String>,
+    editando: Option<(String, String)>,
+    comentario: String,
+    titulo: String,
+    corpo: String,
+    url: String,
+    nota: String,
+    github: Option<Arc<Mutex<Option<Vindas>>>>,
+    /// Com uma ficha aberta, editar ou comentar não faz a linha pular para o topo (`useOrderWhileOpen`).
+    ordem: crate::contratos::ganchos::OrdemAoAbrir,
+    /// A escrita no GitHub em andamento (a cópia local muda só quando a `gh` aceita).
+    escrita: Option<Escrita>,
+}
+
+impl Default for IssuesUi {
+    fn default() -> Self {
+        Self {
+            filtro: ListState::Open,
+            busca: String::new(),
+            mostrar: servico::DEFAULT_LIST_LIMIT,
+            aberta: None,
+            editando: None,
+            comentario: String::new(),
+            titulo: String::new(),
+            corpo: String::new(),
+            url: String::new(),
+            nota: String::new(),
+            github: None,
+            ordem: Default::default(),
+            escrita: None,
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    crate::threads::now_ms() as i64
+}
+
+/// Lê as issues abertas do GitHub do repositório da pasta, pela `gh`.
+fn ler_github(cwd: std::path::PathBuf) -> Vindas {
+    let remoto = crate::gitops::run_program("git", &cwd, &["remote", "get-url", "origin"], None)?;
+    let repo = servico::repo_do_remoto(&remoto).ok_or("O remoto origin não é do GitHub.")?;
+    let lidas = crate::gitops::issues(&cwd)?;
+    Ok((repo, lidas.into_iter().map(|i| (i.number, i.title, i.url, i.body)).collect()))
+}
+
+/// Manda a escrita para a `gh` numa thread própria.
+fn iniciar_gh(st: &mut IssuesUi, ctx: &egui::Context, dir: &std::path::Path, key: &str, op: OperacaoGh) {
+    if st.escrita.is_some() {
+        st.nota = "Espere a escrita anterior no GitHub terminar.".into();
+        return;
+    }
+    let Some((args, stdin)) = servico::gh_issue_args(key, &op) else {
+        st.nota = format!("Chave de issue do GitHub inválida: {key}");
+        return;
+    };
+    let slot: Arc<Mutex<Option<std::result::Result<String, String>>>> = Arc::default();
+    let (saida, wake, cwd) = (slot.clone(), ctx.clone(), dir.to_path_buf());
+    let _ = std::thread::Builder::new().name("issues-gh".into()).spawn(move || {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let feito = crate::gitops::run_program("gh", &cwd, &refs, stdin.as_deref());
+        if let Ok(mut s) = saida.lock() {
+            *s = Some(feito);
+        }
+        wake.request_repaint();
+    });
+    st.nota = "Enviando ao GitHub…".into();
+    st.escrita = Some((key.to_owned(), op, slot));
+}
+
+fn do_github(issue: &Issue) -> bool {
+    issue.tracker == "github"
+}
+
+impl Desktop {
+    fn conversas_para_issues(&self, links: &[servico::Ligacao], list: &[Issue]) -> Vec<ConversaRef> {
+        self.threads
+            .iter()
+            .map(|t| ConversaRef {
+                id: t.id.clone(),
+                project: t.project.clone(),
+                title: t.title.clone(),
+                archived: t.archived,
+                updated: t.updated.clone(),
+                deleted: false,
+                side_chat: false,
+                settled: false,
+                issues: servico::issues_da_conversa(&t.id, links, list),
+            })
+            .collect()
+    }
+
+    pub(super) fn issues_t3(&mut self, ui: &mut Ui, dir: &std::path::Path) {
+        let id = ui.make_persistent_id("issues-t3");
+        let mut st: IssuesUi = ui.data_mut(|d| d.get_temp::<IssuesUi>(id)).unwrap_or_default();
+        let path = dir.join(issues::FILE);
+        let links_path = dir.join(servico::LINKS_FILE);
+        let mut list = issues::load(&path);
+        let mut links = servico::load_links(&links_path);
+        let registro = servico::registro_padrao();
+        let now = now_ms();
+        let (mut mudou, mut mudou_links) = (false, false);
+
+        // Resultado da leitura do GitHub em segundo plano.
+        let chegou = st.github.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut s| s.take()));
+        if let Some(resultado) = chegou {
+            st.github = None;
+            match resultado {
+                Ok((repo, vindas)) => {
+                    let novas = servico::importar_github(&mut list, &repo, &vindas, now);
+                    st.nota = format!("{repo}: {} issue(s) aberta(s), {novas} nova(s).", vindas.len());
+                    mudou = true;
+                }
+                Err(erro) => st.nota = servico::tracker_detail(&erro),
+            }
+        } else if st.github.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+
+        // Resultado da escrita no GitHub.
+        let escrita = st.escrita.as_ref().and_then(|(k, op, slot)| slot.lock().ok().and_then(|mut s| s.take()).map(|r| (k.clone(), op.clone(), r)));
+        if let Some((key, op, resultado)) = escrita {
+            st.escrita = None;
+            match resultado.map_err(|e| servico::tracker_detail(&e)).and_then(|_| servico::aplicar_gh(&mut list, &registro, &key, &op, now).map_err(|e| e.to_string())) {
+                Ok(()) => {
+                    st.nota = format!("{key} atualizada no GitHub.");
+                    st.comentario.clear();
+                    st.editando = None;
+                    mudou = true;
+                }
+                Err(erro) => st.nota = erro,
+            }
+        } else if st.escrita.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+
+        ui.horizontal(|ui| {
+            ui.label(display("Issues", 18.0, c_ink()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let cwd = self.current.as_deref().and_then(|c| self.thread_index(c)).map(|i| self.threads[i].cwd.clone()).filter(|c| !c.is_empty());
+                let ocupado = st.github.is_some();
+                let rotulo = if ocupado { "Lendo o GitHub…" } else { "Trazer do GitHub" };
+                let botao = ui.add_enabled(cwd.is_some() && !ocupado, egui::Button::new(RichText::new(rotulo).size(12.5)));
+                let botao = botao.on_disabled_hover_text("Abra uma conversa com pasta de um repositório do GitHub.");
+                if botao.clicked()
+                    && let Some(cwd) = cwd
+                {
+                    let slot: Arc<Mutex<Option<Vindas>>> = Arc::default();
+                    let (saida, wake) = (slot.clone(), ui.ctx().clone());
+                    let _ = std::thread::Builder::new().name("issues-github".into()).spawn(move || {
+                        let lido = ler_github(std::path::PathBuf::from(cwd));
+                        if let Ok(mut s) = saida.lock() {
+                            *s = Some(lido);
+                        }
+                        wake.request_repaint();
+                    });
+                    st.github = Some(slot);
+                }
+            });
+        });
+        ui.label(RichText::new("Quadro local, fichas do Linear pela URL e as issues abertas do GitHub pela gh.").size(12.5).color(c_muted()));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            for (rotulo, estado) in [("Abertas", ListState::Open), ("Fechadas", ListState::Closed), ("Todas", ListState::All)] {
+                let n = issues::list_filtered(&list, estado).len();
+                if ui.selectable_label(st.filtro == estado, format!("{rotulo} {n}")).clicked() {
+                    st.filtro = estado;
+                    st.mostrar = servico::DEFAULT_LIST_LIMIT;
+                }
+            }
+            ui.add_space(8.0);
+            ui.add(egui::TextEdit::singleline(&mut st.busca).hint_text("Buscar por chave, título ou texto").desired_width(240.0));
+        });
+        ui.add_space(4.0);
+
+        let (shown, proximo) = servico::pagina(&list, st.filtro, &st.busca, 0, st.mostrar);
+        let shown: Vec<Issue> = shown.into_iter().cloned().collect();
+        let aberta = st.aberta.is_some();
+        let shown = st.ordem.aplicar(&shown, |i: &Issue| i.key.clone(), aberta);
+        if shown.is_empty() {
+            ui.label(RichText::new(if st.busca.trim().is_empty() { "Nenhuma issue nesta lista." } else { "Nenhuma issue com essa busca." }).size(12.5).color(c_muted()));
+        }
+        let conversas = self.conversas_para_issues(&links, &list);
+        let mut abrir: Option<String> = None;
+        for issue in &shown {
+            let rastreador = registro.get(&servico::key_of_issue(issue).tracker).map(|t| t.nome).unwrap_or("?");
+            let pode = servico::writable(&registro, issue);
+            let aberta = st.aberta.as_deref() == Some(issue.key.as_str());
+            ui.horizontal(|ui| {
+                ui.set_min_height(28.0);
+                let seta = if aberta { "▾" } else { "▸" };
+                if ui.add(egui::Label::new(RichText::new(seta).size(12.0).color(c_muted())).sense(egui::Sense::click())).clicked() {
+                    st.aberta = if aberta { None } else { Some(issue.key.clone()) };
+                    st.editando = None;
+                }
+                ui.label(RichText::new(&issue.key).size(12.5).color(c_muted()).monospace());
+                if ui.add(egui::Label::new(RichText::new(&issue.title).size(13.0).color(c_ink())).sense(egui::Sense::click())).clicked() {
+                    st.aberta = if aberta { None } else { Some(issue.key.clone()) };
+                    st.editando = None;
+                }
+                ui.label(RichText::new(rastreador).size(11.5).color(c_muted()));
+                ui.label(RichText::new(&issue.state).size(12.0).color(c_muted()));
+                // `useRelativeTimeState`: o rótulo só redesenha quando o texto muda.
+                if let crate::contratos::ganchos::EstadoTempoRelativo::Relative(t) = crate::contratos::ganchos::relative_time_state(Some(issue.updated_ms), now) {
+                    ui.label(RichText::new(t.label).size(11.5).color(c_muted()));
+                    let falta = crate::contratos::ganchos::ms_until_relative_time_change(issue.updated_ms, now).max(1_000);
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(falta as u64));
+                }
+                if pode {
+                    let alternar = if issue.category == Category::Open { "Fechar" } else { "Reabrir" };
+                    if small_btn(ui, alternar).clicked() {
+                        let proxima = if issue.category == Category::Open { Category::Closed } else { Category::Open };
+                        if do_github(issue) {
+                            let op = if proxima == Category::Closed { OperacaoGh::Fechar } else { OperacaoGh::Reabrir };
+                            iniciar_gh(&mut st, ui.ctx(), dir, &issue.key, op);
+                        } else {
+                            match servico::mudar_estado(&mut list, &registro, &issue.key, proxima, now) {
+                                Ok(()) => mudou = true,
+                                Err(e) => st.nota = e.to_string(),
+                            }
+                        }
+                    }
+                }
+                if !issue.url.is_empty() && small_btn(ui, "Abrir").on_hover_text(&issue.url).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(&issue.url));
+                }
+            });
+            if !aberta {
+                continue;
+            }
+            ui.indent(("issue", &issue.key), |ui| {
+                let mut para_gh: Option<OperacaoGh> = None;
+                match &mut st.editando {
+                    Some((titulo, corpo)) => {
+                        ui.add(egui::TextEdit::singleline(titulo).hint_text("Título").desired_width(ui.available_width().min(520.0)));
+                        ui.add(egui::TextEdit::multiline(corpo).hint_text("Descrição").desired_rows(3).desired_width(ui.available_width().min(520.0)));
+                        let mut fechar = false;
+                        ui.horizontal(|ui| {
+                            let salvar = small_btn(ui, "Salvar").clicked();
+                            if salvar && do_github(issue) && !titulo.trim().is_empty() {
+                                para_gh = Some(OperacaoGh::Editar { title: titulo.clone(), body: corpo.clone() });
+                            } else if salvar {
+                                let mudanca = Mudanca { title: Some(titulo.clone()), body: Some(corpo.clone()), ..Default::default() };
+                                match servico::atualizar(&mut list, &registro, &issue.key, mudanca, now) {
+                                    Ok(()) => {
+                                        mudou = true;
+                                        fechar = true;
+                                    }
+                                    Err(e) => st.nota = e.to_string(),
+                                }
+                            }
+                            if small_btn(ui, "Cancelar").clicked() {
+                                fechar = true;
+                            }
+                        });
+                        if fechar {
+                            st.editando = None;
+                        }
+                    }
+                    None => {
+                        let corpo = if issue.body.is_empty() { RichText::new("Sem descrição.").size(12.0).color(c_muted()) } else { RichText::new(&issue.body).size(12.5).color(c_ink()) };
+                        ui.label(corpo);
+                        if pode && small_btn(ui, "Editar").clicked() {
+                            st.editando = Some((issue.title.clone(), issue.body.clone()));
+                        }
+                    }
+                }
+                ui.add_space(4.0);
+                if !issue.comments.is_empty() {
+                    ui.label(bold(format!("Comentários ({})", issue.comments.len()), 12.5, c_ink()));
+                    for c in &issue.comments {
+                        ui.label(RichText::new(format!("· {}", c.body)).size(12.0).color(c_muted()));
+                    }
+                }
+                if pode {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut st.comentario).hint_text("Comentário").desired_width(280.0));
+                        let publicar = small_btn(ui, "Publicar").clicked();
+                        if publicar && do_github(issue) && !st.comentario.trim().is_empty() {
+                            para_gh = Some(OperacaoGh::Comentar(st.comentario.clone()));
+                        } else if publicar {
+                            match servico::comentar(&mut list, &registro, &issue.key, &st.comentario, now) {
+                                Ok(()) => {
+                                    st.comentario.clear();
+                                    st.nota.clear();
+                                    mudou = true;
+                                }
+                                Err(e) => st.nota = e.to_string(),
+                            }
+                        }
+                    });
+                }
+                if let Some(op) = para_gh.take() {
+                    iniciar_gh(&mut st, ui.ctx(), dir, &issue.key, op);
+                }
+                ui.add_space(4.0);
+                let chave = servico::key_of_issue(issue);
+                let ligadas = servico::conversas_ligadas(&chave, &conversas);
+                ui.label(bold(format!("Conversas ligadas ({})", ligadas.len()), 12.5, c_ink()));
+                if ligadas.is_empty() {
+                    ui.label(RichText::new("Nenhuma conversa ligada a esta issue.").size(12.0).color(c_muted()));
+                }
+                for c in &ligadas {
+                    ui.horizontal(|ui| {
+                        let titulo = if c.archived { format!("{} · arquivada", c.title) } else { c.title.clone() };
+                        if ui.link(RichText::new(titulo).size(12.5)).clicked() {
+                            abrir = Some(c.id.clone());
+                        }
+                        if !c.project.is_empty() {
+                            ui.label(RichText::new(&c.project).size(11.5).color(c_muted()));
+                        }
+                        if links.iter().any(|l| l.thread == c.id && servico::keys_equal(&l.issue, &chave)) && small_btn(ui, "Desligar").clicked() {
+                            mudou_links |= servico::desligar(&mut links, &c.id, &chave);
+                        }
+                    });
+                }
+                if let Some(atual) = self.current.clone()
+                    && !ligadas.iter().any(|c| c.id == atual)
+                    && small_btn(ui, "Ligar à conversa aberta").clicked()
+                {
+                    mudou_links |= servico::ligar(&mut links, &atual, &chave, now);
+                }
+            });
+        }
+        if let Some(fim) = proximo
+            && small_btn(ui, format!("Mostrar mais ({} restantes)", issues::list_filtered(&list, st.filtro).len().saturating_sub(fim))).clicked()
+        {
+            st.mostrar += servico::DEFAULT_LIST_LIMIT;
+        }
+
+        ui.add_space(6.0);
+        ui.label(bold("Nova issue", 13.5, c_ink()));
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut st.titulo).hint_text("Título").desired_width(220.0));
+            ui.add(egui::TextEdit::singleline(&mut st.url).hint_text("https://linear.app/espaço/issue/EQUIPE-1").desired_width(320.0));
+        });
+        ui.add(egui::TextEdit::multiline(&mut st.corpo).hint_text("Descrição").desired_rows(2).desired_width(ui.available_width()));
+        if small_btn(ui, "Criar issue").clicked() {
+            let resolvida = (!st.url.trim().is_empty()).then(|| servico::resolver_url(&st.url, &registro, &list));
+            match resolvida {
+                Some(Ok(r)) if r.key.tracker == "github" => st.nota = "Issues do GitHub entram por \"Trazer do GitHub\".".into(),
+                Some(Ok(servico::UrlResolvida { existente: Some(k), .. })) => {
+                    st.nota = format!("A issue {k} já está na lista.");
+                    st.aberta = Some(k);
+                }
+                _ => {
+                    let thread = self.default_automation_thread();
+                    let project = self.thread_index(&thread).map(|i| self.threads[i].project.clone()).unwrap_or_default();
+                    match issues::create(&mut list, &st.titulo, &st.corpo, &st.url, &thread, &project, now) {
+                        Ok(_) => {
+                            st.titulo.clear();
+                            st.corpo.clear();
+                            st.url.clear();
+                            st.nota.clear();
+                            mudou = true;
+                        }
+                        Err(erro) => st.nota = erro,
+                    }
+                }
+            }
+        }
+        if !st.nota.is_empty() {
+            ui.label(RichText::new(&st.nota).size(12.0).color(c_muted()));
+        }
+        if mudou && let Err(erro) = issues::save(&path, &list) {
+            st.nota = format!("Não consegui gravar as issues: {erro}");
+        }
+        if mudou_links && let Err(erro) = servico::save_links(&links_path, &links) {
+            st.nota = format!("Não consegui gravar as ligações: {erro}");
+        }
+        ui.data_mut(|d| d.insert_temp(id, st));
+        if let Some(thread) = abrir {
+            self.current = Some(thread);
+            self.page = Page::Home;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::threads::Thread;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn conversa(id: &str, title: &str, updated: &str) -> Thread {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": title, "project": "rizoma", "updated": updated,
+            "target": {"kind": "cli", "label": "CLI de teste inexistente"}, "cwd": "", "access": "read",
+            "messages": [],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn ficha_aberta_mostra_conversas_ligadas_liga_a_aberta_e_abre_a_conversa() {
+        let dir = std::env::temp_dir().join(format!("rizoma-issues-ui-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut list = Vec::new();
+        issues::create(&mut list, "Menu não fecha", "No celular.", "", "t1", "rizoma", 1).unwrap();
+        servico::importar_github(&mut list, "o/r", &[(9, "Vinda do GitHub".into(), "https://github.com/o/r/issues/9".into(), String::new())], 2);
+        issues::save(&dir.join(issues::FILE), &list).unwrap();
+        let mut links = Vec::new();
+        servico::ligar(&mut links, "t2", &servico::key_of_issue(&list[0]), 3);
+        servico::save_links(&dir.join(servico::LINKS_FILE), &links).unwrap();
+
+        let mut h = Harness::builder().with_size(egui::vec2(1280.0, 2600.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app
+        });
+        {
+            let app = h.state_mut();
+            app.agenda.dir_override = Some(dir.clone());
+            app.page = Page::Auto;
+            app.threads.push(conversa("t1", "Conversa de origem", "2026-11-01T00:00:00Z"));
+            app.threads.push(conversa("t2", "Conversa ligada depois", "2026-11-02T00:00:00Z"));
+            app.threads.push(conversa("t3", "Conversa aberta agora", "2026-11-03T00:00:00Z"));
+            app.current = Some("t3".into());
+        }
+        h.run_steps(6);
+        h.get_by_label("Vinda do GitHub");
+        h.get_by_label("GitHub");
+        // Os títulos das conversas também aparecem na barra lateral: a ficha aberta soma uma ocorrência.
+        let antes = h.query_all_by_label("Conversa ligada depois").count();
+        h.get_by_label("Menu não fecha").click();
+        h.run_steps(4);
+        h.get_by_label("Conversas ligadas (2)");
+        assert_eq!(h.query_all_by_label("Conversa ligada depois").count(), antes + 1);
+        h.get_by_label("Ligar à conversa aberta").click();
+        h.run_steps(4);
+        let gravadas = servico::load_links(&dir.join(servico::LINKS_FILE));
+        assert!(gravadas.iter().any(|l| l.thread == "t3"), "a ligação foi gravada");
+        h.get_by_label("Conversas ligadas (3)");
+        h.query_all_by_label("Conversa de origem").last().expect("link da conversa ligada").click();
+        h.run_steps(4);
+        assert_eq!(h.state().current.as_deref(), Some("t1"));
+        assert!(h.state().page == Page::Home, "o link abre a conversa");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

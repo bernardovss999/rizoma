@@ -60,3 +60,6 @@ mod escopo_novo_nao_alarga_o_antigo;
 mod icone_do_registro_so_vem_do_cdn;
 mod status_atrasado_nao_pisca;
 mod diff_de_revisao_poe_fonte_antes_do_teste;
+mod agendador_isola_fonte_que_falha;
+mod issue_ligada_acha_so_as_conversas_dela;
+mod lista_aberta_nao_escorrega_a_linha;
