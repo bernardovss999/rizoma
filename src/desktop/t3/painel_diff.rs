@@ -179,6 +179,19 @@ impl Desktop {
                     if let Some(stat) = &row.stat {
                         pintar_contagem(ui, pos2(rect.right() - espaco::S, rect.center().y), stat.additions, stat.deletions);
                     }
+                    if !row.is_dir {
+                        let completo = std::path::Path::new(&cwd).join(&row.path);
+                        response.context_menu(|ui| {
+                            if ui.button("Copiar caminho").clicked() {
+                                ui.ctx().copy_text(completo.to_string_lossy().into_owned());
+                                ui.close();
+                            }
+                            if ui.button("Abrir no editor").clicked() {
+                                crate::desktop::paineis::abrir_no_sistema(&completo);
+                                ui.close();
+                            }
+                        });
+                    }
                 }
             });
         });
