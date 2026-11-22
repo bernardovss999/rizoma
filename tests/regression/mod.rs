@@ -28,3 +28,5 @@ mod opencode_shell_ok_com_saida_de_erro;
 mod url_de_mr_nao_era_pedido;
 mod terminal_conpty_cursor;
 mod markdown_ilegivel_no_escuro;
+mod ajustes_paginas_do_t3_sumiam;
+mod aviso_so_som_nao_abre_a_central;

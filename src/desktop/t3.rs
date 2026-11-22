@@ -614,11 +614,13 @@ impl Desktop {
                                     return;
                                 };
                                 // Sempre um modelo de verdade (pedido do Bernardo): sem a opção "Padrão do CLI".
-                                let hidden = self.padroes().hidden_models;
+                                let prefs = self.padroes();
                                 let selected = self.t3.model.clone();
+                                let ordem = prefs.extras.ordem_modelos.get(&cli).cloned().unwrap_or_default();
+                                let visiveis = super::ajustes::nucleo::modelos_visiveis(&catalog.models, |m| m.id.as_str(), &ordem, &prefs.extras.favoritos, &prefs.hidden_models, &selected);
                                 let logo = crate::ecosystem::harness_logo(&cli);
                                 egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                                    for model in catalog.models.iter().filter(|m| !crate::padroes::is_hidden(&hidden, &m.id, &selected)) {
+                                    for model in visiveis {
                                         if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &model.label, "", self.t3.model == model.id, true).on_hover_text(&model.id).clicked() {
                                             self.t3.model = model.id.clone();
                                             self.remember_padroes();

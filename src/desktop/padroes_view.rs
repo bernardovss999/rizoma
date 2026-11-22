@@ -145,10 +145,25 @@ impl Desktop {
 impl Desktop {
     /// Aviso do Windows se as chaves das Configurações deixam; a janela em primeiro plano só avisa se pedido.
     pub(super) fn avisar(&mut self, ctx: &egui::Context, tipo: crate::avisos::Tipo, conversa: &str) {
-        let config = self.padroes().notify;
+        let prefs = self.padroes();
+        let (sistema, som, no_app) = super::ajustes::nucleo::canais_do_aviso(&prefs.extras.modo_notificacao, prefs.extras.avisos_no_app);
+        if !sistema && !som && !no_app {
+            return;
+        }
+        let config = prefs.notify;
         let focused = ctx.input(|i| i.focused);
-        if config.decide(tipo, focused) {
-            crate::avisos::enviar(crate::avisos::texto(tipo, conversa));
+        if !config.decide(tipo, focused) {
+            return;
+        }
+        let texto = crate::avisos::texto(tipo, conversa);
+        if sistema {
+            crate::avisos::enviar(texto.clone());
+        }
+        if no_app {
+            self.notice(texto, matches!(tipo, crate::avisos::Tipo::Falhou));
+        }
+        if som {
+            tocar_som_do_aviso();
         }
     }
 
@@ -166,6 +181,18 @@ impl Desktop {
             let titulo = self.threads.iter().find(|t| t.id == id).map(|t| t.title.clone()).unwrap_or_default();
             self.avisar(ctx, crate::avisos::Tipo::Aprovacao, &titulo);
         }
+    }
+}
+
+/// Som do modo "só som" / "aviso e som". Fora dos testes, o som do Windows; nos testes não abre processo.
+fn tocar_som_do_aviso() {
+    #[cfg(not(test))]
+    {
+        std::thread::spawn(|| {
+            let mut command = std::process::Command::new("powershell");
+            command.args(["-NoProfile", "-NonInteractive", "-Command", "[System.Media.SystemSounds]::Asterisk.Play()"]);
+            let _ = crate::local::hidden(&mut command).status();
+        });
     }
 }
 
