@@ -114,6 +114,28 @@ struct EstadoArquivos {
     abertas: HashSet<PathBuf>,
     cache: HashMap<PathBuf, Vec<Entrada>>,
     raiz: String,
+    visualizando: Option<(PathBuf, std::result::Result<String, String>)>,
+}
+
+const LIMITE_VISUALIZADOR: usize = 256 * 1024;
+
+/// Lê até 256 KiB de texto; recusa binários (byte nulo) e UTF-8 inválido.
+pub(in crate::desktop) fn ler_texto_limitado(caminho: &Path) -> std::result::Result<String, String> {
+    use std::io::Read;
+    let arquivo = std::fs::File::open(caminho).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    arquivo.take(LIMITE_VISUALIZADOR as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let cortado = bytes.len() > LIMITE_VISUALIZADOR;
+    bytes.truncate(LIMITE_VISUALIZADOR);
+    if bytes.contains(&0) {
+        return Err("Arquivo binário: abra no sistema.".to_owned());
+    }
+    let mut texto = String::from_utf8_lossy(&bytes).into_owned();
+    if cortado {
+        texto.push_str("
+… (arquivo cortado em 256 KiB)");
+    }
+    Ok(texto)
 }
 
 #[derive(Default)]
@@ -341,6 +363,32 @@ impl Desktop {
                 }
             });
         });
+        if let Some((caminho, conteudo)) = estado.visualizando.clone() {
+            let mut fechar = false;
+            ui.horizontal(|ui| {
+                if ui.small_button("Voltar").clicked() {
+                    fechar = true;
+                }
+                if ui.small_button("Abrir no sistema").clicked() {
+                    abrir_no_sistema(&caminho);
+                }
+                let rel = caminho.strip_prefix(cwd).unwrap_or(&caminho).to_string_lossy().into_owned();
+                ui.label(RichText::new(rel).monospace().size(tipo::MONO).color(c_muted()));
+            });
+            ui.add_space(espaco::XS);
+            egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").auto_shrink([false, false]).show(ui, |ui| match &conteudo {
+                Ok(texto) => {
+                    ui.add(egui::Label::new(RichText::new(texto).monospace().size(tipo::MONO).color(c_ink())).extend());
+                }
+                Err(erro) => {
+                    ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
+                }
+            });
+            if fechar {
+                estado.visualizando = None;
+            }
+            return;
+        }
         let raiz = PathBuf::from(cwd);
         if !raiz.is_dir() {
             ui.label(RichText::new("Esta conversa não tem pasta de trabalho.").size(tipo::SECUNDARIO).color(c_muted()));
@@ -349,6 +397,7 @@ impl Desktop {
         let mut linhas: Vec<(Entrada, usize)> = Vec::new();
         coletar(&raiz, 0, &mut estado, &mut linhas);
         let mut alternar: Option<PathBuf> = None;
+        let mut visualizar: Option<PathBuf> = None;
         let abertas = estado.abertas.clone();
         egui::ScrollArea::vertical().id_salt("t3-arquivos-rolagem").auto_shrink([false, false]).show_rows(ui, altura::CONTROLE, linhas.len(), |ui, faixa| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -373,7 +422,7 @@ impl Desktop {
                     if entrada.pasta {
                         alternar = Some(entrada.caminho.clone());
                     } else {
-                        abrir_no_sistema(&entrada.caminho);
+                        visualizar = Some(entrada.caminho.clone());
                     }
                 }
                 resp.context_menu(|ui| {
@@ -388,6 +437,10 @@ impl Desktop {
                 });
             }
         });
+        if let Some(caminho) = visualizar {
+            let conteudo = ler_texto_limitado(&caminho);
+            estado.visualizando = Some((caminho, conteudo));
+        }
         if let Some(caminho) = alternar
             && !estado.abertas.remove(&caminho)
         {
@@ -463,6 +516,22 @@ mod testes {
         std::fs::write(dir.join("beta.txt"), "").unwrap();
         let nomes: Vec<_> = listar(&dir).into_iter().map(|e| e.nome).collect();
         assert_eq!(nomes, ["zeta", "Alfa.txt", "beta.txt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn visualizador_le_texto_e_recusa_binario() {
+        let dir = std::env::temp_dir().join(format!("rz-vis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = dir.join("a.txt");
+        std::fs::write(&t, "olá").unwrap();
+        assert_eq!(ler_texto_limitado(&t).unwrap(), "olá");
+        let b = dir.join("b.bin");
+        std::fs::write(&b, [1u8, 0, 2]).unwrap();
+        assert!(ler_texto_limitado(&b).is_err());
+        let g = dir.join("g.txt");
+        std::fs::write(&g, "x".repeat(LIMITE_VISUALIZADOR + 10)).unwrap();
+        assert!(ler_texto_limitado(&g).unwrap().contains("cortado"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
