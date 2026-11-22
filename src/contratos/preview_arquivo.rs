@@ -238,7 +238,7 @@ pub fn audio_mime_type_from_extension(extension: &str) -> Option<&'static str> {
     AUDIO_EXT.iter().find(|(ext, _)| *ext == lower).map(|(_, mime)| *mime)
 }
 
-fn media_mime_type(path: &str) -> Option<String> {
+pub fn media_mime_type(path: &str) -> Option<String> {
     let trimmed = path.trim();
     let source = if trimmed.starts_with('<') && trimmed.ends_with('>') && trimmed.len() >= 2 {
         &trimmed[1..trimmed.len() - 1]

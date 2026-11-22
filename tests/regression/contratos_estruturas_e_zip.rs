@@ -60,7 +60,7 @@ fn diretorio_do_zip() {
 #[test]
 fn expansao_do_zip_limitada() {
     let z = zip_com(&["word/document.xml"], b"");
-    let mut c = ContadorExpansao::abrir(&z, ARCHIVE_ENTRY_MAX_BYTES, LimitesZip { marcacao: Some(3), ..Default::default() }).unwrap();
+    let mut c = ContadorExpansao::abrir(&z, ARCHIVE_ENTRY_MAX_BYTES, LimitesZip { marcacao: Some(2), ..Default::default() }).unwrap();
     c.nova_entrada("word/document.xml").unwrap();
     assert!(c.pedaco(b"<a><b>").is_ok());
     assert_eq!(c.pedaco(b"<c>"), Err(ZipErrorCode::ArchiveExpandedTooLarge));

@@ -11,3 +11,13 @@ mod contratos_selecao_issue;
 mod contratos_politica_e_uso_estado;
 #[path = "contratos_exibicao_subagente.rs"]
 mod contratos_exibicao_subagente;
+#[path = "contratos_pr_cliente.rs"]
+mod contratos_pr_cliente;
+#[path = "contratos_edicao_pr_e_midia.rs"]
+mod contratos_edicao_pr_e_midia;
+#[path = "contratos_fonte_midia_e_mencoes.rs"]
+mod contratos_fonte_midia_e_mencoes;
+#[path = "contratos_tracos_modelo.rs"]
+mod contratos_tracos_modelo;
+#[path = "contratos_rotulos_contrato.rs"]
+mod contratos_rotulos_contrato;
