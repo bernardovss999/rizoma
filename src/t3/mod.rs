@@ -17,6 +17,7 @@ pub mod keys;
 pub mod limits;
 pub mod markdown;
 pub mod markdown_blocos;
+pub mod markdown_conversa;
 pub mod realce;
 pub mod arquivos_alterados;
 pub mod atividade;
@@ -49,4 +50,6 @@ mod regressao_chat {
     mod details;
     #[path = "../../../tests/regression/chat-imagem-e-mencoes-no-pedido-eram-texto-cru.rs"]
     mod imagem_e_mencoes;
+    #[path = "../../../tests/regression/chat-markdown-chip-titulo-cerca-e-midia.rs"]
+    mod markdown_chip_titulo_cerca_e_midia;
 }
