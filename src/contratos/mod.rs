@@ -109,6 +109,8 @@ pub mod tema_padrao;
 pub mod migracao_visita;
 pub mod largura_redimensionavel;
 pub mod commit_ao_sair;
+pub mod ambiente_rascunho;
+pub mod aviso_desfazer;
 #[cfg(test)]
 mod testes;
 
