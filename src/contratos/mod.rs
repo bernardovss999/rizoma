@@ -18,6 +18,7 @@ pub mod contexto;
 pub mod comandos;
 pub mod eventos;
 pub mod execucao;
+pub mod fila_ajustes;
 pub mod filesystem;
 pub mod ganchos;
 pub mod ganchos_tempo;
