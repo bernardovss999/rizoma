@@ -102,8 +102,8 @@ fn renomeia_thread_pelo_menu_e_projeto_com_duplo_clique() {
 
 /// Roda quadros até `done` valer, dando tempo às leituras em segundo plano.
 fn until(h: &mut Harness<'static, Desktop>, what: &str, mut done: impl FnMut(&mut Harness<'static, Desktop>) -> bool) {
-    // Espera pelo estado, não por um número fixo de quadros: com a máquina carregada o git real passa de 10 s.
-    let limite = std::time::Instant::now() + Duration::from_secs(60);
+    // Espera pelo estado, não por um número fixo de quadros: com a máquina carregada o git real passa de 60 s.
+    let limite = std::time::Instant::now() + Duration::from_secs(180);
     while std::time::Instant::now() < limite {
         h.run_steps(2);
         if done(h) {
