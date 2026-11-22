@@ -104,6 +104,11 @@ pub mod caminhos;
 pub mod direcao_texto;
 pub mod formato_uso;
 pub mod saida_ferramenta;
+pub mod ordem_aberta;
+pub mod tema_padrao;
+pub mod migracao_visita;
+pub mod largura_redimensionavel;
+pub mod commit_ao_sair;
 #[cfg(test)]
 mod testes;
 
