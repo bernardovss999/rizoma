@@ -88,3 +88,8 @@ mod t3_json_com_comentario_nao_quebra;
 mod semver_curto_nao_compara_como_texto;
 mod canal_de_release_nao_trata_pr_como_estavel;
 mod politica_nao_sobe_acima_do_teto;
+mod host_privado_nao_pede_favicon;
+mod chave_fixada_nao_termina_em_a;
+mod worktree_de_dev_acha_o_t3;
+mod citacao_de_arquivo_nao_engole_o_link;
+mod dimensao_e_revisao_nao_trocam_o_eixo;
