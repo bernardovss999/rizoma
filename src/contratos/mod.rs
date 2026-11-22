@@ -1,10 +1,15 @@
 //! Tipos wire e validadores compatíveis com o núcleo de `packages/contracts` do T3.
 
+pub mod acesso;
+pub mod ajustes;
 pub mod ambiente;
 pub mod anexos;
 pub mod atalhos;
+pub mod atraso;
 pub mod ativos;
 pub mod base;
+pub mod cliente;
+pub mod contexto;
 pub mod comandos;
 pub mod eventos;
 pub mod execucao;
@@ -14,11 +19,15 @@ pub mod issues;
 pub mod metadados;
 pub mod modelos;
 pub mod navegador;
+pub mod orquestrador;
+pub mod ordem_diff;
 pub mod preview;
 pub mod provedor;
 pub mod projeto;
+pub mod registro_acp;
 pub mod revisao;
 pub mod segredo;
+pub mod servidor;
 pub mod tabela_ids;
 pub mod tarefa;
 pub mod terminal;
