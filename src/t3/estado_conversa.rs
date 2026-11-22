@@ -485,6 +485,16 @@ pub fn pode_desfazer_arquivos(thread: &Thread, at: usize) -> bool {
     thread.messages.get(at + 1..).is_some_and(|resto| resto.iter().any(|m| m.role == Role::Agent && !m.checkpoint.is_empty()))
 }
 
+/// Resumo do botão "Rolar até o fim" (`scrollToEndSummary` do `ChatView.tsx`): o que espera no fim da conversa.
+pub fn resumo_ao_fim(aguardando: Option<&str>, na_fila: usize) -> Option<String> {
+    let fila = (na_fila > 0).then(|| format!("{na_fila} na fila"));
+    let partes: Vec<String> = aguardando.map(str::to_owned).into_iter().chain(fila).collect();
+    (!partes.is_empty()).then(|| partes.join(" · "))
+}
+
+#[cfg(test)]
+#[path = "../../tests/regression/conversa_resumo_ao_fim.rs"]
+mod resumo;
 #[cfg(test)]
 #[path = "../../tests/regression/estado-agente-nao-responde-ao-stop.rs"]
 mod parada;
