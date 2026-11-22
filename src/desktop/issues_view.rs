@@ -9,10 +9,40 @@
 use super::*;
 use crate::contratos::issues::{self, Category, Issue, ListState};
 use crate::contratos::issues_servico::{self as servico, ConversaRef, Mudanca, OperacaoGh};
+use crate::contratos::issue_apresentacao::{self as apresentar, Glifo, Tom};
 use std::sync::{Arc, Mutex};
 
 type Vindas = std::result::Result<(String, Vec<(u64, String, String, String)>), String>;
 type Escrita = (String, OperacaoGh, Arc<Mutex<Option<std::result::Result<String, String>>>>);
+
+/// `IssueStateGlyph`: círculo com ponto (aberta), com visto (concluída) ou cortado (fechada sem concluir), 16 px.
+fn glifo_do_estado(ui: &mut Ui, glifo: Glifo, tom: Tom) -> egui::Response {
+    let (rect, resposta) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+    let cor = match tom {
+        Tom::Aberto => c_ink(),
+        Tom::Mesclado => c_ink().gamma_multiply(0.72),
+        Tom::Rascunho => c_muted(),
+    };
+    let traco = egui::Stroke::new(1.5, cor);
+    let centro = rect.center();
+    let raio = 6.0;
+    let p = ui.painter();
+    p.circle_stroke(centro, raio, traco);
+    match glifo {
+        Glifo::Aberta => {
+            p.circle_filled(centro, 1.6, cor);
+        }
+        Glifo::Concluida => {
+            p.line_segment([centro + Vec2::new(-2.6, 0.2), centro + Vec2::new(-0.6, 2.2)], traco);
+            p.line_segment([centro + Vec2::new(-0.6, 2.2), centro + Vec2::new(2.8, -1.8)], traco);
+        }
+        Glifo::Interrompida => {
+            let d = raio * std::f32::consts::FRAC_1_SQRT_2;
+            p.line_segment([centro + Vec2::new(-d, d), centro + Vec2::new(d, -d)], traco);
+        }
+    }
+    resposta
+}
 
 #[derive(Clone)]
 struct IssuesUi {
@@ -220,7 +250,9 @@ impl Desktop {
                     st.editando = None;
                 }
                 ui.label(RichText::new(rastreador).size(11.5).color(c_muted()));
-                ui.label(RichText::new(&issue.state).size(12.0).color(c_muted()));
+                let apresentacao = apresentar::estado(issue.category, &issue.state, None);
+                glifo_do_estado(ui, apresentacao.glifo, apresentacao.tom).on_hover_text(&apresentacao.rotulo);
+                ui.label(RichText::new(&apresentacao.rotulo).size(12.0).color(c_muted()));
                 // `useRelativeTimeState`: o rótulo só redesenha quando o texto muda.
                 if let crate::contratos::ganchos::EstadoTempoRelativo::Relative(t) = crate::contratos::ganchos::relative_time_state(Some(issue.updated_ms), now) {
                     ui.label(RichText::new(t.label).size(11.5).color(c_muted()));
