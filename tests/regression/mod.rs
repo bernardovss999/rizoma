@@ -97,6 +97,7 @@ mod dimensao_e_revisao_nao_trocam_o_eixo;
 mod links_de_arquivo_nao_perdem_a_linha;
 mod modelo_de_artefato_nao_repete_o_pedido;
 mod consciencia_nao_anuncia_parada_manual;
+mod link_de_prompt_com_caractere_oculto_nao_abre;
 mod token_dentro_da_formula_nao_vira_chip;
 mod escrita_atomica_nao_substitui_o_atalho;
 mod atividade_custom_igual_ao_preset_sai;

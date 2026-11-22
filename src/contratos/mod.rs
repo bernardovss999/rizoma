@@ -91,6 +91,7 @@ pub mod consciencia_agente;
 pub mod escrita_atomica;
 pub mod links_arquivo;
 pub mod modelos_artefato;
+pub mod links_prompt;
 pub mod tokens_compositor;
 #[cfg(test)]
 mod testes;
