@@ -100,6 +100,7 @@ pub mod diretivas_markdown;
 pub mod uso_resumo;
 pub mod gatilho_pr;
 pub mod ancora_pr;
+pub mod caminhos;
 #[cfg(test)]
 mod testes;
 
