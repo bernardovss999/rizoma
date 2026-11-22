@@ -361,4 +361,4 @@ mod testes_automacoes {
         assert!(routine_matches(&pausada, 2) && !routine_matches(&pausada, 1));
         assert!([&ok, &semana, &pausada].iter().all(|r| routine_matches(r, 0)));
     }
-}
+}
