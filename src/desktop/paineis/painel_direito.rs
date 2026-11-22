@@ -1,0 +1,677 @@
+//! Painel direito com abas (`RightPanel*`, `components/files/**`, `ProjectScriptsControl` e `components/preview/**` do T3):
+//! Alterações (o diff), Arquivos (árvore com ícones), Prévia e Scripts do projeto.
+//!
+//! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT.
+
+use crate::desktop::*;
+use std::path::{Path, PathBuf};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use egui::Id;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(in crate::desktop) enum AbaDireita {
+    #[default]
+    Alteracoes,
+    Arquivos,
+    Previa,
+    Scripts,
+    Git,
+    Prs,
+}
+
+impl AbaDireita {
+    pub(in crate::desktop) const TODAS: [AbaDireita; 6] = [AbaDireita::Alteracoes, AbaDireita::Arquivos, AbaDireita::Previa, AbaDireita::Scripts, AbaDireita::Git, AbaDireita::Prs];
+    pub(in crate::desktop) fn rotulo(self) -> &'static str {
+        match self {
+            AbaDireita::Alteracoes => "Alterações",
+            AbaDireita::Arquivos => "Arquivos",
+            AbaDireita::Previa => "Prévia",
+            AbaDireita::Scripts => "Scripts",
+            AbaDireita::Git => "Git",
+            AbaDireita::Prs => "PRs",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::desktop) struct Entrada {
+    pub nome: String,
+    pub caminho: PathBuf,
+    pub pasta: bool,
+}
+
+const IGNORADAS: [&str; 8] = [".git", "node_modules", "target", ".next", "dist", "build", ".turbo", "__pycache__"];
+
+pub(in crate::desktop) fn ignorada(nome: &str) -> bool {
+    IGNORADAS.contains(&nome)
+}
+
+/// Conteúdo de uma pasta: pastas primeiro, depois arquivos, cada grupo em ordem alfabética sem diferenciar maiúsculas.
+pub(in crate::desktop) fn listar(dir: &Path) -> Vec<Entrada> {
+    let Ok(lendo) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut itens: Vec<Entrada> = lendo
+        .flatten()
+        .filter_map(|e| {
+            let nome = e.file_name().to_string_lossy().into_owned();
+            if ignorada(&nome) {
+                return None;
+            }
+            let pasta = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            Some(Entrada { nome, caminho: e.path(), pasta })
+        })
+        .collect();
+    itens.sort_by(|a, b| b.pasta.cmp(&a.pasta).then_with(|| a.nome.to_lowercase().cmp(&b.nome.to_lowercase())));
+    itens
+}
+
+/// Ícone por tipo de arquivo (`VscodeEntryIcon` do T3, reduzido aos ícones Lucide que o Rizoma tem).
+pub(in crate::desktop) fn icone_do_arquivo(nome: &str) -> Icon {
+    let ext = nome.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "html" | "htm" | "css" | "svg" => Icon::Globe,
+        "sh" | "ps1" | "bat" | "cmd" => Icon::Terminal,
+        "json" | "toml" | "yaml" | "yml" | "lock" => Icon::Gear,
+        _ => Icon::File,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::desktop) struct Script {
+    pub nome: String,
+    pub comando: String,
+}
+
+/// Scripts detectados na pasta: `package.json` (`npm run <nome>`) e `Cargo.toml` (`cargo build/test/run`).
+pub(in crate::desktop) fn scripts_do_projeto(cwd: &Path) -> Vec<Script> {
+    let mut saida = Vec::new();
+    if let Ok(texto) = std::fs::read_to_string(cwd.join("package.json")) {
+        saida.extend(scripts_do_package_json(&texto));
+    }
+    if cwd.join("Cargo.toml").is_file() {
+        for (nome, comando) in [("build", "cargo build"), ("test", "cargo test"), ("run", "cargo run")] {
+            saida.push(Script { nome: format!("cargo {nome}"), comando: comando.to_owned() });
+        }
+    }
+    saida
+}
+
+pub(in crate::desktop) fn scripts_do_package_json(texto: &str) -> Vec<Script> {
+    let Ok(valor) = serde_json::from_str::<serde_json::Value>(texto) else { return Vec::new() };
+    let Some(mapa) = valor.get("scripts").and_then(|s| s.as_object()) else { return Vec::new() };
+    mapa.iter().filter(|(_, v)| v.is_string()).map(|(k, _)| Script { nome: k.clone(), comando: format!("npm run {k}") }).collect()
+}
+
+pub(in crate::desktop) fn abrir_no_sistema(caminho: &Path) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(caminho).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(caminho).spawn();
+}
+
+#[derive(Default)]
+struct EstadoArquivos {
+    abertas: HashSet<PathBuf>,
+    cache: HashMap<PathBuf, Vec<Entrada>>,
+    raiz: String,
+    visualizando: Option<(PathBuf, std::result::Result<String, String>)>,
+    imagem: Option<egui::TextureHandle>,
+}
+
+const LIMITE_VISUALIZADOR: usize = 256 * 1024;
+
+/// Lê até 256 KiB de texto; recusa binários (byte nulo) e UTF-8 inválido.
+pub(in crate::desktop) fn ler_texto_limitado(caminho: &Path) -> std::result::Result<String, String> {
+    use std::io::Read;
+    let arquivo = std::fs::File::open(caminho).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    arquivo.take(LIMITE_VISUALIZADOR as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let cortado = bytes.len() > LIMITE_VISUALIZADOR;
+    bytes.truncate(LIMITE_VISUALIZADOR);
+    if bytes.contains(&0) {
+        return Err("Arquivo binário: abra no sistema.".to_owned());
+    }
+    let mut texto = String::from_utf8_lossy(&bytes).into_owned();
+    if cortado {
+        texto.push_str("
+… (arquivo cortado em 256 KiB)");
+    }
+    Ok(texto)
+}
+
+#[derive(Default)]
+struct EstadoGit {
+    cwd: String,
+    ramos: Vec<crate::gitops::Branch>,
+    worktrees: Vec<crate::gitops::Worktree>,
+    prs: Vec<crate::gitops::PrItem>,
+    nota: String,
+    carregando: bool,
+    pedido_prs: String,
+}
+
+type GitCompartilhado = Arc<Mutex<EstadoGit>>;
+
+fn estado_git(ui: &Ui) -> GitCompartilhado {
+    let id = Id::new("t3-git-estado");
+    ui.ctx().data_mut(|d| {
+        d.get_temp::<GitCompartilhado>(id).unwrap_or_else(|| {
+            let novo: GitCompartilhado = Arc::new(Mutex::new(EstadoGit::default()));
+            d.insert_temp(id, novo.clone());
+            novo
+        })
+    })
+}
+
+fn travar(estado: &GitCompartilhado) -> std::sync::MutexGuard<'_, EstadoGit> {
+    estado.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Lê ramos e worktrees (e, se pedido, os PRs) fora da thread da janela.
+fn carregar_git(estado: &GitCompartilhado, ctx: &egui::Context, cwd: &str, com_prs: bool) {
+    {
+        let mut e = travar(estado);
+        if e.carregando {
+            return;
+        }
+        if e.cwd != cwd {
+            *e = EstadoGit { cwd: cwd.to_owned(), ..Default::default() };
+        }
+        e.carregando = true;
+        if com_prs {
+            e.pedido_prs = cwd.to_owned();
+        }
+    }
+    let (estado, ctx, dir) = (estado.clone(), ctx.clone(), PathBuf::from(cwd));
+    std::thread::spawn(move || {
+        let ramos = crate::gitops::branches(&dir);
+        let worktrees = crate::gitops::worktrees(&dir);
+        let prs = if com_prs { Some(crate::gitops::pr_list(&dir)) } else { None };
+        let mut e = travar(&estado);
+        e.nota.clear();
+        match ramos {
+            Ok(r) => e.ramos = r,
+            Err(erro) => e.nota = erro,
+        }
+        if let Ok(w) = worktrees {
+            e.worktrees = w;
+        }
+        match prs {
+            Some(Ok(p)) => e.prs = p,
+            Some(Err(erro)) => e.nota = erro,
+            None => {}
+        }
+        e.carregando = false;
+        ctx.request_repaint();
+    });
+}
+
+fn coletar(dir: &Path, nivel: usize, estado: &mut EstadoArquivos, saida: &mut Vec<(Entrada, usize)>) {
+    let itens = estado.cache.entry(dir.to_path_buf()).or_insert_with(|| listar(dir)).clone();
+    for item in itens {
+        let aberta = item.pasta && estado.abertas.contains(&item.caminho);
+        let caminho = item.caminho.clone();
+        saida.push((item, nivel));
+        if aberta && nivel < 12 {
+            coletar(&caminho, nivel + 1, estado, saida);
+        }
+    }
+}
+
+impl Desktop {
+    pub(in crate::desktop) fn t3_painel_direito(&mut self, ui: &mut Ui, index: usize) {
+        let id = Id::new("t3-aba-direita");
+        let mut aba: AbaDireita = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::LINHA;
+            for candidata in AbaDireita::TODAS {
+                if chip(ui, candidata.rotulo(), aba == candidata).clicked() {
+                    aba = candidata;
+                }
+            }
+        });
+        ui.ctx().data_mut(|d| d.insert_temp(id, aba));
+        ui.add_space(espaco::XS);
+        let cwd = self.threads[index].cwd.clone();
+        match aba {
+            AbaDireita::Alteracoes => self.t3_diff(ui, index),
+            AbaDireita::Arquivos => self.t3_arquivos(ui, &cwd),
+            AbaDireita::Previa => self.t3_previa(ui, &cwd, index),
+            AbaDireita::Scripts => self.t3_scripts(ui, &cwd),
+            AbaDireita::Git => self.t3_git(ui, &cwd, index),
+            AbaDireita::Prs => self.t3_prs(ui, &cwd),
+        }
+    }
+
+    fn t3_git(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
+        let estado = estado_git(ui);
+        if travar(&estado).cwd != cwd {
+            carregar_git(&estado, ui.ctx(), cwd, false);
+        }
+        egui::ScrollArea::vertical().id_salt("t3-git-rolagem").auto_shrink([false, false]).show(ui, |ui| {
+            self.git_embutido(ui, index);
+            ui.add_space(espaco::M);
+            ui.horizontal(|ui| {
+                ui.label(display("Ramos", tipo::TITULO_SECAO, c_ink()));
+                if ui.small_button("Atualizar").clicked() {
+                    carregar_git(&estado, ui.ctx(), cwd, false);
+                }
+            });
+            let (ramos, worktrees, nota) = {
+                let e = travar(&estado);
+                (e.ramos.clone(), e.worktrees.clone(), e.nota.clone())
+            };
+            let mut trocar: Option<String> = None;
+            for ramo in &ramos {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(if ramo.current { "●" } else { " " }).size(tipo::META).color(c_ink()));
+                    ui.label(RichText::new(&ramo.name).size(tipo::MONO).color(if ramo.current { c_ink() } else { c_muted() }));
+                    if let Some(up) = &ramo.upstream {
+                        ui.label(RichText::new(up).size(tipo::META).color(c_muted()));
+                    }
+                    if !ramo.current && ui.small_button("Trocar").clicked() {
+                        trocar = Some(ramo.name.clone());
+                    }
+                });
+            }
+            if let Some(nome) = trocar {
+                let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                std::thread::spawn(move || {
+                    let resultado = crate::gitops::checkout(&dir, &nome);
+                    let mut e = travar(&estado2);
+                    e.nota = match resultado {
+                        Ok(n) => format!("Agora no ramo {n}."),
+                        Err(erro) => erro,
+                    };
+                    e.cwd.clear();
+                    ctx2.request_repaint();
+                });
+            }
+            ui.add_space(espaco::S);
+            ui.label(display("Worktrees", tipo::TITULO_SECAO, c_ink()));
+            let mut remover: Option<String> = None;
+            for (i, wt) in worktrees.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(wt.branch.as_deref().unwrap_or("(sem ramo)")).size(tipo::MONO).color(c_ink()));
+                    ui.label(RichText::new(&wt.path).size(tipo::META).color(c_muted()));
+                    if ui.small_button("Abrir").clicked() {
+                        abrir_no_sistema(Path::new(&wt.path));
+                    }
+                    if i > 0 && ui.small_button("Remover").clicked() {
+                        remover = Some(wt.path.clone());
+                    }
+                });
+            }
+            let anteriores = super::arquivos_extra::worktrees_anteriores(&worktrees);
+            if !anteriores.is_empty() {
+                ui.label(RichText::new(format!("{} worktree(s) anterior(es) com a pasta apagada:", anteriores.len())).size(tipo::SECUNDARIO).color(c_muted()));
+                for wt in &anteriores {
+                    ui.label(RichText::new(&wt.path).size(tipo::META).color(c_muted()));
+                }
+                if ui.small_button("Limpar anteriores").clicked() {
+                    let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                    std::thread::spawn(move || {
+                        let resultado = crate::gitops::worktree_prune(&dir);
+                        let mut e = travar(&estado2);
+                        e.nota = match resultado {
+                            Ok(()) => "Worktrees anteriores limpas.".into(),
+                            Err(erro) => erro,
+                        };
+                        e.cwd.clear();
+                        ctx2.request_repaint();
+                    });
+                }
+            }
+            let campo_id = Id::new("t3-worktree-novo");
+            let mut nome: String = ui.ctx().data(|d| d.get_temp(campo_id)).unwrap_or_default();
+            let mut criar = false;
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut nome).hint_text("ramo da nova worktree").desired_width(160.0));
+                criar = ui.small_button("Criar worktree").clicked() && !nome.trim().is_empty();
+            });
+            if criar {
+                let ramo = std::mem::take(&mut nome);
+                let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                std::thread::spawn(move || {
+                    let resultado = crate::gitops::worktree_add(&dir, &ramo);
+                    let mut e = travar(&estado2);
+                    e.nota = match resultado {
+                        Ok(p) => format!("Worktree criada em {}.", p.display()),
+                        Err(erro) => erro,
+                    };
+                    e.cwd.clear();
+                    ctx2.request_repaint();
+                });
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(campo_id, nome));
+            if let Some(caminho) = remover {
+                let (estado2, ctx2, dir) = (estado.clone(), ui.ctx().clone(), PathBuf::from(cwd));
+                std::thread::spawn(move || {
+                    let resultado = crate::gitops::worktree_remove(&dir, &caminho);
+                    let mut e = travar(&estado2);
+                    e.nota = match resultado {
+                        Ok(()) => "Worktree removida.".into(),
+                        Err(erro) => erro,
+                    };
+                    e.cwd.clear();
+                    ctx2.request_repaint();
+                });
+            }
+            if !nota.is_empty() {
+                ui.label(RichText::new(nota).size(tipo::SECUNDARIO).color(c_muted()));
+            }
+        });
+    }
+
+    fn t3_prs(&mut self, ui: &mut Ui, cwd: &str) {
+        let estado = estado_git(ui);
+        let pedir = travar(&estado).pedido_prs != cwd;
+        ui.horizontal(|ui| {
+            ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
+            if ui.small_button("Atualizar").clicked() || pedir {
+                carregar_git(&estado, ui.ctx(), cwd, true);
+            }
+        });
+        let (prs, nota, carregando) = {
+            let e = travar(&estado);
+            (e.prs.clone(), e.nota.clone(), e.carregando)
+        };
+        if carregando {
+            ui.spinner();
+        }
+        if prs.is_empty() && !carregando {
+            ui.add_space(espaco::XL);
+            let texto = if nota.is_empty() { "Nenhum pull request. É preciso ter o gh instalado e um remoto no GitHub." } else { nota.as_str() };
+            ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
+            return;
+        }
+        egui::ScrollArea::vertical().id_salt("t3-prs-rolagem").auto_shrink([false, false]).show(ui, |ui| {
+            for pr in &prs {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("#{}", pr.number)).size(tipo::MONO).color(c_muted()));
+                    ui.label(RichText::new(&pr.title).size(tipo::CORPO).color(c_ink()));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{} · {} · {}", pr.state, pr.branch, pr.author)).size(tipo::META).color(c_muted()));
+                    if ui.small_button("Abrir").clicked() {
+                        abrir_no_sistema(Path::new(&pr.url));
+                    }
+                });
+                ui.add_space(espaco::XS);
+            }
+        });
+    }
+
+    fn t3_arquivos(&mut self, ui: &mut Ui, cwd: &str) {
+        let id = Id::new("t3-arquivos-estado");
+        let compartilhado: Arc<Mutex<EstadoArquivos>> = ui.ctx().data_mut(|d| {
+            d.get_temp::<Arc<Mutex<EstadoArquivos>>>(id).unwrap_or_else(|| {
+                let novo = Arc::new(Mutex::new(EstadoArquivos::default()));
+                d.insert_temp(id, novo.clone());
+                novo
+            })
+        });
+        let mut estado = compartilhado.lock().unwrap_or_else(|e| e.into_inner());
+        if estado.raiz != cwd {
+            *estado = EstadoArquivos { raiz: cwd.to_owned(), ..Default::default() };
+        }
+        ui.horizontal(|ui| {
+            ui.label(display("Arquivos", tipo::TITULO_SECAO, c_ink()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.small_button("Atualizar").clicked() {
+                    estado.cache.clear();
+                }
+            });
+        });
+        if let Some((caminho, conteudo)) = estado.visualizando.clone() {
+            let mut fechar = false;
+            ui.horizontal(|ui| {
+                if ui.small_button("Voltar").clicked() {
+                    fechar = true;
+                }
+                if ui.small_button("Abrir no sistema").clicked() {
+                    abrir_no_sistema(&caminho);
+                }
+                let rel = caminho.strip_prefix(cwd).unwrap_or(&caminho).to_string_lossy().into_owned();
+                ui.label(RichText::new(rel).monospace().size(tipo::MONO).color(c_muted()));
+            });
+            ui.add_space(espaco::XS);
+            let tipo_arq = super::arquivos_extra::tipo_de_visualizacao(&caminho);
+            let textura = estado.imagem.clone();
+            egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").auto_shrink([false, false]).show(ui, |ui| match &conteudo {
+                Ok(_) if textura.is_some() => {
+                    if let Some(t) = &textura {
+                        let tam = t.size_vec2();
+                        let escala = (ui.available_width() / tam.x).min(1.0);
+                        ui.add(egui::Image::new((t.id(), tam * escala)));
+                    }
+                }
+                Ok(texto) if tipo_arq == super::arquivos_extra::Visualizacao::Markdown => {
+                    use super::arquivos_extra::Bloco;
+                    for bloco in super::arquivos_extra::markdown_blocos(texto) {
+                        match bloco {
+                            Bloco::Titulo(n, t) => {
+                                ui.label(display(&t, if n <= 1 { tipo::TITULO_SECAO + 4.0 } else { tipo::TITULO_SECAO }, c_ink()));
+                            }
+                            Bloco::Item(t) => {
+                                ui.label(RichText::new(format!("•  {t}")).size(tipo::SECUNDARIO).color(c_ink()));
+                            }
+                            Bloco::Codigo(t) => {
+                                ui.label(RichText::new(t).monospace().size(tipo::MONO).color(c_muted()));
+                            }
+                            Bloco::Paragrafo(t) => {
+                                ui.label(RichText::new(t).size(tipo::SECUNDARIO).color(c_ink()));
+                            }
+                            Bloco::Vazio => {
+                                ui.add_space(espaco::XS);
+                            }
+                        }
+                    }
+                }
+                Ok(texto) => {
+                    ui.add(egui::Label::new(RichText::new(texto).monospace().size(tipo::MONO).color(c_ink())).extend());
+                }
+                Err(erro) => {
+                    ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
+                }
+            });
+            if fechar {
+                estado.visualizando = None;
+            }
+            return;
+        }
+        let raiz = PathBuf::from(cwd);
+        if !raiz.is_dir() {
+            ui.label(RichText::new("Esta conversa não tem pasta de trabalho.").size(tipo::SECUNDARIO).color(c_muted()));
+            return;
+        }
+        let mut linhas: Vec<(Entrada, usize)> = Vec::new();
+        coletar(&raiz, 0, &mut estado, &mut linhas);
+        let mut alternar: Option<PathBuf> = None;
+        let mut visualizar: Option<PathBuf> = None;
+        let abertas = estado.abertas.clone();
+        egui::ScrollArea::vertical().id_salt("t3-arquivos-rolagem").auto_shrink([false, false]).show_rows(ui, altura::CONTROLE, linhas.len(), |ui, faixa| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (entrada, nivel) in &linhas[faixa] {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
+                let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
+                if hover > 0.0 {
+                    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+                }
+                let mut x = rect.left() + espaco::S + *nivel as f32 * espaco::M;
+                if entrada.pasta {
+                    let aberta = abertas.contains(&entrada.caminho);
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(icone::MINI)), if aberta { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
+                    x += espaco::L;
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), if aberta { Icon::FolderOpen } else { Icon::Folder }, c_muted().gamma_multiply(0.75));
+                } else {
+                    x += espaco::L;
+                    icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), icone_do_arquivo(&entrada.nome), c_muted().gamma_multiply(0.85));
+                }
+                ui.painter().with_clip_rect(rect).text(pos2(x + 20.0, rect.center().y), Align2::LEFT_CENTER, &entrada.nome, FontId::monospace(tipo::MONO), c_ink());
+                if resp.clicked() {
+                    if entrada.pasta {
+                        alternar = Some(entrada.caminho.clone());
+                    } else {
+                        visualizar = Some(entrada.caminho.clone());
+                    }
+                }
+                resp.context_menu(|ui| {
+                    if ui.button("Copiar caminho").clicked() {
+                        ui.ctx().copy_text(entrada.caminho.to_string_lossy().into_owned());
+                        ui.close();
+                    }
+                    if ui.button("Abrir").clicked() {
+                        abrir_no_sistema(&entrada.caminho);
+                        ui.close();
+                    }
+                });
+            }
+        });
+        if let Some(caminho) = visualizar {
+            estado.imagem = None;
+            let conteudo = if super::arquivos_extra::tipo_de_visualizacao(&caminho) == super::arquivos_extra::Visualizacao::Imagem {
+                super::arquivos_extra::ler_imagem(&caminho).map(|(l, a, bytes)| {
+                    estado.imagem = Some(ui.ctx().load_texture("t3-arquivo-imagem", egui::ColorImage::from_rgba_unmultiplied([l, a], &bytes), Default::default()));
+                    String::new()
+                })
+            } else {
+                ler_texto_limitado(&caminho)
+            };
+            estado.visualizando = Some((caminho, conteudo));
+        }
+        if let Some(caminho) = alternar
+            && !estado.abertas.remove(&caminho)
+        {
+            estado.abertas.insert(caminho);
+        }
+    }
+
+    fn t3_previa(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
+        ui.label(display("Prévia", tipo::TITULO_SECAO, c_ink()));
+        match crate::previa::target(Path::new(cwd), "") {
+            Some(url) => {
+                ui.label(RichText::new(&url).size(tipo::MONO).color(c_muted()));
+                ui.add_space(espaco::S);
+                if ui.button("Abrir prévia interativa").clicked() {
+                    self.open_interactive_preview(ui.ctx(), index);
+                }
+            }
+            None => {
+                ui.add_space(espaco::XL);
+                ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum index.html encontrado na pasta (raiz, dist, public, build ou out).").size(tipo::SECUNDARIO).color(c_muted())));
+            }
+        }
+    }
+
+    fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {
+        ui.label(display("Scripts do projeto", tipo::TITULO_SECAO, c_ink()));
+        let mut scripts = scripts_do_projeto(Path::new(cwd));
+        let proprios = super::arquivos_extra::scripts_personalizados(Path::new(cwd));
+        scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
+        let mut remover_proprio: Option<String> = None;
+        let campo_id = Id::new("t3-script-novo");
+        let (mut novo_nome, mut novo_cmd): (String, String) = ui.ctx().data(|d| d.get_temp(campo_id)).unwrap_or_default();
+        let mut salvar = false;
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut novo_nome).hint_text("nome").desired_width(80.0));
+            ui.add(egui::TextEdit::singleline(&mut novo_cmd).hint_text("comando").desired_width(160.0));
+            salvar = ui.small_button("Salvar script").clicked();
+        });
+        if salvar && super::arquivos_extra::salvar_script(Path::new(cwd), &novo_nome, &novo_cmd).is_ok() {
+            novo_nome.clear();
+            novo_cmd.clear();
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(campo_id, (novo_nome, novo_cmd)));
+        if scripts.is_empty() {
+            ui.add_space(espaco::XL);
+            ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum script em package.json ou Cargo.toml.").size(tipo::SECUNDARIO).color(c_muted())));
+            return;
+        }
+        let mut rodar: Option<Script> = None;
+        for script in &scripts {
+            ui.horizontal(|ui| {
+                if ui.button("Executar").on_hover_text(&script.comando).clicked() {
+                    rodar = Some(script.clone());
+                }
+                ui.label(RichText::new(&script.nome).size(tipo::MONO).color(c_ink()));
+                ui.label(RichText::new(&script.comando).size(tipo::META).color(c_muted()));
+                if proprios.iter().any(|p| p.nome == script.nome) && ui.small_button("Excluir").clicked() {
+                    remover_proprio = Some(script.nome.clone());
+                }
+            });
+        }
+        if let Some(nome) = remover_proprio {
+            let _ = super::arquivos_extra::remover_script(Path::new(cwd), &nome);
+        }
+        if let Some(script) = rodar {
+            self.t3.term_open = true;
+            let id = self.t3.abas.add(cwd);
+            if let Some(aba) = self.t3.abas.tabs.iter_mut().find(|t| t.id == id) {
+                aba.title = script.nome.clone();
+                aba.pending = Some(script.comando);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn scripts_do_package_json_listam_so_comandos_texto() {
+        let s = scripts_do_package_json(r#"{"scripts":{"dev":"vite","build":"tsc","x":1}}"#);
+        let nomes: Vec<_> = s.iter().map(|s| s.comando.as_str()).collect();
+        assert_eq!(nomes, ["npm run build", "npm run dev"]);
+        assert!(scripts_do_package_json("não é json").is_empty());
+    }
+
+    #[test]
+    fn listar_poe_pastas_primeiro_e_ignora_node_modules() {
+        let dir = std::env::temp_dir().join(format!("rz17-listar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("zeta")).unwrap();
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("Alfa.txt"), "").unwrap();
+        std::fs::write(dir.join("beta.txt"), "").unwrap();
+        let nomes: Vec<_> = listar(&dir).into_iter().map(|e| e.nome).collect();
+        assert_eq!(nomes, ["zeta", "Alfa.txt", "beta.txt"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn visualizador_le_texto_e_recusa_binario() {
+        let dir = std::env::temp_dir().join(format!("rz-vis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = dir.join("a.txt");
+        std::fs::write(&t, "olá").unwrap();
+        assert_eq!(ler_texto_limitado(&t).unwrap(), "olá");
+        let b = dir.join("b.bin");
+        std::fs::write(&b, [1u8, 0, 2]).unwrap();
+        assert!(ler_texto_limitado(&b).is_err());
+        let g = dir.join("g.txt");
+        std::fs::write(&g, "x".repeat(LIMITE_VISUALIZADOR + 10)).unwrap();
+        assert!(ler_texto_limitado(&g).unwrap().contains("cortado"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn icones_por_extensao() {
+        assert!(matches!(icone_do_arquivo("index.html"), Icon::Globe));
+        assert!(matches!(icone_do_arquivo("Cargo.toml"), Icon::Gear));
+        assert!(matches!(icone_do_arquivo("main.rs"), Icon::File));
+    }
+}
+
+#[cfg(test)]
+mod testes_abas {
+    use super::*;
+
+    // Recurso novo: o painel direito tem Alterações, Arquivos, Prévia, Scripts, Git e PRs (RightPanel do T3).
+    #[test]
+    fn painel_direito_tem_as_seis_abas_com_rotulo_unico() {
+        let rotulos: HashSet<_> = AbaDireita::TODAS.iter().map(|a| a.rotulo()).collect();
+        assert_eq!(rotulos.len(), 6);
+    }
+}

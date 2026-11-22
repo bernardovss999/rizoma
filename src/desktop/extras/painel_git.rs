@@ -41,6 +41,17 @@ impl Desktop {
         });
     }
 
+    /// O mesmo corpo da janela "Commit e PR", dentro da aba Git do painel direito (sem abrir a janela).
+    pub(in crate::desktop) fn git_embutido(&mut self, ui: &mut Ui, index: usize) {
+        let cwd = self.threads[index].cwd.clone();
+        if self.ex.git.cwd != cwd {
+            self.ex.git = GitPanel { cwd, ..Default::default() };
+            self.ex.git.thread = self.threads[index].id.clone();
+            self.refresh_git_status(ui.ctx());
+        }
+        self.git_body(ui);
+    }
+
     /// O corpo da janela "Commit e PR".
     pub(in crate::desktop) fn git_body(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
