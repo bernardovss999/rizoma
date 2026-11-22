@@ -132,6 +132,8 @@ pub fn index_files(root: &Path) -> Vec<String> {
     {
         let list: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.is_empty()).take(MAX_FILES).map(str::to_string).collect();
         if !list.is_empty() {
+            let mut list = crate::servico::ignorar::lista_visivel(root, list);
+            list.truncate(MAX_FILES);
             return list;
         }
     }
@@ -150,12 +152,16 @@ pub fn index_files(root: &Path) -> Vec<String> {
             } else if let Ok(rel) = path.strip_prefix(root) {
                 out.push(rel.to_string_lossy().replace('\\', "/"));
                 if out.len() >= MAX_FILES {
+                    let mut out = crate::servico::ignorar::lista_visivel(root, out);
+                    out.truncate(MAX_FILES);
                     return out;
                 }
             }
         }
     }
     out.sort();
+    let mut out = crate::servico::ignorar::lista_visivel(root, out);
+    out.truncate(MAX_FILES);
     out
 }
 
