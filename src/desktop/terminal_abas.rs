@@ -19,6 +19,8 @@ pub(super) struct Aba {
     pub starting: bool,
     pub ended: bool,
     pub cwd: String,
+    /// Comando a enviar assim que a sessão abrir (script do projeto).
+    pub pending: Option<String>,
 }
 
 #[derive(Default)]
@@ -46,6 +48,7 @@ impl Abas {
             starting: false,
             ended: false,
             cwd: cwd.to_owned(),
+            pending: None,
         });
         self.active = self.tabs.len() - 1;
         self.focus = true;
@@ -70,6 +73,9 @@ impl Abas {
         let mut changed = false;
         for tab in &mut self.tabs {
             let Some(session) = &tab.session else { continue };
+            if let Some(command) = tab.pending.take() {
+                session.send_line(&command);
+            }
             changed |= session.take_changed();
             while let Ok(event) = session.events.try_recv() {
                 if let crate::term::Event::Err(error) = event {
@@ -218,6 +224,25 @@ impl Desktop {
             let frame = session.screen_frame();
             let focused = response.has_focus();
             draw_terminal(ui.painter(), rect, &frame, font_id, font_size, char_width, line_height, focused);
+            let (ctrl, command) = ui.input(|i| (i.modifiers.ctrl, i.modifiers.command));
+            if response.hovered() && super::paineis::is_activation(ctrl, command, cfg!(target_os = "macos"))
+                && let Some(p) = response.hover_pos()
+            {
+                let col = ((p.x - rect.left() - 7.0) / char_width).floor();
+                let row = ((p.y - rect.top() - 5.0) / line_height).floor();
+                if col >= 0.0 && row >= 0.0 && row < f32::from(frame.rows) {
+                    let celulas: Vec<String> = (0..frame.cols).map(|c| frame.cell(row as u16, c).map(|x| if x.continuation { String::new() } else { x.text.clone() }).unwrap_or_default()).collect();
+                    if let Some(link) = super::paineis::link_na_coluna(&celulas, col as usize) {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        let y = rect.top() + 5.0 + (row + 1.0) * line_height - 1.0;
+                        let x0 = rect.left() + 7.0 + link.start as f32 * char_width;
+                        ui.painter().line_segment([pos2(x0, y), pos2(x0 + (link.end - link.start) as f32 * char_width, y)], Stroke::new(1.0_f32, PAPER));
+                        if response.clicked() {
+                            super::paineis::abrir_link(&link, cwd);
+                        }
+                    }
+                }
+            }
             let scroll = if response.hovered() { ui.input(|input| input.smooth_scroll_delta.y) } else { 0.0 };
             if scroll.abs() >= line_height {
                 let amount = (scroll / line_height).round() as isize;

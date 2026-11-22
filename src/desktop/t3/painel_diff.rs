@@ -86,6 +86,18 @@ impl Desktop {
             if chip(ui, "Commits", self.t3.commits.open).on_hover_text("Um commit de cada vez, ou cole um link de commit.").clicked() {
                 self.t3.commits.open = true;
             }
+            let oculta_id = egui::Id::new("t3-diff-ocultar-testes");
+            let mut oculta: bool = ui.ctx().data(|d| d.get_temp(oculta_id)).unwrap_or(false);
+            if chip(ui, "Ocultar testes", oculta).on_hover_text("Esconde arquivos de teste da lista de alterações.").clicked() {
+                oculta = !oculta;
+                ui.ctx().data_mut(|d| d.insert_temp(oculta_id, oculta));
+            }
+            let lado_id = egui::Id::new("t3-diff-lado-a-lado");
+            let mut lado: bool = ui.ctx().data(|d| d.get_temp(lado_id)).unwrap_or(false);
+            if chip(ui, "Lado a lado", lado).on_hover_text("Mostra o antes e o depois em duas colunas.").clicked() {
+                lado = !lado;
+                ui.ctx().data_mut(|d| d.insert_temp(lado_id, lado));
+            }
             if self.t3.diff.loading {
                 ui.spinner();
             }
@@ -117,7 +129,15 @@ impl Desktop {
         }
         let picked = self.t3.diff.picked.clone().filter(|p| files.iter().any(|f| f.path() == p)).unwrap_or_else(|| files[0].path().to_owned());
         // Árvore de arquivos (`ChangedFilesTree`): bloco rebaixado de raio 8, linhas de 28 px.
-        let rows = self.t3.diff.rows.clone();
+        let ocultar_testes: bool = ui.ctx().data(|d| d.get_temp(egui::Id::new("t3-diff-ocultar-testes"))).unwrap_or(false);
+        let rows: Vec<diff::TreeRow> = self
+            .t3
+            .diff
+            .rows
+            .iter()
+            .filter(|r| r.is_dir || crate::desktop::paineis::visible_with_hide_tests(ocultar_testes, &r.path, Some(picked.as_str())))
+            .cloned()
+            .collect();
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
         Frame::new().fill(camada(estado::HOVER * 0.6, 1.0)).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::XS, espaco::XS)).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).auto_shrink([false, true]).show(ui, |ui| {
@@ -159,6 +179,19 @@ impl Desktop {
                     if let Some(stat) = &row.stat {
                         pintar_contagem(ui, pos2(rect.right() - espaco::S, rect.center().y), stat.additions, stat.deletions);
                     }
+                    if !row.is_dir {
+                        let completo = std::path::Path::new(&cwd).join(&row.path);
+                        response.context_menu(|ui| {
+                            if ui.button("Copiar caminho").clicked() {
+                                ui.ctx().copy_text(completo.to_string_lossy().into_owned());
+                                ui.close();
+                            }
+                            if ui.button("Abrir no editor").clicked() {
+                                crate::desktop::paineis::abrir_no_sistema(&completo);
+                                ui.close();
+                            }
+                        });
+                    }
                 }
             });
         });
@@ -170,8 +203,19 @@ impl Desktop {
         Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             cabecalho_do_arquivo(ui, file);
-            linhas_do_arquivo(ui, file, ("t3-diff-linhas", &picked), LIMITE_DE_LINHAS);
+            let lado: bool = ui.ctx().data(|d| d.get_temp(egui::Id::new("t3-diff-lado-a-lado"))).unwrap_or(false);
+            if lado {
+                crate::desktop::paineis::linhas_lado_a_lado(ui, file, ("t3-diff-lado", &picked), LIMITE_DE_LINHAS);
+            } else {
+                linhas_do_arquivo(ui, file, ("t3-diff-linhas", &picked), LIMITE_DE_LINHAS);
+            }
         });
+        if let Some(prompt) = crate::desktop::paineis::caixa_de_comentario(ui, &cwd, &picked) {
+            if !self.composer.is_empty() {
+                self.composer.push_str("\n\n");
+            }
+            self.composer.push_str(&prompt);
+        }
     }
 
     pub(in crate::desktop) fn refresh_live_diff(&mut self, ctx: &egui::Context, cwd: &str) {

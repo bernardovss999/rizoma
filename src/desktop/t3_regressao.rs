@@ -76,11 +76,14 @@ fn cabecalho_recolhe_botoes_no_menu_mais_acoes() {
         }
         assert!(visible >= 1, "ao menos o Diff fica à mostra em {size:?}");
         // O que não está à mostra aparece no menu "…".
-        assert!(h.query_by_label("Prévia").is_none(), "Prévia fica no menu");
+        // Com o painel direito aberto, "Prévia" também é uma aba (RightPanel do T3); sem painel ela fica só no menu.
+        if !diff {
+            assert!(h.query_by_label("Prévia").is_none(), "Prévia fica no menu");
+        }
         h.get_by_label("Mais ações").click();
         h.run_steps(4);
         for label in ["Prévia", "Abrir interativa", "Guardar"] {
-            assert!(h.query_by_label(label).is_some(), "{label} no menu … em {size:?} diff={diff}");
+            assert!(h.query_all_by_label(label).next().is_some(), "{label} no menu … em {size:?} diff={diff}");
         }
     }
 }

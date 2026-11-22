@@ -6,6 +6,15 @@ use super::*;
 mod painel_ferramenta;
 mod uso_assinaturas;
 mod automacoes_pagina;
+mod terminal_links;
+mod diff_extra;
+mod painel_direito;
+pub(in crate::desktop) use painel_direito::abrir_no_sistema;
+mod diff_lado;
+mod arquivos_extra;
+pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
+pub(in crate::desktop) use terminal_links::{abrir_link, is_activation, link_na_coluna};
+pub(in crate::desktop) use diff_lado::{caixa_de_comentario, linhas_lado_a_lado};
 use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, money, status_ok, status_pt};
 
 fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
@@ -404,3 +413,7 @@ mod tests {
         assert_eq!(text(&form(Kind::Daily, "9h")), None, "hora mal escrita não tem prévia");
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/painel-diff-ocultar-testes-ligado.rs"]
+mod painel_diff_ocultar_testes_ligado;
