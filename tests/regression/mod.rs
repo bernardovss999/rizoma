@@ -67,3 +67,4 @@ mod scripts_do_t3_json_aparecem;
 mod fechar_aba_do_painel_libera_e_confirma;
 mod remover_projeto_nao_apaga_conversa_nova;
 mod link_de_pr_abre_no_projeto_certo;
+mod busca_de_modelo_poe_o_exato_primeiro;
