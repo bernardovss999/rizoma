@@ -141,3 +141,15 @@ pub use base::{CommandId, EventId, MessageId, ProjectId, ProviderInstanceId, Thr
 pub use comandos::OrchestrationCommand;
 pub use eventos::{OrchestrationEvent, OrchestrationStreamItem, decode_stream_items};
 
+
+// v0.1.8 (worker contratos)
+pub mod data_iso;
+pub mod url;
+pub mod midia_anexo;
+pub mod idiomas;
+pub mod visoes_salvas;
+pub mod resposta_pr;
+pub mod worktree_instantaneo;
+pub mod alvos_estado;
+pub mod utilitarios_web;
+pub mod textos_copia;
