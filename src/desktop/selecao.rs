@@ -43,14 +43,18 @@ impl Desktop {
         if rotulo.is_none() && !enviando {
             return;
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = espaco::XS;
-            if enviando {
-                ui.label(RichText::new(selecao::ROTULO_ENVIANDO).size(tipo::META).color(c_muted()));
-            }
-            if let Some(rotulo) = rotulo {
-                ui.label(RichText::new(rotulo).size(tipo::META).color(c_muted()));
-            }
+        // Dentro da coluna da rolagem (altura ilimitada), `Align::Center` solto manda a linha para longe e
+        // estica a conversa, como já acontecia com a hora do pedido. O `horizontal` segura a altura.
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = espaco::XS;
+                if enviando {
+                    ui.label(RichText::new(selecao::ROTULO_ENVIANDO).size(tipo::META).color(c_muted()));
+                }
+                if let Some(rotulo) = rotulo {
+                    ui.label(RichText::new(rotulo).size(tipo::META).color(c_muted()));
+                }
+            });
         });
     }
 
@@ -219,7 +223,17 @@ impl Desktop {
             return;
         }
         ui.add_space(espaco::XXS);
-        ui.label(RichText::new("Selecione um trecho").size(tipo::META).color(c_muted()));
+        // Recolhida por padrão: um segundo texto do tamanho da resposta inteira empurrava as abas do grupo
+        // para fora da área visível. Abre ao pedir a seleção.
+        let aberta_id = egui::Id::new(("camada-aberta", thread, at));
+        let mut aberta = ui.data(|d| d.get_temp::<bool>(aberta_id)).unwrap_or(false);
+        if ghost_button(ui, Icon::Pencil, "Selecione um trecho").clicked() {
+            aberta = !aberta;
+            ui.data_mut(|d| d.insert_temp(aberta_id, aberta));
+        }
+        if !aberta {
+            return;
+        }
         let largura = ui.available_width().max(40.0);
         let galley = ui.painter().layout(corpo.clone(), FontId::proportional(tipo::CORPO), c_ink(), largura);
         let tamanho = galley.size();
