@@ -216,3 +216,5 @@ pub mod janela_contexto;
 pub mod contexto_legado;
 pub mod acao_vcs;
 pub mod historico_terminal;
+pub mod registro_controle;
+pub mod clientes_controle;
