@@ -15,3 +15,5 @@ mod aviso_da_linha_do_tempo_so_abre_se_cortado;
 mod saida_da_ferramenta_fora_do_botao;
 #[path = "dica_de_caminho_fica_aberta_para_selecionar.rs"]
 mod dica_de_caminho_fica_aberta_para_selecionar;
+#[path = "condicao_compositor_vazio.rs"]
+mod condicao_compositor_vazio;
