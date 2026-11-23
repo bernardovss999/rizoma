@@ -202,7 +202,8 @@ pub fn keys_to_deselect_after_delete(selected: &[String], deleted: &BTreeSet<Str
 /// `threadJumpIndexFromCommand`: `thread.jump.3` → índice 2.
 pub fn jump_index(command: &str) -> Option<usize> {
     let n: usize = command.strip_prefix("thread.jump.")?.parse().ok()?;
-    (1..=9).contains(&n).then_some(n - 1)
+    // `then`, não `then_some`: com `thread.jump.0` o `n - 1` passava do limite antes de conferir a faixa.
+    (1..=9).contains(&n).then(|| n - 1)
 }
 
 pub const JUMP_COMMANDS: [&str; 9] = [
