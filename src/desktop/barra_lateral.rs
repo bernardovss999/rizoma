@@ -209,6 +209,7 @@ impl Desktop {
                 }
             }
         }
+        self.notice(super::desfazer_aviso::desfeito(&notice), false); // ENCAIXE paridade-c: "Desfeito: …" (showThreadUndoNotice)
         self.save_threads();
         ctx.request_repaint();
     }
@@ -961,16 +962,18 @@ impl Desktop {
             });
         if let Some(notice) = self.t3.side.undo.clone() {
             let now = ui.input(|i| i.time);
-            if notice.expired(now) {
+            if super::desfazer_aviso::expirou(&notice, now) { // ENCAIXE paridade-c: showThreadUndoNotice
                 self.t3.side.undo = None;
             } else {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO), Sense::hover());
                 ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07));
-                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, notice.text(), FontId::proportional(tipo::SECUNDARIO), PAPER);
-                let button = Rect::from_center_size(pos2(rect.right() - 36.0, rect.center().y), vec2(60.0, altura::PEQUENO));
+                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, super::desfazer_aviso::resumo(&notice), FontId::proportional(tipo::SECUNDARIO), PAPER);
+                let rotulo_desfazer = super::desfazer_aviso::rotulo_botao(&self.t3.keys.label_for("thread.undo"));
+                let largura_desfazer = ui.painter().layout_no_wrap(rotulo_desfazer.clone(), font(tipo::SECUNDARIO, "dm-bold"), PAPER).size().x + 16.0;
+                let button = Rect::from_center_size(pos2(rect.right() - 6.0 - largura_desfazer / 2.0, rect.center().y), vec2(largura_desfazer, altura::PEQUENO));
                 let hit = ui.interact(button, ui.id().with("desfazer"), Sense::click());
-                ui.painter().text(button.center(), Align2::CENTER_CENTER, "Desfazer", font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { PAPER } else { PALE });
-                if labeled(hit, "Desfazer").clicked() {
+                ui.painter().text(button.center(), Align2::CENTER_CENTER, &rotulo_desfazer, font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { PAPER } else { PALE });
+                if labeled(hit, &rotulo_desfazer).clicked() {
                     self.undo_last(ui.ctx());
                 }
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
