@@ -262,7 +262,8 @@ impl Desktop {
                     // v0.1.6: o orbe vivo do agente pensando (respira e dá um pulo quando chega passo ou texto).
                     pensando(ui, &key, "Pensando…", (message.tools.len() + message.text.len() + message.thinking.len()) as u64);
                 }
-                if self.t3.rec.tools.shows_group(steps, live, message.ok) {
+                let ok_do_grupo = crate::t3::atividade::ToolCalls::resultado_para_grupo(message.ok, crate::t3::timeline::is_usage_limit(&message.text));
+                if self.t3.rec.tools.shows_group(steps, live, ok_do_grupo) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
                     let label = if live {
                         let secs = running.unwrap_or(0.0) as u64;
