@@ -226,6 +226,7 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &
 fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
     let mut e = travar(estado);
     let antes = e.prefs.clone();
+    let visoes_antes = e.visoes.clone();
     ui.horizontal(|ui| {
         ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
         if ui.small_button("Atualizar").clicked() && buscar {
@@ -289,7 +290,7 @@ fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
         }
         e.nome_visao = nome;
     });
-    if e.prefs != antes {
+    if e.prefs != antes || e.visoes != visoes_antes {
         e.prefs = lista::normalizar(&e.prefs);
         gravar_no_disco(&e);
     }
@@ -831,6 +832,61 @@ mod tests {
         let junto: Vec<String> = travar(&estado).gravar_comandos.clone().unwrap().iter().map(|c| c.join(" ")).collect();
         assert!(junto.iter().any(|c| c.starts_with("pr review 7") && c.contains("--approve")), "{junto:?}");
         assert!(junto.iter().any(|c| c.starts_with("pr comment 7") && c.contains("outra coisa")), "{junto:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Título editável: "Editar título" abre o campo, "Salvar título" manda o `gh pr edit --title`.
+    #[test]
+    fn editar_titulo_manda_o_novo_titulo() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui6-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = com_detalhe(&cwd);
+        let mut h = mostrar(&estado, &cwd);
+        h.get_by_label("Editar título").click();
+        h.run();
+        travar(&estado).novo_titulo = Some("Sete melhor".into());
+        h.run();
+        h.get_by_label("Salvar título").click();
+        h.run();
+        let junto: Vec<String> = travar(&estado).gravar_comandos.clone().unwrap().iter().map(|c| c.join(" ")).collect();
+        assert!(junto.iter().any(|c| c.starts_with("pr edit 7") && c.contains("--title") && c.contains("Sete melhor")), "{junto:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Visões salvas: salvar a visão atual grava no disco e aparece como chip; remover tira do disco.
+    #[test]
+    fn visao_salva_aparece_e_grava_no_disco() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui7-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = semeado(&cwd);
+        travar(&estado).nome_visao = "Minhas abertas".into();
+        let mut h = mostrar(&estado, &cwd);
+        h.get_by_label("Salvar visão").click();
+        h.run();
+        h.get_by_label("Minhas abertas");
+        assert!(std::fs::read_to_string(arquivo_prefs(&cwd)).unwrap().contains("Minhas abertas"));
+        assert_eq!(travar(&estado).visoes.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Detalhamento das mudanças no Resumo do PR.
+    #[test]
+    fn resumo_mostra_detalhamento() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui8-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = com_detalhe(&cwd);
+        {
+            let mut e = travar(&estado);
+            if let Some(d) = e.detalhe.as_mut() {
+                d.arquivos = vec![det::Arquivo { caminho: "src/a.rs".into(), adicoes: 4, remocoes: 1 }, det::Arquivo { caminho: "docs/x.md".into(), adicoes: 2, remocoes: 0 }];
+            }
+        }
+        let mut h = mostrar(&estado, &cwd);
+        h.get_by_label_contains("Detalhamento das mudanças");
+        h.get_by_label_contains("+4 −1");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
