@@ -17,3 +17,5 @@ mod continuacao_manual_acha_a_origem_nao_enviada;
 mod busca_de_conversa_ignora_acentos;
 #[path = "notebook_sem_cores_de_terminal.rs"]
 mod notebook_sem_cores_de_terminal;
+#[path = "numero_da_issue_so_na_propria_equipe.rs"]
+mod numero_da_issue_so_na_propria_equipe;
