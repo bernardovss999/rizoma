@@ -29,6 +29,11 @@ pub(in crate::desktop) struct EstadoPr {
     pub resultado: String,
     pub vistos: Vistos,
     pub carregado_do_disco: bool,
+    pub nova_base: String,
+    /// PRs ligados à conversa desta pasta (guardados no `.rizoma`).
+    pub vinculos: Vec<u64>,
+    /// Segundos (relógio do egui) em que o detalhe foi lido; para reler as checagens.
+    pub detalhe_em: f64,
 }
 
 pub(in crate::desktop) type PrCompartilhado = Arc<Mutex<EstadoPr>>;
@@ -58,6 +63,7 @@ fn carregar_do_disco(e: &mut EstadoPr) {
     e.prefs = lista::ler_preferencias(v.get("preferencias").map(|p| p.to_string()).as_deref());
     e.visoes = v.get("visoes").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
     e.vistos = Vistos::de_json(&v.get("vistos").map(|p| p.to_string()).unwrap_or_default());
+    e.vinculos = v.get("vinculos").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
     e.carregado_do_disco = true;
 }
 
@@ -66,7 +72,7 @@ fn gravar_no_disco(e: &EstadoPr) {
     if let Some(pai) = caminho.parent() {
         let _ = std::fs::create_dir_all(pai);
     }
-    let v = serde_json::json!({ "preferencias": e.prefs, "visoes": e.visoes, "vistos": serde_json::from_str::<serde_json::Value>(&e.vistos.para_json()).unwrap_or_default() });
+    let v = serde_json::json!({ "preferencias": e.prefs, "visoes": e.visoes, "vistos": serde_json::from_str::<serde_json::Value>(&e.vistos.para_json()).unwrap_or_default(), "vinculos": e.vinculos });
     let _ = std::fs::write(caminho, v.to_string());
 }
 
@@ -106,6 +112,7 @@ fn abrir_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
         e.selecionado = Some(numero);
         e.detalhe = None;
         e.detalhe_carregando = true;
+        e.detalhe_em = 0.0;
         e.aba = Some(Aba::Resumo);
         e.cwd.clone()
     };
@@ -119,6 +126,22 @@ fn abrir_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
             Err(erro) => e.resultado = erro,
         }
         e.detalhe_carregando = false;
+        ctx.request_repaint();
+    });
+}
+
+/// Relê o detalhe sem mexer na aba nem mostrar o carregando (atualização periódica das checagens).
+fn reler_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
+    let cwd = travar(estado).cwd.clone();
+    let (estado, ctx) = (estado.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let n = numero.to_string();
+        if let Ok(d) = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &["pr", "view", &n, "--json", det::CAMPOS_DETALHE], None).and_then(|raw| det::ler_detalhe(&raw)) {
+            let mut e = travar(&estado);
+            if e.selecionado == Some(numero) {
+                e.detalhe = Some(d);
+            }
+        }
         ctx.request_repaint();
     });
 }
@@ -275,6 +298,7 @@ fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
         return;
     }
     let mut abrir = None;
+    let vinculados = e.vinculos.clone();
     egui::ScrollArea::vertical().id_salt("t3-prs-rolagem").auto_shrink([false, false]).show(ui, |ui| {
         for g in &grupos {
             if !g.rotulo.is_empty() {
@@ -282,8 +306,13 @@ fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
             }
             for it in &g.itens {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(format!("#{} {}", it.numero, it.titulo)).size(tipo::CORPO).color(c_ink())).frame(false)).clicked() {
+                    let r = ui.add(egui::Button::new(RichText::new(format!("#{} {}", it.numero, it.titulo)).size(tipo::CORPO).color(c_ink())).frame(false));
+                    if r.clicked() {
                         abrir = Some(it.numero);
+                    }
+                    r.context_menu(|ui| menu_do_link(ui, it.numero, &it.url));
+                    if vinculados.contains(&it.numero) {
+                        tag(ui, "Desta conversa", c_card(), c_muted());
                     }
                     selo_estado(ui, it);
                     for t in [texto_revisao(it.revisao), texto_checagens(it.checagens)].into_iter().flatten() {
@@ -313,6 +342,8 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
     let mut e = travar(estado);
     let mut voltar = false;
     let mut acoes: Vec<(Vec<String>, u64)> = Vec::new();
+    let mut atualizar: Vec<u64> = Vec::new();
+    let mut abrir_outro: Option<u64> = None;
     ui.horizontal(|ui| {
         if ui.small_button("Voltar").clicked() {
             voltar = true;
@@ -365,6 +396,16 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
         }
     }
     ui.label(RichText::new(format!("{} quer mesclar {} em {} · +{} −{}", d.autor, d.ramo, d.base, d.adicoes, d.remocoes)).size(tipo::META).color(c_muted()));
+    // Atualiza as checagens e o estado a cada 30 s enquanto o detalhe está aberto (`usePullRequestChecksRefresh`).
+    let agora = ui.input(|i| i.time);
+    if e.detalhe_em == 0.0 {
+        e.detalhe_em = agora;
+    }
+    if agora - e.detalhe_em >= 30.0 && !e.detalhe_carregando {
+        e.detalhe_em = agora;
+        atualizar.push(d.numero);
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(30));
     let aba_atual = e.aba.unwrap_or(Aba::Resumo);
     ui.horizontal_wrapped(|ui| {
         for (a, rotulo) in det::ABAS {
@@ -405,6 +446,46 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                     e.novo_revisor.clear();
                 }
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Base:").size(tipo::META).color(c_muted()));
+                ui.add(egui::TextEdit::singleline(&mut e.nova_base).hint_text(d.base.as_str()).desired_width(110.0));
+                if ui.small_button("Mudar base").clicked() {
+                    match det::args_base(d.numero, e.nova_base.trim()) {
+                        Ok(a) => {
+                            acoes.push((a, d.numero));
+                            e.nova_base.clear();
+                        }
+                        Err(m) => e.resultado = m,
+                    }
+                }
+                let ligado = e.vinculos.contains(&d.numero);
+                if ui.small_button(if ligado { "Desligar da conversa" } else { "Ligar à conversa" }).clicked() {
+                    if ligado {
+                        e.vinculos.retain(|n| *n != d.numero);
+                    } else {
+                        e.vinculos.push(d.numero);
+                    }
+                    gravar_no_disco(&e);
+                }
+            });
+            let tuplas: Vec<(u64, String, String)> = e.lista.iter().map(|p| (p.numero, p.ramo.clone(), p.base.clone())).collect();
+            let pilha = det::pilha(&tuplas, d.numero);
+            if !pilha.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Pilha:").size(tipo::META).color(c_muted()));
+                    for n in &pilha {
+                        if ui.add(egui::Button::new(RichText::new(format!("#{n}")).size(tipo::META).strong()).frame(*n == d.numero)).clicked() && *n != d.numero {
+                            abrir_outro = Some(*n);
+                        }
+                    }
+                });
+            }
+            if !d.checagens.is_empty() {
+                ui.label(RichText::new(format!("Checagens: {} ok · {} falhas · {} pendentes", d.checagens.iter().filter(|c| c.1 == "sucesso").count(), d.checagens.iter().filter(|c| c.1 == "falha").count(), d.checagens.iter().filter(|c| c.1 == "pendente").count())).size(tipo::META).color(c_muted()));
+                for (nome, r) in &d.checagens {
+                    ui.label(RichText::new(format!("   {} {nome}", match r.as_str() { "sucesso" => "✓", "falha" => "✗", _ => "…" })).size(tipo::SECUNDARIO).color(c_ink()));
+                }
+            }
             if !d.reacoes.is_empty() {
                 ui.label(d.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("   "));
             }
@@ -515,6 +596,30 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
     for (a, n) in acoes {
         executar(estado, ui.ctx(), a, n);
     }
+    for n in atualizar {
+        reler_detalhe(estado, ui.ctx(), n);
+    }
+    if let Some(n) = abrir_outro {
+        abrir_detalhe(estado, ui.ctx(), n);
+    }
+}
+
+/// Menu de contexto de um link de PR (`pullRequestLinkContextMenu`): copiar número, copiar link e abrir.
+fn menu_do_link(ui: &mut Ui, numero: u64, url: &str) {
+    if ui.button("Copiar número").clicked() {
+        ui.ctx().copy_text(format!("#{numero}"));
+        ui.close();
+    }
+    if !url.is_empty() {
+        if ui.button("Copiar link").clicked() {
+            ui.ctx().copy_text(url.to_owned());
+            ui.close();
+        }
+        if ui.button("Abrir no GitHub").clicked() {
+            abrir_no_sistema_url(url);
+            ui.close();
+        }
+    }
 }
 
 fn abrir_no_sistema_url(url: &str) {
@@ -527,7 +632,7 @@ mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
 
     fn entrada(n: u64, estado: EstadoLista, titulo: &str) -> Entrada {
-        Entrada { numero: n, titulo: titulo.into(), estado, rascunho: false, autor: "ana".into(), rotulos: vec![], revisao: Revisao::None, checagens: Checagens::None, atualizado: String::new(), criado: String::new(), adicoes: 1, remocoes: 1, revisores: vec![], ramo: "b".into(), url: String::new() }
+        Entrada { numero: n, titulo: titulo.into(), estado, rascunho: false, autor: "ana".into(), rotulos: vec![], revisao: Revisao::None, checagens: Checagens::None, atualizado: String::new(), criado: String::new(), adicoes: 1, remocoes: 1, revisores: vec![], ramo: "b".into(), base: "main".into(), url: String::new() }
     }
 
     fn semeado(dir: &str) -> PrCompartilhado {
@@ -597,6 +702,43 @@ mod tests {
         h.get_by_label("Voltar").click();
         h.run();
         assert!(travar(&estado).selecionado.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Resumo do PR: checagens contadas, pilha de PRs, e "Ligar à conversa" grava o vínculo no disco.
+    #[test]
+    fn resumo_mostra_checagens_pilha_e_liga_a_conversa() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = semeado(&cwd);
+        {
+            let mut e = travar(&estado);
+            let mut segundo = entrada(2, EstadoLista::Open, "Segundo");
+            segundo.ramo = "topo".into();
+            segundo.base = "b".into();
+            e.lista.push(segundo);
+            e.selecionado = Some(1);
+            e.detalhe_em = 1.0e9;
+            e.detalhe = Some(Detalhe { numero: 1, titulo: "Primeiro aberto".into(), estado: "OPEN".into(), autor: "ana".into(), base: "main".into(), ramo: "b".into(), checagens: vec![("build".into(), "sucesso".into()), ("lint".into(), "falha".into())], ..Default::default() });
+        }
+        let (e2, c2) = (estado.clone(), cwd.clone());
+        let mut h = Harness::new_ui(move |ui| {
+            if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("dm-bold".into()))) {
+                crate::desktop::install_fonts(ui.ctx());
+                return;
+            }
+            desenhar(ui, &e2, &c2, false)
+        });
+        h.run();
+        h.get_by_label_contains("Checagens: 1 ok · 1 falhas · 0 pendentes");
+        h.get_by_label_contains("build");
+        h.get_by_label("#2");
+        h.get_by_label("Ligar à conversa").click();
+        h.run();
+        h.get_by_label("Desligar da conversa");
+        assert_eq!(travar(&estado).vinculos, vec![1]);
+        assert!(std::fs::read_to_string(arquivo_prefs(&cwd)).unwrap().contains("\"vinculos\":[1]"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

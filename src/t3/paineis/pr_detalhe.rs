@@ -59,6 +59,8 @@ pub struct Detalhe {
     pub mesclavel: String,
     pub reacoes: Vec<(String, u64)>,
     pub eventos: Vec<Evento>,
+    /// Checagens (nome, resultado: `sucesso`, `falha` ou `pendente`).
+    pub checagens: Vec<(String, String)>,
 }
 
 fn texto(v: &Value, k: &str) -> String {
@@ -137,7 +139,29 @@ pub fn ler_detalhe(raw: &str) -> Result<Detalhe, String> {
         mesclavel: texto(&v, "mergeable"),
         reacoes: reacoes(&v, "reactionGroups"),
         eventos,
+        checagens: checagens_do_json(&v),
     })
+}
+
+/// `statusCheckRollup` do `gh`: cada item é uma checagem (`CheckRun`) ou um status (`StatusContext`).
+pub fn checagens_do_json(v: &Value) -> Vec<(String, String)> {
+    v.get("statusCheckRollup")
+        .and_then(|a| a.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|c| {
+                    let nome = ["name", "context"].iter().map(|k| texto(c, k)).find(|n| !n.is_empty()).unwrap_or_else(|| "checagem".into());
+                    let resultado = [texto(c, "conclusion"), texto(c, "state")].into_iter().find(|r| !r.is_empty()).unwrap_or_default();
+                    let r = match resultado.to_ascii_uppercase().as_str() {
+                        "SUCCESS" | "NEUTRAL" | "SKIPPED" => "sucesso",
+                        "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => "falha",
+                        _ => "pendente",
+                    };
+                    (nome, r.to_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Termo da forge (`changeRequestTerm.ts`): GitHub usa "pull request".
@@ -304,6 +328,24 @@ pub fn args_reacao(repo_e_comentario: &str, conteudo: &str) -> Vec<String> {
 pub fn args_resolver_thread(id: &str, resolver: bool) -> Vec<String> {
     let mutation = if resolver { "resolveReviewThread" } else { "unresolveReviewThread" };
     args(&["api", "graphql", "-f", &format!("query=mutation($id:ID!){{{mutation}(input:{{threadId:$id}}){{thread{{isResolved}}}}}}"), "-f", &format!("id={id}")], &[])
+}
+
+#[cfg(test)]
+mod tests_checagens {
+    use super::*;
+
+    // statusCheckRollup real do gh: sucesso, falha, pendente (sem conclusão) e contexto de status antigo.
+    #[test]
+    fn checagens_viram_sucesso_falha_ou_pendente() {
+        let raw = r#"{"number":1,"statusCheckRollup":[
+            {"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},
+            {"name":"lint","status":"COMPLETED","conclusion":"FAILURE"},
+            {"name":"e2e","status":"IN_PROGRESS","conclusion":""},
+            {"context":"ci/legado","state":"SUCCESS"}]}"#;
+        let d = ler_detalhe(raw).unwrap();
+        assert_eq!(d.checagens, vec![("build".into(), "sucesso".into()), ("lint".into(), "falha".into()), ("e2e".into(), "pendente".into()), ("ci/legado".into(), "sucesso".into())]);
+        assert!(ler_detalhe(r#"{"number":2}"#).unwrap().checagens.is_empty());
+    }
 }
 
 #[cfg(test)]

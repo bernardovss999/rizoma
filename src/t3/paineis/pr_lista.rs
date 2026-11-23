@@ -77,6 +77,7 @@ pub struct Entrada {
     pub remocoes: u64,
     pub revisores: Vec<String>,
     pub ramo: String,
+    pub base: String,
     pub url: String,
 }
 
@@ -298,7 +299,7 @@ pub const ORDENS: [(Ordem, &str); 7] = [
     (Ordem::Smallest, "Menores"),
 ];
 
-pub const CAMPOS_GH: &str = "number,title,state,headRefName,url,author,isDraft,labels,reviewDecision,statusCheckRollup,updatedAt,createdAt,additions,deletions,reviewRequests";
+pub const CAMPOS_GH: &str = "number,title,state,headRefName,baseRefName,url,author,isDraft,labels,reviewDecision,statusCheckRollup,updatedAt,createdAt,additions,deletions,reviewRequests";
 
 /// Lê `gh pr list --json <CAMPOS_GH>`.
 pub fn ler_lista_gh(raw: &str) -> Result<Vec<Entrada>, String> {
@@ -349,6 +350,7 @@ pub fn ler_lista_gh(raw: &str) -> Result<Vec<Entrada>, String> {
                 remocoes: x.get("deletions").and_then(|n| n.as_u64()).unwrap_or(0),
                 revisores: nomes("reviewRequests", "login"),
                 ramo: s(x, "headRefName"),
+                base: s(x, "baseRefName"),
                 url: s(x, "url"),
             })
         })
@@ -360,7 +362,7 @@ mod tests {
     use super::*;
 
     fn e(n: u64, autor: &str, estado: EstadoLista) -> Entrada {
-        Entrada { numero: n, titulo: format!("Titulo {n}"), estado, rascunho: false, autor: autor.into(), rotulos: vec![], revisao: Revisao::None, checagens: Checagens::None, atualizado: format!("2026-11-{n:02}"), criado: format!("2026-10-{n:02}"), adicoes: n, remocoes: 0, revisores: vec![], ramo: format!("b{n}"), url: String::new() }
+        Entrada { numero: n, titulo: format!("Titulo {n}"), estado, rascunho: false, autor: autor.into(), rotulos: vec![], revisao: Revisao::None, checagens: Checagens::None, atualizado: format!("2026-11-{n:02}"), criado: format!("2026-10-{n:02}"), adicoes: n, remocoes: 0, revisores: vec![], base: "main".into(), ramo: format!("b{n}"), url: String::new() }
     }
 
     #[test]
