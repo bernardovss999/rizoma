@@ -132,6 +132,8 @@ pub fn decodificar(encaixe: Encaixe, bytes: Option<&[u8]>) -> Option<Decodificad
 /// Como `decodificar`, mas com o lado máximo que a GPU aceita (`max_texture_side` do contexto). Defeito da v0.1.5: o limite
 /// era fixo em 4096 e a oficina e as nuvens (2172 px) estouravam numa GPU de 2048; o app caía ao abrir a textura.
 pub fn decodificar_ate(encaixe: Encaixe, bytes: Option<&[u8]>, lado_maximo: u32) -> Option<Decodificada> {
+    #[cfg(test)]
+    DECODIFICACOES.with(|n| n.set(n.get() + 1));
     let lado_maximo = lado_maximo.clamp(1, LADO_MAXIMO);
     let mut rgba = image::load_from_memory(bytes?).ok()?.into_rgba8();
     if rgba.width() == 0 || rgba.height() == 0 {
@@ -152,6 +154,12 @@ pub fn decodificar_ate(encaixe: Encaixe, bytes: Option<&[u8]>, lado_maximo: u32)
         Tratamento::Original
     };
     Some(Decodificada { imagem: ColorImage::from_rgba_unmultiplied(tamanho, &pixels), tratamento })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Testes: quantos PNGs esta thread decodificou (o quadro da abertura não pode decodificar nenhum).
+    pub static DECODIFICACOES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Tons de cinza? Olha até ~20 mil pixels visíveis; até 2 % com cor (ruído de compressão) ainda conta como P&B.
@@ -278,6 +286,12 @@ impl Imagens {
 
     pub fn todas_chegaram(&self) -> bool {
         self.faltam == 0
+    }
+
+    /// Testes: as texturas já na placa.
+    #[cfg(test)]
+    pub fn ids(&self) -> Vec<egui::TextureId> {
+        self.prontas.values().map(|p| p.textura.id()).collect()
     }
 
     pub fn visual(&self, encaixe: Encaixe) -> Visual<'_> {
