@@ -41,3 +41,5 @@ mod contratos_mcp_respostas;
 mod contratos_link_arquivo_workspace;
 #[path = "contratos_mensagem_usuario.rs"]
 mod contratos_mensagem_usuario;
+#[path = "contratos_resposta_pendente.rs"]
+mod contratos_resposta_pendente;
