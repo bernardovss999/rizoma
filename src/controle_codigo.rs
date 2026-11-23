@@ -234,7 +234,7 @@ pub fn abrir_pedido(cwd: &Path, base: &str, titulo: &str, corpo: &str) -> Result
     let remoto = crate::gitops::git_output(cwd, &["remote", "get-url", "origin"])?;
     let reconhecido = reconhecer_remoto(remoto.trim()).ok_or_else(|| "Este remoto não tem CLI de pedido de mudança.".to_owned())?;
     let origem = crate::gitops::git_output(cwd, &["rev-parse", "--abbrev-ref", "HEAD"])?;
-    let cmd = comando_abertura(reconhecido.provedor, base, origem.trim(), titulo)?;
+    let cmd = comando_abertura(reconhecido.provedor, base, crate::gitops::trim_ascii_whitespace(&origem), titulo)?;
     if !cli_no_path(cmd.programa) {
         return Err(format!("O {} não está instalado.", cmd.programa));
     }

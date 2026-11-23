@@ -69,7 +69,8 @@ pub(crate) fn run_program(program: &str, cwd: &Path, args: &[&str], stdin: Optio
         });
     }
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    let out = String::from_utf8_lossy(&output.stdout).trim_end().to_string();
+    // T3 #41274: só o espaço ASCII sai; um ramo pode terminar em espaço Unicode.
+    let out = String::from_utf8_lossy(&output.stdout).trim_end_matches(|c: char| c.is_ascii_whitespace()).to_string();
     if output.status.success() {
         Ok(out)
     } else {
@@ -544,15 +545,20 @@ pub fn parse_branches(raw: &str) -> Vec<Branch> {
     raw.lines()
         .filter_map(|line| {
             let mut parts = line.split('|');
-            let name = parts.next()?.trim();
+            let name = trim_ascii_whitespace(parts.next()?);
             if name.is_empty() {
                 return None;
             }
-            let current = parts.next()? .trim() == "*";
-            let upstream = parts.next().map(str::trim).filter(|u| !u.is_empty()).map(str::to_owned);
+            let current = trim_ascii_whitespace(parts.next()?) == "*";
+            let upstream = parts.next().map(trim_ascii_whitespace).filter(|u| !u.is_empty()).map(str::to_owned);
             Some(Branch { name: name.to_owned(), current, upstream })
         })
         .collect()
+}
+
+/// `trimAsciiWhitespace` (T3 #41274): nomes de ramo mantêm o espaço Unicode do começo e do fim.
+pub fn trim_ascii_whitespace(texto: &str) -> &str {
+    texto.trim_matches(|c: char| c.is_ascii_whitespace())
 }
 
 pub fn branches(cwd: &Path) -> Result<Vec<Branch>, String> {
