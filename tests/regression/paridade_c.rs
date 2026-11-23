@@ -3,3 +3,5 @@
 mod atalho_option_letra_grava_a_letra;
 #[path = "atalho_casamento_do_t3.rs"]
 mod atalho_casamento_do_t3;
+#[path = "conversa_nova_do_grupo_comeca_na_raiz.rs"]
+mod conversa_nova_do_grupo_comeca_na_raiz;
