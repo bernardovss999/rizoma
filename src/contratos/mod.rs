@@ -212,3 +212,7 @@ pub mod item_detalhe;
 pub mod saida_terminal;
 pub mod controle_fonte_contrato;
 pub mod assentadas_antigas;
+pub mod janela_contexto;
+pub mod contexto_legado;
+pub mod acao_vcs;
+pub mod historico_terminal;

@@ -109,3 +109,13 @@ mod contratos_saida_terminal;
 mod contratos_controle_fonte_contrato;
 #[path = "contratos_assentadas_antigas.rs"]
 mod contratos_assentadas_antigas;
+#[path = "contratos_janela_contexto.rs"]
+mod contratos_janela_contexto;
+#[path = "contratos_contexto_legado.rs"]
+mod contratos_contexto_legado;
+#[path = "contratos_acao_vcs.rs"]
+mod contratos_acao_vcs;
+#[path = "contratos_historico_terminal.rs"]
+mod contratos_historico_terminal;
+#[path = "contratos_editor_plataformas.rs"]
+mod contratos_editor_plataformas;

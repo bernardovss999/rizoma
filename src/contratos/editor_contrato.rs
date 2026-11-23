@@ -312,3 +312,134 @@ pub fn base_args_for_resolved(e: &EditorDef, achado_fora_do_path: bool, platafor
     }
     e.base_args.iter().map(|s| s.to_string()).collect()
 }
+
+fn toolbox_extras(dir: &str, comando: &str, sufixo: &str, ler_pasta: &dyn Fn(&str) -> Vec<String>, sep: char) -> Vec<String> {
+    let mut extras: Vec<String> = ler_pasta(dir)
+        .into_iter()
+        .filter(|n| {
+            n.starts_with(comando) && n.ends_with(sufixo) && n.len() >= comando.len() + sufixo.len() && {
+                let meio = &n[comando.len()..n.len() - sufixo.len()];
+                !meio.is_empty() && meio.bytes().all(|b| b.is_ascii_digit())
+            }
+        })
+        .collect();
+    extras.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
+    extras.into_iter().map(|n| juntar(dir, &n, sep)).collect()
+}
+
+/// `Nome 2024.3.app` do JetBrains Toolbox: só número e ponto entre o nome e `.app`.
+fn is_versioned_bundle(entrada: &str, nome: &str) -> bool {
+    let Some(resto) = entrada.strip_prefix(&format!("{nome} ")).and_then(|r| r.strip_suffix(".app")) else { return false };
+    resto.starts_with(|c: char| c.is_ascii_digit()) && resto.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// Candidatos do macOS (`resolveEditorCommand`, ramo darwin), em ordem: pacotes `.app` em
+/// `~/Applications` e `/Applications` (com versões do Toolbox), o script do Toolbox e, para o Zed,
+/// os comandos do PATH por último (o OpenZFS também instala um `zed`).
+pub fn macos_editor_candidates(e: &EditorDef, home: Option<&str>, ler_pasta: &dyn Fn(&str) -> Vec<String>) -> Vec<String> {
+    let Some(comandos) = e.commands else { return Vec::new() };
+    let comando = comandos[0];
+    let nomes = nomes_de_instalacao(e);
+    let jetbrains = e.launch_style == LineColumn;
+    let mut c: Vec<String> = Vec::new();
+    let mut raizes: Vec<String> = Vec::new();
+    if let Some(h) = home {
+        raizes.push(juntar(h, "Applications", '/'));
+    }
+    raizes.push("/Applications".into());
+    for raiz in &raizes {
+        let mut pacotes: Vec<String> = nomes.iter().map(|n| format!("{n}.app")).collect();
+        for entrada in ler_pasta(raiz) {
+            if nomes.iter().any(|n| entrada == format!("{n}.app") || is_versioned_bundle(&entrada, n)) && !pacotes.contains(&entrada) {
+                pacotes.push(entrada);
+            }
+        }
+        for p in pacotes {
+            let contents = juntar(&juntar(raiz, &p, '/'), "Contents", '/');
+            if jetbrains || e.id == "zed" {
+                c.push(juntar(&contents, &format!("MacOS/{}", if e.id == "zed" { "cli" } else { comando }), '/'));
+            } else {
+                c.push(juntar(&contents, &format!("Resources/app/bin/{comando}"), '/'));
+                c.push(juntar(&contents, "Resources/app/bin/code", '/'));
+            }
+        }
+    }
+    let mut toolbox = None;
+    if let (Some(h), true) = (home, jetbrains) {
+        let dir = juntar(h, "Library/Application Support/JetBrains/Toolbox/scripts", '/');
+        c.push(juntar(&dir, comando, '/'));
+        toolbox = Some(dir);
+    }
+    if e.id == "zed" {
+        c.extend(comandos.iter().map(|s| s.to_string()));
+    }
+    if let Some(dir) = toolbox {
+        c.extend(toolbox_extras(&dir, comando, "", ler_pasta, '/'));
+    }
+    c
+}
+
+/// Candidatos do Linux (ramo linux): `~/.local/bin`, `/usr/local/bin`, `/usr/bin`, `/snap/bin` e
+/// o Toolbox em `$XDG_DATA_HOME`; o Zed procura `zeditor` antes de `zed`.
+pub fn linux_editor_candidates(e: &EditorDef, env: &dyn Fn(&str) -> Option<String>, ler_pasta: &dyn Fn(&str) -> Vec<String>) -> Vec<String> {
+    let Some(comandos) = e.commands else { return Vec::new() };
+    let comando = comandos[0];
+    let home = env("HOME");
+    let mut dirs: Vec<String> = Vec::new();
+    if let Some(h) = &home {
+        dirs.push(juntar(h, ".local/bin", '/'));
+    }
+    dirs.extend(["/usr/local/bin", "/usr/bin", "/snap/bin"].map(String::from));
+    let data_home = env("XDG_DATA_HOME").filter(|d| !d.is_empty()).or_else(|| home.as_ref().map(|h| juntar(h, ".local/share", '/')));
+    let mut toolbox = None;
+    if let (true, Some(d)) = (e.launch_style == LineColumn, data_home) {
+        let dir = juntar(&d, "JetBrains/Toolbox/scripts", '/');
+        dirs.push(dir.clone());
+        toolbox = Some(dir);
+    }
+    let mut c: Vec<String> = Vec::new();
+    if e.id == "zed" {
+        for nome in ["zeditor", "zed"] {
+            c.push(nome.into());
+            c.extend(dirs.iter().map(|d| juntar(d, nome, '/')));
+        }
+    } else {
+        for d in &dirs {
+            c.extend(comandos.iter().map(|n| juntar(d, n, '/')));
+        }
+    }
+    if let Some(dir) = toolbox {
+        c.extend(toolbox_extras(&dir, comando, "", ler_pasta, '/'));
+    }
+    c
+}
+
+/// Saída de `zed --version` do editor: código 0 e a primeira linha começa com "Zed" (o daemon
+/// de eventos do OpenZFS, também `zed`, recusa `--version`).
+pub fn is_zed_version_output(exit_code: Option<i32>, stdout: &str) -> bool {
+    exit_code == Some(0) && stdout.starts_with("Zed")
+}
+
+/// Roda `comando --version` com prazo de 2 s; qualquer falha conta como "não é o Zed".
+pub fn is_zed_editor(comando: &str) -> bool {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let Ok(mut filho) = Command::new(comando).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn() else { return false };
+    let inicio = std::time::Instant::now();
+    loop {
+        match filho.try_wait() {
+            Ok(Some(status)) => {
+                let mut saida = String::new();
+                if let Some(mut out) = filho.stdout.take() {
+                    let _ = out.read_to_string(&mut saida);
+                }
+                return is_zed_version_output(status.code(), &saida);
+            }
+            Ok(None) if inicio.elapsed() < std::time::Duration::from_secs(2) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = filho.kill();
+                return false;
+            }
+        }
+    }
+}
