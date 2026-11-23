@@ -9,3 +9,5 @@ mod seletor_de_projetos_adiciona_projeto;
 mod editar_mensagem_na_fila_mantem_os_anexos;
 #[path = "zip_na_aba_arquivos_lista_e_navega.rs"]
 mod zip_na_aba_arquivos_lista_e_navega;
+#[path = "rtf_na_aba_arquivos_mostra_o_documento.rs"]
+mod rtf_na_aba_arquivos_mostra_o_documento;

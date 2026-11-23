@@ -15,6 +15,10 @@ pub(super) struct Extra {
 }
 
 pub(super) fn modo_extra(caminho: &Path) -> Option<Modo> {
+    // RTF: documento com prévia própria (`openRtf`), não o texto cru.
+    if eh_rtf(caminho) {
+        return Some(Modo::Office);
+    }
     match arq::modo(&caminho.to_string_lossy()) {
         m @ (Modo::Tabela | Modo::Notebook | Modo::Mermaid | Modo::Audio | Modo::Fonte | Modo::Pdf | Modo::Office | Modo::Binario) => Some(m),
         _ => None,
@@ -80,6 +84,7 @@ pub(super) fn desenhar(ui: &mut Ui, caminho: &Path, extra: &Extra) {
         Modo::Audio => audio(ui, extra),
         Modo::Fonte => fonte(ui, extra),
         Modo::Pdf => aviso(ui, "Documento PDF: abra no sistema para ler."),
+        Modo::Office if eh_rtf(caminho) => rtf(ui, extra),
         Modo::Office => aviso(ui, "Documento do Office: abra no sistema para ler."),
         Modo::Binario if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) => arquivo_zip(ui, caminho, extra),
         _ => binario(ui, extra),
@@ -192,6 +197,38 @@ fn arquivo_zip(ui: &mut Ui, caminho: &Path, extra: &Extra) {
         }
     });
     ui.data_mut(|d| d.insert_temp(id, pasta));
+}
+
+fn eh_rtf(caminho: &Path) -> bool {
+    caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf"))
+}
+
+/// `openRtf`: o texto do documento, com negrito, itálico e sublinhado, página a página.
+fn rtf(ui: &mut Ui, extra: &Extra) {
+    use crate::t3::paineis::rtf;
+    if extra.total > extra.bytes.len() as u64 {
+        return aviso(ui, rtf::mensagem_de_erro("rtf-too-large"));
+    }
+    let paginas = match rtf::abrir_rtf(&extra.bytes) {
+        Ok(p) => p,
+        Err(codigo) => return aviso(ui, rtf::mensagem_de_erro(codigo)),
+    };
+    for (n, pagina) in paginas.iter().enumerate() {
+        if n > 0 {
+            ui.separator();
+        }
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = ui.available_width();
+        for t in pagina {
+            let mut formato = egui::TextFormat::simple(if t.negrito { egui::FontId::new(tipo::SECUNDARIO, egui::FontFamily::Name("dm-bold".into())) } else { egui::FontId::proportional(tipo::SECUNDARIO) }, c_ink());
+            formato.italics = t.italico;
+            if t.sublinhado {
+                formato.underline = Stroke::new(1.0, c_ink());
+            }
+            job.append(&t.texto, 0.0, formato);
+        }
+        ui.label(job);
+    }
 }
 
 fn binario(ui: &mut Ui, extra: &Extra) {
