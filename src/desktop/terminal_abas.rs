@@ -29,6 +29,8 @@ pub(super) struct Abas {
     pub active: usize,
     next_id: u64,
     pub focus: bool,
+    /// Aba mostrada ao lado da ativa (terminal dividido).
+    pub split: Option<u64>,
     pub default_shell: crate::term::ShellChoice,
 }
 
@@ -58,6 +60,9 @@ impl Abas {
     /// Fecha a aba (o shell dela termina junto). A ativa continua sendo uma aba que existe.
     pub fn close(&mut self, index: usize) {
         if index < self.tabs.len() {
+            if self.split == Some(self.tabs[index].id) {
+                self.split = None;
+            }
             self.tabs.remove(index);
         }
         if self.active >= self.tabs.len() {
@@ -66,6 +71,23 @@ impl Abas {
             self.active -= 1;
         }
         self.focus = true;
+    }
+
+    /// Divide a tela: abre uma aba nova ao lado da ativa, que continua ativa. Se já está dividida, une de volta.
+    pub fn alternar_divisao(&mut self, cwd: &str) {
+        if self.split.take().is_some() {
+            return;
+        }
+        let atual = self.active;
+        let id = self.add(cwd);
+        self.split = Some(id);
+        self.active = atual;
+    }
+
+    /// Posição da aba que aparece dividida ao lado da `ativa`, se houver.
+    pub fn posicao_dividida(&self, ativa: usize) -> Option<usize> {
+        let id = self.split?;
+        self.tabs.iter().position(|t| t.id == id).filter(|i| *i != ativa)
     }
 
     /// Traz a saída que chegou. Devolve `true` se algo mudou.
@@ -141,6 +163,8 @@ impl Desktop {
         let mut restart = false;
         let mut clear = false;
         let mut close_all = false;
+        let mut toggle_split = false;
+        let dividido = self.t3.abas.posicao_dividida(active).is_some();
         let mut interrupt = false;
         let mut chosen_shell = None;
         let running = self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended;
@@ -150,7 +174,7 @@ impl Desktop {
             let (r, title) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
             icon(ui.painter(), r, Icon::Terminal, PAPER);
             title.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Terminal"));
-            let tabs_width = (ui.available_width() - 330.0).max(120.0);
+            let tabs_width = (ui.available_width() - 410.0).max(120.0);
             ui.allocate_ui_with_layout(vec2(tabs_width, 26.0), Layout::left_to_right(Align::Center), |ui| {
                 egui::ScrollArea::horizontal().id_salt("t3-abas").auto_shrink([true, false]).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -185,7 +209,7 @@ impl Desktop {
                         if ui.selectable_label(active_shell == shell, shell.label()).clicked() { chosen_shell = Some(shell); }
                     }
                 });
-                for (label, id) in [("Fechar", 0), ("Limpar", 1), (if running { "Ctrl+C" } else { "Reiniciar" }, 2)] {
+                for (label, id) in [("Fechar", 0), ("Limpar", 1), (if running { "Ctrl+C" } else { "Reiniciar" }, 2), (if dividido { "Unir" } else { "Dividir" }, 3)] {
                     let galley = ui.painter().layout_no_wrap(label.to_owned(), font(12.5, "dm-bold"), PAPER);
                     let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(22.0, 10.0), Sense::click());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
@@ -194,13 +218,58 @@ impl Desktop {
                     let tint = if id == 2 && running { crate::tema::papeis_lateral().perigo } else { PAPER };
                     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, tint);
                     if response.clicked() {
-                        match id { 0 => close_all = true, 1 => clear = true, _ if running => interrupt = true, _ => restart = true }
+                        match id { 0 => close_all = true, 1 => clear = true, 3 => toggle_split = true, _ if running => interrupt = true, _ => restart = true }
                     }
                 }
             });
         });
         ui.add_space(4.0);
 
+        self.terminal_paineis(ui, active, cwd, interrupt);
+
+        if let Some(shell) = chosen_shell {
+            self.t3.abas.default_shell = shell.clone();
+            self.t3.abas.tabs[active].shell = shell;
+            restart = true;
+        }
+        if clear { if let Some(session) = &self.t3.abas.tabs[active].session { session.clear(); } }
+        if restart {
+            let tab = &mut self.t3.abas.tabs[active];
+            if let Some(session) = tab.session.take() { session.kill(); }
+            tab.error = None;
+            tab.size = None;
+            let id = tab.id;
+            self.abas_start(ui.ctx(), id);
+            self.t3.abas.focus = true;
+        }
+        if let Some(index) = select { self.t3.abas.active = index; self.t3.abas.focus = true; }
+        if new_tab { self.t3.abas.add(cwd); }
+        if let Some(index) = close_tab {
+            self.t3.abas.close(index);
+            if self.t3.abas.tabs.is_empty() { self.t3.term_open = false; }
+        }
+        if toggle_split { self.t3.abas.alternar_divisao(cwd); }
+        if close_all { self.t3.term_open = false; }
+    }
+
+}
+
+impl Desktop {
+    /// Uma tela, ou duas lado a lado quando o terminal está dividido.
+    fn terminal_paineis(&mut self, ui: &mut Ui, active: usize, cwd: &str, interrupt: bool) {
+        match self.t3.abas.posicao_dividida(active) {
+            None => self.terminal_tela(ui, active, cwd, interrupt),
+            Some(outra) => {
+                ui.columns(2, |cols| {
+                    self.terminal_tela(&mut cols[0], active, cwd, interrupt);
+                    self.terminal_tela(&mut cols[1], outra, cwd, false);
+                });
+            }
+        }
+    }
+
+    /// Uma tela de terminal (a aba `active`): saída, links, rolagem e teclado. `interrupt` pede Ctrl+C vindo da barra.
+    fn terminal_tela(&mut self, ui: &mut Ui, active: usize, cwd: &str, mut interrupt: bool) {
         let output_height = (ui.available_height() - 34.0).max(50.0);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), output_height), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Tela do terminal"));
@@ -272,30 +341,7 @@ impl Desktop {
             ui.label(RichText::new(error).size(11.5).color(crate::tema::papeis_lateral().perigo));
         }
 
-        if let Some(shell) = chosen_shell {
-            self.t3.abas.default_shell = shell.clone();
-            self.t3.abas.tabs[active].shell = shell;
-            restart = true;
-        }
-        if clear { if let Some(session) = &self.t3.abas.tabs[active].session { session.clear(); } }
-        if restart {
-            let tab = &mut self.t3.abas.tabs[active];
-            if let Some(session) = tab.session.take() { session.kill(); }
-            tab.error = None;
-            tab.size = None;
-            let id = tab.id;
-            self.abas_start(ui.ctx(), id);
-            self.t3.abas.focus = true;
-        }
-        if let Some(index) = select { self.t3.abas.active = index; self.t3.abas.focus = true; }
-        if new_tab { self.t3.abas.add(cwd); }
-        if let Some(index) = close_tab {
-            self.t3.abas.close(index);
-            if self.t3.abas.tabs.is_empty() { self.t3.term_open = false; }
-        }
-        if close_all { self.t3.term_open = false; }
     }
-
 }
 
 fn terminal_text_input(text: &str, bracketed: bool) -> Vec<u8> {
