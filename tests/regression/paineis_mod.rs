@@ -9,3 +9,5 @@ mod paineis_terminal_link_na_previa;
 mod paineis_atalhos_padrao;
 #[path = "paineis_barra_reordenar_por_arraste.rs"]
 mod paineis_barra_reordenar_por_arraste;
+#[path = "paineis_arquivos_arrastar_mencao.rs"]
+mod paineis_arquivos_arrastar_mencao;

@@ -383,6 +383,8 @@ impl Desktop {
         let mut estado = compartilhado.lock().unwrap_or_else(|e| e.into_inner());
         if estado.raiz != cwd {
             *estado = EstadoArquivos { raiz: cwd.to_owned(), ..Default::default() };
+            let guardado = std::fs::read_to_string(PathBuf::from(cwd).join(".rizoma").join("arquivos-abertas.json")).unwrap_or_default();
+            estado.abertas = crate::t3::paineis::arquivos::expansao_de_json(Path::new(cwd), &guardado).into_iter().collect();
         }
         ui.horizontal(|ui| {
             ui.label(display("Arquivos", tipo::TITULO_SECAO, c_ink()));
@@ -518,10 +520,12 @@ impl Desktop {
         let mut alternar: Option<PathBuf> = None;
         let mut visualizar: Option<PathBuf> = None;
         let abertas = estado.abertas.clone();
+        let composer_area = self.ag.composer_rect;
+        let mut mencionar: Option<PathBuf> = None;
         egui::ScrollArea::vertical().id_salt("t3-arquivos-rolagem").auto_shrink([false, false]).show_rows(ui, altura::CONTROLE, linhas.len(), |ui, faixa| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (entrada, nivel) in &linhas[faixa] {
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click_and_drag());
                 let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
                 if hover > 0.0 {
                     ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
@@ -544,7 +548,19 @@ impl Desktop {
                         visualizar = Some(entrada.caminho.clone());
                     }
                 }
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, entrada.nome.as_str()));
+                // Arrastar um arquivo da árvore até o compositor o menciona (`fileTreeDragMention`); o menu faz o mesmo.
+                if !entrada.pasta && resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
+                if !entrada.pasta && resp.drag_stopped() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| composer_area.is_some_and(|r| r.contains(p))) {
+                    mencionar = Some(entrada.caminho.clone());
+                }
                 resp.context_menu(|ui| {
+                    if !entrada.pasta && ui.button("Mencionar no pedido").clicked() {
+                        mencionar = Some(entrada.caminho.clone());
+                        ui.close();
+                    }
                     if ui.button("Copiar caminho").clicked() {
                         ui.ctx().copy_text(entrada.caminho.to_string_lossy().into_owned());
                         ui.close();
@@ -556,6 +572,14 @@ impl Desktop {
                 });
             }
         });
+        if let Some(caminho) = mencionar {
+            let rel = caminho.strip_prefix(&raiz).unwrap_or(&caminho).to_string_lossy().replace('\\', "/");
+            if !self.composer.is_empty() && !self.composer.ends_with(' ') {
+                self.composer.push(' ');
+            }
+            self.composer.push_str(&format!("@{rel} "));
+            self.t3.focus_composer = true;
+        }
         let pedido_id = Id::new("t3-arquivos-abrir");
         if let Some(destino) = ui.ctx().data_mut(|d| d.remove_temp::<String>(pedido_id)) {
             let (rel, linha) = crate::t3::paineis::arquivos::caminho_e_linha(&destino);
@@ -576,10 +600,18 @@ impl Desktop {
             };
             estado.visualizando = Some((caminho, conteudo));
         }
+        let alternar_foi = alternar.is_some();
         if let Some(caminho) = alternar
             && !estado.abertas.remove(&caminho)
         {
             estado.abertas.insert(caminho);
+        }
+        if alternar_foi {
+            let lista: Vec<PathBuf> = estado.abertas.iter().cloned().collect();
+            let json = crate::t3::paineis::arquivos::expansao_para_json(&raiz, &lista);
+            let pasta = raiz.join(".rizoma");
+            let _ = std::fs::create_dir_all(&pasta);
+            let _ = std::fs::write(pasta.join("arquivos-abertas.json"), json);
         }
     }
 

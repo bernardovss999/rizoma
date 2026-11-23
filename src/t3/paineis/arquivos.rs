@@ -277,6 +277,18 @@ pub fn ler_limitado(caminho: &Path, limite: usize) -> Result<(String, bool), Str
     Ok((String::from_utf8_lossy(&buf).into_owned(), cortado))
 }
 
+/// Pastas abertas da árvore, lembradas por projeto (`fileTreeExpansion` do T3): caminhos relativos em JSON.
+pub fn expansao_para_json(raiz: &Path, abertas: &[std::path::PathBuf]) -> String {
+    let mut rel: Vec<String> = abertas.iter().map(|p| p.strip_prefix(raiz).unwrap_or(p).to_string_lossy().replace('\\', "/")).collect();
+    rel.sort();
+    serde_json::to_string(&rel).unwrap_or_else(|_| "[]".into())
+}
+
+/// Lê de volta as pastas abertas; JSON ruim ou pasta que sumiu não entram.
+pub fn expansao_de_json(raiz: &Path, texto: &str) -> Vec<std::path::PathBuf> {
+    serde_json::from_str::<Vec<String>>(texto).unwrap_or_default().into_iter().map(|r| raiz.join(r)).filter(|p| p.is_dir()).collect()
+}
+
 /// Grava o texto editado sem deixar o arquivo pela metade (escreve num temporário e renomeia). Se o arquivo mudou no
 /// disco depois de lido (`lido`), recusa em vez de sobrescrever (`fileSaveCoordinator` do T3).
 pub fn salvar_texto(caminho: &Path, novo: &str, lido: Option<std::time::SystemTime>) -> Result<(), String> {
@@ -312,6 +324,25 @@ pub fn mensagem_de_falha(codigo: &str) -> &'static str {
         "not-found" => "O arquivo não existe mais.",
         "decode" => "Não foi possível decodificar o arquivo.",
         _ => "Não foi possível mostrar a prévia.",
+    }
+}
+
+#[cfg(test)]
+mod tests_expansao {
+    use super::*;
+
+    // Pastas reais: as abertas voltam depois de fechar e abrir; a que foi apagada some.
+    #[test]
+    fn expansao_volta_e_ignora_pasta_apagada() {
+        let raiz = std::env::temp_dir().join(format!("rz-exp-{}", std::process::id()));
+        std::fs::create_dir_all(raiz.join("a/b")).unwrap();
+        std::fs::create_dir_all(raiz.join("c")).unwrap();
+        let json = expansao_para_json(&raiz, &[raiz.join("a"), raiz.join("a/b"), raiz.join("c")]);
+        std::fs::remove_dir_all(raiz.join("c")).unwrap();
+        let lidas = expansao_de_json(&raiz, &json);
+        assert_eq!(lidas, vec![raiz.join("a"), raiz.join("a/b")]);
+        assert!(expansao_de_json(&raiz, "lixo").is_empty());
+        let _ = std::fs::remove_dir_all(raiz);
     }
 }
 
