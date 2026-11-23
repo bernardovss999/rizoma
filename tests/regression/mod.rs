@@ -167,3 +167,6 @@ mod ramo_mantem_espaco_unicode_nas_pontas;
 mod pastas_do_zip_com_barras_mostram_o_nome;
 mod rtf_com_pagina_de_codigo_0_ou_866_abre;
 mod leitura_fica_no_lugar_quando_painel_abre;
+mod link_de_arquivo_em_projeto_ambiguo_nao_abre;
+mod remoto_com_insteadof_e_reconhecido_como_github;
+mod tiff_com_subifd_e_whiteiszero_com_alfa_abre;
