@@ -33,3 +33,5 @@ mod ime_substitui_a_selecao_no_compositor;
 mod mover_o_cursor_nao_abre_sugestoes;
 #[path = "clique_na_linha_de_busca_foca_o_campo.rs"]
 mod clique_na_linha_de_busca_foca_o_campo;
+#[path = "autor_do_comentario_e_titulo.rs"]
+mod autor_do_comentario_e_titulo;

@@ -562,7 +562,7 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                     TipoEvento::PediuMudancas => "pediu mudanças",
                     TipoEvento::Revisou => "revisou",
                 };
-                ui.label(RichText::new(format!("{} {verbo} · {}", ev.autor, ev.data.get(..10).unwrap_or(&ev.data))).size(tipo::META).color(c_muted()));
+                crate::desktop::linha_de_autor(ui, RichText::new(format!("{} {verbo} · {}", ev.autor, ev.data.get(..10).unwrap_or(&ev.data))).size(tipo::META).color(c_muted()));
                 if !ev.texto.trim().is_empty() {
                     ui.add(egui::Label::new(RichText::new(&ev.texto).size(tipo::SECUNDARIO).color(c_ink())).wrap());
                 }

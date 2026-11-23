@@ -458,3 +458,16 @@ pub(in crate::desktop) fn clique_na_linha_de_busca(ui: &mut Ui, linha: egui::Id)
 pub(in crate::desktop) fn guardar_linha_de_busca(ui: &Ui, linha: egui::Id, area: egui::Rect) {
     ui.data_mut(|d| d.insert_temp(linha, area));
 }
+
+/// Linha de autor de um comentário ou revisão como título para o leitor de tela (T3 #39648, `<h3>`): quem navega por
+/// títulos pula de comentário em comentário.
+pub(in crate::desktop) fn linha_de_autor(ui: &mut Ui, texto: RichText) -> egui::Response {
+    let nome = texto.text().to_owned();
+    let resposta = ui.label(texto);
+    ui.ctx().accesskit_node_builder(resposta.id, |no| {
+        no.set_role(egui::accesskit::Role::Heading);
+        no.set_label(nome);
+        no.set_level(3);
+    });
+    resposta
+}
