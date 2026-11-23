@@ -43,3 +43,5 @@ mod contratos_link_arquivo_workspace;
 mod contratos_mensagem_usuario;
 #[path = "contratos_resposta_pendente.rs"]
 mod contratos_resposta_pendente;
+#[path = "contratos_edicao_fila.rs"]
+mod contratos_edicao_fila;
