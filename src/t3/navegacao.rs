@@ -269,10 +269,10 @@ pub fn snooze_presets(now_ms: u64, weekday: u8) -> Vec<SnoozePreset> {
     let to_monday = 7 - u64::from(weekday % 7);
     let next_week = day_start + to_monday * DAY + 9 * HOUR;
     vec![
-        SnoozePreset { id: "1h", label: "Daqui a 1 hora", wake_ms: now_ms + HOUR },
-        SnoozePreset { id: "3h", label: "Daqui a 3 horas", wake_ms: now_ms + 3 * HOUR },
-        SnoozePreset { id: "amanha", label: "Amanhã às 9h", wake_ms: tomorrow },
-        SnoozePreset { id: "semana", label: "Segunda-feira às 9h", wake_ms: next_week },
+        SnoozePreset { id: "1h", label: "Em 1 hora", wake_ms: now_ms + HOUR },
+        SnoozePreset { id: "3h", label: "Em 3 horas", wake_ms: now_ms + 3 * HOUR },
+        SnoozePreset { id: "amanha", label: "Amanhã", wake_ms: tomorrow },
+        SnoozePreset { id: "semana", label: "Na próxima semana", wake_ms: next_week },
     ]
 }
 
