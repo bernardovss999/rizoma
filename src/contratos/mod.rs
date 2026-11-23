@@ -226,3 +226,4 @@ pub mod scripts_embutidos;
 pub mod web_logica;
 pub mod frases_ferramentas_t3;
 pub mod uso_tela;
+pub mod pedidos_conversa;

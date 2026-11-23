@@ -141,3 +141,5 @@ mod contratos_web_logica;
 mod contratos_frases_ferramentas_t3;
 #[path = "contratos_uso_tela.rs"]
 mod contratos_uso_tela;
+#[path = "contratos_pedidos_conversa.rs"]
+mod contratos_pedidos_conversa;
