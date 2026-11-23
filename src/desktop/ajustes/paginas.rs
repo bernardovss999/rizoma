@@ -185,6 +185,7 @@ fn geral(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[String]) {
             }
         });
     });
+    super::adiar::secao_adiar(ui, p, crate::desktop::t3::stamp_ms(&crate::local::now_stamp())); // ENCAIXE paridade-c: opções de adiar (T3 #33279)
     // A página inicial continua mostrando o ditado: os testes de voz abrem Configurações sem clicar em Voz.
     app.secao_voz(ui, p);
 }

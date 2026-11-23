@@ -10,6 +10,8 @@ pub(crate) mod nucleo;
 mod paginas;
 #[path = "ajustes/redefinir.rs"]
 pub(in crate::desktop) mod redefinir; // ENCAIXE paridade-c: botão de redefinir por ajuste (T3 #30925)
+#[path = "ajustes/adiar.rs"]
+pub(in crate::desktop) mod adiar; // ENCAIXE paridade-c: opções de adiar editáveis (T3 #33279)
 
 pub(super) const EFFORTS: [(&str, &str); 5] = [("low", "Baixo"), ("medium", "Médio"), ("high", "Alto"), ("xhigh", "Muito alto"), ("max", "Máximo")];
 
