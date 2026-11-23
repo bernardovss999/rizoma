@@ -221,3 +221,4 @@ pub mod clientes_controle;
 pub mod issues_estado;
 pub mod metadados_arquivo;
 pub mod politica_arquivo;
+pub mod limites_uso;
