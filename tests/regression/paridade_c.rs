@@ -11,3 +11,5 @@ mod permissoes_da_sessao_ordem_das_mensagens;
 mod nome_nfd_aparece_composto;
 #[path = "verilog_e_vhdl_tem_realce.rs"]
 mod verilog_e_vhdl_tem_realce;
+#[path = "continuacao_manual_acha_a_origem_nao_enviada.rs"]
+mod continuacao_manual_acha_a_origem_nao_enviada;
