@@ -231,3 +231,4 @@ pub mod paineis_proativos;
 pub mod resumo_ferramentas_t3;
 pub mod abrir_link_pedido;
 pub mod registros_contexto;
+pub mod conteudo_diff;
