@@ -43,11 +43,18 @@ impl Desktop {
         let leitura_id = Id::new(("posicao-de-leitura", &thread.id));
         let leitura_antes: Option<crate::t3::posicao_de_leitura::Ancora> = ui.data(|d| d.get_temp(leitura_id));
         let mut leitura_nova: Option<crate::t3::posicao_de_leitura::Ancora> = None;
+        let mut leitura_reserva: Option<crate::t3::posicao_de_leitura::Ancora> = None;
+        // Como o T3 (`shouldPreserveReadingPosition`): com a busca aberta, a busca decide onde a conversa fica.
+        let leitura_antes = leitura_antes.filter(|_| !self.t3.busca.0);
         let mut leitura_alvo: Option<f32> = None;
         let mut largura_da_coluna = 0.0_f32;
+        // No quadro depois de voltar à leitura, o fim não puxa: a coluna mais larga encolhe o conteúdo e o egui
+        // marcaria "no fim" ao cortar o deslocamento antigo.
+        let leitura_voltou = Id::new(("posicao-de-leitura-voltou", &thread.id));
+        let segura_o_fim = !ui.data(|d| d.get_temp::<bool>(leitura_voltou)).unwrap_or(false);
         let saida = egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
-            .stick_to_bottom(true)
+            .stick_to_bottom(segura_o_fim)
             .auto_shrink([false, false])
             // v0.1.6: rolagem inercial; grudada no fim, cada linha nova da resposta desliza em vez de saltar.
             .suave(ui, ("t3-conversa", &thread.id))
@@ -97,6 +104,7 @@ impl Desktop {
                             let before = ui.cursor().top();
                             // Cada mensagem nova sobe e aparece (as que já estavam na tela não animam).
                             let t = self.appear(ui, &thread.id, &key);
+                            crate::t3::posicao_de_leitura::abrir_coleta(ui.ctx());
                             ui.scope(|ui| {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
@@ -124,14 +132,22 @@ impl Desktop {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
                             let (y0, altura) = (before - top, ui.cursor().top() - before);
+                            let blocos: Vec<(f32, f32)> = crate::t3::posicao_de_leitura::fechar_coleta(ui.ctx()).into_iter().map(|(a, b)| (a - top, b - top)).collect();
                             if let Some(antes) = &leitura_antes
-                                && let Some(alvo) = crate::t3::posicao_de_leitura::restaurar(antes, lane, at, y0, altura)
+                                && leitura_alvo.is_none()
+                                && let Some(alvo) = match antes.bloco {
+                                    Some(_) => crate::t3::posicao_de_leitura::restaurar_no_bloco(antes, lane, at, &blocos),
+                                    None => crate::t3::posicao_de_leitura::restaurar(antes, lane, at, y0, altura),
+                                }
                             {
                                 leitura_alvo = Some(alvo);
                                 leitura_nova = Some(crate::t3::posicao_de_leitura::Ancora { largura: lane, ..*antes });
                             }
                             if leitura_nova.is_none() {
-                                leitura_nova = crate::t3::posicao_de_leitura::capturar(lane, at, y0, altura, viewport.top(), false);
+                                leitura_nova = crate::t3::posicao_de_leitura::capturar_no_bloco(lane, at, &blocos, viewport.top(), viewport.height());
+                            }
+                            if leitura_reserva.is_none() {
+                                leitura_reserva = crate::t3::posicao_de_leitura::capturar(lane, at, y0, altura, viewport.top(), false);
                             }
                             ui.add_space(ENTRE_MENSAGENS);
                         }
@@ -155,9 +171,10 @@ impl Desktop {
             estado.store(ui.ctx(), saida.id);
             ui.ctx().request_repaint();
         }
-        match leitura_nova {
+        ui.data_mut(|d| d.insert_temp(leitura_voltou, leitura_alvo.is_some()));
+        match leitura_nova.or(leitura_reserva) {
             Some(mut ancora) => {
-                ancora.no_fim = longe < 4.0;
+                ancora.no_fim = leitura_alvo.is_none() && longe < 4.0;
                 ui.data_mut(|d| d.insert_temp(leitura_id, ancora));
             }
             None if largura_da_coluna > 0.0 => ui.data_mut(|d| d.remove::<crate::t3::posicao_de_leitura::Ancora>(leitura_id)),

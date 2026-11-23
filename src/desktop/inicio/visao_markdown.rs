@@ -107,6 +107,7 @@ pub(in crate::desktop) fn blocks_ui(ui: &mut Ui, blocks: &[Block], on_link: &mut
 
 pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on_link: &mut dyn FnMut(&str), espaco: f32) {
     for block in blocks {
+        let topo_do_bloco = ui.cursor().top(); // T3 #41184: a conversa ancora a leitura no bloco (posicao_de_leitura)
         match block {
             Block::Heading { level, text } => {
                 ui.add_space(espaco::LINHA);
@@ -236,6 +237,7 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                 ui.separator();
             }
         }
+        crate::t3::posicao_de_leitura::anotar_bloco(ui.ctx(), topo_do_bloco, ui.cursor().top());
         if espaco > 0.0 { ui.add_space(espaco); }
     }
 }
