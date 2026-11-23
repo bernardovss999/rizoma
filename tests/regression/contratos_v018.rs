@@ -87,3 +87,5 @@ mod contratos_citacao_localizar;
 mod contratos_politica_documento;
 #[path = "contratos_caixa_entrada.rs"]
 mod contratos_caixa_entrada;
+#[path = "contratos_linear_reacoes.rs"]
+mod contratos_linear_reacoes;
