@@ -81,6 +81,10 @@ impl Desktop {
         }
         self.finish_runs();
         self.seguir_projeto_das_conversas();
+        // "Abrir automação" de um pedido da fila (`QueuedRunsControl`).
+        if let Some(tarefa) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("abrir-automacao"))) {
+            self.abrir_tarefas_agendadas(ctx, Some(&tarefa));
+        }
         self.janelas_da_agenda(ctx);
     }
 

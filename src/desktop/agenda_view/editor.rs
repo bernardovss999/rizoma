@@ -19,6 +19,8 @@ struct Contexto {
     projetos: Vec<(String, String)>,
     agentes: Vec<String>,
     modelos: Vec<String>,
+    /// O modelo que uma conversa nova usa sem escolha (`scheduledTaskDefaultModel`).
+    modelo_padrao: Option<String>,
     agente_efetivo: String,
     modelo_da_conversa: Option<String>,
     titulo_ligada: Option<String>,
@@ -52,7 +54,13 @@ impl Desktop {
         } else {
             recente.or_else(|| agentes.first().cloned()).unwrap_or_default()
         };
-        let modelos: Vec<String> = self.t3.catalog(&agente_efetivo).map(|c| c.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
+        let catalogo = self.t3.catalog(&agente_efetivo).cloned();
+        let modelos: Vec<String> = catalogo.as_ref().map(|c| c.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
+        let padroes = self.padroes();
+        let disponiveis: Vec<rascunho::ModeloDisponivel> = modelos.iter().map(|id| rascunho::ModeloDisponivel { agente: agente_efetivo.clone(), modelo: id.clone(), padrao: catalogo.as_ref().and_then(|c| c.default_model.as_deref()) == Some(id.as_str()), legado: padroes.hidden_models.contains(id) }).collect();
+        let do_projeto = (!cfg.model.is_empty()).then(|| (agente_efetivo.as_str(), cfg.model.as_str()));
+        let geral = padroes.models.get(&agente_efetivo).map(|m| (agente_efetivo.as_str(), m.as_str()));
+        let modelo_padrao = rascunho::modelo_padrao(do_projeto, geral, &disponiveis).map(|(_, m)| m);
         let modelo_da_conversa = ligada.map(|i| {
             let t = &self.threads[i];
             if t.model.is_empty() { format!("{} · modelo padrão", t.target.label()) } else { format!("{} · {}", t.target.label(), crate::ecosystem::pretty(&t.model)) }
@@ -61,7 +69,7 @@ impl Desktop {
         let pasta = self.pasta_do_projeto(&form.item.project);
         let branches = if form.item.espaco() == Espaco::Worktree && form.item.bound_thread().is_none() { self.branches_do_projeto(ctx, &pasta) } else { None };
         let sumiu = form.editing && self.agenda_path().is_some_and(|p| !self.agenda.list(&p).iter().any(|a| a.id == form.item.id));
-        Contexto { candidatas, projetos, agentes, modelos, agente_efetivo, modelo_da_conversa, titulo_ligada, branches, sumiu, zona: fuso::zone_label(fuso::offset_at(agora)), agora }
+        Contexto { candidatas, projetos, agentes, modelos, modelo_padrao, agente_efetivo, modelo_da_conversa, titulo_ligada, branches, sumiu, zona: fuso::zone_label(fuso::offset_at(agora)), agora }
     }
 
     /// A janela do editor. Fecha com Esc ou Cancelar; um clique fora não perde o rascunho.
@@ -293,12 +301,13 @@ impl Desktop {
             if form.item.cli != antes {
                 form.item.model.clear();
             }
-            let mostrado = if form.item.model.is_empty() { "Modelo padrão".to_owned() } else { crate::ecosystem::pretty(&form.item.model) };
+            let padrao = c.modelo_padrao.as_deref().map(|m| format!("Modelo padrão ({})", crate::ecosystem::pretty(m))).unwrap_or_else(|| "Modelo padrão".to_owned());
+            let mostrado = if form.item.model.is_empty() { padrao.clone() } else { crate::ecosystem::pretty(&form.item.model) };
             if c.modelos.is_empty() {
                 ui.add(egui::TextEdit::singleline(&mut form.item.model).hint_text("modelo padrão").desired_width(200.0));
             } else {
                 egui::ComboBox::from_id_salt("tarefa-modelo").selected_text(mostrado).width(220.0).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut form.item.model, String::new(), "Modelo padrão");
+                    ui.selectable_value(&mut form.item.model, String::new(), padrao.clone());
                     for id in &c.modelos {
                         ui.selectable_value(&mut form.item.model, id.clone(), crate::ecosystem::pretty(id));
                     }
@@ -403,6 +412,12 @@ impl Desktop {
             item.project = t.project.clone();
         }
         let projeto_existe = c.projetos.iter().any(|(id, _)| *id == item.project);
+        // A tarefa guarda o modelo resolvido, como o T3 guarda a seleção que o seletor mostrava.
+        if item.bound_thread().is_none() && item.model.is_empty() && item.cli.is_empty()
+            && let Some(m) = &c.modelo_padrao
+        {
+            item.model = m.clone();
+        }
         let tem_modelo = item.bound_thread().is_some() || !c.agente_efetivo.is_empty() || !item.cli.is_empty();
         rascunho::validar_envio(&item, projeto_existe, tem_modelo).map_err(aviso)?;
         // `requireDestinationThread`: só quando o destino muda.

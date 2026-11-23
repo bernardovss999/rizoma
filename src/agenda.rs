@@ -518,6 +518,22 @@ impl Agendado {
         }
     }
 
+    /// A próxima execução no fuso de cada instante (horário de verão incluído). Os horários fixos usam o calendário
+    /// local (`servico::agenda::proxima_no_fuso`); o resto, o fuso de agora.
+    pub fn next_run_no_fuso(&self, now_ms: i64, regra: &dyn Fn(i64) -> i64) -> Option<i64> {
+        let offset = regra(now_ms);
+        match self.freq() {
+            Freq::Diaria | Freq::Semanal(_) if self.enabled && !matches!(self.check(now_ms, offset), Vencimento::Rodar { .. }) => {
+                let dias = match self.freq() {
+                    Freq::Semanal(d) => d,
+                    _ => Vec::new(),
+                };
+                crate::servico::agenda::proxima_no_fuso(&crate::servico::agenda::Agenda::HoraFixa { hora: self.hour, minuto: self.minute, dias }, now_ms, regra)
+            }
+            _ => self.next_run(now_ms, offset),
+        }
+    }
+
     /// A próxima execução prevista (ms UTC). `None` pausada ou com a data única já tratada.
     pub fn next_run(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
         if !self.enabled {
@@ -618,11 +634,25 @@ pub fn clip(text: &str) -> String {
 }
 
 pub fn load(path: &Path) -> Vec<Agendado> {
-    let mut list: Vec<Agendado> = std::fs::read(path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
-    for a in &mut list {
-        normalize(a);
+    load_com_corrompidas(path).0
+}
+
+/// As tarefas que se leem e as linhas que não (guardadas como estão). Como o T3 (`listDueTasks`), uma linha ruim não
+/// derruba a lista nem some do arquivo.
+fn load_com_corrompidas(path: &Path) -> (Vec<Agendado>, Vec<serde_json::Value>) {
+    let linhas: Vec<serde_json::Value> = std::fs::read(path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+    let mut list = Vec::new();
+    let mut ruins = Vec::new();
+    for linha in linhas {
+        match serde_json::from_value::<Agendado>(linha.clone()) {
+            Ok(mut a) => {
+                normalize(&mut a);
+                list.push(a);
+            }
+            Err(_) => ruins.push(linha),
+        }
     }
-    list
+    (list, ruins)
 }
 
 /// Tarefas gravadas antes dos campos do T3: estado, erro, contagem e início vêm do histórico; a criação, do id
@@ -671,12 +701,21 @@ static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Lê, altera e grava o arquivo sob trava: quem grava parte sempre do que está no disco.
 pub fn update<R>(path: &Path, change: impl FnOnce(&mut Vec<Agendado>) -> R) -> std::io::Result<R> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = load(path);
+    let (mut list, ruins) = load_com_corrompidas(path);
     let before = list.clone();
     let out = change(&mut list);
     // A conferência roda a cada 20 s: sem mudança, o arquivo não é regravado.
     if list != before || !path.exists() {
-        save(path, &list)?;
+        if ruins.is_empty() {
+            save(path, &list)?;
+        } else {
+            // As linhas que não se leem voltam ao arquivo como estavam.
+            let mut tudo: Vec<serde_json::Value> = list.iter().filter_map(|a| serde_json::to_value(a).ok()).collect();
+            tudo.extend(ruins);
+            let tmp = path.with_extension("tmp");
+            std::fs::write(&tmp, serde_json::to_vec_pretty(&tudo).unwrap_or_default())?;
+            std::fs::rename(tmp, path)?;
+        }
     }
     Ok(out)
 }

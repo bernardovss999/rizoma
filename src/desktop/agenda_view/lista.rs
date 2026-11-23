@@ -164,7 +164,11 @@ impl Desktop {
             self.agenda.project_filter.clear();
         }
         let shown: Vec<Agendado> = agenda::of_project(&list, &self.agenda.project_filter).into_iter().cloned().collect();
-        if shown.is_empty() {
+        // "Could not load scheduled tasks": o arquivo existe e não se lê.
+        if let Some(erro) = self.agenda.erro_leitura.clone() {
+            ui.label(bold("Não consegui carregar as tarefas agendadas", tipo::CORPO, c_perigo()));
+            ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
+        } else if shown.is_empty() {
             gravuras::vazio(ui, gravuras::Placa::Mao, RichText::new("Nenhuma tarefa agendada").size(13.0).color(c_ink()));
             ui.label(RichText::new(if list.is_empty() { "Crie uma tarefa ou comece por um modelo:" } else { "Nenhuma tarefa neste projeto." }).size(tipo::SECUNDARIO).color(c_muted()));
             if list.is_empty() {
@@ -219,7 +223,7 @@ impl Desktop {
                 ui.add(egui::Label::new(RichText::new(duas_linhas(&a.prompt)).size(tipo::SECUNDARIO).color(c_muted())).wrap());
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let proxima = a.next_run(now, offset);
+                    let proxima = a.next_run_no_fuso(now, &crate::automacoes::fuso::offset_at);
                     ui.label(RichText::new(rotulos::linha_lista(a, proxima, now, formato, offset)).size(tipo::SECUNDARIO).color(c_muted()));
                     if a.last_status != agenda::Estado::Never && selo(ui, a.last_status).on_hover_text("Ver o histórico").clicked() {
                         acoes.push(Acao::History(a.id.clone()));

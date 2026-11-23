@@ -36,7 +36,7 @@ impl Desktop {
         let Some(path) = self.agenda_path() else { return (Vec::new(), None) };
         let mut list = self.agenda.list(&path);
         agenda::sort_for_list(&mut list);
-        let erro = std::fs::read(&path).ok().and_then(|raw| serde_json::from_slice::<Vec<Agendado>>(&raw).err()).map(|e| e.to_string());
+        let erro = self.agenda.erro_leitura.clone();
         (list.into_iter().filter(|a| a.bound_thread() == Some(conversa)).collect(), erro)
     }
 
@@ -99,7 +99,7 @@ impl Desktop {
                     let (icone, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                     super::super::icones::icon(ui.painter(), icone.shrink(1.0), Icon::Calendar, c_muted());
                     ui.painter().circle_filled(pos2(icone.right() + 1.0, icone.top() - 1.0), 2.5, cor_do_ponto(a.last_status));
-                    let linha = rotulos::linha_painel(a, a.next_run(now, offset), now, &formato, offset);
+                    let linha = rotulos::linha_painel(a, a.next_run_no_fuso(now, &crate::automacoes::fuso::offset_at), now, &formato, offset);
                     let largura = (ui.available_width() - 3.0 * 26.0 - 30.0).max(80.0);
                     let texto = ui.allocate_ui_with_layout(vec2(largura, 32.0), Layout::top_down(Align::LEFT), |ui| {
                         ui.set_width(largura);
@@ -264,6 +264,16 @@ impl Desktop {
         ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::NONE, if cima { egui::Key::ArrowUp } else { egui::Key::ArrowDown });
         });
+        // As menções de conversa (anexadas como contexto) voltam como chip, como os registros do T3.
+        let original = passo.posicao.as_ref().and_then(|p| p.entry_id.rsplit_once('#')).and_then(|(_, i)| i.parse::<usize>().ok()).and_then(|i| self.threads[index].messages.get(i)).map(|m| m.text.clone()).unwrap_or_default();
+        for (titulo, fonte) in crate::automacoes::historico::mencoes_de_conversa(&original) {
+            let Some(id) = fonte.strip_prefix("conversa:") else { continue };
+            if self.contexts.iter().any(|c| c.source == fonte) {
+                continue;
+            }
+            let trecho = self.threads.iter().find(|t| t.id == id).and_then(|t| t.messages.iter().rev().find(|m| !m.text.trim().is_empty())).map(|m| m.text.chars().take(1_500).collect()).unwrap_or_default();
+            self.push_context(crate::threads::Context { title: titulo, source: fonte, text: trecho });
+        }
         self.composer = passo.prompt;
         ui.data_mut(|d| match passo.posicao {
             Some(p) => d.insert_temp(chave, (p.entry_id, p.recalled)),

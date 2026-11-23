@@ -49,7 +49,7 @@ pub fn nome_pagina(id: &str) -> &'static str {
         "modelos" => "Modelos",
         "threads" => "Threads",
         "navegador" => "Navegador",
-        "tarefas" => "Tarefas",
+        "tarefas" => "Tarefas agendadas",
         "mcp" => "MCP",
         "projetos" => "Projetos",
         "fonte" => "Código-fonte",

@@ -49,7 +49,8 @@ fn bloco_legado_no_fim(prompt: &str) -> Option<(usize, &'static str, String)> {
         let fecha = format!("\n</{tag}>");
         let Some(corpo_fim) = sem_fim.strip_suffix(&fecha).map(|s| s.len()) else { continue };
         let abre = format!("<{tag}>\n");
-        let Some(abre_em) = sem_fim[..corpo_fim].rfind(&abre) else { continue };
+        // A regex do T3 casa a abertura mais à esquerda cujo corpo vai até o fechamento no fim.
+        let Some(abre_em) = sem_fim[..corpo_fim].find(&abre) else { continue };
         let corpo = sem_fim[abre_em + abre.len()..corpo_fim].to_owned();
         let inicio = sem_fim[..abre_em].trim_end_matches('\n').len();
         return Some((inicio, tag, corpo));
@@ -85,6 +86,28 @@ fn tira_rotulos_do_terminal(prompt: &str, cabecalhos: &[String]) -> String {
         }
     }
     out
+}
+
+/// As menções anexadas que o Rizoma mostra no fim da mensagem (`[Contexto: título — fonte]`): (título, fonte).
+/// A lembrança as devolve ao rascunho como chips (o `mentions` do T3).
+pub fn mencoes_de_conversa(texto: &str) -> Vec<(String, String)> {
+    texto
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("[Contexto: ")?.strip_suffix(']')?.rsplit_once(" — ").map(|(t, f)| (t.to_owned(), f.to_owned())))
+        .collect()
+}
+
+/// A última referência `[rótulo](t3-context://…)` (com `!` opcional na frente): (início, fim) em bytes.
+fn referencia_de_contexto(texto: &str) -> Option<(usize, usize)> {
+    let alvo = "](t3-context://";
+    let meio = texto.rfind(alvo)?;
+    let abre = texto[..meio].rfind('[')?;
+    if texto[abre + 1..meio].contains(['[', ']', '\n']) {
+        return None;
+    }
+    let fecha = meio + texto[meio..].find(')')? + 1;
+    let inicio = if abre > 0 && texto[..abre].ends_with('!') { abre - 1 } else { abre };
+    Some((inicio, fecha))
 }
 
 /// `recallableComposerPrompt`: o texto de uma mensagem como o compositor pode guardar. Tira o `Ultrathink:`, os
@@ -126,6 +149,17 @@ pub fn lembravel(texto: &str) -> String {
             continue;
         }
         break;
+    }
+    // Referências de contexto (`[Terminal](t3-context://…)`, `![imagem](t3-context://…)`) viram chips sem registro no
+    // compositor: saem do texto lembrado, com um espaço vizinho.
+    while let Some((ini, fim)) = referencia_de_contexto(&prompt) {
+        let (mut ini, mut fim) = (ini, fim);
+        if prompt[fim..].starts_with(' ') {
+            fim += 1;
+        } else if ini > 0 && prompt[..ini].ends_with(' ') {
+            ini -= 1;
+        }
+        prompt.replace_range(ini..fim, "");
     }
     let t = prompt.trim();
     if t == ATTACHMENT_ONLY_BOOTSTRAP_PROMPT || t.starts_with(PLAN_PREFIX) || t == "Leia o contexto anexado." {
