@@ -11,3 +11,5 @@ mod editar_mensagem_na_fila_mantem_os_anexos;
 mod zip_na_aba_arquivos_lista_e_navega;
 #[path = "rtf_na_aba_arquivos_mostra_o_documento.rs"]
 mod rtf_na_aba_arquivos_mostra_o_documento;
+#[path = "sem_projeto_nao_oferece_nova_worktree.rs"]
+mod sem_projeto_nao_oferece_nova_worktree;
