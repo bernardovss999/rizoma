@@ -51,3 +51,5 @@ mod redefinir_ajuste_nao_pula_a_pagina;
 mod nova_da_barra_comeca_no_projeto_do_escopo;
 #[path = "opcoes_de_adiar_editaveis.rs"]
 mod opcoes_de_adiar_editaveis;
+#[path = "anexo_mostra_extensao_e_tamanho.rs"]
+mod anexo_mostra_extensao_e_tamanho;
