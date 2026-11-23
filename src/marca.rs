@@ -1,5 +1,7 @@
 //! A logo do Rizoma (R branco no quadrado preto, v0.1.6): o único ponto de carga da marca no código. A janela, a barra
-//! de tarefas, a abertura (`desktop::entrada::imagens`) e o card de boas-vindas do app leem daqui; trocar a logo é trocar os dois arquivos abaixo.
+//! de tarefas, o ícone do `.exe` (`build.rs`, recurso do Windows), a abertura (`desktop::entrada::imagens`) e o card de
+//! boas-vindas leem daqui. v0.1.9: imutável em tempo de execução: nenhuma configuração, tema, projeto ou conta troca
+//! o ícone (não há API para isso, e `logo-icone-imutavel-da-janela-e-do-exe.rs` barra qualquer caminho novo).
 //!
 //! - `assets/logos/rizoma.ico`: o ícone com todos os tamanhos (16, 32, 48, 64, 128 e 256), para o executável e atalhos.
 //! - `assets/logos/rizoma.png`: o maior quadro do `.ico` (256×256), de onde saem o ícone da janela e a logo da abertura.
@@ -38,3 +40,7 @@ pub fn textura(ctx: &egui::Context) -> Option<TextureHandle> {
 #[cfg(test)]
 #[path = "../tests/regression/logo-nova-nao-aparecia-dentro-do-app.rs"]
 mod logo_nova_nao_aparecia_dentro_do_app;
+
+#[cfg(test)]
+#[path = "../tests/regression/logo-icone-imutavel-da-janela-e-do-exe.rs"]
+mod logo_icone_imutavel_da_janela_e_do_exe;
