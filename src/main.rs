@@ -4,6 +4,7 @@ mod acervo;
 mod anexos;
 mod agenda;
 mod agendador;
+mod automacoes;
 mod atividades;
 mod agentes;
 mod bench_turn;

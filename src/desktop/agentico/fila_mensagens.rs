@@ -68,7 +68,7 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("Na fila {}", i + 1)).size(tipo::META).color(c_muted()));
                     ui.label(RichText::new(crate::t3::selecao::ROTULO_PENDENTE).size(tipo::META).color(c_muted()));
-                    let text = queued.text.lines().next().unwrap_or_default();
+                    let text = super::agenda_view::rotulo_da_fila(&self.agenda, queued); // ENCAIXE automacoes: pedido de tarefa dobrado.
                     ui.add(egui::Label::new(RichText::new(text).size(tipo::CORPO).color(c_muted())).truncate()).on_hover_text(&queued.text);
                 });
             });
@@ -143,6 +143,9 @@ impl Desktop {
             return;
         }
         let Some(next) = self.threads[index].take_next_queued() else { return };
+        let tarefa = next.scheduled_task.clone();
+        self.preparar_tarefa_da_fila(index, &tarefa);
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
+        self.marcar_mensagem_da_tarefa(index, &tarefa);
     }
 }

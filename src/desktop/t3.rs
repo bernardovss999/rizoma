@@ -476,6 +476,7 @@ impl Desktop {
                 self.edit_banner(ui);
                 self.chips_do_compositor(ui);
                 let picked = self.menu_keys(ui);
+                self.historico_do_compositor(ui, current); // ENCAIXE automacoes: seta para cima lembra só o que a pessoa digitou.
                 // v0.1.6: o campo cresce e encolhe em altura animada, como o campo de chat de referência (ease-out curto
                 // enquanto se digita, mola ao limpar), em vez de saltar linhas inteiras (`movimento::altura_animada`).
                 let edit = movimento::altura_animada(ui, Id::new("t3-compositor-altura"), |ui| self.compositor_campo(ui, &hint));

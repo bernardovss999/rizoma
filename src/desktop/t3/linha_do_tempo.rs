@@ -154,6 +154,9 @@ impl Desktop {
     /// cor de link, e uma frase curta virava uma bolha com o dobro da altura.
     /// `editable`: a posição do pedido quando dá para editar ("Editar daqui", como o t3code).
     pub(in crate::desktop) fn user_bubble(&mut self, ui: &mut Ui, message: &crate::threads::Message, lane: f32, key: &str, editable: Option<usize>, thread_id: &str, enviando: bool) {
+        if !message.scheduled_task.is_empty() {
+            return self.mensagem_de_automacao(ui, message, lane, key, thread_id, editable);
+        }
         // Como o t3code (`group-hover:opacity-100`): a hora e "Editar" só aparecem com o mouse sobre a mensagem.
         let visivel = revelar(ui, key, false);
         let texto = crate::t3::selecao::texto_da_bolha(&message.text);

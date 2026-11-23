@@ -68,7 +68,10 @@ pub(super) fn desenhar(app: &mut Desktop, ui: &mut Ui) {
                         "modelos" => modelos(app, ui, &mut p),
                         "threads" => threads(ui, &mut p),
                         "navegador" => navegador(ui, &mut p),
-                        "tarefas" => tarefas(ui, &mut p),
+                        "tarefas" => {
+                            tarefas(ui, &mut p);
+                            app.lista_de_tarefas(ui, false);
+                        }
                         "mcp" => mcp(ui, &mut p),
                         "projetos" => projetos(app, ui, &mut p),
                         "fonte" => fonte(ui, &mut p),
@@ -581,7 +584,7 @@ fn navegador(ui: &mut Ui, p: &mut Padroes) {
 }
 
 fn tarefas(ui: &mut Ui, p: &mut Padroes) {
-    section_title(ui, "Tarefas agendadas", "Liga ou desliga a agenda local. A edição da agenda continua na página dela.");
+    section_title(ui, "Tarefas agendadas", "Rode um prompt automaticamente num intervalo, num horário fixo ou uma vez numa data.");
     grupo(ui, |ui, l| {
         linha_chave(ui, l, "Rodar tarefas", "Desligar pausa o que esta máquina dispararia.", "Rodar tarefas agendadas", &mut p.extras.tarefas_ligadas);
     });
