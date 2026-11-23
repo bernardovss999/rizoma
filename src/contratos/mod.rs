@@ -185,3 +185,4 @@ pub mod mensagem_usuario;
 pub mod resposta_pendente;
 pub mod edicao_fila;
 pub mod fuso_uso;
+pub mod fusao_uso;
