@@ -18,6 +18,7 @@ pub(super) struct EstadoPrevia {
     pub verificando: bool,
     pub erro: String,
     pub iniciado: bool,
+    pub comando: Option<String>,
 }
 
 type Compartilhado = Arc<Mutex<EstadoPrevia>>;
@@ -100,6 +101,14 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, cwd: &str) {
     }
     let (mut ir, mut voltar, mut avancar, mut recarregar, mut proc_) = (None::<String>, false, false, false, false);
     let mut g = travar(&e);
+    match g.comando.take().as_deref() {
+        Some("refresh") => recarregar = true,
+        Some("zoomIn") => g.zoom = pv::zoom(g.zoom, true),
+        Some("zoomOut") => g.zoom = pv::zoom(g.zoom, false),
+        Some("resetZoom") => g.zoom = 100,
+        Some("focusUrl") => ctx.memory_mut(|m| m.request_focus(egui::Id::new("t3-previa-url"))),
+        _ => {}
+    }
     ui.label(display("Prévia", tipo::TITULO_SECAO, c_ink()));
     ui.horizontal_wrapped(|ui| {
         if ui.add_enabled(g.historico.pode_voltar(), egui::Button::new("←")).on_hover_text("Voltar").clicked() {
@@ -111,7 +120,7 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, cwd: &str) {
         if ui.add_enabled(g.historico.atual().is_some(), egui::Button::new("Recarregar")).clicked() {
             recarregar = true;
         }
-        let campo = ui.add(egui::TextEdit::singleline(&mut g.campo).hint_text("localhost:3000").desired_width(190.0));
+        let campo = ui.add(egui::TextEdit::singleline(&mut g.campo).hint_text("localhost:3000").desired_width(190.0).id(egui::Id::new("t3-previa-url")));
         let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if ui.button("Ir").clicked() || enter {
             match pv::normalizar_url(&g.campo) {
@@ -209,6 +218,12 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, cwd: &str) {
     if proc_ {
         procurar_servidores(&e, &ctx);
     }
+}
+
+/// Comando de teclado para a prévia (`refresh`, `zoomIn`, `zoomOut`, `resetZoom`, `focusUrl`).
+pub(in crate::desktop) fn comando_da_previa(ctx: &egui::Context, cwd: &str, comando: &str) {
+    travar(&estado(ctx, cwd)).comando = Some(comando.to_owned());
+    ctx.request_repaint();
 }
 
 /// Link do terminal que aponta para um servidor da própria máquina: abre na prévia em vez do navegador.

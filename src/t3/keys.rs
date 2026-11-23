@@ -73,6 +73,18 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+shift+t", "view.reopenClosed", "", "Reabrir a última visão fechada"),
     b("mod+shift+n", "chat.newLocal", "!terminalFocus", "Nova thread neste projeto"),
     b("mod+alt+n", "chat.newWithoutProject", "!terminalFocus", "Nova thread sem projeto"),
+    b("f6", "workspace.focusNext", "", "Próxima área da tela"),
+    b("shift+f6", "workspace.focusPrevious", "", "Área anterior da tela"),
+    b("mod+alt+b", "rightPanel.toggle", "", "Mostrar ou esconder o painel direito"),
+    b("mod+w", "rightPanel.close", "!terminalFocus", "Fechar o painel direito"),
+    b("mod+shift+d", "terminal.splitVertical", "terminalFocus", "Dividir o terminal na vertical"),
+    b("mod+shift+j", "preview.toggle", "", "Mostrar ou esconder a prévia"),
+    b("mod+r", "preview.refresh", "previewFocus", "Recarregar a prévia"),
+    b("mod+l", "preview.focusUrl", "previewFocus", "Focar o endereço da prévia"),
+    b("mod+=", "preview.zoomIn", "previewFocus", "Aumentar o zoom da prévia"),
+    b("mod+-", "preview.zoomOut", "previewFocus", "Diminuir o zoom da prévia"),
+    b("mod+0", "preview.resetZoom", "previewFocus", "Zoom da prévia em 100%"),
+    b("mod+o", "editor.openFavorite", "", "Abrir a pasta no editor"),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

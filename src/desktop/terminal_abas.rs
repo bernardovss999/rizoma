@@ -140,6 +140,7 @@ impl Desktop {
     /// Gaveta com abas e um emulador ANSI ligado a um PTY/ConPTY real.
     pub(super) fn t3_terminal_abas(&mut self, ui: &mut Ui, cwd: &str) {
         self.t3.abas.poll();
+        super::atalhos_extra::marcar_terminal_focado(ui.ctx(), false);
         if self.t3.abas.tabs.is_empty() { self.t3.abas.add(cwd); }
         let to_start: Vec<u64> = self.t3.abas.tabs.iter()
             .filter(|tab| tab.session.is_none() && !tab.starting && !tab.ended)
@@ -275,6 +276,7 @@ impl Desktop {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Tela do terminal"));
         ui.painter().rect_filled(rect, 4, Color32::from_rgb(10, 10, 10)); // ENCAIXE o-voz-ui: preto neutro.
         if response.clicked() { response.request_focus(); }
+        if response.has_focus() { super::atalhos_extra::marcar_terminal_focado(ui.ctx(), true); }
         if self.t3.abas.focus && self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended {
             response.request_focus();
             self.t3.abas.focus = false;
