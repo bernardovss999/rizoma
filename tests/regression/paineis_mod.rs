@@ -7,3 +7,5 @@ mod paineis_diff_comentario_por_linha;
 mod paineis_terminal_link_na_previa;
 #[path = "paineis_atalhos_padrao.rs"]
 mod paineis_atalhos_padrao;
+#[path = "paineis_barra_reordenar_por_arraste.rs"]
+mod paineis_barra_reordenar_por_arraste;

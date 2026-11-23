@@ -82,6 +82,11 @@ impl Desktop {
             {
                 side.prefs = crate::t3::navegacao::Prefs::parse(&raw);
             }
+            if let Some(local) = &self.local
+                && let Ok(raw) = std::fs::read_to_string(local.data_path("ordem-threads.json"))
+            {
+                side.ordem = crate::t3::ordem_manual::OrdemManual::parse(&raw);
+            }
         }
         let mut aviso = None;
         if first_load && let Some(local) = &self.local && let Ok(raw) = std::fs::read_to_string(local.data_path("atalhos.json")) {
