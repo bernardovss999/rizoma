@@ -23,3 +23,5 @@ mod atalhos_busca_de_acoes;
 mod previa_de_arquivo_copia_o_conteudo;
 #[path = "painel_rola_com_setas_e_page.rs"]
 mod painel_rola_com_setas_e_page;
+#[path = "salto_numerado_conta_o_rascunho.rs"]
+mod salto_numerado_conta_o_rascunho;

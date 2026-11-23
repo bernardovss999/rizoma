@@ -526,6 +526,12 @@ impl Desktop {
                     if labeled(hit, "Descartar rascunho").on_hover_text("Descartar rascunho").clicked() {
                         self.composer.clear();
                     }
+                    // T3 #39968: com Ctrl apertado o rascunho mostra o salto 1 (as threads começam no 2).
+                    if ui.input(|i| i.modifiers.command) {
+                        let kbd = Rect::from_center_size(pos2(close.left() - 16.0, rect.center().y), vec2(20.0, altura::MICRO));
+                        ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.14));
+                        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "1", FontId::proportional(tipo::SELO), PAPER);
+                    }
                     ui.add_space(espaco::XS);
                 }
                 for (project, list) in groups {
@@ -672,7 +678,9 @@ impl Desktop {
                         // `ThreadHoverCard.tsx`: título, projeto, destino e a última mensagem, no cartão que abre depois de uma pausa.
                         // O mesmo cartão aparece no hover dos chips de conversa (`super::cartao_thread`).
                         let response = response.on_hover_ui(|ui| super::cartao_thread::desenhar(ui, &super::cartao_thread::cartao_de(thread)));
-                        let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().filter(|n| *n < 9);
+                        // T3 #39968: com o rascunho no topo, ele é o 1 e as threads descem um número.
+                        let desloca = usize::from(self.current.is_none() && !self.composer.trim().is_empty());
+                        let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().map(|n| n + desloca).filter(|n| *n < 9);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
                         }
