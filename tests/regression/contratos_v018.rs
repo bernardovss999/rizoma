@@ -25,3 +25,7 @@ mod contratos_rotulos_contrato;
 mod contratos_acoes_conversa;
 #[path = "contratos_pr_busca_e_ferramentas.rs"]
 mod contratos_pr_busca_e_ferramentas;
+#[path = "contratos_licencas_e_pty.rs"]
+mod contratos_licencas_e_pty;
+#[path = "contratos_ranking_busca.rs"]
+mod contratos_ranking_busca;
