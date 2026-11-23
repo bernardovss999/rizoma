@@ -290,10 +290,40 @@ impl Desktop {
             return;
         };
         self.notice(format!("Escolha a pasta onde “{name}” será clonado."), false);
-        self.add_repo(ctx, move |parent| {
-            crate::gitops::git_output(&parent, &["clone", &url, &name])?;
-            Ok(parent.join(&name))
+        if self.cb.bg.dialog {
+            self.notice("Já há uma janela de escolha aberta.", false);
+            return;
+        }
+        self.cb.bg.dialog = true;
+        let wake = ctx.clone();
+        self.background(ctx, crate::pick::pick_folder, move |d, parent| {
+            d.cb.bg.dialog = false;
+            if let Some(parent) = parent {
+                d.clonar_na_pasta(&wake, std::path::PathBuf::from(parent), url, name);
+            }
         });
+    }
+
+    /// `ProjectCloneToastCoordinator` (T3 #40951): "Clonando {nome}" enquanto roda; no fim, "{nome} clonado" ou
+    /// "Falha ao clonar {nome}" com o erro, que sempre aparece, mesmo que outro aviso tenha tomado o lugar do progresso.
+    pub(in crate::desktop) fn clonar_na_pasta(&mut self, ctx: &egui::Context, parent: std::path::PathBuf, url: String, name: String) {
+        self.notice(format!("Clonando {name}"), false);
+        let rotulo = name.clone();
+        self.background(
+            ctx,
+            move || crate::gitops::git_output(&parent, &["clone", &url, &name]).map(|_| parent.join(&name)),
+            move |d, result| match result {
+                Ok(dest) => {
+                    d.new_thread();
+                    d.cwd = dest.to_string_lossy().into_owned();
+                    d.notice(format!("{rotulo} clonado. A conversa nova abre nessa pasta."), false);
+                }
+                Err(error) => {
+                    let error = if error.trim().is_empty() { "O clone falhou.".to_owned() } else { error };
+                    d.notice(format!("Falha ao clonar {rotulo}: {error}"), true);
+                }
+            },
+        );
     }
 
     pub(in crate::desktop) fn new_repo(&mut self, ctx: &egui::Context, name: String) {
