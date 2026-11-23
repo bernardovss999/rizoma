@@ -36,6 +36,9 @@ fn familia(lang: &str) -> (Familia, &'static [&'static str]) {
     const CFAM: &[&str] = &["int", "char", "void", "return", "if", "else", "for", "while", "struct", "class", "public", "private", "static", "const", "new", "null", "true", "false", "using", "namespace", "include", "switch", "case", "break", "continue", "enum", "try", "catch", "throw", "final", "override", "string", "bool"];
     const SQL: &[&str] = &["select", "from", "where", "insert", "into", "update", "delete", "create", "table", "alter", "drop", "join", "left", "right", "inner", "outer", "on", "group", "by", "order", "limit", "values", "set", "and", "or", "not", "null", "as", "having", "distinct", "index", "primary", "key"];
     const DATA: &[&str] = &["true", "false", "null"];
+    // T3 #29261: Verilog, SystemVerilog e VHDL.
+    const VERILOG: &[&str] = &["module", "endmodule", "input", "output", "inout", "wire", "reg", "logic", "bit", "int", "integer", "always", "always_ff", "always_comb", "always_latch", "assign", "begin", "end", "if", "else", "case", "casez", "casex", "endcase", "default", "posedge", "negedge", "parameter", "localparam", "initial", "function", "endfunction", "task", "endtask", "generate", "endgenerate", "genvar", "for", "while", "typedef", "enum", "struct", "packed", "interface", "endinterface", "package", "endpackage", "import", "return"];
+    const VHDL: &[&str] = &["entity", "is", "port", "in", "out", "inout", "buffer", "end", "architecture", "of", "begin", "signal", "variable", "constant", "process", "if", "then", "else", "elsif", "case", "when", "others", "library", "use", "all", "downto", "to", "component", "generic", "map", "type", "subtype", "function", "procedure", "return", "loop", "for", "while", "and", "or", "not", "xor", "rising_edge", "falling_edge", "std_logic", "std_logic_vector", "integer", "boolean"];
     match lang.trim().to_ascii_lowercase().as_str() {
         "rust" | "rs" => (Familia::C, RUST),
         "js" | "jsx" | "javascript" | "ts" | "tsx" | "typescript" | "mjs" | "cjs" => (Familia::C, JS),
@@ -47,6 +50,9 @@ fn familia(lang: &str) -> (Familia, &'static [&'static str]) {
         "sh" | "bash" | "zsh" | "shell" | "console" | "powershell" | "ps1" | "pwsh" | "fish" => (Familia::Hash, SH),
         "toml" | "yaml" | "yml" | "ini" | "env" | "dotenv" | "makefile" | "dockerfile" => (Familia::Hash, DATA),
         "sql" | "postgres" | "mysql" | "sqlite" => (Familia::Sql, SQL),
+        "verilog" | "v" | "vh" | "systemverilog" | "system-verilog" | "sv" | "svh" => (Familia::C, VERILOG),
+        // VHDL não diferencia maiúsculas e comenta com `--`, como o SQL.
+        "vhdl" | "vhd" => (Familia::Sql, VHDL),
         "diff" | "patch" => (Familia::Diff, &[]),
         "html" | "xml" | "svg" | "markup" | "vue" | "svelte" => (Familia::Marca, &[]),
         _ => (Familia::Sem, &[]),
