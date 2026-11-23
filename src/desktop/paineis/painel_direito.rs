@@ -672,12 +672,12 @@ impl Desktop {
     fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {
         ui.label(display("Scripts do projeto", tipo::TITULO_SECAO, c_ink()));
         // `useT3ProjectFileScripts`: os do `t3.json` vêm primeiro.
-        let (do_t3, aviso) = super::ajuda_scripts::scripts_do_t3(Path::new(cwd));
+        let (_, aviso) = super::ajuda_scripts::scripts_do_t3(Path::new(cwd));
         if let Some(aviso) = aviso {
             ui.label(RichText::new(aviso).size(tipo::SECUNDARIO).color(c_muted()));
         }
-        let mut scripts: Vec<Script> = do_t3.iter().map(|s| Script { nome: s.nome.clone(), comando: s.comando.clone() }).collect();
-        scripts.extend(scripts_do_projeto(Path::new(cwd)));
+        // `scripts_do_projeto` já traz os do `t3.json` primeiro; aqui só o aviso de arquivo inválido.
+        let mut scripts: Vec<Script> = scripts_do_projeto(Path::new(cwd));
         let proprios = super::arquivos_extra::scripts_personalizados(Path::new(cwd));
         scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
         let mut remover_proprio: Option<String> = None;
