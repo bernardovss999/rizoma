@@ -27,6 +27,7 @@ pub mod markdown_notas;
 pub mod markdown_conversa;
 pub mod realce;
 pub mod arquivos_alterados;
+pub mod paineis;
 pub mod atividade;
 pub mod atividade_blocos;
 pub mod html_render;

@@ -12,6 +12,7 @@ mod painel_direito;
 pub(in crate::desktop) use painel_direito::abrir_no_sistema;
 mod diff_lado;
 mod arquivos_extra;
+mod pr_painel;
 pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 pub(in crate::desktop) use terminal_links::{abrir_link, is_activation, link_na_coluna};
 pub(in crate::desktop) use diff_lado::{caixa_de_comentario, linhas_lado_a_lado};

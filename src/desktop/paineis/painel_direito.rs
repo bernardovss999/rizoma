@@ -364,42 +364,8 @@ impl Desktop {
     }
 
     fn t3_prs(&mut self, ui: &mut Ui, cwd: &str) {
-        let estado = estado_git(ui);
-        let pedir = travar(&estado).pedido_prs != cwd;
-        ui.horizontal(|ui| {
-            ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
-            if ui.small_button("Atualizar").clicked() || pedir {
-                carregar_git(&estado, ui.ctx(), cwd, true);
-            }
-        });
-        let (prs, nota, carregando) = {
-            let e = travar(&estado);
-            (e.prs.clone(), e.nota.clone(), e.carregando)
-        };
-        if carregando {
-            ui.spinner();
-        }
-        if prs.is_empty() && !carregando {
-            ui.add_space(espaco::XL);
-            let texto = if nota.is_empty() { "Nenhum pull request. É preciso ter o gh instalado e um remoto no GitHub." } else { nota.as_str() };
-            ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
-            return;
-        }
-        egui::ScrollArea::vertical().id_salt("t3-prs-rolagem").auto_shrink([false, false]).show(ui, |ui| {
-            for pr in &prs {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("#{}", pr.number)).size(tipo::MONO).color(c_muted()));
-                    ui.label(RichText::new(&pr.title).size(tipo::CORPO).color(c_ink()));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{} · {} · {}", pr.state, pr.branch, pr.author)).size(tipo::META).color(c_muted()));
-                    if ui.small_button("Abrir").clicked() {
-                        abrir_no_sistema(Path::new(&pr.url));
-                    }
-                });
-                ui.add_space(espaco::XS);
-            }
-        });
+        let estado = super::pr_painel::estado_pr(ui.ctx());
+        super::pr_painel::desenhar(ui, &estado, cwd, true);
     }
 
     fn t3_arquivos(&mut self, ui: &mut Ui, cwd: &str) {

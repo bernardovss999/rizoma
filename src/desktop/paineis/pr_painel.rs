@@ -1,0 +1,602 @@
+//! Aba de pull requests: lista com filtros/grupos/visões salvas e detalhe com Resumo, Linha do tempo, Código e Guia.
+//! Origem: PullRequestsPage, PullRequestDetailPanel e as abas de `components/pullRequest/**`. A forge é o `gh` local.
+use crate::desktop::*;
+use crate::t3::paineis::pr_detalhe::{self as det, Aba, Detalhe, TipoEvento};
+use crate::t3::paineis::pr_lista::{self as lista, Checagens, Entrada, EstadoLista, Preferencias, Revisao, VisaoSalva};
+use crate::t3::paineis::vistos::{self, Vistos};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+pub(in crate::desktop) struct EstadoPr {
+    pub cwd: String,
+    pub pedido: String,
+    pub eu: String,
+    pub lista: Vec<Entrada>,
+    pub carregando: bool,
+    pub nota: String,
+    pub prefs: Preferencias,
+    pub visoes: Vec<VisaoSalva>,
+    pub nome_visao: String,
+    pub selecionado: Option<u64>,
+    pub detalhe: Option<Detalhe>,
+    pub detalhe_carregando: bool,
+    pub aba: Option<Aba>,
+    pub rascunho_comentario: String,
+    pub novo_titulo: Option<String>,
+    pub novo_rotulo: String,
+    pub novo_revisor: String,
+    pub resultado: String,
+    pub vistos: Vistos,
+    pub carregado_do_disco: bool,
+}
+
+pub(in crate::desktop) type PrCompartilhado = Arc<Mutex<EstadoPr>>;
+
+pub(in crate::desktop) fn estado_pr(ctx: &egui::Context) -> PrCompartilhado {
+    let id = egui::Id::new("t3-prs-estado");
+    ctx.data_mut(|d| {
+        d.get_temp::<PrCompartilhado>(id).unwrap_or_else(|| {
+            let novo: PrCompartilhado = Arc::new(Mutex::new(EstadoPr::default()));
+            d.insert_temp(id, novo.clone());
+            novo
+        })
+    })
+}
+
+fn travar(e: &PrCompartilhado) -> std::sync::MutexGuard<'_, EstadoPr> {
+    e.lock().unwrap_or_else(|x| x.into_inner())
+}
+
+fn arquivo_prefs(cwd: &str) -> PathBuf {
+    PathBuf::from(cwd).join(".rizoma").join("pr-lista.json")
+}
+
+fn carregar_do_disco(e: &mut EstadoPr) {
+    let texto = std::fs::read_to_string(arquivo_prefs(&e.cwd)).ok();
+    let v: serde_json::Value = texto.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+    e.prefs = lista::ler_preferencias(v.get("preferencias").map(|p| p.to_string()).as_deref());
+    e.visoes = v.get("visoes").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+    e.vistos = Vistos::de_json(&v.get("vistos").map(|p| p.to_string()).unwrap_or_default());
+    e.carregado_do_disco = true;
+}
+
+fn gravar_no_disco(e: &EstadoPr) {
+    let caminho = arquivo_prefs(&e.cwd);
+    if let Some(pai) = caminho.parent() {
+        let _ = std::fs::create_dir_all(pai);
+    }
+    let v = serde_json::json!({ "preferencias": e.prefs, "visoes": e.visoes, "vistos": serde_json::from_str::<serde_json::Value>(&e.vistos.para_json()).unwrap_or_default() });
+    let _ = std::fs::write(caminho, v.to_string());
+}
+
+fn buscar_lista(estado: &PrCompartilhado, ctx: &egui::Context) {
+    let (cwd, ja) = {
+        let mut e = travar(estado);
+        let ja = e.carregando;
+        e.carregando = true;
+        e.pedido = e.cwd.clone();
+        (e.cwd.clone(), ja)
+    };
+    if ja {
+        return;
+    }
+    let (estado, ctx) = (estado.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let dir = PathBuf::from(&cwd);
+        let eu = crate::gitops::run_program("gh", &dir, &["api", "user", "--jq", ".login"], None).unwrap_or_default();
+        let r = crate::gitops::run_program("gh", &dir, &["pr", "list", "--state", "all", "--limit", "60", "--json", lista::CAMPOS_GH], None).and_then(|raw| lista::ler_lista_gh(&raw));
+        let mut e = travar(&estado);
+        e.eu = eu.trim().to_owned();
+        match r {
+            Ok(l) => {
+                e.lista = l;
+                e.nota.clear();
+            }
+            Err(erro) => e.nota = erro,
+        }
+        e.carregando = false;
+        ctx.request_repaint();
+    });
+}
+
+fn abrir_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
+    let cwd = {
+        let mut e = travar(estado);
+        e.selecionado = Some(numero);
+        e.detalhe = None;
+        e.detalhe_carregando = true;
+        e.aba = Some(Aba::Resumo);
+        e.cwd.clone()
+    };
+    let (estado, ctx) = (estado.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let n = numero.to_string();
+        let r = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &["pr", "view", &n, "--json", det::CAMPOS_DETALHE], None).and_then(|raw| det::ler_detalhe(&raw));
+        let mut e = travar(&estado);
+        match r {
+            Ok(d) => e.detalhe = Some(d),
+            Err(erro) => e.resultado = erro,
+        }
+        e.detalhe_carregando = false;
+        ctx.request_repaint();
+    });
+}
+
+/// Roda `gh <args>` fora da janela e recarrega o detalhe.
+fn executar(estado: &PrCompartilhado, ctx: &egui::Context, args: Vec<String>, numero: u64) {
+    let cwd = travar(estado).cwd.clone();
+    let (estado, ctx) = (estado.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let r = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &refs, None);
+        {
+            let mut e = travar(&estado);
+            e.resultado = match r {
+                Ok(_) => "Feito.".to_owned(),
+                Err(erro) => erro,
+            };
+        }
+        abrir_detalhe(&estado, &ctx, numero);
+    });
+}
+
+fn selo_estado(ui: &mut Ui, e: &Entrada) {
+    let (t, f) = match (e.estado, e.rascunho) {
+        (_, true) => ("Rascunho", c_card()),
+        (EstadoLista::Merged, _) => ("Mesclado", c_card()),
+        (EstadoLista::Closed, _) => ("Fechado", c_card()),
+        _ => ("Aberto", c_card()),
+    };
+    tag(ui, t, f, c_muted());
+}
+
+fn texto_revisao(r: Revisao) -> Option<&'static str> {
+    match r {
+        Revisao::Approved => Some("Aprovado"),
+        Revisao::ChangesRequested => Some("Mudanças pedidas"),
+        Revisao::Required => Some("Revisão pendente"),
+        Revisao::None => None,
+    }
+}
+
+fn texto_checagens(c: Checagens) -> Option<&'static str> {
+    match c {
+        Checagens::Passing => Some("Checagens ok"),
+        Checagens::Failing => Some("Checagens falharam"),
+        Checagens::Pending => Some("Checagens em andamento"),
+        Checagens::None => None,
+    }
+}
+
+/// Desenha a aba. `buscar` liga a consulta ao `gh` (desligada nos testes, que preenchem o estado direto).
+pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &str, buscar: bool) {
+    {
+        let mut e = travar(estado);
+        if e.cwd != cwd {
+            *e = EstadoPr { cwd: cwd.to_owned(), ..Default::default() };
+        }
+        if !e.carregado_do_disco {
+            carregar_do_disco(&mut e);
+        }
+    }
+    let (pedir, tem_detalhe) = {
+        let e = travar(estado);
+        (e.pedido != cwd && buscar, e.selecionado.is_some())
+    };
+    if pedir {
+        buscar_lista(estado, ui.ctx());
+    }
+    if tem_detalhe {
+        desenhar_detalhe(ui, estado);
+    } else {
+        desenhar_lista(ui, estado, buscar);
+    }
+}
+
+fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
+    let mut e = travar(estado);
+    let antes = e.prefs.clone();
+    ui.horizontal(|ui| {
+        ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
+        if ui.small_button("Atualizar").clicked() && buscar {
+            drop_e(&mut e, estado, ui.ctx());
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (v, rotulo) in lista::ENVOLVIMENTOS {
+            if chip(ui, rotulo, e.prefs.involvement == v).clicked() {
+                e.prefs.involvement = v;
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (v, rotulo) in lista::ESTADOS {
+            if chip(ui, &format!("{rotulo} "), e.prefs.state == v).clicked() {
+                e.prefs.state = v;
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        let mut q = e.prefs.q.clone().unwrap_or_default();
+        if ui.add(egui::TextEdit::singleline(&mut q).hint_text("Buscar título, número, autor, ramo ou rótulo").desired_width(220.0)).changed() {
+            e.prefs.q = Some(q);
+        }
+        egui::ComboBox::from_id_salt("pr-ordem").selected_text(lista::ORDENS.iter().find(|o| o.0 == e.prefs.sort).map(|o| o.1).unwrap_or("")).show_ui(ui, |ui| {
+            for (v, rotulo) in lista::ORDENS {
+                if ui.selectable_label(e.prefs.sort == v, rotulo).clicked() {
+                    e.prefs.sort = v;
+                }
+            }
+        });
+        if chip(ui, "Só rascunhos", e.prefs.draft == Some(lista::Rascunho::Only)).clicked() {
+            e.prefs.draft = if e.prefs.draft == Some(lista::Rascunho::Only) { None } else { Some(lista::Rascunho::Only) };
+        }
+        if chip(ui, "Sem rascunhos", e.prefs.draft == Some(lista::Rascunho::Hide)).clicked() {
+            e.prefs.draft = if e.prefs.draft == Some(lista::Rascunho::Hide) { None } else { Some(lista::Rascunho::Hide) };
+        }
+    });
+    // Visões salvas: atalhos para combinações de filtros.
+    ui.horizontal_wrapped(|ui| {
+        let visoes = e.visoes.clone();
+        for v in &visoes {
+            let ativa = lista::visao_confere(v, &e.prefs);
+            if chip(ui, &v.nome, ativa).clicked() {
+                e.prefs = v.preferences.clone();
+            }
+            if ativa && ui.small_button("Remover visão").clicked() {
+                lista::remover_visao(&mut e.visoes, &v.id);
+            }
+        }
+        let sugestao = lista::nome_sugerido(&e.prefs);
+        let mut nome = std::mem::take(&mut e.nome_visao);
+        ui.add(egui::TextEdit::singleline(&mut nome).hint_text(if sugestao.is_empty() { "Nome da visão" } else { sugestao }).desired_width(140.0));
+        if ui.small_button("Salvar visão").clicked() {
+            let usar = if nome.trim().is_empty() { sugestao.to_owned() } else { nome.clone() };
+            let prefs = e.prefs.clone();
+            if lista::salvar_visao(&mut e.visoes, &usar, &prefs).is_some() {
+                nome.clear();
+            }
+        }
+        e.nome_visao = nome;
+    });
+    if e.prefs != antes {
+        e.prefs = lista::normalizar(&e.prefs);
+        gravar_no_disco(&e);
+    }
+    if e.carregando {
+        ui.spinner();
+    }
+    let grupos = lista::grupos(&e.lista, &e.prefs, &e.eu);
+    if grupos.is_empty() && !e.carregando {
+        ui.add_space(espaco::XL);
+        let texto = if !e.nota.is_empty() { e.nota.clone() } else if e.lista.is_empty() { "Nenhum pull request. É preciso ter o gh instalado e um remoto no GitHub.".to_owned() } else { "Nenhum pull request combina com os filtros.".to_owned() };
+        ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
+        return;
+    }
+    let mut abrir = None;
+    egui::ScrollArea::vertical().id_salt("t3-prs-rolagem").auto_shrink([false, false]).show(ui, |ui| {
+        for g in &grupos {
+            if !g.rotulo.is_empty() {
+                ui.label(RichText::new(format!("{} ({})", g.rotulo, g.itens.len())).size(tipo::META).color(c_muted()));
+            }
+            for it in &g.itens {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(egui::Button::new(RichText::new(format!("#{} {}", it.numero, it.titulo)).size(tipo::CORPO).color(c_ink())).frame(false)).clicked() {
+                        abrir = Some(it.numero);
+                    }
+                    selo_estado(ui, it);
+                    for t in [texto_revisao(it.revisao), texto_checagens(it.checagens)].into_iter().flatten() {
+                        tag(ui, t, c_card(), c_muted());
+                    }
+                    for r in &it.rotulos {
+                        tag(ui, r, c_card(), c_muted());
+                    }
+                });
+                ui.label(RichText::new(format!("{} · {} · +{} −{}", it.autor, it.ramo, it.adicoes, it.remocoes)).size(tipo::META).color(c_muted()));
+                ui.add_space(espaco::XS);
+            }
+        }
+    });
+    if let Some(n) = abrir {
+        drop(e);
+        abrir_detalhe(estado, ui.ctx(), n);
+    }
+}
+
+fn drop_e(e: &mut EstadoPr, estado: &PrCompartilhado, ctx: &egui::Context) {
+    e.pedido.clear();
+    let _ = (estado, ctx);
+}
+
+fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
+    let mut e = travar(estado);
+    let mut voltar = false;
+    let mut acoes: Vec<(Vec<String>, u64)> = Vec::new();
+    ui.horizontal(|ui| {
+        if ui.small_button("Voltar").clicked() {
+            voltar = true;
+        }
+        if let Some(d) = &e.detalhe {
+            ui.label(RichText::new(format!("#{}", d.numero)).size(tipo::MONO).color(c_muted()));
+            if ui.small_button("Abrir no GitHub").clicked() {
+                abrir_no_sistema_url(&d.url);
+            }
+        }
+    });
+    if voltar {
+        e.selecionado = None;
+        e.detalhe = None;
+        return;
+    }
+    if e.detalhe_carregando {
+        ui.spinner();
+        return;
+    }
+    let Some(d) = e.detalhe.clone() else {
+        let r = e.resultado.clone();
+        ui.label(RichText::new(if r.is_empty() { "Não consegui abrir este pull request.".to_owned() } else { r }).size(tipo::SECUNDARIO).color(c_muted()));
+        return;
+    };
+    // Título (editável) e base.
+    match e.novo_titulo.clone() {
+        Some(mut t) => {
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut t).desired_width(260.0));
+                if ui.small_button("Salvar título").clicked() {
+                    if let Ok(a) = det::args_titulo(d.numero, &t) {
+                        acoes.push((a, d.numero));
+                    }
+                    e.novo_titulo = None;
+                } else if ui.small_button("Cancelar").clicked() {
+                    e.novo_titulo = None;
+                } else {
+                    e.novo_titulo = Some(t);
+                }
+            });
+        }
+        None => {
+            ui.horizontal(|ui| {
+                ui.label(display(&d.titulo, tipo::TITULO_SECAO, c_ink()));
+                if ui.small_button("Editar título").clicked() {
+                    e.novo_titulo = Some(d.titulo.clone());
+                }
+            });
+        }
+    }
+    ui.label(RichText::new(format!("{} quer mesclar {} em {} · +{} −{}", d.autor, d.ramo, d.base, d.adicoes, d.remocoes)).size(tipo::META).color(c_muted()));
+    let aba_atual = e.aba.unwrap_or(Aba::Resumo);
+    ui.horizontal_wrapped(|ui| {
+        for (a, rotulo) in det::ABAS {
+            if chip(ui, rotulo, aba_atual == a).clicked() {
+                e.aba = Some(a);
+            }
+        }
+    });
+    ui.add_space(espaco::XS);
+    let aba = e.aba.unwrap_or(Aba::Resumo);
+    egui::ScrollArea::vertical().id_salt("t3-pr-detalhe").auto_shrink([false, false]).show(ui, |ui| match aba {
+        Aba::Resumo => {
+            ui.horizontal_wrapped(|ui| {
+                tag(ui, if d.rascunho { "Rascunho" } else { &d.estado }, c_card(), c_muted());
+                for r in &d.rotulos {
+                    if ui.small_button(format!("{r} ✕")).on_hover_text("Remover etiqueta").clicked() {
+                        acoes.push((det::args_rotulo(d.numero, r, false), d.numero));
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut e.novo_rotulo).hint_text("Nova etiqueta").desired_width(120.0));
+                if ui.small_button("Adicionar etiqueta").clicked() && !e.novo_rotulo.trim().is_empty() {
+                    acoes.push((det::args_rotulo(d.numero, e.novo_rotulo.trim(), true), d.numero));
+                    e.novo_rotulo.clear();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Revisores:").size(tipo::META).color(c_muted()));
+                for r in &d.revisores {
+                    if ui.small_button(format!("{r} ✕")).on_hover_text("Remover revisor").clicked() {
+                        acoes.push((det::args_revisor(d.numero, r, false), d.numero));
+                    }
+                }
+                ui.add(egui::TextEdit::singleline(&mut e.novo_revisor).hint_text("login").desired_width(90.0));
+                if ui.small_button("Adicionar revisor").clicked() && !e.novo_revisor.trim().is_empty() {
+                    acoes.push((det::args_revisor(d.numero, e.novo_revisor.trim(), true), d.numero));
+                    e.novo_revisor.clear();
+                }
+            });
+            if !d.reacoes.is_empty() {
+                ui.label(d.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("   "));
+            }
+            ui.label(RichText::new("Detalhamento das mudanças").size(tipo::META).color(c_muted()));
+            for (c, a, r) in det::detalhamento(&d.arquivos) {
+                ui.label(RichText::new(format!("{}: +{a} −{r}", det::rotulo_categoria(c))).size(tipo::SECUNDARIO).color(c_ink()));
+            }
+            ui.separator();
+            ui.add(egui::Label::new(RichText::new(if d.corpo.trim().is_empty() { "Sem descrição." } else { d.corpo.as_str() }).size(tipo::SECUNDARIO).color(c_ink())).wrap());
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                if d.rascunho {
+                    if ui.small_button("Marcar como pronto").clicked() {
+                        acoes.push((det::args_rascunho(d.numero, false), d.numero));
+                    }
+                } else if d.estado == "OPEN" && ui.small_button("Voltar para rascunho").clicked() {
+                    acoes.push((det::args_rascunho(d.numero, true), d.numero));
+                }
+                let aberto = d.estado == "OPEN";
+                if ui.small_button(if aberto { "Fechar" } else { "Reabrir" }).clicked() {
+                    acoes.push((det::args_fechar_ou_reabrir(d.numero, !aberto), d.numero));
+                }
+                for (m, rotulo) in [("squash", "Mesclar (squash)"), ("merge", "Mesclar"), ("rebase", "Mesclar (rebase)")] {
+                    if aberto && !d.rascunho && ui.small_button(rotulo).clicked() {
+                        acoes.push((crate::gitops::merge_args(&d.numero.to_string(), m), d.numero));
+                    }
+                }
+            });
+        }
+        Aba::LinhaDoTempo => {
+            if d.eventos.is_empty() {
+                ui.label(RichText::new("Nada na linha do tempo ainda.").size(tipo::SECUNDARIO).color(c_muted()));
+            }
+            for ev in &d.eventos {
+                let verbo = match ev.tipo {
+                    TipoEvento::Commit => "fez commit",
+                    TipoEvento::Comentario => "comentou",
+                    TipoEvento::Aprovou => "aprovou",
+                    TipoEvento::PediuMudancas => "pediu mudanças",
+                    TipoEvento::Revisou => "revisou",
+                };
+                ui.label(RichText::new(format!("{} {verbo} · {}", ev.autor, ev.data.get(..10).unwrap_or(&ev.data))).size(tipo::META).color(c_muted()));
+                if !ev.texto.trim().is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&ev.texto).size(tipo::SECUNDARIO).color(c_ink())).wrap());
+                }
+                if !ev.reacoes.is_empty() {
+                    ui.label(ev.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("  "));
+                }
+                ui.add_space(espaco::XS);
+            }
+            ui.separator();
+            ui.add(egui::TextEdit::multiline(&mut e.rascunho_comentario).hint_text("Comentar neste pull request").desired_rows(3).desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                let corpo = e.rascunho_comentario.clone();
+                if ui.add_enabled(!corpo.trim().is_empty(), egui::Button::new("Comentar")).clicked() {
+                    acoes.push((det::args_comentar(d.numero, &corpo), d.numero));
+                    e.rascunho_comentario.clear();
+                }
+                for (acao, rotulo) in [("approve", "Aprovar"), ("request-changes", "Pedir mudanças"), ("comment", "Enviar revisão")] {
+                    if ui.small_button(rotulo).clicked() {
+                        match det::args_revisar(d.numero, acao, &corpo) {
+                            Ok(a) => {
+                                acoes.push((a, d.numero));
+                                e.rascunho_comentario.clear();
+                            }
+                            Err(m) => e.resultado = m,
+                        }
+                    }
+                }
+            });
+        }
+        Aba::Codigo => {
+            let itens: Vec<(String, String)> = d.arquivos.iter().map(|a| (a.caminho.clone(), vistos::revisao(&format!("{}:{}:{}", a.caminho, a.adicoes, a.remocoes)))).collect();
+            ui.label(RichText::new(format!("{} de {} arquivos vistos", e.vistos.contar(&itens), itens.len())).size(tipo::META).color(c_muted()));
+            for (a, (caminho, rev)) in d.arquivos.iter().zip(&itens) {
+                let estado_v = e.vistos.estado(caminho, rev);
+                ui.horizontal(|ui| {
+                    let mut visto = estado_v == vistos::Estado::Visto;
+                    if ui.checkbox(&mut visto, "").on_hover_text("Marcar como visto").changed() {
+                        e.vistos.alternar(caminho, rev);
+                        gravar_no_disco(&e);
+                    }
+                    ui.label(RichText::new(caminho).monospace().size(tipo::MONO).color(c_ink()));
+                    ui.label(RichText::new(format!("+{} −{}", a.adicoes, a.remocoes)).size(tipo::META).color(c_muted()));
+                    if estado_v == vistos::Estado::Obsoleto {
+                        tag(ui, "Mudou depois de visto", c_card(), c_muted());
+                    }
+                });
+            }
+        }
+        Aba::Guia => {
+            let paradas = det::guia(&d.arquivos);
+            if paradas.is_empty() {
+                ui.label(RichText::new("Sem arquivos para guiar.").size(tipo::SECUNDARIO).color(c_muted()));
+            }
+            for (i, p) in paradas.iter().enumerate() {
+                ui.label(RichText::new(format!("{}. {} (+{} −{})", i + 1, p.titulo, p.adicoes, p.remocoes)).size(tipo::CORPO).color(c_ink()));
+                for f in &p.arquivos {
+                    ui.label(RichText::new(f).monospace().size(tipo::MONO).color(c_muted()));
+                }
+            }
+        }
+    });
+    if !e.resultado.is_empty() {
+        ui.label(RichText::new(e.resultado.clone()).size(tipo::META).color(c_muted()));
+    }
+    drop(e);
+    for (a, n) in acoes {
+        executar(estado, ui.ctx(), a, n);
+    }
+}
+
+fn abrir_no_sistema_url(url: &str) {
+    super::painel_direito::abrir_no_sistema(std::path::Path::new(url));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn entrada(n: u64, estado: EstadoLista, titulo: &str) -> Entrada {
+        Entrada { numero: n, titulo: titulo.into(), estado, rascunho: false, autor: "ana".into(), rotulos: vec![], revisao: Revisao::None, checagens: Checagens::None, atualizado: String::new(), criado: String::new(), adicoes: 1, remocoes: 1, revisores: vec![], ramo: "b".into(), url: String::new() }
+    }
+
+    fn semeado(dir: &str) -> PrCompartilhado {
+        let e: PrCompartilhado = Arc::new(Mutex::new(EstadoPr { cwd: dir.into(), pedido: dir.into(), carregado_do_disco: true, ..Default::default() }));
+        travar(&e).lista = vec![entrada(1, EstadoLista::Open, "Primeiro aberto"), entrada(2, EstadoLista::Merged, "Segundo mesclado")];
+        e
+    }
+
+    // Lista de PR: clicar em "Mesclados" troca o filtro de estado e a lista passa a mostrar só os mesclados.
+    #[test]
+    fn clicar_no_filtro_de_estado_muda_a_lista() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let estado = semeado(dir.to_str().unwrap());
+        let e2 = estado.clone();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let mut h = Harness::new_ui(move |ui| {
+            if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("dm-bold".into()))) {
+                crate::desktop::install_fonts(ui.ctx());
+                return;
+            }
+            desenhar(ui, &e2, &cwd, false)
+        });
+        h.run();
+        h.get_by_label_contains("Primeiro aberto");
+        assert!(h.query_by_label_contains("Segundo mesclado").is_none());
+        h.get_by_label("Mesclados ").click();
+        h.run();
+        h.get_by_label_contains("Segundo mesclado");
+        assert!(h.query_by_label_contains("Primeiro aberto").is_none());
+        assert_eq!(travar(&estado).prefs.state, EstadoLista::Merged);
+        assert!(arquivo_prefs(dir.to_str().unwrap()).exists(), "preferência gravada no disco");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Detalhe de PR: as quatro abas existem e a aba Código marca arquivo como visto.
+    #[test]
+    fn detalhe_tem_quatro_abas_e_marca_arquivo_visto() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = semeado(&cwd);
+        {
+            let mut e = travar(&estado);
+            e.selecionado = Some(1);
+            e.detalhe = Some(Detalhe { numero: 1, titulo: "Primeiro aberto".into(), estado: "OPEN".into(), autor: "ana".into(), base: "main".into(), ramo: "b".into(), arquivos: vec![det::Arquivo { caminho: "src/a.rs".into(), adicoes: 3, remocoes: 1 }], ..Default::default() });
+        }
+        let e2 = estado.clone();
+        let mut h = Harness::new_ui(move |ui| {
+            if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("dm-bold".into()))) {
+                crate::desktop::install_fonts(ui.ctx());
+                return;
+            }
+            desenhar(ui, &e2, &cwd, false)
+        });
+        h.run();
+        for r in ["Resumo", "Linha do tempo", "Código", "Guia"] {
+            h.get_by_label(r);
+        }
+        h.get_by_label("Código").click();
+        h.run();
+        h.get_by_label_contains("0 de 1 arquivos vistos");
+        h.get_by_label_contains("src/a.rs");
+        h.get_by_label("Guia").click();
+        h.run();
+        h.get_by_label_contains("1. src");
+        h.get_by_label("Voltar").click();
+        h.run();
+        assert!(travar(&estado).selecionado.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
