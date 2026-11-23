@@ -145,3 +145,5 @@ mod contratos_uso_tela;
 mod contratos_pedidos_conversa;
 #[path = "contratos_paineis_proativos.rs"]
 mod contratos_paineis_proativos;
+#[path = "contratos_resumo_ferramentas_t3.rs"]
+mod contratos_resumo_ferramentas_t3;
