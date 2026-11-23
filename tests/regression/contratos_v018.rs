@@ -89,3 +89,5 @@ mod contratos_politica_documento;
 mod contratos_caixa_entrada;
 #[path = "contratos_linear_reacoes.rs"]
 mod contratos_linear_reacoes;
+#[path = "contratos_issue_eventos.rs"]
+mod contratos_issue_eventos;
