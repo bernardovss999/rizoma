@@ -263,3 +263,39 @@ fn conversa_ja_ligada_a_um_pr_nao_abre_o_painel_ao_ser_aberta() {
     h.run_steps(4);
     assert!(!h.state().t3.diff_open);
 }
+
+fn com_turno_rodando(h: &mut Harness<'static, Desktop>) -> std::sync::mpsc::Sender<crate::sessions::Event> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.state_mut().runs.insert("t1".into(), crate::desktop::Run { events: rx, session: None, started: 0.0, restart_queue: false, pause_queue: false, verifying: false });
+    h.run_steps(2);
+    tx
+}
+
+// thread.steerQueuedMessage (mod+shift+enter): com o turno rodando, a próxima da fila vai para o compositor para orientar o agente.
+#[test]
+fn mod_shift_enter_pega_a_proxima_da_fila_para_orientar() {
+    let mut h = app();
+    let _tx = com_turno_rodando(&mut h);
+    h.state_mut().threads[0].queue.push(crate::threads::Queued { text: "primeira".into(), ..Default::default() });
+    h.state_mut().threads[0].queue.push(crate::threads::Queued { text: "segunda".into(), ..Default::default() });
+    h.state_mut().composer.clear();
+    tecla(&mut h, Key::Enter, mod_mais(Modifiers::SHIFT));
+    assert_eq!(h.state().composer, "primeira");
+    assert_eq!(h.state().threads[0].queue.len(), 1);
+}
+
+// composer.sendAlternate (mod+enter): só vale com o compositor focado e o turno rodando; sem turno, a tecla não orienta.
+#[test]
+fn mod_enter_com_turno_rodando_orienta_e_sem_turno_nao() {
+    let mut h = app();
+    let _tx = com_turno_rodando(&mut h);
+    h.state_mut().composer = "mude o rumo".into();
+    focar_compositor(&mut h);
+    let ctx = h.state().contexto_de_atalhos(&h.ctx);
+    assert!(ctx.contains("turnRunning") && ctx.contains("composerFocus"));
+    h.state_mut().runs.clear();
+    h.run_steps(3);
+    focar_compositor(&mut h);
+    let ctx = h.state().contexto_de_atalhos(&h.ctx);
+    assert!(!ctx.contains("turnRunning"), "sem turno rodando o atalho não casa");
+}
