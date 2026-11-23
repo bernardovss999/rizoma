@@ -111,7 +111,7 @@ pub fn analisar_notebook(json: &str) -> Result<Vec<CelulaNb>, String> {
                                     if s.get("text").is_some() {
                                         junta(s.get("text"))
                                     } else if let Some(d) = s.get("data") {
-                                        junta(d.get("text/plain"))
+                                        crate::contratos::saida_notebook::dados(d) // T3 #40998: saída só em HTML também aparece
                                     } else {
                                         junta(s.get("evalue"))
                                     }
