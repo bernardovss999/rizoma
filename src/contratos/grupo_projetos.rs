@@ -107,3 +107,13 @@ pub fn projeto_padrao_do_grupo<'a>(projeto: &'a Projeto, projetos: &'a [Projeto]
         .find(|c| c.ambiente == projeto.ambiente && eh_raiz_do_repositorio(c) && chave_logica(c, ajustes) == grupo)
         .unwrap_or(projeto)
 }
+
+/// `resolveScopedNewThreadProjectRef` (T3 #35185): com a barra lateral filtrada a um projeto, o botão Nova começa a
+/// conversa nele, sem perguntar. Shift+clique, nenhum escopo ou mais de um projeto no escopo devolvem `None` (vale a
+/// regra de sempre). O Rizoma tem um ambiente só, então o projeto do escopo é o próprio membro.
+pub fn projeto_do_escopo_para_nova(shift: bool, escopo: &[&str]) -> Option<String> {
+    match escopo {
+        [unico] if !shift && !unico.trim().is_empty() => Some((*unico).to_owned()),
+        _ => None,
+    }
+}

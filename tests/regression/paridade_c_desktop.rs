@@ -47,3 +47,5 @@ mod claude_modo_rapido_no_seletor;
 mod listras_de_recarga_tem_a_mesma_largura;
 #[path = "redefinir_ajuste_nao_pula_a_pagina.rs"]
 mod redefinir_ajuste_nao_pula_a_pagina;
+#[path = "nova_da_barra_comeca_no_projeto_do_escopo.rs"]
+mod nova_da_barra_comeca_no_projeto_do_escopo;

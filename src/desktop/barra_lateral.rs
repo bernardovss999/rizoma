@@ -443,8 +443,10 @@ impl Desktop {
         if labeled(response, "Nova thread").on_hover_text(self.t3.keys.label_for("chat.new")).clicked() {
             // `shouldCreateNewThreadInCurrentProject`: Shift+clique começa no projeto da thread aberta.
             let here = self.current_index().map(|i| self.threads[i].project.clone()).filter(|p| !p.is_empty());
+            let escopo = self.t3.side.prefs.scope.clone(); // ENCAIXE paridade-c: Nova começa no projeto do escopo (T3 #35185)
+            let here = crate::contratos::grupo_projetos::projeto_do_escopo_para_nova(ui.input(|i| i.modifiers.shift), &[escopo.as_str()]).or(here.filter(|_| ui.input(|i| i.modifiers.shift)));
             match here {
-                Some(project) if ui.input(|i| i.modifiers.shift) => self.run_action(ui.ctx(), Action::Project(project)),
+                Some(project) => self.run_action(ui.ctx(), Action::Project(project)),
                 _ => self.new_thread(),
             }
         }
