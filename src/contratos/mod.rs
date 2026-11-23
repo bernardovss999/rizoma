@@ -174,3 +174,5 @@ pub mod caminhos_windows_markdown;
 pub mod pr_consulta;
 pub mod reacoes_pr;
 pub mod atividade_ferramenta;
+pub mod licencas_e_pty;
+pub mod ranking_busca;
