@@ -273,6 +273,11 @@ impl T3State {
     pub(in crate::desktop) fn inserir_catalogo(&mut self, label: &str, c: crate::t3::models::Catalog) {
         self.catalogs.insert(label.to_owned(), c);
     }
+    /// ENCAIXE paridade-c: as dobras e as linhas da árvore do diff (teste do diffCollapse).
+    #[cfg(test)]
+    pub(in crate::desktop) fn dobras_do_diff(&mut self) -> (&mut HashSet<String>, Vec<diff::TreeRow>) {
+        (&mut self.diff.collapsed, self.diff.rows.to_vec())
+    }
 
     pub fn catalog(&self, label: &str) -> Option<&crate::t3::models::Catalog> {
         self.catalogs.get(label)

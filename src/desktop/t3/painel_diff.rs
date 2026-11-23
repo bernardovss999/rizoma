@@ -138,6 +138,7 @@ impl Desktop {
             .filter(|r| r.is_dir || crate::desktop::paineis::visible_with_hide_tests(ocultar_testes, &r.path, Some(picked.as_str())))
             .cloned()
             .collect();
+        super::super::dobrar_diff::botao(ui, &rows, &mut self.t3.diff.collapsed); // ENCAIXE paridade-c: diffCollapse do T3
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
         Frame::new().fill(camada(estado::HOVER * 0.6, 1.0)).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::XS, espaco::XS)).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("t3-arvore").max_height((ui.available_height() * 0.32).max(90.0)).auto_shrink([false, true]).show(ui, |ui| {
