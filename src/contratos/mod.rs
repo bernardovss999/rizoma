@@ -233,3 +233,4 @@ pub mod abrir_link_pedido;
 pub mod registros_contexto;
 pub mod conteudo_diff;
 pub mod diff_ferramenta;
+pub mod foco_workspace;
