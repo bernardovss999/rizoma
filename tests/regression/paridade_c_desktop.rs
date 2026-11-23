@@ -55,3 +55,5 @@ mod opcoes_de_adiar_editaveis;
 mod anexo_mostra_extensao_e_tamanho;
 #[path = "diff_recolhe_e_expande_tudo.rs"]
 mod diff_recolhe_e_expande_tudo;
+#[path = "altgr_digita_e_nao_dispara_atalho.rs"]
+mod altgr_digita_e_nao_dispara_atalho;

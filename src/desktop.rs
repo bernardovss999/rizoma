@@ -16,6 +16,7 @@ mod modo_rapido_ui; // ENCAIXE paridade-c: interruptor Modo rápido no seletor d
 mod listras_recarga; // ENCAIXE paridade-c: listras de recarga na barra de limite (T3 #30407)
 mod tamanho_anexo; // ENCAIXE paridade-c: extensão e tamanho do anexo (formatBytes do T3)
 mod dobrar_diff; // ENCAIXE paridade-c: recolher/expandir tudo no diff (diffCollapse do T3)
+mod tecla_altgr; // ENCAIXE paridade-c: AltGr digita texto, não dispara atalho (surfaceShortcutKey do T3)
 mod copia_html; // ENCAIXE paridade-c: copiar tabela como HTML (T3 #33286)
 pub(crate) mod barra_logica;
 mod agentico;

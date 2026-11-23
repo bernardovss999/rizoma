@@ -77,7 +77,7 @@ impl Desktop {
             return;
         }
         // Ctrl+Alt+N (`mod+alt+n` do T3): thread nova sem projeto.
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::N)) {
+        if ctx.input_mut(|i| super::atalhos::consumir_exato(i, Modifiers::COMMAND | Modifiers::ALT, Key::N)) { // paridade-c: AltGr digita (surfaceShortcutKey)
             self.new_thread();
             self.escolher_sem_projeto();
             return;

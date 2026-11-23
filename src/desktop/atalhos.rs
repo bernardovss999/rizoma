@@ -42,8 +42,9 @@ pub(super) fn abrir_menu_pedido(ctx: &egui::Context, response: &egui::Response, 
 /// `mod+]` engolia `mod+shift+]` (e `mod+d` engolia `mod+shift+d`).
 pub(super) fn consumir_exato(i: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
     let mut achou = false;
+    let altgr = super::tecla_altgr::digitou_com_altgr(&i.events); // ENCAIXE paridade-c: surfaceShortcutKey do T3
     i.events.retain(|e| match e {
-        egui::Event::Key { key: k, pressed: true, modifiers: m, .. } if !achou && *k == key && m.matches_exact(modifiers) => {
+        egui::Event::Key { key: k, pressed: true, modifiers: m, .. } if !achou && *k == key && m.matches_exact(modifiers) && !(altgr && m.ctrl && m.alt) => {
             achou = true;
             false
         }
