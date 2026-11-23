@@ -426,6 +426,33 @@ impl Desktop {
             });
         });
         if let Some((caminho, conteudo)) = estado.visualizando.clone() {
+            // T3 #40631: a prévia cortada carrega inteira fora da janela e entra no lugar dela (contratos/texto_inteiro.rs).
+            let mut aviso_grande = false;
+            if estado.edicao.is_none() && matches!(&conteudo, Ok(t) if t.contains("(arquivo cortado em")) {
+                use crate::contratos::texto_inteiro::Carga;
+                let id_inteiro = Id::new("t3-arquivo-inteiro");
+                let agora = ui.input(|i| i.time);
+                match ui.ctx().data(|d| d.get_temp::<Carga>(id_inteiro)).filter(|c| c.caminho == caminho) {
+                    Some(carga) => {
+                        if let Some(texto) = carga.tomar(agora) {
+                            ui.ctx().data_mut(|d| d.remove::<Carga>(id_inteiro));
+                            estado.visualizando = Some((caminho.clone(), Ok(texto)));
+                            ui.ctx().request_repaint();
+                            return;
+                        }
+                        aviso_grande = carga.grande();
+                        if carga.lendo() {
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                        }
+                    }
+                    None => {
+                        let acordar = ui.ctx().clone();
+                        let carga = Carga::iniciar(caminho.clone(), agora, move || acordar.request_repaint());
+                        ui.ctx().data_mut(|d| d.insert_temp(id_inteiro, carga));
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                    }
+                }
+            }
             let mut fechar = false;
             let mut editar = false;
             let mut carregar_mais = false;
@@ -491,6 +518,9 @@ impl Desktop {
             let textura = estado.imagem.clone();
             let extra = estado.extra.clone();
             let linha_alvo = estado.linha;
+            if aviso_grande {
+                ui.label(RichText::new(crate::contratos::texto_inteiro::AVISO_GRANDE).size(tipo::META).color(c_muted()));
+            }
             egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").max_height((ui.available_height() - 52.0).max(120.0)).auto_shrink([false, false]).show(ui, |ui| match &conteudo {
                 _ if extra.is_some() => match &extra {
                     Some(Ok(e)) => super::arquivos_visualizador::desenhar(ui, &caminho, e),
@@ -529,7 +559,17 @@ impl Desktop {
                     }
                 }
                 Ok(texto) => {
-                    for (i, l) in texto.lines().enumerate() {
+                    // T3 #40631: só as linhas à vista são desenhadas; as outras viram espaço da mesma altura.
+                    use crate::contratos::texto_inteiro::{contar_linhas, faixa_visivel};
+                    let altura = ui.fonts(|f| f.row_height(&egui::FontId::monospace(tipo::MONO))) + ui.spacing().item_spacing.y;
+                    let total = contar_linhas(texto);
+                    let (topo, clip) = (ui.cursor().top(), ui.clip_rect());
+                    let (de, ate) = faixa_visivel(total, altura, topo, clip.top(), clip.bottom());
+                    if let Some(n) = linha_alvo.map(|n| n as usize).filter(|n| *n >= 1 && *n <= total && !(de < *n && *n <= ate)) {
+                        ui.scroll_to_rect(Rect::from_min_size(pos2(clip.left(), topo + (n - 1) as f32 * altura), vec2(1.0, altura)), Some(Align::Center));
+                    }
+                    ui.add_space(de as f32 * altura);
+                    for (i, l) in texto.lines().enumerate().skip(de).take(ate - de) {
                         let n = i as u32 + 1;
                         let alvo = linha_alvo == Some(n);
                         let r = ui.add(egui::Label::new(RichText::new(format!("{n:>4}  {l}")).monospace().size(tipo::MONO).color(if alvo { c_ink() } else { c_muted() }).background_color(if alvo { c_muted().gamma_multiply(0.2) } else { Color32::TRANSPARENT })).extend());
@@ -537,6 +577,7 @@ impl Desktop {
                             r.scroll_to_me(Some(Align::Center));
                         }
                     }
+                    ui.add_space(total.saturating_sub(ate) as f32 * altura);
                 }
                 Err(erro) => {
                     ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
