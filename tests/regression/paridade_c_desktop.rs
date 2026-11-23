@@ -11,3 +11,5 @@ mod chip_de_conversa_mostra_o_cartao;
 mod tabela_copiada_como_html;
 #[path = "aviso_da_linha_do_tempo_so_abre_se_cortado.rs"]
 mod aviso_da_linha_do_tempo_so_abre_se_cortado;
+#[path = "saida_da_ferramenta_fora_do_botao.rs"]
+mod saida_da_ferramenta_fora_do_botao;
