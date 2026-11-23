@@ -15,6 +15,7 @@ mod cartao_thread; // ENCAIXE paridade-c: cartão da conversa no hover dos chips
 mod modo_rapido_ui; // ENCAIXE paridade-c: interruptor Modo rápido no seletor de modelo (T3 #33588)
 mod listras_recarga; // ENCAIXE paridade-c: listras de recarga na barra de limite (T3 #30407)
 mod tamanho_anexo; // ENCAIXE paridade-c: extensão e tamanho do anexo (formatBytes do T3)
+mod dobrar_diff; // ENCAIXE paridade-c: recolher/expandir tudo no diff (diffCollapse do T3)
 mod copia_html; // ENCAIXE paridade-c: copiar tabela como HTML (T3 #33286)
 pub(crate) mod barra_logica;
 mod agentico;
