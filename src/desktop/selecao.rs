@@ -89,6 +89,7 @@ impl Desktop {
                 icon(ui.painter(), r, Icon::File, c_muted());
             }
             ui.label(RichText::new(&anexo.nome).size(tipo::SECUNDARIO).color(c_ink()));
+            if let Some(meta) = super::tamanho_anexo::do_anexo(ui.ctx(), &anexo.nome, &anexo.caminho) { ui.label(RichText::new(meta).size(tipo::META).color(c_muted())); } // ENCAIXE paridade-c: formatBytes (T3)
             if ghost_button_rotulado(ui, Icon::Eye, "Prévia", &format!("Pré-visualizar {}", anexo.nome)).clicked() {
                 let proxima = if aberta.as_deref() == Some(anexo.caminho.as_str()) { None } else { Some(anexo.caminho.clone()) };
                 ui.data_mut(|d| {
