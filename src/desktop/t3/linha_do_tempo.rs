@@ -258,7 +258,7 @@ impl Desktop {
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
-                if self.t3.rec.tools.shows_thinking_label(live) {
+                if crate::t3::resposta_saindo::mostra_pensando(self.t3.rec.tools, live, crate::t3::resposta_saindo::saindo(ui.ctx(), &thread.id)) {
                     // v0.1.6: o orbe vivo do agente pensando (respira e dá um pulo quando chega passo ou texto).
                     pensando(ui, &key, "Pensando…", (message.tools.len() + message.text.len() + message.thinking.len()) as u64);
                 }
