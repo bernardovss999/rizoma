@@ -45,3 +45,5 @@ mod contratos_mensagem_usuario;
 mod contratos_resposta_pendente;
 #[path = "contratos_edicao_fila.rs"]
 mod contratos_edicao_fila;
+#[path = "contratos_fuso_uso.rs"]
+mod contratos_fuso_uso;
