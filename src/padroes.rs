@@ -65,6 +65,9 @@ pub struct Extras {
     pub mcp_extra: Vec<String>,
     /// Modo rápido do Claude (`fastMode` do T3), nos modelos que oferecem (`contratos::modo_rapido`).
     pub modo_rapido: bool,
+    /// As opções do menu Adiar (`snoozePresets` do T3; `contratos::opcoes_adiar`).
+    #[serde(deserialize_with = "crate::contratos::opcoes_adiar::ler_tolerante")]
+    pub opcoes_adiar: Vec<crate::contratos::opcoes_adiar::OpcaoAdiar>,
 }
 
 impl Default for Extras {
@@ -116,6 +119,7 @@ impl Default for Extras {
             fonte_codigo: "DM Sans".into(),
             mcp_extra: Vec::new(),
             modo_rapido: false,
+            opcoes_adiar: crate::contratos::opcoes_adiar::padrao(),
         }
     }
 }

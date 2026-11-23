@@ -463,13 +463,14 @@ impl Desktop {
         let mut linhas_da_lista: Vec<(String, Rect, bool)> = Vec::new();
         let mut batch_mark: Option<(Vec<String>, &'static str)> = None;
         let mut batch_delete: Option<Vec<String>> = None;
-        let mut snooze: Option<(String, &'static str)> = None;
+        let mut snooze: Option<(String, String)> = None;
         let mut pin_project: Option<String> = None;
         let mut copy_project: Option<String> = None;
         let mut move_project: Option<(String, String)> = None;
         let mut move_thread: Option<(String, String)> = None;
         let mut reordenar: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
+        let opcoes_adiar = crate::contratos::opcoes_adiar::normalizar(&self.padroes().extras.opcoes_adiar); // ENCAIXE paridade-c: opções de adiar editáveis (T3 #33279)
         let current_id = self.current.clone();
         self.t3.estado.fixar_marca(current_id.as_deref(), current_id.as_ref().and_then(|id| self.t3.side.seen.get(id).copied()));
         self.t3.side.observe(&self.threads, current_id.as_deref());
@@ -857,9 +858,9 @@ impl Desktop {
                                 }
                             } else {
                                 ui.menu_button("Adiar", |ui| {
-                                    for preset in crate::t3::navegacao::snooze_presets(now_ms, crate::t3::navegacao::weekday_of(now_ms)) {
-                                        if ui.button(preset.label).clicked() {
-                                            snooze = Some((id.clone(), preset.id));
+                                    for preset in crate::contratos::opcoes_adiar::menu(&opcoes_adiar, now_ms) {
+                                        if ui.add(egui::Button::new(&preset.rotulo).shortcut_text(&preset.quando)).clicked() {
+                                            snooze = Some((id.clone(), preset.id.clone()));
                                             ui.close();
                                         }
                                     }
@@ -1031,10 +1032,10 @@ impl Desktop {
             self.apply_mark(&ctx, &ids, what);
         }
         if let Some((id, preset)) = snooze {
-            let shown = crate::t3::navegacao::snooze_presets(now_ms, crate::t3::navegacao::weekday_of(now_ms));
-            if let Some(picked) = crate::t3::navegacao::pick_snooze(&shown, preset, now_ms) {
+            let shown = crate::contratos::opcoes_adiar::menu(&opcoes_adiar, now_ms);
+            if let Some(picked) = crate::contratos::opcoes_adiar::escolher(&shown, &preset, now_ms, &opcoes_adiar) {
                 if let Some(thread) = self.threads.iter_mut().find(|t| t.id == id) {
-                    thread.snoozed_until = picked.wake_ms;
+                    thread.snoozed_until = picked.acorda_ms;
                 }
                 self.t3.side.undo = Some(crate::t3::navegacao::UndoNotice::new(crate::t3::navegacao::UndoKind::Snoozed, vec![id], ctx.input(|i| i.time)));
                 self.save_threads();
