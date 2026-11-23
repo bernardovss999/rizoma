@@ -140,7 +140,7 @@ impl Desktop {
                 {
                     continue;
                 }
-                if !i.consume_key(modifiers, key) {
+                if !super::atalhos::consumir_exato(i, modifiers, key) {
                     continue;
                 }
                 match *command {

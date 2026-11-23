@@ -34,6 +34,8 @@ pub(in crate::desktop) struct EstadoPr {
     pub vinculos: Vec<u64>,
     /// Segundos (relógio do egui) em que o detalhe foi lido; para reler as checagens.
     pub detalhe_em: f64,
+    /// Nos testes: guarda os comandos do `gh` em vez de rodá-los.
+    pub gravar_comandos: Option<Vec<Vec<String>>>,
 }
 
 pub(in crate::desktop) type PrCompartilhado = Arc<Mutex<EstadoPr>>;
@@ -148,6 +150,10 @@ fn reler_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
 
 /// Roda `gh <args>` fora da janela e recarrega o detalhe.
 fn executar(estado: &PrCompartilhado, ctx: &egui::Context, args: Vec<String>, numero: u64) {
+    if let Some(registro) = travar(estado).gravar_comandos.as_mut() {
+        registro.push(args);
+        return;
+    }
     let cwd = travar(estado).cwd.clone();
     let (estado, ctx) = (estado.clone(), ctx.clone());
     std::thread::spawn(move || {
@@ -739,6 +745,92 @@ mod tests {
         h.get_by_label("Desligar da conversa");
         assert_eq!(travar(&estado).vinculos, vec![1]);
         assert!(std::fs::read_to_string(arquivo_prefs(&cwd)).unwrap().contains("\"vinculos\":[1]"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn mostrar(estado: &PrCompartilhado, cwd: &str) -> Harness<'static> {
+        let (e2, c2) = (estado.clone(), cwd.to_owned());
+        let mut h = Harness::new_ui(move |ui| {
+            if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("dm-bold".into()))) {
+                crate::desktop::install_fonts(ui.ctx());
+                return;
+            }
+            desenhar(ui, &e2, &c2, false)
+        });
+        h.run();
+        h
+    }
+
+    fn com_detalhe(dir: &str) -> PrCompartilhado {
+        let estado = semeado(dir);
+        {
+            let mut e = travar(&estado);
+            e.selecionado = Some(7);
+            e.detalhe_em = 1.0e9;
+            e.gravar_comandos = Some(Vec::new());
+            e.detalhe = Some(Detalhe { numero: 7, titulo: "Sete".into(), estado: "OPEN".into(), autor: "ana".into(), base: "main".into(), ramo: "f".into(), rotulos: vec!["bug".into()], revisores: vec!["bia".into()], ..Default::default() });
+        }
+        estado
+    }
+
+    // Botões do detalhe do PR: cada clique monta o comando certo do `gh` (etiqueta, revisor, base, fechar, título).
+    #[test]
+    fn botoes_do_resumo_montam_os_comandos_do_gh() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = com_detalhe(&cwd);
+        let mut h = mostrar(&estado, &cwd);
+        {
+            let mut e = travar(&estado);
+            e.novo_rotulo = "ui".into();
+            e.novo_revisor = "caio".into();
+            e.nova_base = "develop".into();
+        }
+        h.run();
+        h.get_by_label("Adicionar etiqueta").click();
+        h.run();
+        h.get_by_label("Adicionar revisor").click();
+        h.run();
+        h.get_by_label("Mudar base").click();
+        h.run();
+        h.get_by_label("bug ✕").click();
+        h.run();
+        h.get_by_label("Fechar").click();
+        h.run();
+        let cmds = travar(&estado).gravar_comandos.clone().unwrap();
+        let junto: Vec<String> = cmds.iter().map(|c| c.join(" ")).collect();
+        assert!(junto.iter().any(|c| c.contains("pr edit 7") && c.contains("--add-label") && c.contains("ui")), "{junto:?}");
+        assert!(junto.iter().any(|c| c.contains("--add-reviewer") && c.contains("caio")), "{junto:?}");
+        assert!(junto.iter().any(|c| c.contains("--base") && c.contains("develop")), "{junto:?}");
+        assert!(junto.iter().any(|c| c.contains("--remove-label") && c.contains("bug")), "{junto:?}");
+        assert!(junto.iter().any(|c| c.starts_with("pr close 7")), "{junto:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Aba Linha do tempo: Comentar e Aprovar mandam o texto escrito; "Pedir mudanças" sem texto é recusado.
+    #[test]
+    fn linha_do_tempo_comenta_aprova_e_exige_texto_para_pedir_mudancas() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui5-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = com_detalhe(&cwd);
+        travar(&estado).aba = Some(Aba::LinhaDoTempo);
+        let mut h = mostrar(&estado, &cwd);
+        h.get_by_label("Pedir mudanças").click();
+        h.run();
+        assert!(travar(&estado).gravar_comandos.clone().unwrap().is_empty(), "sem texto não envia");
+        travar(&estado).rascunho_comentario = "ficou bom".into();
+        h.run();
+        h.get_by_label("Aprovar").click();
+        h.run();
+        travar(&estado).rascunho_comentario = "outra coisa".into();
+        h.run();
+        h.get_by_label("Comentar").click();
+        h.run();
+        let junto: Vec<String> = travar(&estado).gravar_comandos.clone().unwrap().iter().map(|c| c.join(" ")).collect();
+        assert!(junto.iter().any(|c| c.starts_with("pr review 7") && c.contains("--approve")), "{junto:?}");
+        assert!(junto.iter().any(|c| c.starts_with("pr comment 7") && c.contains("outra coisa")), "{junto:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

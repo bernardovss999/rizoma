@@ -84,7 +84,7 @@ impl Desktop {
                     continue;
                 }
                 let Some((mods, tecla)) = keys::parse_shortcut(b.key).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
-                if i.consume_key(mods, tecla) {
+                if super::atalhos::consumir_exato(i, mods, tecla) {
                     achado = Some(b.command);
                     break;
                 }

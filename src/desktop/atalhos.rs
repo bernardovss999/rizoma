@@ -38,6 +38,20 @@ pub(super) fn abrir_menu_pedido(ctx: &egui::Context, response: &egui::Response, 
     }
 }
 
+/// Consome a tecla só se os modificadores forem exatamente esses. O `consume_key` do egui aceita Shift a mais, e
+/// `mod+]` engolia `mod+shift+]` (e `mod+d` engolia `mod+shift+d`).
+pub(super) fn consumir_exato(i: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut achou = false;
+    i.events.retain(|e| match e {
+        egui::Event::Key { key: k, pressed: true, modifiers: m, .. } if !achou && *k == key && m.matches_exact(modifiers) => {
+            achou = true;
+            false
+        }
+        _ => true,
+    });
+    achou
+}
+
 /// O atalho (`keys::Shortcut`) como as teclas do egui, para `consume_key`.
 pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
@@ -182,7 +196,7 @@ impl Desktop {
         ctx.input_mut(|i| {
             for command in COMMANDS {
                 let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| egui_binding(&s)) else { continue };
-                if i.consume_key(modifiers, key) {
+                if consumir_exato(i, modifiers, key) {
                     hit = Some(command);
                     break;
                 }
