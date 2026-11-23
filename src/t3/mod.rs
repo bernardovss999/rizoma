@@ -27,6 +27,7 @@ pub mod markdown_notas;
 pub mod markdown_conversa;
 pub mod realce;
 pub mod arquivos_alterados;
+pub mod paineis;
 pub mod atividade;
 pub mod atividade_blocos;
 pub mod html_render;
@@ -43,6 +44,7 @@ pub mod triage;
 pub mod varias_ias;
 pub mod timeline;
 pub mod voz;
+pub mod ordem_manual; // ENCAIXE paineis: ordem manual das threads
 pub mod migracao;
 
 #[cfg(test)]

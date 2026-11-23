@@ -65,15 +65,26 @@ pub(in crate::desktop) fn caixa_de_comentario(ui: &mut Ui, cwd: &str, caminho: &
     let mut texto: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
     let mut enviar = None;
     ui.add_space(espaco::XS);
+    let faixa = crate::desktop::commits::linhas_escolhidas(ui.ctx(), caminho);
+    if let Some((a, b)) = faixa {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if a == b { format!("Comentando a linha {a}") } else { format!("Comentando as linhas {a} a {b}") }).size(tipo::META).color(c_muted()));
+            if ui.small_button("Comentar o arquivo todo").clicked() {
+                crate::desktop::commits::limpar_linhas(ui.ctx());
+            }
+        });
+    }
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut texto).hint_text("Comentar este arquivo para o agente").desired_width((ui.available_width() - 90.0).max(80.0)));
+        ui.add(egui::TextEdit::singleline(&mut texto).id(egui::Id::new(("t3-comentario-campo", caminho))).hint_text(if faixa.is_some() { "Comentar estas linhas para o agente" } else { "Comentar este arquivo para o agente" }).desired_width((ui.available_width() - 90.0).max(80.0)));
         if ui.button("Enviar").clicked() && !texto.trim().is_empty() {
             let alvo = super::diff_extra::resolve_diff_path_for_workspace(cwd, caminho);
             let conteudo = std::fs::read_to_string(&alvo).unwrap_or_default();
             let total = conteudo.lines().count().max(1);
-            let c = build_file_review_comment(&format!("{caminho}:{}", texto.len()), caminho, 1, total.min(40), &texto, &conteudo);
+            let (ini, fim) = faixa.unwrap_or((1, total.min(40)));
+            let c = build_file_review_comment(&format!("{caminho}:{ini}-{fim}:{}", texto.len()), caminho, ini, fim, &texto, &conteudo);
             enviar = Some(review_comment_prompt(&c));
             texto.clear();
+            crate::desktop::commits::limpar_linhas(ui.ctx());
         }
     });
     ui.ctx().data_mut(|d| d.insert_temp(id, texto));

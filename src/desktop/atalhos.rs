@@ -38,6 +38,20 @@ pub(super) fn abrir_menu_pedido(ctx: &egui::Context, response: &egui::Response, 
     }
 }
 
+/// Consome a tecla só se os modificadores forem exatamente esses. O `consume_key` do egui aceita Shift a mais, e
+/// `mod+]` engolia `mod+shift+]` (e `mod+d` engolia `mod+shift+d`).
+pub(super) fn consumir_exato(i: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut achou = false;
+    i.events.retain(|e| match e {
+        egui::Event::Key { key: k, pressed: true, modifiers: m, .. } if !achou && *k == key && m.matches_exact(modifiers) => {
+            achou = true;
+            false
+        }
+        _ => true,
+    });
+    achou
+}
+
 /// O atalho (`keys::Shortcut`) como as teclas do egui, para `consume_key`.
 pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modifiers, Key)> {
     let mut modifiers = Modifiers::NONE;
@@ -59,6 +73,10 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
         "." => Key::Period,
         "/" => Key::Slash,
         "-" => Key::Minus,
+        "arrowup" => Key::ArrowUp,
+        "arrowdown" => Key::ArrowDown,
+        "arrowleft" => Key::ArrowLeft,
+        "arrowright" => Key::ArrowRight,
         other => {
             let mut chars = other.chars();
             let first = chars.next()?;
@@ -81,6 +99,11 @@ impl Desktop {
                 && let Ok(raw) = std::fs::read_to_string(local.data_path("navegacao.json"))
             {
                 side.prefs = crate::t3::navegacao::Prefs::parse(&raw);
+            }
+            if let Some(local) = &self.local
+                && let Ok(raw) = std::fs::read_to_string(local.data_path("ordem-threads.json"))
+            {
+                side.ordem = crate::t3::ordem_manual::OrdemManual::parse(&raw);
             }
         }
         let mut aviso = None;
@@ -173,11 +196,15 @@ impl Desktop {
             "thread.jump.6", "thread.jump.7", "thread.jump.8", "thread.jump.9",
         ];
         let keys = self.t3.keys.clone();
+        let seletor_aberto = super::atalhos_extra::seletor_aberto(ctx);
         let mut hit: Option<&str> = None;
         ctx.input_mut(|i| {
             for command in COMMANDS {
+                if command.starts_with("thread.jump.") && seletor_aberto {
+                    continue;
+                }
                 let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| egui_binding(&s)) else { continue };
-                if i.consume_key(modifiers, key) {
+                if consumir_exato(i, modifiers, key) {
                     hit = Some(command);
                     break;
                 }

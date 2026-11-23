@@ -120,6 +120,9 @@ impl Desktop {
         }
         self.nav_keys(ctx);
         self.foco_keys(ctx);
+        self.atalhos_extra(ctx);
+        self.painel_proativo(ctx); // ENCAIXE paineis: useProactivePanels
+        let contexto = self.contexto_de_atalhos(ctx);
         let mut action = None;
         let mut palette = false;
         let mut thread_step: Option<bool> = None;
@@ -132,7 +135,13 @@ impl Desktop {
             }
             for (command, _) in crate::t3::atalhos::CONFIGURABLE {
                 let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
-                if !i.consume_key(modifiers, key) {
+                // A condição `when` do padrão do T3 (`!terminalFocus`…) vale também para a tecla trocada.
+                if let Some(b) = crate::t3::keys::DEFAULTS.iter().find(|b| b.command == *command)
+                    && !crate::t3::keys::when_matches(b.when, &contexto)
+                {
+                    continue;
+                }
+                if !super::atalhos::consumir_exato(i, modifiers, key) {
                     continue;
                 }
                 match *command {

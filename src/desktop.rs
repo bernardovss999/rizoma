@@ -32,6 +32,9 @@ pub(crate) mod ajustes;
 #[cfg(test)]
 pub(crate) mod testes_cartoes;
 mod terminal_abas;
+mod barra_ordem; // ENCAIXE paineis: ordem manual das threads
+pub(in crate::desktop) mod atalhos_extra; // ENCAIXE paineis: atalhos padrão do T3 que faltavam
+mod painel_proativo; // ENCAIXE paineis
 mod commits;
 mod foco;
 mod captura_previa;
@@ -56,6 +59,9 @@ mod estilo;
 pub(in crate::desktop) use estilo::{altura, camada, coluna, degrau, espaco, estado, icone, largura, margem, raio, tipo};
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+#[path = "../tests/regression/paineis_mod.rs"]
+mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
 #[cfg(test)]
 #[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
 mod cores_telas_pintavam_menta_e_coral_soltos;
