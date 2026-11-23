@@ -63,7 +63,7 @@ impl Desktop {
         if tarefas.is_empty() && erro.is_none() {
             return;
         }
-        let botao = super::super::t3::botao_icone_fantasma(ui, Icon::Calendar, altura::PEQUENO, false, true);
+        let botao = botao_icone(ui, Icon::Calendar, true);
         let botao = labeled(botao, "Automações da conversa").on_hover_text(format!("Automações ({})", tarefas.len()));
         egui::Popup::menu(&botao).align(egui::RectAlign::BOTTOM_END).gap(6.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_width(340.0);
@@ -84,7 +84,7 @@ impl Desktop {
         ui.horizontal(|ui| {
             ui.label(bold("Automações", tipo::SECUNDARIO, c_muted()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let b = super::super::t3::botao_icone_fantasma(ui, Icon::Gear, altura::PEQUENO, false, true);
+                let b = botao_icone(ui, Icon::Gear, true);
                 if labeled(b, "Gerenciar tarefas agendadas").on_hover_text("Gerenciar tarefas agendadas").clicked() {
                     self.abrir_tarefas_agendadas(&ctx, None);
                 }
@@ -121,11 +121,11 @@ impl Desktop {
                             }
                         });
                         let pode_rodar = !ocupada && a.last_status != agenda::Estado::Running;
-                        let rodar = super::super::t3::botao_icone_fantasma(ui, Icon::Play, altura::PEQUENO, false, pode_rodar);
+                        let rodar = botao_icone(ui, Icon::Play, pode_rodar);
                         if labeled(rodar, &format!("Executar {} agora", a.title())).on_hover_text("Executar agora").clicked() && pode_rodar {
                             acao = Some((1, a.clone(), false));
                         }
-                        let editar = super::super::t3::botao_icone_fantasma(ui, Icon::Pencil, altura::PEQUENO, false, true);
+                        let editar = botao_icone(ui, Icon::Pencil, true);
                         if labeled(editar, &format!("Editar {}", a.title())).on_hover_text("Editar automação").clicked() {
                             acao = Some((2, a.clone(), false));
                         }
@@ -180,19 +180,26 @@ impl Desktop {
                 } else {
                     ui.set_max_width(largura);
                 }
-                let cabecalho = ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = espaco::XS;
-                    let (ic, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                    super::super::icones::icon(ui.painter(), ic, Icon::Calendar, c_muted());
-                    ui.label(bold("Automação", tipo::SECUNDARIO, c_muted()));
-                    let espaco_resumo = (ui.available_width() - 20.0).max(40.0);
-                    ui.label(RichText::new(super::super::agentico::fit_text(ui, &resumo, FontId::proportional(tipo::SECUNDARIO), espaco_resumo)).size(tipo::SECUNDARIO).color(c_ink()));
-                    let (seta, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                    super::super::icones::icon(ui.painter(), seta, if aberta { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
-                });
-                let clique = ui.interact(cabecalho.response.rect, id.with("cab"), Sense::click());
+                // O cabeçalho dobrável (`FoldedMessageHeader`): um botão só, com ícone, "Automação", o resumo e a seta.
+                let rotulo = galley_de(ui, "Automação", font(tipo::SECUNDARIO, "dm-bold"), c_muted());
+                let largura_max = (ui.available_width()).max(120.0);
+                let resumo_curto = super::super::agentico::fit_text(ui, &resumo, FontId::proportional(tipo::SECUNDARIO), (largura_max - rotulo.size().x - 60.0).max(40.0));
+                let texto_resumo = galley_de(ui, &resumo_curto, FontId::proportional(tipo::SECUNDARIO), c_ink());
+                let largura = (14.0 + 6.0 + rotulo.size().x + 6.0 + texto_resumo.size().x + 6.0 + 14.0).min(largura_max);
+                let (rect, clique) = ui.allocate_exact_size(vec2(if aberta || busca { largura_max } else { largura }, 22.0), Sense::click());
+                let mut x = rect.left();
+                super::super::icones::icon(ui.painter(), Rect::from_min_size(pos2(x, rect.center().y - 7.0), Vec2::splat(14.0)), Icon::Calendar, c_muted());
+                x += 20.0;
+                ui.painter().galley(pos2(x, rect.center().y - rotulo.size().y / 2.0), rotulo.clone(), c_muted());
+                x += rotulo.size().x + 6.0;
+                ui.painter().galley(pos2(x, rect.center().y - texto_resumo.size().y / 2.0), texto_resumo.clone(), c_ink());
+                x += texto_resumo.size().x + 6.0;
+                super::super::icones::icon(ui.painter(), Rect::from_min_size(pos2(x, rect.center().y - 7.0), Vec2::splat(14.0)), if aberta { Icon::ChevronDown } else { Icon::ChevronRight }, c_muted());
                 let clique = labeled(clique, &format!("Automação {resumo}"));
-                if clique.clicked() {
+                // Uma conversa pode ser desenhada duas vezes no quadro (medida e desenho): só a primeira alterna.
+                let quadro = ui.ctx().cumulative_frame_nr();
+                if clique.clicked() && ui.data(|d| d.get_temp::<u64>(id.with("quadro"))) != Some(quadro) {
+                    ui.data_mut(|d| d.insert_temp(id.with("quadro"), quadro));
                     aberta = !aberta;
                 }
                 if aberta || busca {
@@ -296,4 +303,20 @@ pub(in crate::desktop) fn rotulo_da_fila(agenda: &AgendaUi, item: &crate::thread
     }
     let titulo = agenda.cache.as_ref().and_then(|(_, l)| l.iter().find(|a| a.id == item.scheduled_task)).map(|a| a.title()).unwrap_or(primeira);
     format!("Automação · {titulo}")
+}
+
+/// Botão de ícone de 24 px sem moldura (`ThreadDetailsControl size="icon-xs" variant="ghost"`), ainda sem rótulo:
+/// quem chama dá o nome com `labeled` (o nome do botão é a ação, não o ícone).
+fn botao_icone(ui: &mut Ui, qual: Icon, ativo: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(altura::PEQUENO), if ativo { Sense::click() } else { Sense::hover() });
+    if ativo && resp.hovered() {
+        ui.painter().rect_filled(rect, raio::LINHA, c_line().gamma_multiply(0.6));
+    }
+    let cor = if ativo { if resp.hovered() { c_ink() } else { c_muted() } } else { c_muted().gamma_multiply(0.4) };
+    super::super::icones::icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), qual, cor);
+    resp
+}
+
+fn galley_de(ui: &Ui, texto: &str, fonte: FontId, cor: Color32) -> std::sync::Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(texto.to_owned(), fonte, cor)
 }

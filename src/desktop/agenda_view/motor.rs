@@ -85,7 +85,6 @@ impl Desktop {
         if let Some(tarefa) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("abrir-automacao"))) {
             self.abrir_tarefas_agendadas(ctx, Some(&tarefa));
         }
-        self.janelas_da_agenda(ctx);
     }
 
     /// Ao abrir: as execuções gravadas como "rodando" voltam a ser acompanhadas se a conversa existe (o executor

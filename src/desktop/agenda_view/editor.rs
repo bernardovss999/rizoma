@@ -177,7 +177,7 @@ impl Desktop {
             });
         });
         // O clique fora não fecha (`disablePointerDismissal`); Esc fecha.
-        if modal.should_close() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if modal.should_close() && !modal.backdrop_response.clicked() {
             fechar = true;
         }
         if salvar {
