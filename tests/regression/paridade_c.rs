@@ -19,3 +19,5 @@ mod busca_de_conversa_ignora_acentos;
 mod notebook_sem_cores_de_terminal;
 #[path = "numero_da_issue_so_na_propria_equipe.rs"]
 mod numero_da_issue_so_na_propria_equipe;
+#[path = "limite_de_uso_diz_reiniciou_depois_do_horario.rs"]
+mod limite_de_uso_diz_reiniciou_depois_do_horario;
