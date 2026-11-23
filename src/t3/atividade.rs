@@ -38,6 +38,12 @@ impl ToolCalls {
         }
     }
 
+    /// T3 #40905 (`itemizedFailedRunIds`): o turno que parou só por limite de uso não abre os passos como
+    /// falha; a pausa (e o aviso de retomar) não desfaz o agrupamento.
+    pub fn resultado_para_grupo(ok: Option<bool>, so_limite_de_uso: bool) -> Option<bool> {
+        if ok == Some(false) && so_limite_de_uso { Some(true) } else { ok }
+    }
+
     /// Com tudo oculto e o agente trabalhando, a linha "Pensando…" ocupa o lugar do grupo.
     pub fn shows_thinking_label(self, live: bool) -> bool {
         live && matches!(self, ToolCalls::None | ToolCalls::Zen)
