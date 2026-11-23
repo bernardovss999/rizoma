@@ -305,12 +305,22 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                     break;
                 }
                 let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
-                let (rect, _) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::hover());
+                let (rect, resposta) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::click());
+                let numero_da_linha = line.new_no.or(line.old_no).map(|n| n as usize);
+                if resposta.clicked() && let Some(n) = numero_da_linha {
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    escolher_linha(ui.ctx(), &file.path(), n, shift);
+                }
                 let (bg, sign, color) = match line.kind {
                     LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
                     LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
                     LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                 };
+                if let (Some(n), Some((a, b))) = (numero_da_linha, linhas_escolhidas(ui.ctx(), &file.path()))
+                    && (a..=b).contains(&n)
+                {
+                    ui.painter().rect_filled(rect, 0, c_muted().gamma_multiply(0.22));
+                }
                 if bg != Color32::TRANSPARENT {
                     ui.painter().rect_filled(rect, 0, bg);
                     let faixa = Rect::from_min_size(rect.min, vec2(52.0, rect.height()));
@@ -326,6 +336,29 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
             ui.label(RichText::new(format!("   Diff longo: mostrando as primeiras {} linhas.", milhares(limite))).size(tipo::SECUNDARIO).color(c_muted()));
         }
     });
+}
+
+const ID_LINHAS_ESCOLHIDAS: &str = "t3-diff-linhas-escolhidas";
+
+/// Clique numa linha do diff escolhe a linha para comentar; Shift+clique estende até ela (`DiffPanel` do T3).
+pub(in crate::desktop) fn escolher_linha(ctx: &egui::Context, caminho: &str, n: usize, estender: bool) {
+    let id = egui::Id::new(ID_LINHAS_ESCOLHIDAS);
+    let atual: Option<(String, usize, usize)> = ctx.data(|d| d.get_temp::<Option<(String, usize, usize)>>(id)).flatten();
+    let novo = match atual {
+        Some((p, a, b)) if estender && p == caminho => (p, a.min(n), b.max(n)),
+        _ => (caminho.to_owned(), n, n),
+    };
+    ctx.data_mut(|d| d.insert_temp(id, Some(novo)));
+}
+
+/// Faixa de linhas escolhida no diff do arquivo, se houver.
+pub(in crate::desktop) fn linhas_escolhidas(ctx: &egui::Context, caminho: &str) -> Option<(usize, usize)> {
+    let v: Option<Option<(String, usize, usize)>> = ctx.data(|d| d.get_temp(egui::Id::new(ID_LINHAS_ESCOLHIDAS)));
+    v.flatten().filter(|(p, _, _)| p == caminho).map(|(_, a, b)| (a, b))
+}
+
+pub(in crate::desktop) fn limpar_linhas(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(ID_LINHAS_ESCOLHIDAS), None::<(String, usize, usize)>));
 }
 
 /// `3000` vira `3.000`.
