@@ -232,14 +232,34 @@ impl Desktop {
     pub(in crate::desktop) fn t3_painel_direito(&mut self, ui: &mut Ui, index: usize) {
         let id = Id::new("t3-aba-direita");
         let mut aba: AbaDireita = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = espaco::LINHA;
-            for candidata in AbaDireita::TODAS {
-                if chip(ui, candidata.rotulo(), aba == candidata).clicked() {
-                    aba = candidata;
-                }
-            }
+        // `useResizableWidth`: a largura arrastada é guardada ao soltar e volta (com os limites de agora) ao reabrir.
+        let barra = if self.t3.side_open { egui::containers::panel::PanelState::load(ui.ctx(), Id::new("t3-barra")).map_or(0.0, |s| s.rect.width()) } else { 0.0 };
+        let faixa = crate::desktop::t3::diff_width_range(ui.ctx().screen_rect().width() - barra);
+        super::ajuda_largura::cuidar(ui.ctx(), self.local.as_ref().map(|l| l.data_path(super::ajuda_ajustes::ARQUIVO)), faixa);
+        // `useSettings`: a aba ativa salva volta uma vez, depois de lida, se ninguém escolheu outra antes.
+        aba = super::ajuda_ajustes::aba_salva(ui.ctx(), aba);
+        let aba_antes = aba;
+        let mut fechar = false;
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                // `useRightPanelSurfaceClose`: o X fecha o painel (a tecla é `mod+w`).
+                fechar = super::ajuda_fechar::botao_fechar(ui);
+                ui.with_layout(Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                    ui.spacing_mut().item_spacing.x = espaco::LINHA;
+                    for candidata in AbaDireita::TODAS {
+                        if chip(ui, candidata.rotulo(), aba == candidata).clicked() {
+                            aba = candidata;
+                        }
+                    }
+                });
+            });
         });
+        if aba != aba_antes {
+            super::ajuda_ajustes::ajustar(ui.ctx(), serde_json::json!({ "aba": aba.rotulo() }));
+        }
+        if fechar && super::ajuda_fechar::plano_de_fechar(aba).ativa_depois.is_none() {
+            self.t3.diff_open = false;
+        }
         ui.ctx().data_mut(|d| d.insert_temp(id, aba));
         ui.add_space(espaco::XS);
         let cwd = self.threads[index].cwd.clone();
@@ -249,8 +269,10 @@ impl Desktop {
             AbaDireita::Previa => self.t3_previa(ui, &cwd, index),
             AbaDireita::Scripts => self.t3_scripts(ui, &cwd),
             AbaDireita::Git => self.t3_git(ui, &cwd, index),
-            AbaDireita::Prs => self.t3_prs(ui, &cwd),
+            AbaDireita::Prs => self.t3_prs(ui, &cwd, index),
         }
+        // `useLiveRegion`: o que o painel anuncia ao leitor de tela.
+        super::ajuda_anuncio::desenhar(ui);
     }
 
     fn t3_git(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
@@ -373,8 +395,10 @@ impl Desktop {
         });
     }
 
-    fn t3_prs(&mut self, ui: &mut Ui, cwd: &str) {
+    fn t3_prs(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
         let estado = super::pr_painel::estado_pr(ui.ctx());
+        // `useOpenPanelPullRequestUrl`: o PR ligado à conversa é a reserva do endereço.
+        estado.lock().unwrap_or_else(|x| x.into_inner()).url_ligada.clone_from(&self.threads[index].watch_pr);
         super::pr_painel::desenhar(ui, &estado, cwd, true);
     }
 
@@ -430,6 +454,10 @@ impl Desktop {
                     if i != ultima && r.clicked() {
                         fechar = true;
                     }
+                }
+                // `useFileMetadata`: o tamanho do arquivo aberto, como na dica do T3.
+                if let Some(bytes) = super::ajuda_metadados::ler(&caminho.to_string_lossy(), cwd).and_then(|m| m.bytes) {
+                    ui.label(RichText::new(format!("· {}", super::ajuda_metadados::tamanho(bytes))).size(tipo::META).color(c_muted()));
                 }
             });
             ui.add_space(espaco::XS);
@@ -566,6 +594,10 @@ impl Desktop {
                     }
                 }
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, entrada.nome.as_str()));
+                // `WorkspaceEntryTooltip`: nome · tamanho (`useFileMetadata`), lido só quando a dica aparece.
+                let resp = resp.on_hover_ui(|ui| {
+                    ui.label(super::ajuda_metadados::dica(&entrada.nome, super::ajuda_metadados::ler(&entrada.caminho.to_string_lossy(), "")));
+                });
                 // Arrastar um arquivo da árvore até o compositor o menciona (`fileTreeDragMention`); o menu faz o mesmo.
                 if !entrada.pasta && resp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -639,7 +671,13 @@ impl Desktop {
 
     fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {
         ui.label(display("Scripts do projeto", tipo::TITULO_SECAO, c_ink()));
-        let mut scripts = scripts_do_projeto(Path::new(cwd));
+        // `useT3ProjectFileScripts`: os do `t3.json` vêm primeiro.
+        let (do_t3, aviso) = super::ajuda_scripts::scripts_do_t3(Path::new(cwd));
+        if let Some(aviso) = aviso {
+            ui.label(RichText::new(aviso).size(tipo::SECUNDARIO).color(c_muted()));
+        }
+        let mut scripts: Vec<Script> = do_t3.iter().map(|s| Script { nome: s.nome.clone(), comando: s.comando.clone() }).collect();
+        scripts.extend(scripts_do_projeto(Path::new(cwd)));
         let proprios = super::arquivos_extra::scripts_personalizados(Path::new(cwd));
         scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
         let mut remover_proprio: Option<String> = None;
@@ -658,7 +696,7 @@ impl Desktop {
         ui.ctx().data_mut(|d| d.insert_temp(campo_id, (novo_nome, novo_cmd)));
         if scripts.is_empty() {
             ui.add_space(espaco::XL);
-            ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum script em package.json ou Cargo.toml.").size(tipo::SECUNDARIO).color(c_muted())));
+            ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum script em t3.json, package.json ou Cargo.toml.").size(tipo::SECUNDARIO).color(c_muted())));
             return;
         }
         let mut rodar: Option<Script> = None;
@@ -678,6 +716,7 @@ impl Desktop {
             let _ = super::arquivos_extra::remover_script(Path::new(cwd), &nome);
         }
         if let Some(script) = rodar {
+            super::ajuda_anuncio::anunciar(ui.ctx(), &format!("Script {} iniciado no terminal.", script.nome));
             self.t3.term_open = true;
             let id = self.t3.abas.add(cwd);
             if let Some(aba) = self.t3.abas.tabs.iter_mut().find(|t| t.id == id) {

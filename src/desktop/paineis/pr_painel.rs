@@ -36,6 +36,8 @@ pub(in crate::desktop) struct EstadoPr {
     pub detalhe_em: f64,
     /// Nos testes: guarda os comandos do `gh` em vez de rodá-los.
     pub gravar_comandos: Option<Vec<Vec<String>>>,
+    /// O endereço do PR ligado à conversa aberta (`useOpenPanelPullRequestUrl` usa como reserva).
+    pub url_ligada: String,
 }
 
 pub(in crate::desktop) type PrCompartilhado = Arc<Mutex<EstadoPr>>;
@@ -106,6 +108,14 @@ fn buscar_lista(estado: &PrCompartilhado, ctx: &egui::Context) {
         e.carregando = false;
         ctx.request_repaint();
     });
+}
+
+/// `useOpenPanelPullRequestUrl`: o endereço do PR aberto no painel (o do detalhe ou, antes dele, o ligado à conversa).
+#[cfg(test)]
+pub(in crate::desktop) fn url_no_painel(ctx: &egui::Context) -> Option<String> {
+    let estado = estado_pr(ctx);
+    let e = travar(&estado);
+    super::ajuda_pr_url::url_do_pr_no_painel(e.selecionado, e.detalhe.as_ref().map(|d| (d.numero, d.url.as_str())), &e.url_ligada)
 }
 
 /// `useOpenPanelPullRequestUrl`: abre o PR `numero` no detalhe do painel de PRs.
@@ -208,7 +218,8 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &
     {
         let mut e = travar(estado);
         if e.cwd != cwd {
-            *e = EstadoPr { cwd: cwd.to_owned(), ..Default::default() };
+            let url_ligada = std::mem::take(&mut e.url_ligada);
+            *e = EstadoPr { cwd: cwd.to_owned(), url_ligada, ..Default::default() };
         }
         if !e.carregado_do_disco {
             carregar_do_disco(&mut e);
@@ -362,8 +373,16 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
         }
         if let Some(d) = &e.detalhe {
             ui.label(RichText::new(format!("#{}", d.numero)).size(tipo::MONO).color(c_muted()));
+        }
+        // `useOpenPanelPullRequestUrl`: copiar e abrir valem já antes do detalhe chegar, com o endereço ligado.
+        let url = super::ajuda_pr_url::url_do_pr_no_painel(e.selecionado, e.detalhe.as_ref().map(|d| (d.numero, d.url.as_str())), &e.url_ligada);
+        if let Some(url) = url {
+            if ui.small_button("Copiar link").on_hover_text(&url).clicked() {
+                copiar(ui.ctx(), url.clone());
+                super::ajuda_anuncio::anunciar(ui.ctx(), "Link do PR copiado.");
+            }
             if ui.small_button("Abrir no GitHub").clicked() {
-                abrir_no_sistema_url(&d.url);
+                abrir_no_sistema_url(&url);
             }
         }
     });
