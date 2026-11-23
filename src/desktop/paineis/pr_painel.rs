@@ -108,6 +108,11 @@ fn buscar_lista(estado: &PrCompartilhado, ctx: &egui::Context) {
     });
 }
 
+/// `useOpenPanelPullRequestUrl`: abre o PR `numero` no detalhe do painel de PRs.
+pub(in crate::desktop) fn abrir_pr_no_painel(ctx: &egui::Context, numero: u64) {
+    abrir_detalhe(&estado_pr(ctx), ctx, numero);
+}
+
 fn abrir_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
     let cwd = {
         let mut e = travar(estado);
