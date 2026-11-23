@@ -118,6 +118,7 @@ struct EstadoArquivos {
     imagem: Option<egui::TextureHandle>,
     extra: Option<std::result::Result<super::arquivos_visualizador::Extra, String>>,
     linha: Option<u32>,
+    edicao: Option<super::arquivos_visualizador::Edicao>,
 }
 
 const LIMITE_VISUALIZADOR: usize = 256 * 1024;
@@ -393,9 +394,13 @@ impl Desktop {
         });
         if let Some((caminho, conteudo)) = estado.visualizando.clone() {
             let mut fechar = false;
+            let mut editar = false;
             ui.horizontal(|ui| {
                 if ui.small_button("Voltar").clicked() {
                     fechar = true;
+                }
+                if estado.edicao.is_none() && estado.extra.is_none() && estado.imagem.is_none() && matches!(&conteudo, Ok(t) if t.len() < LIMITE_VISUALIZADOR) && ui.small_button("Editar").clicked() {
+                    editar = true;
                 }
                 if ui.small_button("Abrir no sistema").clicked() {
                     abrir_no_sistema(&caminho);
@@ -414,6 +419,27 @@ impl Desktop {
                 }
             });
             ui.add_space(espaco::XS);
+            if editar && let Ok(t) = &conteudo {
+                estado.edicao = Some(super::arquivos_visualizador::Edicao { texto: t.clone(), lido: crate::t3::paineis::arquivos::modificado_em(&caminho), erro: String::new() });
+            }
+            if fechar {
+                estado.visualizando = None;
+                estado.extra = None;
+                estado.linha = None;
+                estado.edicao = None;
+                return;
+            }
+            if let Some(ed) = estado.edicao.as_mut() {
+                match super::arquivos_visualizador::editor(ui, &caminho, ed) {
+                    super::arquivos_visualizador::AcaoEdicao::Descartar => estado.edicao = None,
+                    super::arquivos_visualizador::AcaoEdicao::Salvou(novo) => {
+                        estado.edicao = None;
+                        estado.visualizando = Some((caminho.clone(), Ok(novo)));
+                    }
+                    super::arquivos_visualizador::AcaoEdicao::Nada => {}
+                }
+                return;
+            }
             let tipo_arq = super::arquivos_extra::tipo_de_visualizacao(&caminho);
             let textura = estado.imagem.clone();
             let extra = estado.extra.clone();
@@ -469,10 +495,16 @@ impl Desktop {
                     ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
                 }
             });
-            if fechar {
-                estado.visualizando = None;
-                estado.extra = None;
-                estado.linha = None;
+            if conteudo.is_ok() && estado.extra.is_none() && estado.imagem.is_none() {
+                let rel = caminho.strip_prefix(cwd).unwrap_or(&caminho).to_string_lossy().replace('\\', "/");
+                if let Some(prompt) = super::caixa_de_comentario(ui, cwd, &rel) {
+                    if !self.composer.is_empty() {
+                        self.composer.push_str("
+
+");
+                    }
+                    self.composer.push_str(&prompt);
+                }
             }
             return;
         }

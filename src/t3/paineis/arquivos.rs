@@ -277,6 +277,27 @@ pub fn ler_limitado(caminho: &Path, limite: usize) -> Result<(String, bool), Str
     Ok((String::from_utf8_lossy(&buf).into_owned(), cortado))
 }
 
+/// Grava o texto editado sem deixar o arquivo pela metade (escreve num temporário e renomeia). Se o arquivo mudou no
+/// disco depois de lido (`lido`), recusa em vez de sobrescrever (`fileSaveCoordinator` do T3).
+pub fn salvar_texto(caminho: &Path, novo: &str, lido: Option<std::time::SystemTime>) -> Result<(), String> {
+    let atual = std::fs::metadata(caminho).and_then(|m| m.modified()).ok();
+    if lido.is_some() && atual.is_some() && lido != atual {
+        return Err("O arquivo mudou no disco depois que você abriu. Feche e abra de novo para não perder as mudanças.".into());
+    }
+    let nome = caminho.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = caminho.with_file_name(format!(".{nome}.rizoma-tmp"));
+    std::fs::write(&tmp, novo).map_err(|e| format!("Não consegui salvar: {e}"))?;
+    std::fs::rename(&tmp, caminho).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Não consegui salvar: {e}")
+    })
+}
+
+/// Data de modificação do arquivo (para detectar mudança externa antes de salvar).
+pub fn modificado_em(caminho: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(caminho).and_then(|m| m.modified()).ok()
+}
+
 /// Linhas `[de, de+tam)` de um texto grande (`LargeTextViewer` mostra uma janela por vez).
 pub fn janela_de_linhas(texto: &str, de: usize, tam: usize) -> (Vec<&str>, usize) {
     let total = texto.lines().count();
@@ -291,6 +312,29 @@ pub fn mensagem_de_falha(codigo: &str) -> &'static str {
         "not-found" => "O arquivo não existe mais.",
         "decode" => "Não foi possível decodificar o arquivo.",
         _ => "Não foi possível mostrar a prévia.",
+    }
+}
+
+#[cfg(test)]
+mod tests_salvar {
+    use super::*;
+
+    // Arquivo real: salvar troca o conteúdo sem deixar temporário; se o arquivo mudou por fora, recusa e não sobrescreve.
+    #[test]
+    fn salvar_grava_e_recusa_quando_mudou_por_fora() {
+        let dir = std::env::temp_dir().join(format!("rz-salvar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.txt");
+        std::fs::write(&p, "antigo").unwrap();
+        let lido = modificado_em(&p);
+        salvar_texto(&p, "novo", lido).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "novo");
+        assert!(!dir.join(".a.txt.rizoma-tmp").exists());
+        let velho = Some(std::time::SystemTime::UNIX_EPOCH);
+        let e = salvar_texto(&p, "outro", velho).unwrap_err();
+        assert!(e.contains("mudou no disco"));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "novo");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
