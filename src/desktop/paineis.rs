@@ -9,6 +9,21 @@ mod automacoes_pagina;
 mod terminal_links;
 mod diff_extra;
 mod painel_direito;
+mod ajuda_scripts;
+mod ajuda_largura;
+mod ajuda_fechar;
+mod ajuda_pr_url;
+mod ajuda_metadados;
+mod ajuda_anuncio;
+mod ajuda_ajustes;
+#[cfg(test)]
+pub(in crate::desktop) use ajuda_ajustes::usar_arquivo as usar_arquivo_de_ajustes_do_painel;
+#[cfg(test)]
+pub(in crate::desktop) use ajuda_fechar::ROTULO as ROTULO_FECHAR_PAINEL;
+#[cfg(test)]
+pub(in crate::desktop) use ajuda_largura::guardada as largura_guardada_do_painel;
+#[cfg(test)]
+pub(in crate::desktop) use ajuda_scripts::AVISO_INVALIDO as AVISO_T3_INVALIDO;
 pub(in crate::desktop) use painel_direito::abrir_no_sistema;
 mod diff_lado;
 mod arquivos_extra;
@@ -18,6 +33,8 @@ mod previa_aba;
 pub(in crate::desktop) use previa_aba::{abrir_link_na_previa, comando_da_previa, link_local, zoom_da_previa};
 pub(in crate::desktop) use painel_direito::AbaDireita;
 pub(in crate::desktop) use pr_painel::abrir_pr_no_painel;
+#[cfg(test)]
+pub(in crate::desktop) use pr_painel::url_no_painel as url_do_pr_no_painel;
 /// Só para os testes: o PR selecionado no painel de PRs.
 #[cfg(test)]
 pub(in crate::desktop) fn estado_pr_para_teste(ctx: &egui::Context) -> Option<u64> {
