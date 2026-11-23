@@ -44,6 +44,7 @@ pub mod triage;
 pub mod varias_ias;
 pub mod timeline;
 pub mod voz;
+pub mod ordem_manual; // ENCAIXE paineis: ordem manual das threads
 pub mod migracao;
 
 #[cfg(test)]

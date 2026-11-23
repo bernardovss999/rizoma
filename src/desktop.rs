@@ -32,6 +32,7 @@ pub(crate) mod ajustes;
 #[cfg(test)]
 pub(crate) mod testes_cartoes;
 mod terminal_abas;
+mod barra_ordem; // ENCAIXE paineis: ordem manual das threads
 pub(in crate::desktop) mod atalhos_extra; // ENCAIXE paineis: atalhos padrão do T3 que faltavam
 mod commits;
 mod foco;

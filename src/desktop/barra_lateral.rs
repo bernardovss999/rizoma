@@ -42,6 +42,8 @@ pub(super) struct SideState {
     pub(super) dragging: Option<String>,
     /// Thread que está sendo arrastada para outro projeto (`planSidebarThreadDrop`).
     pub(super) dragging_thread: Option<String>,
+    /// Ordem que a pessoa deu às threads arrastando uma sobre a outra (`ordem-threads.json`).
+    pub(super) ordem: crate::t3::ordem_manual::OrdemManual,
 }
 
 impl SideState {
@@ -463,6 +465,7 @@ impl Desktop {
         let mut copy_project: Option<String> = None;
         let mut move_project: Option<(String, String)> = None;
         let mut move_thread: Option<(String, String)> = None;
+        let mut reordenar: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let current_id = self.current.clone();
         self.t3.estado.fixar_marca(current_id.as_deref(), current_id.as_ref().and_then(|id| self.t3.side.seen.get(id).copied()));
@@ -470,6 +473,11 @@ impl Desktop {
         let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
         let found = logica::search(&self.threads, &query);
         let groups = logica::groups_with(&self.threads, sort, &query, &self.t3.side.prefs, now_ms);
+        let groups: Vec<(String, Vec<usize>)> = groups
+            .into_iter()
+            .map(|(p, list)| (p, super::barra_ordem::aplicar_por_secao(&self.threads, list, &self.t3.side.ordem, now_ms)))
+            .collect();
+        let grupos_para_soltar = groups.clone();
         let ordered: Vec<String> = groups.iter().flat_map(|(_, list)| list.iter().map(|i| self.threads[*i].id.clone())).collect();
         let project_order: Vec<String> = groups.iter().map(|(p, _)| p.clone()).collect();
         egui::ScrollArea::vertical()
@@ -647,6 +655,16 @@ impl Desktop {
                         let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click_and_drag());
                         if response.drag_started() && !self.runs.contains_key(&thread.id) {
                             self.t3.side.dragging_thread = Some(thread.id.clone());
+                        }
+                        // Soltar a thread sobre outra do mesmo projeto reordena (`planSidebarThreadReorder`).
+                        if let Some(from) = self.t3.side.dragging_thread.clone()
+                            && from != thread.id
+                            && response.hovered()
+                        {
+                            ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.5_f32, PALE.gamma_multiply(0.7)));
+                            if ui.input(|i| i.pointer.any_released()) {
+                                reordenar = Some((from, thread.id.clone()));
+                            }
                         }
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         // `ThreadHoverCard.tsx`: título, projeto, destino e a última mensagem, no cartão que abre depois de uma pausa.
@@ -1010,6 +1028,14 @@ impl Desktop {
             && let Some(thread) = self.threads.iter().find(|t| t.project == project && !t.cwd.is_empty())
         {
             ctx.copy_text(thread.cwd.clone());
+        }
+        if let Some((de, para)) = reordenar {
+            if let Some((_, list)) = grupos_para_soltar.iter().find(|(_, l)| l.iter().any(|i| self.threads[*i].id == de) && l.iter().any(|i| self.threads[*i].id == para)) {
+                let tela: Vec<String> = list.iter().map(|i| self.threads[*i].id.clone()).collect();
+                if self.t3.side.ordem.mover(&tela, &de, &para) {
+                    self.save_ordem_threads();
+                }
+            }
         }
         if let Some((thread_id, project)) = move_thread {
             if logica::move_thread_to_project(&mut self.threads, &thread_id, &project) {
