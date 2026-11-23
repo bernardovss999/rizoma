@@ -3,3 +3,5 @@
 mod cliques_rapidos_em_conversas_diferentes_abrem_cada_uma;
 #[path = "clicar_no_arquivo_ja_escolhido_abre_de_novo.rs"]
 mod clicar_no_arquivo_ja_escolhido_abre_de_novo;
+#[path = "seletor_de_projetos_adiciona_projeto.rs"]
+mod seletor_de_projetos_adiciona_projeto;
