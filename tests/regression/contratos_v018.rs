@@ -33,3 +33,5 @@ mod contratos_ranking_busca;
 mod contratos_utilitarios_pequenos;
 #[path = "contratos_gatilho_compositor.rs"]
 mod contratos_gatilho_compositor;
+#[path = "contratos_apresentacao_ferramenta.rs"]
+mod contratos_apresentacao_ferramenta;
