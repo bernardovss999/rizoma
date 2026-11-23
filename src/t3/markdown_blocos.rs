@@ -116,6 +116,54 @@ pub fn tabela_csv(header: &[Vec<Inline>], rows: &[Vec<Vec<Inline>>]) -> String {
     out
 }
 
+const HTML_TABELA: &str = "border-collapse:collapse";
+const HTML_CELULA: &str = "border:1px solid #d0d7de;padding:6px 12px;vertical-align:top";
+const HTML_CABECALHO: &str = "border:1px solid #d0d7de;padding:6px 12px;vertical-align:top;background-color:#f6f8fa;color:#1f2328;font-weight:600";
+
+fn escapar_html(texto: &str) -> String {
+    texto.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn celula_html(tag: &str, inlines: &[Inline], align: Align) -> String {
+    let estilo = if tag == "th" { HTML_CABECALHO } else { HTML_CELULA };
+    // O cabeçalho começa do lado do início, como na conversa; o destino da colagem centralizaria.
+    let alinhar = match align {
+        Align::Left => "left",
+        Align::Center => "center",
+        Align::Right => "right",
+        Align::None if tag == "th" => "left",
+        Align::None => "",
+    };
+    let estilo = if alinhar.is_empty() { estilo.to_owned() } else { format!("{estilo};text-align:{alinhar}") };
+    let texto = escapar_html(&to_plain(inlines)).replace('\n', "<br>");
+    format!("<{tag} style=\"{estilo}\">{texto}</{tag}>")
+}
+
+/// A tabela como `<table>` com estilo embutido (o "Copiar como HTML" do `MarkdownTable`, T3 #33286): quem cola num
+/// e-mail, documento ou wiki recebe uma tabela de verdade. O conteúdo das células vai como texto.
+pub fn tabela_html(header: &[Vec<Inline>], align: &[Align], rows: &[Vec<Vec<Inline>>]) -> String {
+    let linha = |cells: &[Vec<Inline>], tag: &str| {
+        let html: String = cells.iter().enumerate().map(|(i, c)| celula_html(tag, c, align.get(i).copied().unwrap_or(Align::None))).collect();
+        format!("    <tr>{html}</tr>")
+    };
+    let mut linhas = Vec::new();
+    if !header.is_empty() {
+        linhas.extend(["  <thead>".to_owned(), linha(header, "th"), "  </thead>".to_owned()]);
+    }
+    if rows.iter().any(|r| !r.is_empty()) {
+        linhas.push("  <tbody>".to_owned());
+        linhas.extend(rows.iter().map(|r| linha(r, "td")));
+        linhas.push("  </tbody>".to_owned());
+    }
+    if linhas.is_empty() {
+        return String::new();
+    }
+    let mut out = vec![format!("<table dir=\"ltr\" style=\"{HTML_TABELA}\">")];
+    out.extend(linhas);
+    out.push("</table>".to_owned());
+    out.join("\n")
+}
+
 /// Acima disto o bloco de código abre recolhido, com "Mostrar mais".
 pub const LINHAS_ANTES_DE_RECOLHER: usize = 24;
 
