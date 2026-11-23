@@ -19,3 +19,5 @@ mod paineis_arquivos_viewer_editar_salvar;
 mod paineis_atalhos_restantes;
 #[path = "paineis_terminal_limpar.rs"]
 mod paineis_terminal_limpar;
+#[path = "paineis_barra_menu_da_conversa.rs"]
+mod paineis_barra_menu_da_conversa;
