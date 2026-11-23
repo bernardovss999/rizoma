@@ -445,3 +445,16 @@ pub(in crate::desktop) fn rolar_por_teclado(ui: &mut Ui, id: egui::Id, area: egu
         ui.scroll_with_delta(egui::vec2(0.0, delta));
     }
 }
+
+/// Linha de busca de um popup (T3 #33110, `<label>` em volta do campo): clicar em qualquer ponto da linha — lupa,
+/// margem — foca o campo. Chame antes de desenhar a linha; a área vem do quadro anterior (`guardar_linha_de_busca`),
+/// então o campo, desenhado depois e por cima, continua recebendo os próprios cliques.
+pub(in crate::desktop) fn clique_na_linha_de_busca(ui: &mut Ui, linha: egui::Id) -> bool {
+    let Some(area) = ui.data(|d| d.get_temp::<egui::Rect>(linha)) else { return false };
+    ui.interact(area, linha.with("clique"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::Text).clicked()
+}
+
+/// Guarda onde a linha de busca ficou, para o clique do quadro seguinte.
+pub(in crate::desktop) fn guardar_linha_de_busca(ui: &Ui, linha: egui::Id, area: egui::Rect) {
+    ui.data_mut(|d| d.insert_temp(linha, area));
+}

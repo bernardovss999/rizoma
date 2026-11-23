@@ -31,3 +31,5 @@ mod pontos_digitados_no_compositor_ficam;
 mod ime_substitui_a_selecao_no_compositor;
 #[path = "mover_o_cursor_nao_abre_sugestoes.rs"]
 mod mover_o_cursor_nao_abre_sugestoes;
+#[path = "clique_na_linha_de_busca_foca_o_campo.rs"]
+mod clique_na_linha_de_busca_foca_o_campo;
