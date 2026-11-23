@@ -77,11 +77,76 @@ pub enum DecisaoColar {
     Caminhos(Vec<String>),
     /// Imagem que estava na área de transferência.
     Imagem,
+    /// T3 #40909: mensagem de chat copiada com texto e figura: o texto cola e a imagem anexa.
+    TextoEImagem,
+}
+
+/// `clipboardHtmlImageContent`: o que o HTML da área de transferência diz sobre a imagem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HtmlImagem {
+    /// "Copiar imagem" do navegador: só um `<img>`.
+    SoImagem,
+    /// Mensagem de chat (QQ, WeChat): o texto ao lado do `<img>`.
+    ImagemETexto,
+    /// Sem `<img>` (Word, Pages: a figura é só um retrato do texto).
+    Nenhuma,
+}
+
+/// Lê o HTML (o formato "HTML Format" do Windows, com o cabeçalho e os marcadores de fragmento).
+pub fn conteudo_html_imagem(html: &str) -> HtmlImagem {
+    let corpo = match (html.find("<!--StartFragment-->"), html.find("<!--EndFragment-->")) {
+        (Some(i), Some(f)) if f > i => &html[i + "<!--StartFragment-->".len()..f],
+        _ => html.find('<').map(|i| &html[i..]).unwrap_or(""),
+    };
+    if !corpo.to_ascii_lowercase().contains("<img") {
+        return HtmlImagem::Nenhuma;
+    }
+    let mut texto = String::new();
+    let mut dentro = false;
+    let mut oculto = 0usize;
+    let mut tag = String::new();
+    for c in corpo.chars() {
+        match c {
+            '<' => {
+                dentro = true;
+                tag.clear();
+            }
+            '>' if dentro => {
+                dentro = false;
+                let fecha = tag.starts_with('/');
+                let nome = tag.trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_ascii_lowercase();
+                if matches!(nome.as_str(), "style" | "script" | "head" | "title") {
+                    oculto = if fecha { oculto.saturating_sub(1) } else { oculto + 1 };
+                }
+            }
+            c if dentro => tag.push(c),
+            c if oculto == 0 => texto.push(c),
+            _ => {}
+        }
+    }
+    let texto = texto.replace("&nbsp;", " ").replace("&#160;", " ");
+    if texto.chars().all(|c| c.is_whitespace() || c == '\u{a0}') { HtmlImagem::SoImagem } else { HtmlImagem::ImagemETexto }
+}
+
+/// `decidir_colar` com o HTML da área de transferência (`shouldHandleComposerAttachmentPaste` e
+/// `imagesToAttachBesidePastedText`): sem HTML, vale a decisão de antes.
+pub fn decidir_colar_com_html(texto: &str, caminhos: &[String], tem_imagem: bool, html: Option<HtmlImagem>, existe: impl Fn(&str) -> bool) -> DecisaoColar {
+    let decisao = decidir_colar(texto, caminhos, tem_imagem, existe);
+    if decisao != DecisaoColar::Imagem || texto.is_empty() {
+        return decisao;
+    }
+    match html {
+        None | Some(HtmlImagem::SoImagem) => DecisaoColar::Imagem,
+        Some(HtmlImagem::ImagemETexto) => DecisaoColar::TextoEImagem,
+        Some(HtmlImagem::Nenhuma) => DecisaoColar::Texto,
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct ConteudoArea {
     pub texto: String,
+    /// O "HTML Format" da área de transferência (vazio quando não há).
+    pub html: String,
     pub caminhos: Vec<PathBuf>,
     pub imagem_png: Option<Vec<u8>>,
 }

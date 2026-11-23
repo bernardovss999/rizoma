@@ -169,8 +169,11 @@ impl Desktop {
         if quer_colar {
             let area = anexos::ler_area();
             let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
-            match anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file()) {
+            let html = (!area.html.is_empty()).then(|| anexos::conteudo_html_imagem(&area.html));
+            match anexos::decidir_colar_com_html(&area.texto, &lista, area.imagem_png.is_some(), html, |p| std::path::Path::new(p).is_file()) {
                 DecisaoColar::Texto => {}
+                // O texto segue para o campo (o colar do egui) e a imagem entra como anexo.
+                DecisaoColar::TextoEImagem => png = area.imagem_png,
                 DecisaoColar::Caminhos(itens) => {
                     ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
                     caminhos.extend(itens.into_iter().map(PathBuf::from));
@@ -543,7 +546,7 @@ impl Desktop {
             let area = anexos::ler_area();
             let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
             match anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file()) {
-                DecisaoColar::Texto => {}
+                DecisaoColar::Texto | DecisaoColar::TextoEImagem => {}
                 DecisaoColar::Caminhos(itens) => {
                     ui.input_mut(|i| {
                         i.events.retain(|e| !matches!(e, egui::Event::Paste(_)));

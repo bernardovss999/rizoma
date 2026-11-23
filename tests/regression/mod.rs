@@ -161,3 +161,4 @@ mod seletor_de_arquivos_destaca_as_letras_digitadas;
 mod pensando_some_com_a_resposta_saindo;
 mod ferramentas_agrupadas_apos_pausa_de_limite;
 mod mencao_de_arquivo_aparece_pelo_nome_nas_previas;
+mod colar_mensagem_com_texto_e_figura_mantem_os_dois;
