@@ -52,6 +52,8 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+shift+o", "chat.new", "!terminalFocus", "Nova thread"),
     b("mod+f", "chat.find", "!terminalFocus", "Buscar na conversa"),
     b("mod+shift+m", "modelPicker.toggle", "!terminalFocus", "Escolher modelo"),
+    b("mod+shift+arrowup", "modelPicker.previousProvider", "modelPickerOpen", "Provedor anterior no seletor"),
+    b("mod+shift+arrowdown", "modelPicker.nextProvider", "modelPickerOpen", "Próximo provedor no seletor"),
     b("mod+shift+e", "composer.effort", "!terminalFocus", "Escolher esforço"),
     b("mod+shift+a", "composer.mode", "!terminalFocus", "Alternar o modo Planejar"),
     b("mod+shift+[", "thread.previous", "", "Thread anterior"),

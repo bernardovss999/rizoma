@@ -18,6 +18,8 @@ pub(super) const COMANDOS: &[&str] = &[
     "composer.mode",
     "composer.sendAlternate",
     "modelPicker.toggle",
+    "modelPicker.previousProvider",
+    "modelPicker.nextProvider",
     "chat.find",
     "rightPanel.toggle",
     "rightPanel.close",
@@ -159,6 +161,25 @@ impl Desktop {
         self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).map(|t| t.cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| self.cwd.clone())
     }
 
+    /// `modelPicker.previousProvider/nextProvider`: passa para o CLI vizinho (na conversa nova; conversa existente mantém o dela).
+    fn trocar_provedor(&mut self, proximo: bool) {
+        if self.current.is_some() {
+            return;
+        }
+        let clis: Vec<String> = self.harnesses.iter().filter(|h| matches!(h.delivery, crate::harness::Delivery::Cli { .. })).map(|h| h.label.clone()).collect();
+        if clis.is_empty() {
+            return;
+        }
+        let atual = match &self.target {
+            Some(Target::Cli { label }) => clis.iter().position(|l| l == label).unwrap_or(0),
+            _ => 0,
+        };
+        let n = clis.len();
+        let novo = if proximo { (atual + 1) % n } else { (atual + n - 1) % n };
+        self.target = Some(Target::Cli { label: clis[novo].clone() });
+        self.t3.model.clear();
+    }
+
     pub(super) fn executar_atalho(&mut self, ctx: &egui::Context, comando: &str) {
         let pasta = self.pasta_do_atalho();
         match comando {
@@ -188,6 +209,7 @@ impl Desktop {
                     self.steer_turn(index);
                 }
             }
+            "modelPicker.previousProvider" | "modelPicker.nextProvider" => self.trocar_provedor(comando == "modelPicker.nextProvider"),
             "chat.find" => self.t3.busca.0 = true,
             "rightPanel.toggle" => self.t3.diff_open = !self.t3.diff_open,
             "rightPanel.close" => self.t3.diff_open = false,

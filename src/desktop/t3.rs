@@ -269,6 +269,11 @@ pub(super) struct T3State {
 }
 
 impl T3State {
+    /// ENCAIXE paineis: injeta um catálogo (testes de teclado do seletor de modelo).
+    pub(in crate::desktop) fn inserir_catalogo(&mut self, label: &str, c: crate::t3::models::Catalog) {
+        self.catalogs.insert(label.to_owned(), c);
+    }
+
     pub fn catalog(&self, label: &str) -> Option<&crate::t3::models::Catalog> {
         self.catalogs.get(label)
     }

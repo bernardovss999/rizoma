@@ -189,3 +189,50 @@ fn seletor_de_modelo_abre_com_mod_shift_m_e_mod_shift_e() {
     tecla(&mut h, Key::M, mod_mais(Modifiers::SHIFT));
     assert!(egui::Popup::is_any_open(&h.ctx), "mod+shift+m: modelPicker.toggle abre o seletor");
 }
+
+fn catalogo(ids: &[&str]) -> crate::t3::models::Catalog {
+    crate::t3::models::Catalog {
+        provider: crate::sessions::Provider::ClaudeCode,
+        models: ids.iter().map(|i| crate::t3::models::ModelOption { id: (*i).into(), label: (*i).into(), efforts: vec![], default_effort: None, model_provider: None }).collect(),
+        default_model: None,
+        default_effort: None,
+        efforts: vec![],
+        source: "teste".into(),
+    }
+}
+
+fn clis(h: &mut Harness<'static, Desktop>) {
+    let cli = |l: &str| crate::harness::Harness { label: l.into(), delivery: crate::harness::Delivery::Cli { exe: "x".into(), style: crate::harness::Style::Claude } };
+    h.state_mut().harnesses = vec![cli("Claude Code"), cli("Codex")];
+    h.state_mut().target = Some(Target::Cli { label: "Claude Code".into() });
+    h.state_mut().t3.inserir_catalogo("Claude Code", catalogo(&["alfa", "beta", "gama"]));
+    h.state_mut().t3.inserir_catalogo("Codex", catalogo(&["delta"]));
+}
+
+// modelPicker.jump.N: com o seletor aberto, mod+2 escolhe o segundo modelo (e não pula para a thread 2).
+#[test]
+fn mod_2_no_seletor_aberto_escolhe_o_segundo_modelo() {
+    let mut h = app();
+    tecla(&mut h, Key::N, MOD);
+    clis(&mut h);
+    h.run_steps(3);
+    tecla(&mut h, Key::M, mod_mais(Modifiers::SHIFT));
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    tecla(&mut h, Key::Num2, MOD);
+    assert_eq!(h.state().t3.model, "beta");
+    assert!(h.state().current.is_none(), "não saltou para a thread 2");
+}
+
+// modelPicker.nextProvider / previousProvider: mod+shift+↓/↑ com o seletor aberto trocam o CLI da conversa nova.
+#[test]
+fn mod_shift_setas_no_seletor_trocam_de_provedor() {
+    let mut h = app();
+    tecla(&mut h, Key::N, MOD);
+    clis(&mut h);
+    h.run_steps(3);
+    tecla(&mut h, Key::M, mod_mais(Modifiers::SHIFT));
+    tecla(&mut h, Key::ArrowDown, mod_mais(Modifiers::SHIFT));
+    assert!(matches!(&h.state().target, Some(Target::Cli { label }) if label == "Codex"));
+    tecla(&mut h, Key::ArrowUp, mod_mais(Modifiers::SHIFT));
+    assert!(matches!(&h.state().target, Some(Target::Cli { label }) if label == "Claude Code"));
+}
