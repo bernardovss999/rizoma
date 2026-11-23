@@ -155,3 +155,5 @@ mod contratos_registros_contexto;
 mod contratos_conteudo_diff;
 #[path = "contratos_diff_ferramenta.rs"]
 mod contratos_diff_ferramenta;
+#[path = "contratos_foco_workspace.rs"]
+mod contratos_foco_workspace;
