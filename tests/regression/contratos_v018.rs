@@ -49,3 +49,7 @@ mod contratos_edicao_fila;
 mod contratos_fuso_uso;
 #[path = "contratos_fusao_uso.rs"]
 mod contratos_fusao_uso;
+#[path = "contratos_busca_paleta.rs"]
+mod contratos_busca_paleta;
+#[path = "contratos_itens_conversa_compositor.rs"]
+mod contratos_itens_conversa_compositor;

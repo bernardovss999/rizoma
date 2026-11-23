@@ -186,3 +186,5 @@ pub mod resposta_pendente;
 pub mod edicao_fila;
 pub mod fuso_uso;
 pub mod fusao_uso;
+pub mod busca_paleta;
+pub mod itens_conversa_compositor;
