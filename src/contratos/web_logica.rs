@@ -555,3 +555,44 @@ pub fn abrir_link_issue(
     }
     Some(AbrirIssue::Painel { ref_issue: r, environment_id: (painel_env != Some(env)).then(|| env.to_string()), url: url.into() })
 }
+
+// ---------------------------------------------------------------------------------------------
+// selectionActions
+// ---------------------------------------------------------------------------------------------
+
+/// `SELECTION_MULTI_CLICK_INTERVAL_MS`: cliques duplos/triplos dentro disso não abrem o menu.
+pub const SELECTION_MULTI_CLICK_INTERVAL_MS: u64 = 500;
+
+/// Um retângulo de tela.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Retangulo {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+/// `resolveSelectionActionPosition`: onde o menu da seleção aparece — no ponteiro, senão no canto
+/// da seleção, senão no alto à direita da área; sempre dentro da área e da janela (margem de 8).
+pub fn resolve_selection_action_position(bounds: (f64, f64, f64, f64), selecao: Option<(f64, f64)>, ponteiro: Option<(f64, f64)>, janela: (f64, f64)) -> (f64, f64) {
+    let (left, top, width, height) = bounds;
+    let (px, py) = ponteiro.unwrap_or_else(|| match selecao {
+        Some((right, bottom)) => (right, bottom + 4.0),
+        None => (left + width - 140.0, top + 12.0),
+    });
+    let x = 8f64.max(left.max(px).min(left + width).min(janela.0 - 8.0));
+    let y = 8f64.max(top.max(py).min(top + height).min(janela.1 - 8.0));
+    (x, y)
+}
+
+/// `isSelectionRectVisible`: a seleção ainda aparece depois de recortada por cada contêiner.
+pub fn is_selection_rect_visible(r: Retangulo, recortes: &[Retangulo]) -> bool {
+    let mut r = r;
+    for c in recortes {
+        r.left = r.left.max(c.left);
+        r.top = r.top.max(c.top);
+        r.right = r.right.min(c.right);
+        r.bottom = r.bottom.min(c.bottom);
+    }
+    r.right > r.left && r.bottom > r.top
+}
