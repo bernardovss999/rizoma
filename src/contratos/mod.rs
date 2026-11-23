@@ -234,3 +234,4 @@ pub mod registros_contexto;
 pub mod conteudo_diff;
 pub mod diff_ferramenta;
 pub mod foco_workspace;
+pub mod grupo_projetos;
