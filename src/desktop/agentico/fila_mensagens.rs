@@ -54,6 +54,15 @@ impl Desktop {
                 ui.set_min_width(ui.available_width());
                 if let Some((_, draft)) = edit {
                     ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
+                    // T3 #40945: editando, os anexos da mensagem continuam à vista (e continuam nela ao salvar).
+                    let anexos = rotulos_dos_anexos(queued);
+                    if !anexos.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for rotulo in &anexos {
+                                ui.label(RichText::new(rotulo).size(tipo::META).color(c_muted())).on_hover_text("Anexo da mensagem na fila");
+                            }
+                        });
+                    }
                     let valid = !draft.trim().is_empty() || !queued.contexts.is_empty() || !queued.images.is_empty();
                     ui.horizontal(|ui| {
                         if ui.add_enabled(valid, egui::Button::new("Salvar edição")).clicked() {
@@ -146,4 +155,11 @@ impl Desktop {
         let Some(next) = self.threads[index].take_next_queued() else { return };
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
     }
+}
+
+/// Rótulos dos anexos de uma mensagem na fila: contextos pelo título e imagens pelo nome do arquivo.
+pub(crate) fn rotulos_dos_anexos(queued: &crate::threads::Queued) -> Vec<String> {
+    let contextos = queued.contexts.iter().map(|c| c.title.clone());
+    let imagens = queued.images.iter().map(|i| std::path::Path::new(i).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| i.clone()));
+    contextos.chain(imagens).collect()
 }
