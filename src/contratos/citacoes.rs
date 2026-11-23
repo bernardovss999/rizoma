@@ -447,3 +447,59 @@ pub fn create_assistant_text_selector(text: &str, raw_start: usize, raw_end: usi
         suffix: utf16_slice(&normalized, end, suffix_end),
     })
 }
+
+/// `normalizeWhitespace` do T3 (`\s+` vira um espaço, mantendo as pontas), em unidades UTF-16.
+fn normalizar_espacos_utf16(value: &str) -> Vec<u16> {
+    let mut out = String::new();
+    let mut em_espaco = false;
+    for ch in value.chars() {
+        if js_ws(ch) {
+            if !em_espaco {
+                out.push(' ');
+            }
+            em_espaco = true;
+        } else {
+            out.push(ch);
+            em_espaco = false;
+        }
+    }
+    out.encode_utf16().collect()
+}
+
+/// `findAssistantCitationText`: onde a citação está no texto (unidades UTF-16 normalizadas). Os
+/// deslocamentos salvos valem se ainda casam com o contexto; senão, a única ocorrência com o mesmo
+/// contexto; senão, a única ocorrência da frase. Duas com o mesmo contexto: `None`.
+pub fn find_assistant_citation_text(text: &str, selector: &AssistantCitation) -> Option<(usize, usize)> {
+    let normalizado = normalizar_espacos_utf16(text);
+    let frase = normalizar_espacos_utf16(&selector.text);
+    if String::from_utf16_lossy(&frase).trim().is_empty() {
+        return None;
+    }
+    let prefixo = normalizar_espacos_utf16(&selector.prefix);
+    let sufixo = normalizar_espacos_utf16(&selector.suffix);
+    let n = normalizado.len();
+    let contexto = |ini: usize, fim: usize| {
+        let p0 = ini.saturating_sub(prefixo.len());
+        normalizado[p0..ini] == prefixo[..] && normalizado[fim..(fim + sufixo.len()).min(n)] == sufixo[..]
+    };
+    let (s, e) = (selector.start as usize, selector.end as usize);
+    let mut achado = (e >= s && e - s == frase.len() && e <= n && normalizado[s..e] == frase[..] && contexto(s, e)).then_some((s, e));
+    let mut so_frase = None;
+    let mut contagem = 0;
+    let mut i = 0;
+    while i + frase.len() <= n {
+        if normalizado[i..i + frase.len()] == frase[..] {
+            let fim = i + frase.len();
+            contagem += 1;
+            so_frase = Some((i, fim));
+            if contexto(i, fim) {
+                if achado.is_some_and(|(a, _)| a != i) {
+                    return None;
+                }
+                achado = Some((i, fim));
+            }
+        }
+        i += 1;
+    }
+    achado.or(if contagem == 1 { so_frase } else { None })
+}
