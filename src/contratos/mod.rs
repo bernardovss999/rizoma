@@ -237,3 +237,4 @@ pub mod foco_workspace;
 pub mod grupo_projetos;
 pub mod continuacao_manual;
 pub mod rtf_texto;
+pub mod modo_rapido; // ENCAIXE paridade-c: Modo rápido do Claude (T3 #33588)

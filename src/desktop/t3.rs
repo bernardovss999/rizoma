@@ -665,6 +665,7 @@ impl Desktop {
                                     }
                                     ui.label(RichText::new(effort_hint(&self.t3.effort)).size(12.0).color(c_muted()));
                                 }
+                                self.linha_modo_rapido(ui, &cli, model.as_deref().or(catalog.default_model.as_deref()).unwrap_or_default()); // ENCAIXE paridade-c: T3 #33588
                                 ui.label(RichText::new(format!("Fonte: {}", catalog.source)).size(11.5).color(c_muted()));
                             });
                         // A conta do Claude tem seletor próprio, com o nome à vista (a instância do provedor no t3code).

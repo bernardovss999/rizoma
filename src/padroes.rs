@@ -63,6 +63,8 @@ pub struct Extras {
     pub fonte_interface: String,
     pub fonte_codigo: String,
     pub mcp_extra: Vec<String>,
+    /// Modo rápido do Claude (`fastMode` do T3), nos modelos que oferecem (`contratos::modo_rapido`).
+    pub modo_rapido: bool,
 }
 
 impl Default for Extras {
@@ -113,6 +115,7 @@ impl Default for Extras {
             fonte_interface: "DM Sans".into(),
             fonte_codigo: "DM Sans".into(),
             mcp_extra: Vec::new(),
+            modo_rapido: false,
         }
     }
 }
