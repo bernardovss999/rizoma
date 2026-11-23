@@ -73,6 +73,8 @@ pub enum Icon {
     Computer,
     /// code
     Code,
+    /// undo-2 (redefinir um ajuste; ENCAIXE paridade-c, T3 #30925)
+    Undo2,
 }
 
 impl Icon {
@@ -254,6 +256,7 @@ fn lucide(icon: Icon) -> &'static [El] {
         Icon::Computer => &[R(2.0, 3.0, 20.0, 14.0, 2.0), P("M8 21h8"), P("M12 17v4")],
         // code
         Icon::Code => &[P("m16 18 6-6-6-6"), P("m8 6-6 6 6 6")],
+        Icon::Undo2 => &[P("M9 14 4 9l5-5"), P("M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11")],
     }
 }
 
@@ -646,14 +649,14 @@ mod tests {
     use super::*;
     use eframe::egui::{self, pos2};
 
-    const TODOS: [Icon; 54] = [
+    const TODOS: [Icon; 55] = [
         Icon::Search, Icon::Plus, Icon::Folder, Icon::Chat, Icon::ChevronDown, Icon::ChevronRight, Icon::Bars, Icon::Gear,
         Icon::Branch, Icon::Terminal, Icon::External, Icon::Clip, Icon::Send, Icon::Stop, Icon::Copy, Icon::Check,
         Icon::Close, Icon::File, Icon::Pencil, Icon::Eye, Icon::Globe, Icon::Wrench, Icon::Bolt,
         Icon::Refresh, Icon::Memory, Icon::Sidebar, Icon::Lock, Icon::Calendar, Icon::Play, Icon::More,
         Icon::Pin, Icon::Archive, Icon::Sort, Icon::Mic, Icon::User, Icon::Plug, Icon::Cpu, Icon::LockOpen,
         Icon::Shield, Icon::ListChecks, Icon::SquarePen, Icon::Bot, Icon::FolderOpen, Icon::ArrowUp, Icon::Clip, Icon::ArrowDown, Icon::Alert, Icon::Pause, Icon::Grip,
-        Icon::PullRequest, Icon::Browser, Icon::Device, Icon::Computer, Icon::Code,
+        Icon::PullRequest, Icon::Browser, Icon::Device, Icon::Computer, Icon::Code, Icon::Undo2,
     ];
 
     /// Todo ícone desenha alguma coisa e fica dentro do quadrado pedido (com a folga do traço).

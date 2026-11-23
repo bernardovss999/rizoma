@@ -45,3 +45,5 @@ mod busca_no_arquivo_rola_ate_a_ocorrencia;
 mod claude_modo_rapido_no_seletor;
 #[path = "listras_de_recarga_tem_a_mesma_largura.rs"]
 mod listras_de_recarga_tem_a_mesma_largura;
+#[path = "redefinir_ajuste_nao_pula_a_pagina.rs"]
+mod redefinir_ajuste_nao_pula_a_pagina;
