@@ -29,3 +29,5 @@ mod claude_com_uso_vazio_nao_trava;
 mod comando_de_barra_no_turno_vai_para_a_fila;
 #[path = "previa_odt_sem_indice_repetido.rs"]
 mod previa_odt_sem_indice_repetido;
+#[path = "sugestao_de_pedido_do_claude.rs"]
+mod sugestao_de_pedido_do_claude;

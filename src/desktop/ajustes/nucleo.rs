@@ -104,6 +104,7 @@ const BUSCA: &[ItemBusca] = &[
     ItemBusca { id: "browser", pagina: "navegador", titulo: "Zoom do navegador", termos: "preview" },
     ItemBusca { id: "tasks", pagina: "tarefas", titulo: "Tarefas agendadas", termos: "scheduled" },
     ItemBusca { id: "labs", pagina: "laboratorio", titulo: "Barra simples", termos: "labs" },
+    ItemBusca { id: "prompt-suggestions-beta", pagina: "laboratorio", titulo: "Sugerir o próximo pedido", termos: "beta tab autocompletar prever proxima mensagem claude sugestao" },
     ItemBusca { id: "about", pagina: "sobre", titulo: "Versão", termos: "about licenca" },
     ItemBusca { id: "maintenance", pagina: "manutencao", titulo: "Pasta local", termos: "diagnostico" },
     ItemBusca { id: "projects", pagina: "projetos", titulo: "Destino padrão", termos: "projeto conversa nova" },

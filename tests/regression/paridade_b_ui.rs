@@ -9,3 +9,5 @@ mod script_novo_nao_perde_rascunho_no_clique_fora;
 mod atalho_padrao_irmao_continua_valendo;
 #[path = "linhagem_mostrar_mais_mantem_o_foco.rs"]
 mod linhagem_mostrar_mais_mantem_o_foco;
+#[path = "sugestao_de_pedido_no_campo.rs"]
+mod sugestao_de_pedido_no_campo;

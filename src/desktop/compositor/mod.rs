@@ -13,6 +13,8 @@ use eframe::egui::{self, Color32, FontId, Id, Key, Modifiers, Rect, RichText, Se
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+mod sugestao_pedido; // ENCAIXE paridade-b: sugestão do próximo pedido (T3 #28047, #39488, #40654, #40841)
+
 #[derive(Default)]
 pub(super) struct Estado {
     pub arquivos: Vec<Anexo>,
@@ -365,6 +367,10 @@ impl Desktop {
         self.recolher_anexos(ui, focado);
         // ENCAIXE paridade-b (T3 #40253): com o campo congelado pelo ditado, Tab/Shift+Tab não mexem no texto.
         let focado_editavel = focado && !self.ditado_congela_editor();
+        // ENCAIXE paridade-b (T3 #28047/#39488): a sugestão do próximo pedido vira a dica; Tab a usa, Esc a dispensa.
+        let sugestao = self.sugestao_oferecida();
+        let dica = sugestao.as_deref().unwrap_or(dica);
+        if focado_editavel { self.sugestao_teclas(ui, sugestao.as_deref()); }
         if focado_editavel && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
             let cursor = self.cursor_do_campo(ui.ctx(), id);
             if let Some(edicao) = editor_rico::recuar_lista(&self.composer, editor_rico::bytes_no_caractere(&self.composer, cursor), !ui.input(|i| i.modifiers.shift)) {
@@ -378,13 +384,14 @@ impl Desktop {
             }
         }
         let rtl = editor_rico::direcao_do_texto(&self.composer) == Some(Direcao::Rtl);
+        let linhas = self.linhas_do_campo(ui, dica, sugestao.is_some()); // ENCAIXE paridade-b (T3 #40654)
         let congelado = self.ditado_congela_editor(); // ENCAIXE o-voz-ui: o ditado congela o campo (T3 freezesEditor).
         let mut campo = egui::TextEdit::multiline(&mut self.composer)
             .interactive(!congelado)
             .id(id)
             .frame(false)
             .hint_text(RichText::new(dica).color(c_muted()))
-            .desired_rows(2)
+            .desired_rows(linhas)
             .desired_width(f32::INFINITY)
             .font(FontId::proportional(tipo::LEITURA))
             .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
@@ -392,6 +399,7 @@ impl Desktop {
             campo = campo.horizontal_align(egui::Align::Max);
         }
         let resposta = ui.add(campo);
+        if let Some(s) = &sugestao { self.sugestao_botao(ui, &resposta, dica, s); } // ENCAIXE paridade-b (T3 #39488/#40841)
         self.atalhos_de_marcacao(ui, id, &resposta);
         let antes = self.comp.texto_antes.clone();
         if let Some(trecho) = crate::t3::rascunho::insertion(&antes, &self.composer)

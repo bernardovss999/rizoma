@@ -38,6 +38,7 @@ impl Desktop {
                 };
                 match event {
                     Event::Started { session_id } => {
+                        crate::t3::paridade_b::sugestao_pedido::esquecer(&id); // ENCAIXE paridade-b: turno novo
                         if !is_bot && !session_id.is_empty() {
                             thread.session = Some(session_id);
                             save_now = true;
@@ -74,6 +75,7 @@ impl Desktop {
                         if let Some(run) = self.runs.get_mut(&id) { run.verifying = true; }
                     }
                     Event::Notice(_) | Event::Wake => {}
+                    Event::PromptSuggestion(texto) => crate::t3::paridade_b::sugestao_pedido::guardar(&id, &texto, thread.messages.len()), // ENCAIXE paridade-b
                     Event::Text(text) => {
                         if is_bot && message.first_text_ms.is_none() && !text.trim().is_empty() {
                             message.first_text_ms = Some(((now - started).max(0.0) * 1000.0).round() as u64);
