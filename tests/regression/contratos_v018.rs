@@ -149,3 +149,5 @@ mod contratos_paineis_proativos;
 mod contratos_resumo_ferramentas_t3;
 #[path = "contratos_abrir_link_pedido.rs"]
 mod contratos_abrir_link_pedido;
+#[path = "contratos_registros_contexto.rs"]
+mod contratos_registros_contexto;
