@@ -177,3 +177,4 @@ pub mod atividade_ferramenta;
 pub mod licencas_e_pty;
 pub mod ranking_busca;
 pub mod utilitarios_pequenos;
+pub mod gatilho_compositor;
