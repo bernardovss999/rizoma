@@ -132,6 +132,7 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn apps(&mut self, ui: &mut Ui) {
+        self.atalhos_do_uso(ui.ctx()); // ENCAIXE paineis: usage.period.*
         let subtitle = format!(
             "Assinaturas e uso lidos ao vivo, sem credenciais · {} bots · {} ferramentas de texto instaladas",
             self.fontes.as_ref().map(|f| f.bots.len()).unwrap_or(0),

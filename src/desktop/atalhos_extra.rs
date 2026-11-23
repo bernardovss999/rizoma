@@ -18,6 +18,10 @@ pub(super) const COMANDOS: &[&str] = &[
     "composer.mode",
     "composer.sendAlternate",
     "modelPicker.toggle",
+    "usage.period.day",
+    "usage.period.week",
+    "usage.period.month",
+    "usage.period.quarter",
     "modelPicker.previousProvider",
     "modelPicker.nextProvider",
     "chat.find",
@@ -125,6 +129,9 @@ impl Desktop {
         if self.current.is_none() {
             c.insert("draftThreadRoute");
         }
+        if matches!(self.page, Page::Apps) && !ctx.wants_keyboard_input() {
+            c.insert("usagePageOpen");
+        }
         if seletor_aberto(ctx) {
             c.insert("modelPickerOpen");
         }
@@ -133,6 +140,15 @@ impl Desktop {
 
     /// Resolve e executa o atalho padrão apertado. Roda antes da lista configurável (consome a tecla).
     pub(super) fn atalhos_extra(&mut self, ctx: &egui::Context) {
+        self.atalhos_filtrados(ctx, false);
+    }
+
+    /// Na página de uso só valem as teclas `usage.*` (a página não roda o resto).
+    pub(super) fn atalhos_do_uso(&mut self, ctx: &egui::Context) {
+        self.atalhos_filtrados(ctx, true);
+    }
+
+    fn atalhos_filtrados(&mut self, ctx: &egui::Context, so_uso: bool) {
         if self.t3.keys_capture.is_some() || self.t3.palette.is_some() {
             return;
         }
@@ -140,7 +156,7 @@ impl Desktop {
         let mut achado: Option<&'static str> = None;
         ctx.input_mut(|i| {
             for b in DEFAULTS.iter().rev() {
-                if !COMANDOS.contains(&b.command) || !keys::when_matches(b.when, &contexto) {
+                if !COMANDOS.contains(&b.command) || (so_uso && !b.command.starts_with("usage.")) || !keys::when_matches(b.when, &contexto) {
                     continue;
                 }
                 let Some((mods, tecla)) = keys::parse_shortcut(b.key).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
@@ -210,6 +226,10 @@ impl Desktop {
                 }
             }
             "modelPicker.previousProvider" | "modelPicker.nextProvider" => self.trocar_provedor(comando == "modelPicker.nextProvider"),
+            "usage.period.day" => self.ex.period = 0,
+            "usage.period.week" => self.ex.period = 1,
+            "usage.period.month" => self.ex.period = 2,
+            "usage.period.quarter" => self.ex.period = 3,
             "chat.find" => self.t3.busca.0 = true,
             "rightPanel.toggle" => self.t3.diff_open = !self.t3.diff_open,
             "rightPanel.close" => self.t3.diff_open = false,

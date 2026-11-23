@@ -299,3 +299,18 @@ fn mod_enter_com_turno_rodando_orienta_e_sem_turno_nao() {
     let ctx = h.state().contexto_de_atalhos(&h.ctx);
     assert!(!ctx.contains("turnRunning"), "sem turno rodando o atalho não casa");
 }
+
+// usage.period.* (mod+shift+1-4) na página de uso: troca o período do histórico; fora da página não faz nada.
+#[test]
+fn mod_shift_1_a_4_trocam_o_periodo_na_pagina_de_uso() {
+    let mut h = app();
+    tecla(&mut h, Key::Num3, mod_mais(Modifiers::SHIFT));
+    assert_eq!(h.state().ex.period, 1usize, "fora da página de uso nada muda");
+    tecla(&mut h, Key::U, MOD);
+    tirar_foco(&mut h);
+    assert!(matches!(h.state().page, Page::Apps));
+    for (tecla_n, esperado) in [(Key::Num1, 0), (Key::Num2, 1), (Key::Num3, 2), (Key::Num4, 3)] {
+        tecla(&mut h, tecla_n, mod_mais(Modifiers::SHIFT));
+        assert_eq!(h.state().ex.period, esperado);
+    }
+}
