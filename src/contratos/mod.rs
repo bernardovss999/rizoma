@@ -200,3 +200,4 @@ pub mod midia_tipos;
 pub mod fala_modelos;
 pub mod politica_documento;
 pub mod caixa_entrada;
+pub mod linear_reacoes;
