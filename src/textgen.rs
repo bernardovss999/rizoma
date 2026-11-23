@@ -138,7 +138,8 @@ pub fn derive_title(message: &str) -> Option<String> {
         if cleaned.chars().filter(|c| c.is_alphanumeric()).count() < 4 {
             continue;
         }
-        return Some(clip(&upper_first(cleaned), 60));
+        // Caminhos do macOS citados no pedido podem vir em NFD; o título mostra a forma composta (T3 #39610).
+        return Some(clip(&upper_first(&crate::contratos::navegacao_pastas::nfc(cleaned)), 60));
     }
     None
 }

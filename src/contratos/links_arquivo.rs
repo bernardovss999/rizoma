@@ -165,7 +165,8 @@ pub fn file_link_label(file: &FilePathPosition, suffixes: &[(String, String)]) -
     if let Some(line) = line {
         parts.push(line);
     }
-    parts.join(" · ")
+    // Nomes do macOS podem vir em NFD: o rótulo mostra a forma composta (T3 #39610).
+    crate::contratos::navegacao_pastas::nfc(&parts.join(" · "))
 }
 
 fn position_from(path: &str, found: (usize, u32, Option<u32>, Option<u32>), strip: bool) -> FilePathPosition {
