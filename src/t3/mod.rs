@@ -48,6 +48,7 @@ pub mod ordem_manual; // ENCAIXE paineis: ordem manual das threads
 pub mod migracao;
 pub mod seletor_arquivos; // ENCAIXE paridade v0.1.9
 pub mod resposta_saindo; // ENCAIXE paridade v0.1.9
+pub mod posicao_de_leitura; // ENCAIXE paridade v0.1.9
 
 #[cfg(test)]
 mod regressao_chat {
