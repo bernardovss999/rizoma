@@ -13,3 +13,5 @@ mod nome_nfd_aparece_composto;
 mod verilog_e_vhdl_tem_realce;
 #[path = "continuacao_manual_acha_a_origem_nao_enviada.rs"]
 mod continuacao_manual_acha_a_origem_nao_enviada;
+#[path = "busca_de_conversa_ignora_acentos.rs"]
+mod busca_de_conversa_ignora_acentos;
