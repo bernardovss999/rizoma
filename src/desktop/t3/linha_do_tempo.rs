@@ -39,6 +39,12 @@ impl Desktop {
         let achado_atual = achados.get(self.t3.busca.2.min(achados.len().saturating_sub(1))).copied();
         let rolar_ao_achado = std::mem::take(&mut self.t3.busca.3);
         self.estado_preparar_timeline(ui, index);
+        // T3 #41184: a leitura fica no mesmo ponto quando a coluna muda de largura (painel lateral).
+        let leitura_id = Id::new(("posicao-de-leitura", &thread.id));
+        let leitura_antes: Option<crate::t3::posicao_de_leitura::Ancora> = ui.data(|d| d.get_temp(leitura_id));
+        let mut leitura_nova: Option<crate::t3::posicao_de_leitura::Ancora> = None;
+        let mut leitura_alvo: Option<f32> = None;
+        let mut largura_da_coluna = 0.0_f32;
         let saida = egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
             .stick_to_bottom(true)
@@ -52,6 +58,7 @@ impl Desktop {
                 let wanted = viewport.expand2(vec2(0.0, 600.0));
                 let full = ui.available_width();
                 let lane = (full - 40.0).min(LANE);
+                largura_da_coluna = lane;
                 ui.horizontal_top(|ui| {
                     ui.add_space(((full - lane) / 2.0).max(0.0));
                     ui.vertical(|ui| {
@@ -116,6 +123,16 @@ impl Desktop {
                             if t >= 1.0 {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
+                            let (y0, altura) = (before - top, ui.cursor().top() - before);
+                            if let Some(antes) = &leitura_antes
+                                && let Some(alvo) = crate::t3::posicao_de_leitura::restaurar(antes, lane, at, y0, altura)
+                            {
+                                leitura_alvo = Some(alvo);
+                                leitura_nova = Some(crate::t3::posicao_de_leitura::Ancora { largura: lane, ..*antes });
+                            }
+                            if leitura_nova.is_none() {
+                                leitura_nova = crate::t3::posicao_de_leitura::capturar(lane, at, y0, altura, viewport.top(), false);
+                            }
                             ui.add_space(ENTRE_MENSAGENS);
                         }
                         self.estado_fim_da_timeline(ui, index);
@@ -132,6 +149,20 @@ impl Desktop {
             });
         self.estado_minimapa(ui, index, saida.inner_rect);
         let longe = saida.content_size.y - (saida.state.offset.y + saida.inner_rect.height());
+        if let Some(alvo) = leitura_alvo {
+            let mut estado = saida.state;
+            estado.offset.y = alvo;
+            estado.store(ui.ctx(), saida.id);
+            ui.ctx().request_repaint();
+        }
+        match leitura_nova {
+            Some(mut ancora) => {
+                ancora.no_fim = longe < 4.0;
+                ui.data_mut(|d| d.insert_temp(leitura_id, ancora));
+            }
+            None if largura_da_coluna > 0.0 => ui.data_mut(|d| d.remove::<crate::t3::posicao_de_leitura::Ancora>(leitura_id)),
+            None => {}
+        }
         if longe > 240.0 {
             let pos = pos2(saida.inner_rect.center().x, saida.inner_rect.bottom() - 14.0);
             egui::Area::new(Id::new(("rolar-ao-fim-botao", &thread.id))).order(egui::Order::Foreground).fixed_pos(pos).pivot(Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {
