@@ -12,6 +12,7 @@ mod t3;
 mod selecao;
 mod barra_lateral;
 mod cartao_thread; // ENCAIXE paridade-c: cartão da conversa no hover dos chips (T3 #38895)
+mod copia_html; // ENCAIXE paridade-c: copiar tabela como HTML (T3 #33286)
 pub(crate) mod barra_logica;
 mod agentico;
 mod extras;
