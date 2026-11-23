@@ -232,3 +232,4 @@ pub mod resumo_ferramentas_t3;
 pub mod abrir_link_pedido;
 pub mod registros_contexto;
 pub mod conteudo_diff;
+pub mod diff_ferramenta;
