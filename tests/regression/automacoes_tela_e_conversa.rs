@@ -557,3 +557,22 @@ fn arquivo_ilegivel_e_tarefa_indisponivel_avisam() {
     h.get_by_label_contains("Tarefa indisponível");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// `threadDetailsItems`: o item "Automações" é visível por padrão e some quando a pessoa o desliga.
+#[test]
+fn item_automacoes_dos_detalhes_pode_ser_escondido() {
+    let dir = temp_dir("item");
+    salvar(&dir, &[tarefa("a1", "Revisão", "t1")]);
+    let mut h = app(&dir, Page::Home, |a| {
+        a.threads.push(conversa("t1", "Conversa"));
+        a.current = Some("t1".into());
+    });
+    h.get_by_label("Automações da conversa");
+    let mut p = h.state_mut().padroes();
+    assert!(p.extras.detalhes_automacoes, "visível por padrão");
+    p.extras.detalhes_automacoes = false;
+    h.state_mut().t3.padroes = Some(p);
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_label("Automações da conversa").count(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
