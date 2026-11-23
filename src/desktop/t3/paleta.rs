@@ -218,7 +218,19 @@ impl Desktop {
                                 if active && (up || down) {
                                     ui.scroll_to_rect(rect, None);
                                 }
-                                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), c_ink());
+                                if files_mode {
+                                    // `ProjectFilePicker`: as letras digitadas ficam em destaque no caminho (T3 #41216: certo depois de İ).
+                                    let marcas = crate::t3::seletor_arquivos::indices_do_casamento(label, &crate::t3::seletor_arquivos::normalizar_consulta(&search_text)).unwrap_or_default();
+                                    let mut job = egui::text::LayoutJob::default();
+                                    for (i, c) in label.chars().enumerate() {
+                                        let cor = if marcas.is_empty() || marcas.contains(&i) { c_ink() } else { c_muted() };
+                                        job.append(c.encode_utf8(&mut [0; 4]), 0.0, egui::TextFormat::simple(FontId::proportional(14.5), cor));
+                                    }
+                                    let galley = ui.painter().layout_job(job);
+                                    ui.painter().galley(pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
+                                } else {
+                                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), c_ink());
+                                }
                                 ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.0), c_muted());
                                 if response.clicked() {
                                     chosen = Some(*index);
