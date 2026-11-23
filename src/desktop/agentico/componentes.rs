@@ -246,8 +246,11 @@ pub(in crate::desktop) fn removable_chip(ui: &mut Ui, which: Icon, label: &str, 
     let x = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0));
     icon(ui.painter(), x, Icon::Close, mix(c_muted(), c_perigo(), h));
     let clicked_x = response.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 24.0);
+    // ENCAIXE paridade-b (T3 #40252): a ficha focada sai com Backspace ou Delete (vale também durante o ditado).
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let pelo_teclado = response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Backspace) || i.key_pressed(egui::Key::Delete));
     response.on_hover_text(hover);
-    clicked_x
+    clicked_x || pelo_teclado
 }
 
 pub(in crate::desktop) fn close_button(ui: &mut Ui) -> egui::Response {

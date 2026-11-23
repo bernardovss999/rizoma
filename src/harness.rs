@@ -88,7 +88,8 @@ impl Roots {
     }
 
     fn on_path(&self, exe: &str) -> Option<PathBuf> {
-        self.path.iter().map(|dir| dir.join(exe)).find(|file| file.is_file())
+        // ENCAIXE paridade-b (T3 #40634): a listagem de cada pasta do PATH é reaproveitada entre as buscas.
+        crate::t3::paridade_b::lista_path::achar_no_path(&self.path, exe)
     }
 }
 

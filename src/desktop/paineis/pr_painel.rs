@@ -176,6 +176,11 @@ fn executar(estado: &PrCompartilhado, ctx: &egui::Context, args: Vec<String>, nu
         let r = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &refs, None);
         {
             let mut e = travar(&estado);
+            if r.is_ok() {
+                // T3 #29438: o PR fechado/reaberto/mesclado muda já na lista e a lista é relida.
+                crate::t3::paineis::pr_lista_apos_acao::aplicar_acao(&mut e.lista, &args);
+                e.pedido.clear();
+            }
             e.resultado = match r {
                 Ok(_) => "Feito.".to_owned(),
                 Err(erro) => erro,

@@ -784,6 +784,7 @@ impl Desktop {
                         self.botao_microfone(ui);
                         if let Some(index) = current
                             && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty() && self.comp.arquivos.is_empty()
+                            && !crate::t3::paridade_b::comando_barra::e_comando_de_barra(&self.composer, false) // ENCAIXE paridade-b: T3 #40316
                             && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
                                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
                         {

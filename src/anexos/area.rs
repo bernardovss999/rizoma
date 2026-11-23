@@ -105,7 +105,22 @@ fn ler_windows() -> ConteudoArea {
                 continue;
             }
             let nome = String::from_utf16_lossy(&nome[..lido as usize]);
-            if nome.eq_ignore_ascii_case("PNG") {
+            if nome.eq_ignore_ascii_case("HTML Format") && conteudo.html.is_none() {
+                // T3 #40686: o HTML diz se o texto veio de um editor (Word) ou se é só uma imagem copiada.
+                let handle = GetClipboardData(formato);
+                if !handle.is_null() {
+                    let ptr = GlobalLock(handle) as *const u8;
+                    let tam = GlobalSize(handle);
+                    if !ptr.is_null() && tam < 8 * 1024 * 1024 {
+                        let bytes = std::slice::from_raw_parts(ptr, tam);
+                        let fim = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                        conteudo.html = Some(String::from_utf8_lossy(&bytes[..fim]).into_owned());
+                    }
+                    GlobalUnlock(handle);
+                }
+                continue;
+            }
+            if nome.eq_ignore_ascii_case("PNG") && png.is_none() {
                 let handle = GetClipboardData(formato);
                 if !handle.is_null() {
                     let ptr = GlobalLock(handle) as *const u8;
@@ -115,7 +130,7 @@ fn ler_windows() -> ConteudoArea {
                     }
                     GlobalUnlock(handle);
                 }
-                break;
+                // Sem `break`: o "HTML Format" pode vir depois do PNG na lista de formatos.
             }
         }
         if let Some(bytes) = png {
