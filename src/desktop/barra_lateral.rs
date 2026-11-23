@@ -42,6 +42,8 @@ pub(super) struct SideState {
     pub(super) dragging: Option<String>,
     /// Thread que está sendo arrastada para outro projeto (`planSidebarThreadDrop`).
     pub(super) dragging_thread: Option<String>,
+    /// Ordem que a pessoa deu às threads arrastando uma sobre a outra (`ordem-threads.json`).
+    pub(super) ordem: crate::t3::ordem_manual::OrdemManual,
 }
 
 impl SideState {
@@ -145,7 +147,7 @@ fn toggle_group(collapsed: &mut std::collections::HashSet<String>, project: &str
 
 impl Desktop {
     /// Fixar, arquivar, concluir, adiar e marcar como lida: uma ou várias threads, com o aviso de desfazer.
-    fn apply_mark(&mut self, ctx: &egui::Context, ids: &[String], what: &str) {
+    pub(in crate::desktop) fn apply_mark(&mut self, ctx: &egui::Context, ids: &[String], what: &str) {
         use crate::t3::navegacao::{ClosedView, UndoKind, UndoNotice};
         let now = ctx.input(|i| i.time);
         let mut done: Vec<String> = Vec::new();
@@ -189,7 +191,7 @@ impl Desktop {
         self.save_threads();
     }
 
-    fn undo_last(&mut self, ctx: &egui::Context) {
+    pub(in crate::desktop) fn undo_last(&mut self, ctx: &egui::Context) {
         use crate::t3::navegacao::UndoKind;
         let Some(notice) = self.t3.side.undo.take() else { return };
         for id in &notice.ids {
@@ -449,13 +451,14 @@ impl Desktop {
         ui.add_space(espaco::M);
         self.threads_header(ui, width);
         ui.add_space(espaco::XS);
-        let footer = 104.0;
+        let footer = 104.0 + 2.0 * altura::PADRAO;
         let mut action = None;
         let mut soltura: Option<String> = None;
         let mut delete = None;
         let mut accepted_name = None;
         // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
         let mut mark: Option<(String, &'static str)> = None;
+        let mut linhas_da_lista: Vec<(String, Rect, bool)> = Vec::new();
         let mut batch_mark: Option<(Vec<String>, &'static str)> = None;
         let mut batch_delete: Option<Vec<String>> = None;
         let mut snooze: Option<(String, &'static str)> = None;
@@ -463,6 +466,7 @@ impl Desktop {
         let mut copy_project: Option<String> = None;
         let mut move_project: Option<(String, String)> = None;
         let mut move_thread: Option<(String, String)> = None;
+        let mut reordenar: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
         let current_id = self.current.clone();
         self.t3.estado.fixar_marca(current_id.as_deref(), current_id.as_ref().and_then(|id| self.t3.side.seen.get(id).copied()));
@@ -470,6 +474,11 @@ impl Desktop {
         let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
         let found = logica::search(&self.threads, &query);
         let groups = logica::groups_with(&self.threads, sort, &query, &self.t3.side.prefs, now_ms);
+        let groups: Vec<(String, Vec<usize>)> = groups
+            .into_iter()
+            .map(|(p, list)| (p, super::barra_ordem::aplicar_por_secao(&self.threads, list, &self.t3.side.ordem, now_ms)))
+            .collect();
+        let grupos_para_soltar = groups.clone();
         let ordered: Vec<String> = groups.iter().flat_map(|(_, list)| list.iter().map(|i| self.threads[*i].id.clone())).collect();
         let project_order: Vec<String> = groups.iter().map(|(p, _)| p.clone()).collect();
         egui::ScrollArea::vertical()
@@ -645,8 +654,19 @@ impl Desktop {
                             status = Status::Unread;
                         }
                         let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click_and_drag());
+                        linhas_da_lista.push((thread.id.clone(), rect, self.runs.contains_key(&thread.id)));
                         if response.drag_started() && !self.runs.contains_key(&thread.id) {
                             self.t3.side.dragging_thread = Some(thread.id.clone());
+                        }
+                        // Soltar a thread sobre outra do mesmo projeto reordena (`planSidebarThreadReorder`).
+                        if let Some(from) = self.t3.side.dragging_thread.clone()
+                            && from != thread.id
+                            && response.hovered()
+                        {
+                            ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.5_f32, PALE.gamma_multiply(0.7)));
+                            if ui.input(|i| i.pointer.any_released()) {
+                                reordenar = Some((from, thread.id.clone()));
+                            }
                         }
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         // `ThreadHoverCard.tsx`: título, projeto, destino e a última mensagem, no cartão que abre depois de uma pausa.
@@ -735,7 +755,8 @@ impl Desktop {
                             ui.painter().text(kbd.center(), Align2::CENTER_CENTER, (n + 1).to_string(), FontId::proportional(tipo::SELO), PAPER);
                         }
                         let dot = pos2(rect.right() - 12.0, rect.center().y);
-                        let row_hover = response.hovered() && !editing;
+                        let varrendo_daqui = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("t3-varredura-origem"))).is_some_and(|o| o == thread.id);
+                        let row_hover = (response.hovered() || ui.rect_contains_pointer(rect) || varrendo_daqui) && !editing;
                         if row_hover {
                             // Ações no hover (como o t3code): fixar e arquivar, no lugar da bolinha de estado.
                             let size = Vec2::splat(20.0);
@@ -743,13 +764,16 @@ impl Desktop {
                             let pin = Rect::from_center_size(pos2(rect.right() - 40.0, rect.top() + 17.0), size);
                             let (pin_hit, archive_hit) = (
                                 ui.interact(pin, response.id.with("fixar"), Sense::click()),
-                                ui.interact(archive, response.id.with("arquivar"), Sense::click()),
+                                ui.interact(archive, response.id.with("arquivar"), Sense::click_and_drag()),
                             );
                             let glow = |hit: &egui::Response, on: bool| if hit.hovered() || on { PAPER } else { PALE };
                             icon(ui.painter(), pin.shrink(3.0), Icon::Pin, glow(&pin_hit, thread.pinned));
                             icon(ui.painter(), archive.shrink(3.0), Icon::Archive, glow(&archive_hit, false));
                             if labeled(pin_hit, if thread.pinned { "Desafixar" } else { "Fixar" }).clicked() {
                                 mark = Some((thread.id.clone(), if thread.pinned { "desafixar" } else { "fixar" }));
+                            }
+                            if archive_hit.drag_started() && !running {
+                                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("t3-varredura-origem"), thread.id.clone())); // `startActionSweep`
                             }
                             if !running && labeled(archive_hit, "Arquivar").clicked() {
                                 mark = Some((thread.id.clone(), "arquivar"));
@@ -955,6 +979,23 @@ impl Desktop {
         ui.painter().line_segment([pos2(line.left() + 4.0, line.center().y), pos2(line.right() - 4.0, line.center().y)], Stroke::new(1.0_f32, PALE.gamma_multiply(0.25)));
         // Itens do rodapé no desenho do `SidebarMenuButton` do t3code: 32 px, ícone de 16 e texto de 14 px (antes 15 px,
         // maior que o título das threads logo acima).
+        // `Pull requests` e `Issues` na barra (Sidebar.tsx do T3): o primeiro abre o painel direito na aba de PRs; o
+        // segundo, a área de issues (que fica junto das automações).
+        for (which, label) in [(Icon::PullRequest, "Pull requests"), (Icon::ListChecks, "Issues")] {
+            let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+            let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
+            ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07 * hover));
+            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), which, PALE);
+            ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(tipo::CORPO), PAPER);
+            if labeled(response, label).clicked() {
+                if label == "Issues" {
+                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
+                } else {
+                    self.t3.diff_open = true;
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("t3-aba-direita"), super::paineis::AbaDireita::Prs));
+                }
+            }
+        }
         for (which, label, overlay) in [(Icon::Gear, "Automações", super::agentico::Overlay::Automacao), (Icon::Bars, "Uso", super::agentico::Overlay::Uso)] {
             let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
             let on = self.ag.overlay == Some(overlay);
@@ -980,6 +1021,9 @@ impl Desktop {
         let ctx = ui.ctx().clone();
         if let Some((id, what)) = mark {
             self.apply_mark(&ctx, &[id], what);
+        }
+        if let Some(feita) = self.varredura_de_arquivar(&ctx, &ordered, &linhas_da_lista) {
+            batch_mark = Some((feita, "arquivar"));
         }
         if let Some((ids, what)) = batch_mark {
             self.apply_mark(&ctx, &ids, what);
@@ -1011,6 +1055,14 @@ impl Desktop {
         {
             ctx.copy_text(thread.cwd.clone());
         }
+        if let Some((de, para)) = reordenar {
+            if let Some((_, list)) = grupos_para_soltar.iter().find(|(_, l)| l.iter().any(|i| self.threads[*i].id == de) && l.iter().any(|i| self.threads[*i].id == para)) {
+                let tela: Vec<String> = list.iter().map(|i| self.threads[*i].id.clone()).collect();
+                if self.t3.side.ordem.mover(&tela, &de, &para) {
+                    self.save_ordem_threads();
+                }
+            }
+        }
         if let Some((thread_id, project)) = move_thread {
             if logica::move_thread_to_project(&mut self.threads, &thread_id, &project) {
                 self.save_threads();
@@ -1041,3 +1093,34 @@ impl Desktop {
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-pasta-recolhida-mostra-contagem.rs"]
 mod pasta_recolhida;
+
+/// `resolveSidebarSweepKeys`: as threads da faixa entre a origem e o alvo (na ordem da lista) em que a ação vale.
+pub(super) fn faixa_da_varredura(ordenadas: &[String], origem: &str, alvo: &str, pode: impl Fn(&str) -> bool) -> Vec<String> {
+    let (Some(a), Some(b)) = (ordenadas.iter().position(|k| k == origem), ordenadas.iter().position(|k| k == alvo)) else { return Vec::new() };
+    ordenadas[a.min(b)..=a.max(b)].iter().filter(|k| pode(k)).cloned().collect()
+}
+
+impl Desktop {
+    /// Varredura de ação (`startActionSweep`): segurar o botão Arquivar de uma linha e arrastar sobre outras arquiva a faixa
+    /// toda ao soltar; as linhas da faixa ficam realçadas durante o arraste. Devolve as threads a arquivar ao soltar.
+    fn varredura_de_arquivar(&mut self, ctx: &egui::Context, ordenadas: &[String], linhas: &[(String, Rect, bool)]) -> Option<Vec<String>> {
+        let id_origem = egui::Id::new("t3-varredura-origem");
+        let origem: String = ctx.data(|d| d.get_temp(id_origem))?;
+        let (pos, solto) = ctx.input(|i| (i.pointer.interact_pos(), !i.pointer.primary_down()));
+        let alvo = pos.and_then(|p| linhas.iter().min_by(|a, b| (a.1.center().y - p.y).abs().total_cmp(&(b.1.center().y - p.y).abs()))).map(|l| l.0.clone()).unwrap_or_else(|| origem.clone());
+        let executando: std::collections::HashSet<&str> = linhas.iter().filter(|l| l.2).map(|l| l.0.as_str()).collect();
+        let faixa = faixa_da_varredura(ordenadas, &origem, &alvo, |k| !executando.contains(k));
+        if solto {
+            ctx.data_mut(|d| d.remove_temp::<String>(id_origem));
+            return if faixa.is_empty() { None } else { Some(faixa) };
+        }
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("t3-varredura-pintura")));
+        for (id, rect, _) in linhas {
+            if faixa.contains(id) {
+                painter.rect_filled(*rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.10));
+            }
+        }
+        ctx.request_repaint();
+        None
+    }
+}
