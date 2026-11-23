@@ -3,3 +3,5 @@
 mod diff_leitor_de_tela_diz_removida_e_adicionada;
 #[path = "erro_dispensado_nao_esconde_o_repetido.rs"]
 mod erro_dispensado_nao_esconde_o_repetido;
+#[path = "terminal_powerline_preenche_a_celula.rs"]
+mod terminal_powerline_preenche_a_celula;
