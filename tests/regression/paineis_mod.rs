@@ -27,3 +27,17 @@ mod paineis_barra_varredura;
 mod paineis_scripts_do_t3_json;
 #[path = "paineis_arquivos_metadados.rs"]
 mod paineis_arquivos_metadados;
+#[path = "paineis_b_scripts_do_projeto.rs"]
+mod paineis_b_scripts_do_projeto;
+#[path = "paineis_b_largura_do_painel.rs"]
+mod paineis_b_largura_do_painel;
+#[path = "paineis_b_fechar_painel.rs"]
+mod paineis_b_fechar_painel;
+#[path = "paineis_b_url_do_pr_no_painel.rs"]
+mod paineis_b_url_do_pr_no_painel;
+#[path = "paineis_b_metadados_do_arquivo.rs"]
+mod paineis_b_metadados_do_arquivo;
+#[path = "paineis_b_fila_de_ajustes.rs"]
+mod paineis_b_fila_de_ajustes;
+#[path = "paineis_b_regiao_viva.rs"]
+mod paineis_b_regiao_viva;
