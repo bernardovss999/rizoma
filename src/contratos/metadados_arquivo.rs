@@ -410,3 +410,23 @@ pub fn ler_do_disco(paths: &[String]) -> Result<Vec<Option<Value>>, String> {
         })
         .collect())
 }
+
+/// `getFileMetadataQueryAtom` (de `apps/web/src/hooks/useFileMetadata.ts`): o caminho que o chip
+/// pergunta, ou `None` quando não se pergunta nada — caminho relativo sem pasta, caminho de rede
+/// (vazaria a credencial NTLM do usuário do Windows para o host) ou mais de 512 caracteres.
+pub fn caminho_do_chip(path: &str, cwd: Option<&str>) -> Option<String> {
+    use crate::contratos::caminhos::{is_absolute_path, is_network_path};
+    use crate::contratos::links_arquivo::{parse_file_url_href, resolve_path_link_target, split_file_path_position};
+    use crate::contratos::registro_controle::decode_uri_component;
+    let eh_uri = path.len() >= 7 && path[..7].eq_ignore_ascii_case("file://");
+    let uri = if eh_uri { parse_file_url_href(path, None) } else { None };
+    let host_path = split_file_path_position(path, "").path;
+    let alvo = match (&uri, cwd) {
+        (Some((p, _)), _) => decode_uri_component(p).unwrap_or_else(|| p.clone()),
+        (None, Some(c)) if !host_path.starts_with("~/") && !c.is_empty() => resolve_path_link_target(&host_path, c),
+        _ => host_path,
+    };
+    let alvo = normalize_project_path_for_comparison(&alvo);
+    let absoluto = is_absolute_path(&alvo) || alvo.starts_with("~/");
+    (absoluto && !is_network_path(&alvo) && alvo.chars().count() <= 512).then_some(alvo)
+}
