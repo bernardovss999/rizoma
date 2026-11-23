@@ -97,3 +97,15 @@ mod contratos_contexto_provedor;
 mod contratos_links_conversa;
 #[path = "contratos_contexto_conversa.rs"]
 mod contratos_contexto_conversa;
+#[path = "contratos_ferramentas_mcp_t3.rs"]
+mod contratos_ferramentas_mcp_t3;
+#[path = "contratos_log_rotativo.rs"]
+mod contratos_log_rotativo;
+#[path = "contratos_item_detalhe.rs"]
+mod contratos_item_detalhe;
+#[path = "contratos_saida_terminal.rs"]
+mod contratos_saida_terminal;
+#[path = "contratos_controle_fonte_contrato.rs"]
+mod contratos_controle_fonte_contrato;
+#[path = "contratos_assentadas_antigas.rs"]
+mod contratos_assentadas_antigas;
