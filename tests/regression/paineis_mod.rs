@@ -11,3 +11,5 @@ mod paineis_atalhos_padrao;
 mod paineis_barra_reordenar_por_arraste;
 #[path = "paineis_arquivos_arrastar_mencao.rs"]
 mod paineis_arquivos_arrastar_mencao;
+#[path = "paineis_atalhos_todos_os_padroes.rs"]
+mod paineis_atalhos_todos_os_padroes;
