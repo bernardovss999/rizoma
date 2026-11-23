@@ -81,3 +81,9 @@ mod contratos_caminhos_t3;
 mod contratos_json_e_tarefas;
 #[path = "contratos_fala_modelos.rs"]
 mod contratos_fala_modelos;
+#[path = "contratos_citacao_localizar.rs"]
+mod contratos_citacao_localizar;
+#[path = "contratos_politica_documento.rs"]
+mod contratos_politica_documento;
+#[path = "contratos_caixa_entrada.rs"]
+mod contratos_caixa_entrada;

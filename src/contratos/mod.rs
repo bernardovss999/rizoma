@@ -198,3 +198,5 @@ pub mod editor_contrato;
 pub mod ambiente_contrato;
 pub mod midia_tipos;
 pub mod fala_modelos;
+pub mod politica_documento;
+pub mod caixa_entrada;
