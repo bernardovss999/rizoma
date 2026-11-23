@@ -25,3 +25,5 @@ mod previa_de_arquivo_copia_o_conteudo;
 mod painel_rola_com_setas_e_page;
 #[path = "salto_numerado_conta_o_rascunho.rs"]
 mod salto_numerado_conta_o_rascunho;
+#[path = "pontos_digitados_no_compositor_ficam.rs"]
+mod pontos_digitados_no_compositor_ficam;
