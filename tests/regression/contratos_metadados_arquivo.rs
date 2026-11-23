@@ -254,3 +254,14 @@ fn leitor_do_disco_le_arquivo_pasta_e_ausencia_reais() {
     assert_eq!(v, vec![Ok(Some(json!({"kind": "file", "byteLength": 5})))]);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn alvo_do_chip_resolve_relativo_tira_posicao_e_recusa_rede() {
+    assert_eq!(caminho_do_chip("src/a.ts:12:3", Some("/repo")).as_deref(), Some("/repo/src/a.ts"));
+    assert_eq!(caminho_do_chip("/abs/b.md", None).as_deref(), Some("/abs/b.md"));
+    assert_eq!(caminho_do_chip("file:///tmp/a%20b.txt", None).as_deref(), Some("/tmp/a b.txt"));
+    assert_eq!(caminho_do_chip("relativo.ts", None), None);
+    assert_eq!(caminho_do_chip("//servidor/share/x", None), None);
+    assert_eq!(caminho_do_chip(&format!("/{}", "a".repeat(600)), None), None);
+    assert_eq!(caminho_do_chip(r"C:\Repo\x.ts", None).as_deref(), Some(r"c:\repo\x.ts"));
+}
