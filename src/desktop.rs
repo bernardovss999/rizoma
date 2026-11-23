@@ -57,6 +57,9 @@ pub(in crate::desktop) use estilo::{altura, camada, coluna, degrau, espaco, esta
 #[cfg(test)]
 mod ui_tests;
 #[cfg(test)]
+#[path = "../tests/regression/paineis_mod.rs"]
+mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
+#[cfg(test)]
 #[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
 mod cores_telas_pintavam_menta_e_coral_soltos;
 
