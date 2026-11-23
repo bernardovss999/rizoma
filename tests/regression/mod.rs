@@ -154,3 +154,5 @@ mod contratos_v018;
 mod atalho_com_mais_sobrando_e_invalido;
 mod marcar_nao_lida_so_com_execucao_concluida;
 mod atalho_com_tecla_mais_vira_parte_propria;
+mod fila_quando_sessao_nao_conduz;
+mod seletor_esforco_letra_digitada;
