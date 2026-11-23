@@ -5,7 +5,7 @@
 //! as conversas, responde no quadro seguinte (`atender`), guardando o cartão no contexto do egui.
 
 use crate::threads::Thread;
-use eframe::egui::{self, Id, RichText, Ui};
+use eframe::egui::{self, Id, Ui};
 
 const PEDIDO: &str = "cartao-thread-pedido";
 
