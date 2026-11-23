@@ -429,3 +429,129 @@ impl DocumentoIncremental {
         out
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// sidebarTree
+// ---------------------------------------------------------------------------------------------
+
+/// Uma linha da barra lateral (`[data-sidebar-row]`): id, pai, expandida (`aria-expanded`) e se
+/// está visível (fora de `hidden`/`inert`/`aria-hidden` e não desabilitada).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinhaLateral {
+    pub id: String,
+    pub parent: Option<String>,
+    pub expanded: Option<bool>,
+    pub visible: bool,
+}
+
+/// O que uma tecla faz numa linha.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AcaoLateral {
+    Focar(String),
+    /// Clica a linha (expande ou recolhe).
+    Alternar(String),
+    /// Menu de contexto pelo teclado: abre ao soltar a tecla, embaixo da linha.
+    MenuAoSoltar(String),
+    /// A tecla fica com a própria linha (Enter, Espaço, F2...).
+    Nada,
+}
+
+/// Modificadores da tecla.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+    pub meta: bool,
+    pub composing: bool,
+}
+
+/// `installSidebarTree` (keydown): setas movem o foco sem abrir, como nas listas do VS Code.
+pub fn tecla_lateral(linhas: &[LinhaLateral], foco: &str, tecla: &str, m: Mods) -> AcaoLateral {
+    if !m.composing && !m.alt && !m.ctrl && !m.meta && (tecla == "ContextMenu" || (m.shift && tecla == "F10")) {
+        return AcaoLateral::MenuAoSoltar(foco.into());
+    }
+    if m.composing || m.alt || m.ctrl || m.meta || m.shift {
+        return AcaoLateral::Nada;
+    }
+    let vis: Vec<&LinhaLateral> = linhas.iter().filter(|l| l.visible).collect();
+    let Some(i) = vis.iter().position(|l| l.id == foco) else { return AcaoLateral::Nada };
+    let linha = vis[i];
+    let alvo = match tecla {
+        "ArrowDown" => vis.get((i + 1).min(vis.len() - 1)).copied(),
+        "ArrowUp" => vis.get(i.saturating_sub(1)).copied(),
+        "Home" => vis.first().copied(),
+        "End" => vis.last().copied(),
+        "ArrowRight" => {
+            if linha.expanded == Some(false) {
+                return AcaoLateral::Alternar(linha.id.clone());
+            }
+            vis.iter().find(|c| c.parent.as_deref() == Some(&linha.id)).copied()
+        }
+        "ArrowLeft" => {
+            if linha.expanded == Some(true) {
+                return AcaoLateral::Alternar(linha.id.clone());
+            }
+            vis.iter().find(|c| Some(c.id.as_str()) == linha.parent.as_deref()).copied()
+        }
+        _ => return AcaoLateral::Nada,
+    };
+    match alvo {
+        Some(a) => AcaoLateral::Focar(a.id.clone()),
+        None => AcaoLateral::Nada,
+    }
+}
+
+/// `restoreFocus`: a linha que muda de prateleira remonta e perde o foco; segue a mesma linha,
+/// senão o pai, senão a posição que ela tinha.
+pub fn restaurar_foco_lateral(linhas: &[LinhaLateral], id: &str, pai: Option<&str>, indice: usize) -> Option<String> {
+    let vis: Vec<&LinhaLateral> = linhas.iter().filter(|l| l.visible).collect();
+    vis.iter()
+        .find(|l| l.id == id)
+        .or_else(|| vis.iter().find(|l| Some(l.id.as_str()) == pai))
+        .or_else(|| if vis.is_empty() { None } else { vis.get(indice.min(vis.len() - 1)) })
+        .map(|l| l.id.clone())
+}
+
+// ---------------------------------------------------------------------------------------------
+// openIssueLink
+// ---------------------------------------------------------------------------------------------
+
+/// Onde o link de issue abre.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AbrirIssue {
+    /// Aba de issue no painel da conversa.
+    Painel { ref_issue: crate::contratos::clientes_controle::RefIssue, environment_id: Option<String>, url: String },
+    /// Da lista de PRs, a issue abre na página de Issues, selecionada.
+    PaginaIssues { ref_issue: crate::contratos::clientes_controle::RefIssue, environment_id: String, url: String, mantem_filtros: bool },
+}
+
+/// `useOpenIssueLink`: abre o link de issue ao lado da conversa e diz se abriu; Cmd/Ctrl, host
+/// sem projeto ou ambiente sem issues deixam o link comum.
+#[allow(clippy::too_many_arguments)]
+pub fn abrir_link_issue(
+    mods: Mods,
+    url: &str,
+    painel_env: Option<&str>,
+    painel_eh_lista_prs: bool,
+    env_da_conversa: Option<&str>,
+    env_do_link: Option<&str>,
+    issues_ligadas: bool,
+    projetos: &[crate::contratos::clientes_controle::ProjetoIssue],
+    rastreadores: Option<&crate::contratos::clientes_controle::Rastreadores>,
+    na_pagina_issues: bool,
+) -> Option<AbrirIssue> {
+    if mods.meta || mods.ctrl {
+        return None;
+    }
+    let env = env_da_conversa.or(env_do_link)?;
+    painel_env?;
+    if !issues_ligadas {
+        return None;
+    }
+    let (_, r) = crate::contratos::clientes_controle::resolve_issue_link_target(url, projetos, None, rastreadores)?;
+    if painel_eh_lista_prs {
+        return Some(AbrirIssue::PaginaIssues { ref_issue: r, environment_id: env.into(), url: url.into(), mantem_filtros: na_pagina_issues });
+    }
+    Some(AbrirIssue::Painel { ref_issue: r, environment_id: (painel_env != Some(env)).then(|| env.to_string()), url: url.into() })
+}
