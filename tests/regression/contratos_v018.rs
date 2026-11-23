@@ -31,3 +31,5 @@ mod contratos_licencas_e_pty;
 mod contratos_ranking_busca;
 #[path = "contratos_utilitarios_pequenos.rs"]
 mod contratos_utilitarios_pequenos;
+#[path = "contratos_gatilho_compositor.rs"]
+mod contratos_gatilho_compositor;
