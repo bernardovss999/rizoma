@@ -783,6 +783,7 @@ fn laboratorio(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Laboratório", "Experiências locais. A barra simples esconde a seção Trabalhando.");
     grupo(ui, |ui, l| {
         linha_chave(ui, l, "Barra simples", "Sem a seção Trabalhando, mesmo com ela ligada em Geral.", "Barra simples", &mut p.extras.laboratorio_barra_simples);
+        { use crate::t3::paridade_b::sugestao_pedido as s; linha_chave(ui, l, s::TITULO, s::DESCRICAO, s::TITULO, &mut p.extras.laboratorio_sugestao_pedido); } // ENCAIXE paridade-b
     });
 }
 
