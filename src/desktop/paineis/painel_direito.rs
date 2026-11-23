@@ -84,7 +84,8 @@ pub(in crate::desktop) struct Script {
 
 /// Scripts detectados na pasta: `package.json` (`npm run <nome>`) e `Cargo.toml` (`cargo build/test/run`).
 pub(in crate::desktop) fn scripts_do_projeto(cwd: &Path) -> Vec<Script> {
-    let mut saida = Vec::new();
+    // `useT3ProjectFileScripts`: primeiro os scripts compartilhados do `t3.json` (nome e comando do arquivo).
+    let mut saida: Vec<Script> = crate::contratos::projeto_t3::scripts_da_pasta(Some(cwd)).into_iter().map(|s| Script { nome: s.name, comando: s.command }).collect();
     if let Ok(texto) = std::fs::read_to_string(cwd.join("package.json")) {
         saida.extend(scripts_do_package_json(&texto));
     }

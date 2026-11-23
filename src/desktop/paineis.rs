@@ -10,6 +10,8 @@ mod terminal_links;
 mod diff_extra;
 mod painel_direito;
 pub(in crate::desktop) use painel_direito::abrir_no_sistema;
+#[cfg(test)]
+pub(in crate::desktop) use painel_direito::scripts_do_projeto;
 mod diff_lado;
 mod arquivos_extra;
 mod pr_painel;
