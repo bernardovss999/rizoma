@@ -47,3 +47,5 @@ mod contratos_resposta_pendente;
 mod contratos_edicao_fila;
 #[path = "contratos_fuso_uso.rs"]
 mod contratos_fuso_uso;
+#[path = "contratos_fusao_uso.rs"]
+mod contratos_fusao_uso;
