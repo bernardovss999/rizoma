@@ -236,3 +236,30 @@ fn mod_shift_setas_no_seletor_trocam_de_provedor() {
     tecla(&mut h, Key::ArrowUp, mod_mais(Modifiers::SHIFT));
     assert!(matches!(&h.state().target, Some(Target::Cli { label }) if label == "Claude Code"));
 }
+
+// useProactivePanels / useOpenPanelPullRequestUrl: ao ligar um PR à conversa aberta o painel direito abre no PR; uma conversa já ligada ao abrir não abre sozinha; fechado pela pessoa, fica fechado.
+#[test]
+fn painel_abre_sozinho_quando_a_conversa_ganha_um_pr() {
+    let mut h = app();
+    h.run_steps(3);
+    assert!(!h.state().t3.diff_open);
+    h.state_mut().threads[0].watch_pr = "https://github.com/o/r/pull/42".into();
+    h.run_steps(4);
+    assert!(h.state().t3.diff_open, "abriu o painel");
+    let aba: Option<crate::desktop::paineis::AbaDireita> = h.ctx.data(|d| d.get_temp(egui::Id::new("t3-aba-direita")));
+    assert_eq!(aba, Some(crate::desktop::paineis::AbaDireita::Prs));
+    let estado = crate::desktop::paineis::estado_pr_para_teste(&h.ctx);
+    assert_eq!(estado, Some(42), "o detalhe do PR 42 está selecionado");
+    h.state_mut().t3.diff_open = false;
+    h.run_steps(4);
+    assert!(!h.state().t3.diff_open, "fechado pela pessoa, não reabre");
+}
+
+#[test]
+fn conversa_ja_ligada_a_um_pr_nao_abre_o_painel_ao_ser_aberta() {
+    let mut h = app();
+    h.state_mut().threads[1].watch_pr = "https://github.com/o/r/pull/7".into();
+    h.state_mut().open_thread("t2");
+    h.run_steps(4);
+    assert!(!h.state().t3.diff_open);
+}

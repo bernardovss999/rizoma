@@ -17,6 +17,12 @@ mod arquivos_visualizador;
 mod previa_aba;
 pub(in crate::desktop) use previa_aba::{abrir_link_na_previa, comando_da_previa, link_local, zoom_da_previa};
 pub(in crate::desktop) use painel_direito::AbaDireita;
+pub(in crate::desktop) use pr_painel::abrir_pr_no_painel;
+/// Só para os testes: o PR selecionado no painel de PRs.
+#[cfg(test)]
+pub(in crate::desktop) fn estado_pr_para_teste(ctx: &egui::Context) -> Option<u64> {
+    pr_painel::estado_pr(ctx).lock().unwrap_or_else(|x| x.into_inner()).selecionado
+}
 pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 pub(in crate::desktop) use terminal_links::{abrir_link, is_activation, link_na_coluna};
 pub(in crate::desktop) use diff_lado::{caixa_de_comentario, linhas_lado_a_lado};

@@ -121,6 +121,7 @@ impl Desktop {
         self.nav_keys(ctx);
         self.foco_keys(ctx);
         self.atalhos_extra(ctx);
+        self.painel_proativo(ctx); // ENCAIXE paineis: useProactivePanels
         let contexto = self.contexto_de_atalhos(ctx);
         let mut action = None;
         let mut palette = false;
