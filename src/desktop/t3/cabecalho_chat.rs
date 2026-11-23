@@ -153,5 +153,6 @@ impl Desktop {
                 self.header_action(ui.ctx(), index, *action);
             }
         }
+        self.botao_automacoes_da_conversa(ui, &thread.id);
     }
 }

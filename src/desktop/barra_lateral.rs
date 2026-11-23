@@ -241,6 +241,7 @@ impl Desktop {
                         session.cancel();
                     }
                     self.compositor_limpar_fila(id);
+                    self.automacoes_apagar_da_conversa(id);
                 }
                 let order = logica::visible_order(&self.threads, self.t3.side.sort);
                 let next = self.current.as_deref().and_then(|now| logica::fallback_after_delete(&order, &ids, now));
