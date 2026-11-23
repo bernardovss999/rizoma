@@ -68,7 +68,8 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("Na fila {}", i + 1)).size(tipo::META).color(c_muted()));
                     ui.label(RichText::new(crate::t3::selecao::ROTULO_PENDENTE).size(tipo::META).color(c_muted()));
-                    let text = queued.text.lines().next().unwrap_or_default();
+                    let previa = crate::contratos::tokens_compositor::composer_file_links_to_plain_text(&queued.text);
+                    let text = previa.lines().next().unwrap_or_default();
                     ui.add(egui::Label::new(RichText::new(text).size(tipo::CORPO).color(c_muted())).truncate()).on_hover_text(&queued.text);
                 });
             });
