@@ -152,6 +152,9 @@ pub struct Request {
     /// Modo enxuto: o Claude não carrega os servidores MCP do usuário (`--strict-mcp-config`). Medido em 18/11/2026
     /// numa tarefa curta com Sonnet 5.5: US$ 0,043 e 4,4 s contra US$ 0,072–0,081 e 6,5–16 s com os MCP do usuário.
     pub lean: bool,
+    /// Modo rápido do Claude (`--settings {"fastMode":true}`; T3 #33588). Só o Claude Code usa.
+    #[serde(default)]
+    pub fast_mode: bool,
 }
 
 /// Desliga a chamada auxiliar ao Haiku que o Claude Code faz em cada execução (917 tokens por turno, medido) e a
@@ -255,6 +258,7 @@ impl Request {
             stable_instructions: String::new(),
             verifier_guidance: true,
             lean: false,
+            fast_mode: false,
         }
     }
 }
@@ -497,6 +501,9 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
             }
             if let Some(effort) = effort {
                 add(&["--effort", effort]);
+            }
+            if req.fast_mode {
+                add(&["--settings", crate::contratos::modo_rapido::CLAUDE_ARGUMENTO]);
             }
             if let Some(id) = &req.resume {
                 add(&["--resume", id]);
