@@ -17,3 +17,5 @@ mod saida_da_ferramenta_fora_do_botao;
 mod dica_de_caminho_fica_aberta_para_selecionar;
 #[path = "condicao_compositor_vazio.rs"]
 mod condicao_compositor_vazio;
+#[path = "atalhos_busca_de_acoes.rs"]
+mod atalhos_busca_de_acoes;

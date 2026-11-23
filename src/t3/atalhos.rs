@@ -28,6 +28,17 @@ pub const CONFIGURABLE: &[(&str, &str)] = &[
     ("filePicker.toggle", "Abrir arquivo do projeto"),
 ];
 
+/// A busca de ações da janela de atalhos (T3 #28612): casa o nome ou o id do comando (`sidebar.toggle`), melhor
+/// primeiro; consulta vazia devolve todas na ordem da lista.
+pub fn buscar_acoes(consulta: &str) -> Vec<(&'static str, &'static str)> {
+    if consulta.trim().is_empty() {
+        return CONFIGURABLE.to_vec();
+    }
+    let textos: Vec<String> = CONFIGURABLE.iter().map(|(c, l)| format!("{l} {c}")).collect();
+    let refs: Vec<&str> = textos.iter().map(String::as_str).collect();
+    super::keys::rank(consulta, &refs).into_iter().map(|(i, _, _)| CONFIGURABLE[i]).collect()
+}
+
 /// A tecla padrão de um comando (`mod+k`), do `keys::DEFAULTS`.
 pub fn default_key(command: &str) -> Option<&'static str> {
     super::keys::DEFAULTS.iter().find(|b| b.command == command).map(|b| b.key)
