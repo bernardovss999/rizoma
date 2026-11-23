@@ -133,3 +133,5 @@ mod contratos_metadados_arquivo;
 mod contratos_politica_arquivo;
 #[path = "contratos_limites_uso.rs"]
 mod contratos_limites_uso;
+#[path = "contratos_scripts_embutidos.rs"]
+mod contratos_scripts_embutidos;
