@@ -29,10 +29,11 @@ fn clique_fora_mantem_o_rascunho_do_script() {
     });
     h.ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-aba-direita"), crate::desktop::paineis::AbaDireita::Scripts));
     h.run_steps(6);
+    // Passos fixos: o painel de diff ao lado repinta enquanto carrega e o `run()` estoura o limite sob carga.
     campo(&h, "nome").click();
-    h.run();
+    h.run_steps(3);
     campo(&h, "nome").type_text("testes");
-    h.run();
+    h.run_steps(3);
     // Clique num canto vazio da janela, longe do editor.
     h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(5.0, 890.0)));
     h.input_mut().events.push(egui::Event::PointerButton { pos: egui::pos2(5.0, 890.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });

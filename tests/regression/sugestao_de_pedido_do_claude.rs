@@ -34,11 +34,11 @@ fn pedido(cmd: PathBuf, dir: PathBuf, sugestao: bool) -> Request {
     req
 }
 
-/// Os eventos até o `Done` (teto de 30 s: com a suíte inteira o Windows demora a subir o .cmd).
+/// Os eventos até o `Done` (teto de 60 s: com a suíte inteira e outros workers compilando, o Windows demora a subir o .cmd).
 fn ate_o_fim(session: &sessions::Session) -> (Vec<Event>, Duration) {
     let inicio = Instant::now();
     let mut eventos = Vec::new();
-    while inicio.elapsed() < Duration::from_secs(30) {
+    while inicio.elapsed() < Duration::from_secs(60) {
         if let Ok(e) = session.events.recv_timeout(Duration::from_millis(100)) {
             let fim = matches!(e, Event::Done { .. });
             eventos.push(e);
