@@ -211,8 +211,14 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, cwd: &str) {
     }
 }
 
+/// Link do terminal que aponta para um servidor da própria máquina: abre na prévia em vez do navegador.
+pub(in crate::desktop) fn link_local(texto: &str) -> bool {
+    pv::host_e_porta(texto).is_some_and(|(h, _)| h == "localhost" || h == "127.0.0.1" || h == "::1")
+}
+
 /// Endereço atual da prévia da pasta (para o terminal abrir um link na prévia).
 pub(in crate::desktop) fn abrir_link_na_previa(ctx: &egui::Context, cwd: &str, url: &str) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-aba-direita"), super::painel_direito::AbaDireita::Previa));
     let e = estado(ctx, cwd);
     navegar(&e, ctx, url);
 }
