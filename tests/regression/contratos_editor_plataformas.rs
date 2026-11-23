@@ -70,7 +70,11 @@ fn sonda_do_zed_recusa_outro_programa() {
             std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    assert!(is_zed_editor(bom.to_str().unwrap()));
-    assert!(!is_zed_editor(ruim.to_str().unwrap()));
+    // Prazo folgado para o processo real: com a máquina carregada o cmd.exe passa de 2 s.
+    let folga = std::time::Duration::from_secs(10);
+    assert!(is_zed_editor_com_prazo(bom.to_str().unwrap(), folga));
+    assert!(!is_zed_editor_com_prazo(ruim.to_str().unwrap(), folga));
+    // O prazo vale: um programa que não responde a tempo não é o Zed.
+    assert!(!is_zed_editor_com_prazo(bom.to_str().unwrap(), std::time::Duration::ZERO));
     let _ = std::fs::remove_dir_all(&d);
 }

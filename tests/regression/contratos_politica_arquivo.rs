@@ -220,3 +220,13 @@ fn lista_valores_e_subchaves_do_registro_real() {
     let m = MaquinaLocal { registro: RegistroReg };
     assert_eq!(read_managed_policy(&m, "win32", &[]).ok().flatten().map(|(s, _)| s), None);
 }
+
+// Bug: qualquer falha do reg.exe virava "chave ausente"; com a máquina carregada a chave real sumia.
+#[test]
+fn falha_do_reg_so_e_ausencia_quando_o_reg_diz() {
+    assert_eq!(classificar_falha_reg("ERROR: The system was unable to find the specified registry key or value."), FalhaReg::Ausente);
+    assert_eq!(classificar_falha_reg("ERRO: o sistema não conseguiu localizar a chave ou o valor do Registro especificado."), FalhaReg::Ausente);
+    assert_eq!(classificar_falha_reg("ERROR: Access is denied."), FalhaReg::Negado);
+    assert_eq!(classificar_falha_reg("ERRO: Acesso negado."), FalhaReg::Negado);
+    assert_eq!(classificar_falha_reg(""), FalhaReg::Desconhecida);
+}

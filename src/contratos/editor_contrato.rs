@@ -422,6 +422,11 @@ pub fn is_zed_version_output(exit_code: Option<i32>, stdout: &str) -> bool {
 
 /// Roda `comando --version` com prazo de 2 s; qualquer falha conta como "não é o Zed".
 pub fn is_zed_editor(comando: &str) -> bool {
+    is_zed_editor_com_prazo(comando, std::time::Duration::from_secs(2))
+}
+
+/// A sonda com prazo explícito (o T3 usa 2 s).
+pub fn is_zed_editor_com_prazo(comando: &str, prazo: std::time::Duration) -> bool {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let Ok(mut filho) = Command::new(comando).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn() else { return false };
@@ -435,7 +440,7 @@ pub fn is_zed_editor(comando: &str) -> bool {
                 }
                 return is_zed_version_output(status.code(), &saida);
             }
-            Ok(None) if inicio.elapsed() < std::time::Duration::from_secs(2) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Ok(None) if inicio.elapsed() < prazo => std::thread::sleep(std::time::Duration::from_millis(20)),
             _ => {
                 let _ = filho.kill();
                 return false;

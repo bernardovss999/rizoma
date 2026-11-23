@@ -432,18 +432,43 @@ pub fn ler_saida_reg(subkey: &str, saida: &str) -> ChaveRegistro {
     chave
 }
 
+/// Como uma falha do `reg query` se lê: ausência, acesso negado ou falha sem explicação.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FalhaReg {
+    Ausente,
+    Negado,
+    Desconhecida,
+}
+
+/// Classifica o `stderr` do `reg.exe` (a mensagem é traduzida: inglês e pt-BR).
+pub fn classificar_falha_reg(stderr: &str) -> FalhaReg {
+    let e = stderr.to_lowercase();
+    if e.contains("denied") || e.contains("negado") {
+        FalhaReg::Negado
+    } else if e.contains("unable to find") || e.contains("localizar") || e.contains("não foi possível encontrar") {
+        FalhaReg::Ausente
+    } else {
+        FalhaReg::Desconhecida
+    }
+}
+
 impl RegistroWindows for RegistroReg {
     fn read_machine_key(&self, subkey: &str) -> Result<Option<ChaveRegistro>, ErroRegistro> {
-        let saida = Command::new("reg").args(["query", &format!("HKLM\\{subkey}"), "/reg:64"]).output().map_err(|_| ErroRegistro { code: None })?;
-        if saida.status.success() {
-            return Ok(Some(ler_saida_reg(subkey, &String::from_utf8_lossy(&saida.stdout))));
+        // Com a máquina carregada o `reg.exe` às vezes falha sem dizer por quê: tenta de novo
+        // (até três vezes) em vez de tomar a falha por ausência da chave.
+        for tentativa in 0..3 {
+            let saida = Command::new("reg").args(["query", &format!("HKLM\\{subkey}"), "/reg:64"]).output().map_err(|_| ErroRegistro { code: None })?;
+            if saida.status.success() {
+                return Ok(Some(ler_saida_reg(subkey, &String::from_utf8_lossy(&saida.stdout))));
+            }
+            match classificar_falha_reg(&String::from_utf8_lossy(&saida.stderr)) {
+                FalhaReg::Negado => return Err(ErroRegistro { code: Some(5) }),
+                FalhaReg::Ausente => return Ok(None),
+                FalhaReg::Desconhecida if tentativa < 2 => std::thread::sleep(std::time::Duration::from_millis(100)),
+                FalhaReg::Desconhecida => {}
+            }
         }
-        let erro = String::from_utf8_lossy(&saida.stderr).to_lowercase();
-        // A mensagem do reg.exe é traduzida; acesso negado é a única falha que não é ausência.
-        if erro.contains("denied") || erro.contains("negado") {
-            return Err(ErroRegistro { code: Some(5) });
-        }
-        Ok(None)
+        Err(ErroRegistro { code: None })
     }
 }
 
