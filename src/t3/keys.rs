@@ -131,8 +131,11 @@ pub fn parse_shortcut(value: &str) -> Option<Shortcut> {
         trailing += 1;
         tokens.pop();
     }
-    if trailing > 0 {
+    // `mod+` e `mod+a+++` são inválidos: só `++` no fim quer dizer a tecla `+` (T3 #41231).
+    if trailing == 2 {
         tokens.push("+");
+    } else if trailing != 0 {
+        return None;
     }
     if tokens.is_empty() || tokens.iter().any(|t| t.is_empty()) {
         return None;

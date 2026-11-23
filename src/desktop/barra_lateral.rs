@@ -844,7 +844,7 @@ impl Desktop {
                                 mark = Some((id.clone(), if pinned { "desafixar" } else { "fixar" }));
                                 ui.close();
                             }
-                            if ui.button(if unread { "Marcar como lida" } else { "Marcar como não lida" }).clicked() {
+                            if (unread || logica::pode_marcar_nao_lida(thread, busy)) && ui.button(if unread { "Marcar como lida" } else { "Marcar como não lida" }).clicked() {
                                 mark = Some((id.clone(), if unread { "lida" } else { "naolida" }));
                                 ui.close();
                             }

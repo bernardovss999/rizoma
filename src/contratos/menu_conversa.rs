@@ -58,6 +58,8 @@ pub struct EstadoMenu {
     pub adiamentos: Vec<Adiamento>,
     pub pode_compartilhar: bool,
     pub pode_virar_projeto: bool,
+    /// `hasCompletedRun`: a última execução terminou (só assim dá para marcar como não lida).
+    pub tem_execucao_concluida: bool,
 }
 
 impl Default for EstadoMenu {
@@ -79,6 +81,7 @@ impl Default for EstadoMenu {
             adiamentos: Vec::new(),
             pode_compartilhar: false,
             pode_virar_projeto: false,
+            tem_execucao_concluida: true,
         }
     }
 }
@@ -119,7 +122,9 @@ pub fn itens(e: &EstadoMenu) -> Vec<Item> {
         let rotulo = if e.regenerando_titulo { "Regenerando…" } else { "Regenerar título" };
         v.push(Item { desligado: e.regenerando_titulo, ..item("regenerate-title", rotulo, "refresh-cw") });
     }
-    v.push(item("mark-unread", "Marcar como não lida", "mail-open"));
+    if e.tem_execucao_concluida && !e.rodando {
+        v.push(item("mark-unread", "Marcar como não lida", "mail-open"));
+    }
     if e.pode_compartilhar {
         v.push(item("share-guest", "Compartilhar com convidado", "user-plus"));
     }
