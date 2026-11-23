@@ -129,3 +129,5 @@ mod contratos_links_issue;
 mod contratos_issues_estado;
 #[path = "contratos_metadados_arquivo.rs"]
 mod contratos_metadados_arquivo;
+#[path = "contratos_politica_arquivo.rs"]
+mod contratos_politica_arquivo;
