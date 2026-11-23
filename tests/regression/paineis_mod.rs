@@ -23,3 +23,5 @@ mod paineis_terminal_limpar;
 mod paineis_barra_menu_da_conversa;
 #[path = "paineis_barra_varredura.rs"]
 mod paineis_barra_varredura;
+#[path = "paineis_scripts_do_t3_json.rs"]
+mod paineis_scripts_do_t3_json;
