@@ -267,9 +267,19 @@ impl Desktop {
         }
         if std::mem::take(&mut self.ag.ditado.enviar_depois) && dono == DONO_COMPOSITOR {
             // "Ditar e enviar": o texto entrou no rascunho; agora envia como o botão Enviar.
+            // T3 #40553 (ENCAIXE paridade-b): se a pessoa trocou de conversa, envia na conversa onde o ditado começou.
+            let origem: Option<Option<String>> = ctx.data_mut(|d| d.remove_temp(Id::new(crate::t3::paridade_b::ditado_origem::CHAVE_ORIGEM)));
+            let desvio = crate::t3::paridade_b::ditado_origem::desviar_envio(origem, self.current.as_deref(), |id| self.threads.iter().any(|t| t.id == id));
+            let aberta = desvio.as_ref().map(|_| self.current.clone());
+            if let Some(destino) = desvio {
+                self.current = destino;
+            }
             self.apply_edit(ctx);
             if !self.send_many(ctx) {
                 self.send(ctx);
+            }
+            if let Some(aberta) = aberta {
+                self.current = aberta;
             }
             self.t3.focus_composer = true;
         }
@@ -385,6 +395,7 @@ impl Desktop {
             return true;
         }
         self.ag.ditado.enviar_depois = true;
+        ctx.data_mut(|d| d.insert_temp(Id::new(crate::t3::paridade_b::ditado_origem::CHAVE_ORIGEM), self.current.clone())); // ENCAIXE paridade-b: T3 #40553
         if self.ag.ditado.controle.estado().fase == Fase::Gravando {
             self.parar_ditado(ctx);
         }
@@ -1830,3 +1841,7 @@ fn lista_de_microfones(ui: &mut Ui, ordem: &[microfones::Entrada], dispositivos:
 #[cfg(test)]
 #[path = "../../tests/regression/ditado-interface-do-t3.rs"]
 mod ditado_interface_do_t3;
+
+#[cfg(test)]
+#[path = "../../tests/regression/ditado_congelado_nao_recebe_tab_e_chip_sai.rs"]
+mod ditado_congelado_paridade_b; // ENCAIXE paridade-b

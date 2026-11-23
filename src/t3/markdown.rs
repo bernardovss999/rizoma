@@ -939,7 +939,16 @@ fn inline_into(c: &[char], out: &mut Vec<Inline>) {
                     if c.get(close + 1) != Some(&'(') {
                         return None;
                     }
+                    // T3 #40781 / CommonMark: link não contém outro link; o de fora vira texto e o de dentro vale.
+                    if !image && crate::t3::paridade_b::links_aninhados::tem_link_dentro(&c[open + 1..close]) {
+                        return None;
+                    }
                     let end = find_char(c, close + 2, '(', ')')?;
+                    // T3 #40464: título com aspas que não fecham invalida o link.
+                    let destino: String = c[close + 2..end].iter().collect();
+                    if !crate::t3::paridade_b::links_aninhados::destino_valido(&destino) {
+                        return None;
+                    }
                     Some((close, end))
                 });
                 match link {

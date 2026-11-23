@@ -42,6 +42,11 @@ impl Estado {
         self.parada_em.entry(id.to_owned()).or_insert_with(Instant::now);
     }
 
+    /// A pessoa pediu para parar esta conversa (ENCAIXE paridade-b: T3 #40585, anúncio de fundo em silêncio).
+    pub(in crate::desktop) fn parada_pedida(&self, id: &str) -> bool {
+        self.parada_em.contains_key(id)
+    }
+
     pub(in crate::desktop) fn gravar_ramo_do_turno(&mut self, id: &str, branch: String) {
         self.ramo.insert(id.to_owned(), branch);
         let prefixo = format!("{id}|");

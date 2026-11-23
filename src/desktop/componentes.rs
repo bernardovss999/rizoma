@@ -150,7 +150,30 @@ pub(in crate::desktop) fn effort_track(ui: &mut Ui, current: &str, efforts: &[St
         }
         x += width;
     }
+    teclado_do_esforco(ui, &response, current, &options, &mut chosen); // ENCAIXE paridade-b: T3 #40798
     chosen
+}
+
+/// T3 #40798: com o trilho focado (clique ou Tab), setas andam um nível e uma letra pula para o nível que começa com ela.
+fn teclado_do_esforco(ui: &Ui, response: &egui::Response, current: &str, options: &[(String, String)], chosen: &mut Option<String>) {
+    use crate::t3::paridade_b::esforco_tecla::{nivel_pela_tecla, tecla_do_evento};
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Esforço"));
+    if response.clicked() {
+        response.request_focus();
+    }
+    if !response.has_focus() {
+        return;
+    }
+    // As setas ficam com o trilho, em vez de passar o foco para o widget vizinho.
+    ui.memory_mut(|m| m.set_focus_lock_filter(response.id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() }));
+    let rotulos: Vec<String> = options.iter().map(|(_, l)| l.clone()).collect();
+    let mut atual = options.iter().position(|(id, _)| id == current).unwrap_or(0);
+    for tecla in ui.input(|i| i.events.iter().filter_map(tecla_do_evento).collect::<Vec<_>>()) {
+        if let Some(i) = nivel_pela_tecla(&rotulos, atual, tecla) {
+            atual = i;
+            *chosen = Some(options[i].0.clone());
+        }
+    }
 }
 
 /// Uma linha sobre o custo de tokens de cada esforço.

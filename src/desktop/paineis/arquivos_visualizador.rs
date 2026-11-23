@@ -15,6 +15,9 @@ pub(super) struct Extra {
 }
 
 pub(super) fn modo_extra(caminho: &Path) -> Option<Modo> {
+    if crate::desktop::previa_rtf::e_rtf(caminho) {
+        return Some(Modo::Office); // ENCAIXE paridade-b: prévia de RTF (T3 openRtf)
+    }
     match arq::modo(&caminho.to_string_lossy()) {
         m @ (Modo::Tabela | Modo::Notebook | Modo::Mermaid | Modo::Audio | Modo::Fonte | Modo::Pdf | Modo::Office | Modo::Binario) => Some(m),
         _ => None,
@@ -80,6 +83,8 @@ pub(super) fn desenhar(ui: &mut Ui, caminho: &Path, extra: &Extra) {
         Modo::Audio => audio(ui, extra),
         Modo::Fonte => fonte(ui, extra),
         Modo::Pdf => aviso(ui, "Documento PDF: abra no sistema para ler."),
+        Modo::Office if crate::desktop::previa_rtf::e_rtf(caminho) => crate::desktop::previa_rtf::desenhar(ui, &extra.bytes), // ENCAIXE paridade-b
+        Modo::Office if crate::desktop::previa_rtf::e_odt(caminho) => crate::desktop::previa_rtf::desenhar_odt(ui, &extra.bytes), // ENCAIXE paridade-b
         Modo::Office => aviso(ui, "Documento do Office: abra no sistema para ler."),
         _ => binario(ui, extra),
     }

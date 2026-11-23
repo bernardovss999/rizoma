@@ -169,7 +169,7 @@ impl Desktop {
         if quer_colar {
             let area = anexos::ler_area();
             let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
-            match anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file()) {
+            match anexos::decidir_colar_com_html(&area.texto, &lista, area.imagem_png.is_some(), area.html.as_deref(), |p| std::path::Path::new(p).is_file()) {
                 DecisaoColar::Texto => {}
                 DecisaoColar::Caminhos(itens) => {
                     ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
@@ -363,13 +363,15 @@ impl Desktop {
         let id = Id::new(super::agentico::COMPOSER_ID);
         let focado = ui.memory(|m| m.has_focus(id));
         self.recolher_anexos(ui, focado);
-        if focado && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
+        // ENCAIXE paridade-b (T3 #40253): com o campo congelado pelo ditado, Tab/Shift+Tab não mexem no texto.
+        let focado_editavel = focado && !self.ditado_congela_editor();
+        if focado_editavel && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
             let cursor = self.cursor_do_campo(ui.ctx(), id);
             if let Some(edicao) = editor_rico::recuar_lista(&self.composer, editor_rico::bytes_no_caractere(&self.composer, cursor), !ui.input(|i| i.modifiers.shift)) {
                 self.composer = editor_rico::aplicar(&self.composer, &edicao);
             }
         }
-        if focado && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Tab)) {
+        if focado_editavel && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Tab)) {
             let cursor = self.cursor_do_campo(ui.ctx(), id);
             if let Some(edicao) = editor_rico::recuar_lista(&self.composer, editor_rico::bytes_no_caractere(&self.composer, cursor), false) {
                 self.composer = editor_rico::aplicar(&self.composer, &edicao);

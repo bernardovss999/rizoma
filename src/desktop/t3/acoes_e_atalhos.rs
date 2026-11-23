@@ -134,14 +134,15 @@ impl Desktop {
                 action = Some(Action::Go(4));
             }
             for (command, _) in crate::t3::atalhos::CONFIGURABLE {
-                let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| super::atalhos::egui_binding(&s)) else { continue };
                 // A condição `when` do padrão do T3 (`!terminalFocus`…) vale também para a tecla trocada.
                 if let Some(b) = crate::t3::keys::DEFAULTS.iter().find(|b| b.command == *command)
                     && !crate::t3::keys::when_matches(b.when, &contexto)
                 {
                     continue;
                 }
-                if !super::atalhos::consumir_exato(i, modifiers, key) {
+                // ENCAIXE paridade-b (T3 #40525): todos os atalhos padrão do comando valem, não só o primeiro.
+                let apertou = crate::t3::paridade_b::atalhos_irmaos::atalhos_ativos(&keys, command).iter().filter_map(super::atalhos::egui_binding).any(|(modifiers, key)| super::atalhos::consumir_exato(i, modifiers, key));
+                if !apertou {
                     continue;
                 }
                 match *command {

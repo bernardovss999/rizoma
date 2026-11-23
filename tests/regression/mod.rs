@@ -151,3 +151,5 @@ mod ajuste_pedido_cedo_nao_apaga_o_salvo;
 mod linear_lista_sem_descricao_e_estado_da_equipe;
 mod pasta_solta_abre_o_projeto_que_ja_existe;
 mod contratos_v018;
+#[path = "paridade_b.rs"]
+mod paridade_b;
