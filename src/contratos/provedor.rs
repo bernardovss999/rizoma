@@ -9,7 +9,18 @@ use super::anexos::{ChatAttachment, provider_attachment_limit_error};
 pub struct ProviderSendTurn {
     pub thread_id: String,
     pub attachments: Vec<ChatAttachment>,
+    /// Recuperação interna: turno vazio só para adaptadores que continuam sem prompt.
+    pub continuation: Option<bool>,
+    /// Texto aparado, não vazio, até `PROVIDER_SEND_TURN_MAX_INPUT_CHARS`.
+    pub input: Option<String>,
+    /// `ModelSelection` como veio (instanceId, model, options).
+    pub model_selection: Option<Value>,
+    /// `ProviderInteractionMode`: "default" ou "plan".
+    pub interaction_mode: Option<String>,
 }
+
+/// `PROVIDER_SEND_TURN_MAX_INPUT_CHARS`.
+pub const PROVIDER_SEND_TURN_MAX_INPUT_CHARS: usize = 120_000;
 
 pub fn decode_provider_send_turn(value: &Value) -> Result<ProviderSendTurn, String> {
     let thread_id = value
@@ -30,7 +41,56 @@ pub fn decode_provider_send_turn(value: &Value) -> Result<ProviderSendTurn, Stri
             return Err(limit.to_owned());
         }
     }
-    Ok(ProviderSendTurn { thread_id, attachments })
+    let continuation = match value.get("continuation") {
+        None => None,
+        Some(v) => Some(v.as_bool().ok_or("continuation não é booleano")?),
+    };
+    let input = match value.get("input") {
+        None => None,
+        Some(v) => {
+            let t = v.as_str().ok_or("input não é texto")?.trim();
+            if t.is_empty() {
+                return Err("input vazio".into());
+            }
+            if t.encode_utf16().count() > PROVIDER_SEND_TURN_MAX_INPUT_CHARS {
+                return Err(format!("input passa de {PROVIDER_SEND_TURN_MAX_INPUT_CHARS} caracteres"));
+            }
+            Some(t.to_owned())
+        }
+    };
+    let model_selection = match value.get("modelSelection") {
+        None => None,
+        Some(v) => {
+            let ok = v.get("instanceId").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()) && v.get("model").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+            if !ok {
+                return Err("modelSelection inválido".into());
+            }
+            Some(v.clone())
+        }
+    };
+    let interaction_mode = match value.get("interactionMode") {
+        None => None,
+        Some(v) => match v.as_str() {
+            Some(m @ ("default" | "plan")) => Some(m.to_owned()),
+            _ => return Err("interactionMode inválido".into()),
+        },
+    };
+    Ok(ProviderSendTurn { thread_id, attachments, continuation, input, model_selection, interaction_mode })
+}
+
+/// `ProviderUploadFeedbackInput`: threadId e um motivo opcional aparado.
+pub fn decode_provider_upload_feedback_input(value: &Value) -> Result<(String, Option<String>), String> {
+    let thread_id = value.get("threadId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("threadId inválido")?.to_owned();
+    let reason = match value.get("reason") {
+        None => None,
+        Some(v) => Some(v.as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("reason inválido")?.to_owned()),
+    };
+    Ok((thread_id, reason))
+}
+
+/// `ProviderUploadFeedbackResult`: o id do feedback, aparado e não vazio.
+pub fn decode_provider_upload_feedback_result(value: &Value) -> Result<String, String> {
+    value.get("feedbackId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).ok_or_else(|| "feedbackId inválido".into())
 }
 
 /// A causa fica no campo. A mensagem estável não repete o texto do provedor.

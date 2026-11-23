@@ -53,3 +53,27 @@ mod contratos_fusao_uso;
 mod contratos_busca_paleta;
 #[path = "contratos_itens_conversa_compositor.rs"]
 mod contratos_itens_conversa_compositor;
+#[path = "contratos_tour_revisao.rs"]
+mod contratos_tour_revisao;
+#[path = "contratos_navegacao_pastas.rs"]
+mod contratos_navegacao_pastas;
+#[path = "contratos_passagem_contexto.rs"]
+mod contratos_passagem_contexto;
+#[path = "contratos_provedor_turno.rs"]
+mod contratos_provedor_turno;
+#[path = "contratos_vcs_contrato.rs"]
+mod contratos_vcs_contrato;
+#[path = "contratos_revisao_contrato.rs"]
+mod contratos_revisao_contrato;
+#[path = "contratos_fala_contrato.rs"]
+mod contratos_fala_contrato;
+#[path = "contratos_editor_contrato.rs"]
+mod contratos_editor_contrato;
+#[path = "contratos_ambiente_contrato.rs"]
+mod contratos_ambiente_contrato;
+#[path = "contratos_contexto_registros.rs"]
+mod contratos_contexto_registros;
+#[path = "contratos_midia_tipos.rs"]
+mod contratos_midia_tipos;
+#[path = "contratos_caminhos_t3.rs"]
+mod contratos_caminhos_t3;
