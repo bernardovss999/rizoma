@@ -236,8 +236,12 @@ impl Desktop {
             jump => {
                 if let Some(index) = crate::t3::navegacao::jump_index(jump) {
                     let order = super::barra_logica::visible_order(&self.threads, self.t3.side.sort);
-                    if let Some(id) = order.get(index).cloned() {
-                        self.open_thread(&id);
+                    // T3 #39968: o rascunho no topo da lista conta como a 1.
+                    let rascunho = self.current.is_none() && !self.composer.trim().is_empty();
+                    match super::barra_logica::alvo_do_salto(&order, index, rascunho) {
+                        Some(Some(id)) => self.open_thread(&id),
+                        Some(None) => self.t3.focus_composer = true,
+                        None => {}
                     }
                 }
             }
