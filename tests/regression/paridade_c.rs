@@ -15,3 +15,5 @@ mod verilog_e_vhdl_tem_realce;
 mod continuacao_manual_acha_a_origem_nao_enviada;
 #[path = "busca_de_conversa_ignora_acentos.rs"]
 mod busca_de_conversa_ignora_acentos;
+#[path = "notebook_sem_cores_de_terminal.rs"]
+mod notebook_sem_cores_de_terminal;

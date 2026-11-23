@@ -119,6 +119,8 @@ pub fn analisar_notebook(json: &str) -> Result<Vec<CelulaNb>, String> {
                                 .collect::<Vec<_>>()
                                 .join("")
                         })
+                        // T3 #39643: a saída gravada no notebook pode ter cores de terminal; a prévia mostra o texto.
+                        .map(|s| crate::contratos::saida_terminal::terminal_output_plain_text(&s))
                         .unwrap_or_default();
                     CelulaNb::Codigo { fonte, saida }
                 }
