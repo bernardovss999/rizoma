@@ -81,6 +81,7 @@ pub(super) fn desenhar(ui: &mut Ui, caminho: &Path, extra: &Extra) {
         Modo::Fonte => fonte(ui, extra),
         Modo::Pdf => aviso(ui, "Documento PDF: abra no sistema para ler."),
         Modo::Office => aviso(ui, "Documento do Office: abra no sistema para ler."),
+        Modo::Binario if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) => arquivo_zip(ui, caminho, extra),
         _ => binario(ui, extra),
     }
 }
@@ -156,6 +157,41 @@ fn fonte(ui: &mut Ui, extra: &Extra) {
     let nome = arq::nome_da_fonte(&extra.bytes).unwrap_or_else(|| "Fonte sem nome".to_owned());
     ui.label(display(&nome, tipo::TITULO_SECAO, c_ink()));
     ui.label(RichText::new("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789").size(tipo::SECUNDARIO).color(c_muted()));
+}
+
+/// `BinaryViewer` com arquivo compactado: as pastas e arquivos do `.zip`, navegando pelas pastas.
+fn arquivo_zip(ui: &mut Ui, caminho: &Path, extra: &Extra) {
+    use crate::t3::paineis::arquivo_zip as zip;
+    if extra.total > extra.bytes.len() as u64 {
+        return aviso(ui, "Arquivo compactado grande demais para listar aqui: abra no sistema.");
+    }
+    let entradas = match zip::listar(&extra.bytes) {
+        Ok(e) => e,
+        Err(codigo) => return aviso(ui, crate::contratos::zip_previa::zip_error_text(codigo)),
+    };
+    let id = egui::Id::new(("zip-pasta", caminho));
+    let mut pasta: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.label(RichText::new(format!("{} itens · /{pasta}", entradas.len())).size(tipo::META).color(c_muted()));
+    if !pasta.is_empty() && ui.small_button("..").on_hover_text("Pasta de cima").clicked() {
+        let sem = pasta.trim_end_matches('/');
+        pasta = sem.rfind('/').map(|i| sem[..=i].to_string()).unwrap_or_default();
+    }
+    egui::Grid::new(("zip-linhas", caminho)).striped(true).show(ui, |ui| {
+        for filho in zip::filhos(&entradas, &pasta) {
+            let nome = filho.path.rsplit('/').next().unwrap_or(&filho.path).to_string();
+            if filho.directory {
+                if ui.button(format!("{nome}/")).clicked() {
+                    pasta = format!("{}/", filho.path);
+                }
+            } else {
+                ui.label(RichText::new(&nome).size(tipo::MONO).color(c_ink())).on_hover_text(&filho.entry_path);
+            }
+            ui.label(RichText::new(arq::tamanho_legivel(filho.size)).size(tipo::META).color(c_muted()));
+            ui.label(RichText::new(filho.modified.as_deref().unwrap_or("")).size(tipo::META).color(c_muted()));
+            ui.end_row();
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, pasta));
 }
 
 fn binario(ui: &mut Ui, extra: &Extra) {

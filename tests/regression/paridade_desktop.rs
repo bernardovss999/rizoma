@@ -7,3 +7,5 @@ mod clicar_no_arquivo_ja_escolhido_abre_de_novo;
 mod seletor_de_projetos_adiciona_projeto;
 #[path = "editar_mensagem_na_fila_mantem_os_anexos.rs"]
 mod editar_mensagem_na_fila_mantem_os_anexos;
+#[path = "zip_na_aba_arquivos_lista_e_navega.rs"]
+mod zip_na_aba_arquivos_lista_e_navega;
