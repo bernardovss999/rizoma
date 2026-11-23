@@ -314,3 +314,17 @@ fn mod_shift_1_a_4_trocam_o_periodo_na_pagina_de_uso() {
         assert_eq!(h.state().ex.period, esperado);
     }
 }
+
+#[test]
+fn f6_e_shift_f6_andam_pelas_areas_da_tela() {
+    let mut h = app();
+    tirar_foco(&mut h);
+    tecla(&mut h, Key::F6, Modifiers::NONE);
+    let primeira = h.state().t3.foco.area;
+    assert!(primeira.is_some(), "F6 entra numa área");
+    tecla(&mut h, Key::F6, Modifiers::NONE);
+    let segunda = h.state().t3.foco.area;
+    assert_ne!(primeira, segunda, "F6 de novo muda de área");
+    tecla(&mut h, Key::F6, Modifiers::SHIFT);
+    assert_eq!(h.state().t3.foco.area, primeira, "Shift+F6 volta");
+}
