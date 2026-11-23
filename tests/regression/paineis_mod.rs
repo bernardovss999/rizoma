@@ -17,3 +17,5 @@ mod paineis_atalhos_todos_os_padroes;
 mod paineis_arquivos_viewer_editar_salvar;
 #[path = "paineis_atalhos_restantes.rs"]
 mod paineis_atalhos_restantes;
+#[path = "paineis_terminal_limpar.rs"]
+mod paineis_terminal_limpar;

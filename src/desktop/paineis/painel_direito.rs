@@ -119,25 +119,31 @@ struct EstadoArquivos {
     extra: Option<std::result::Result<super::arquivos_visualizador::Extra, String>>,
     linha: Option<u32>,
     edicao: Option<super::arquivos_visualizador::Edicao>,
+    limite: usize,
 }
 
 const LIMITE_VISUALIZADOR: usize = 256 * 1024;
 
 /// Lê até 256 KiB de texto; recusa binários (byte nulo) e UTF-8 inválido.
 pub(in crate::desktop) fn ler_texto_limitado(caminho: &Path) -> std::result::Result<String, String> {
+    ler_texto_com_limite(caminho, LIMITE_VISUALIZADOR)
+}
+
+/// Como `ler_texto_limitado`, com o limite em bytes (o botão "Carregar mais" quadruplica).
+pub(in crate::desktop) fn ler_texto_com_limite(caminho: &Path, limite: usize) -> std::result::Result<String, String> {
     use std::io::Read;
     let arquivo = std::fs::File::open(caminho).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
-    arquivo.take(LIMITE_VISUALIZADOR as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let cortado = bytes.len() > LIMITE_VISUALIZADOR;
-    bytes.truncate(LIMITE_VISUALIZADOR);
+    arquivo.take(limite as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let cortado = bytes.len() > limite;
+    bytes.truncate(limite);
     if bytes.contains(&0) {
         return Err("Arquivo binário: abra no sistema.".to_owned());
     }
     let mut texto = String::from_utf8_lossy(&bytes).into_owned();
     if cortado {
-        texto.push_str("
-… (arquivo cortado em 256 KiB)");
+        texto.push_str(&format!("
+… (arquivo cortado em {} KiB)", limite / 1024));
     }
     Ok(texto)
 }
@@ -397,12 +403,17 @@ impl Desktop {
         if let Some((caminho, conteudo)) = estado.visualizando.clone() {
             let mut fechar = false;
             let mut editar = false;
+            let mut carregar_mais = false;
             ui.horizontal(|ui| {
                 if ui.small_button("Voltar").clicked() {
                     fechar = true;
                 }
                 if estado.edicao.is_none() && estado.extra.is_none() && estado.imagem.is_none() && matches!(&conteudo, Ok(t) if t.len() < LIMITE_VISUALIZADOR) && ui.small_button("Editar").clicked() {
                     editar = true;
+                }
+                if matches!(&conteudo, Ok(t) if t.contains("(arquivo cortado em")) && estado.limite < LIMITE_VISUALIZADOR * 64 && ui.small_button("Carregar mais").clicked() {
+                    estado.limite = estado.limite.max(LIMITE_VISUALIZADOR) * 4;
+                    carregar_mais = true;
                 }
                 if ui.small_button("Abrir no sistema").clicked() {
                     abrir_no_sistema(&caminho);
@@ -421,6 +432,11 @@ impl Desktop {
                 }
             });
             ui.add_space(espaco::XS);
+            if carregar_mais {
+                estado.visualizando = Some((caminho.clone(), ler_texto_com_limite(&caminho, estado.limite)));
+                ui.ctx().request_repaint();
+                return;
+            }
             if editar && let Ok(t) = &conteudo {
                 estado.edicao = Some(super::arquivos_visualizador::Edicao { texto: t.clone(), lido: crate::t3::paineis::arquivos::modificado_em(&caminho), erro: String::new() });
             }
@@ -446,7 +462,7 @@ impl Desktop {
             let textura = estado.imagem.clone();
             let extra = estado.extra.clone();
             let linha_alvo = estado.linha;
-            egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").auto_shrink([false, false]).show(ui, |ui| match &conteudo {
+            egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").max_height((ui.available_height() - 52.0).max(120.0)).auto_shrink([false, false]).show(ui, |ui| match &conteudo {
                 _ if extra.is_some() => match &extra {
                     Some(Ok(e)) => super::arquivos_visualizador::desenhar(ui, &caminho, e),
                     Some(Err(m)) => {
@@ -596,6 +612,7 @@ impl Desktop {
                     String::new()
                 })
             } else {
+                estado.limite = 0;
                 ler_texto_limitado(&caminho)
             };
             estado.visualizando = Some((caminho, conteudo));

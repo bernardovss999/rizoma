@@ -71,3 +71,40 @@ fn abrir_na_linha_mostra_o_arquivo_numerado() {
     h.get_by_label_contains("   2  dois");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn texto_grande_corta_e_carregar_mais_le_o_resto() {
+    let dir = std::env::temp_dir().join(format!("rz-arq-grande-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // ~400 KiB: passa do corte de 256 KiB e cabe em 1 MiB (o primeiro "Carregar mais").
+    let linhas: String = (0..40000).map(|i| format!("linha-{i:06}\n")).collect();
+    std::fs::write(dir.join("grande.txt"), &linhas).unwrap();
+    let mut h = app_com_pasta(&dir);
+    h.get_by_label("grande.txt").click();
+    h.run_steps(3);
+    h.get_by_label("Carregar mais").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Carregar mais").is_none(), "o arquivo inteiro cabe: o botão some");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn comentario_em_arquivo_digitado_vai_para_o_compositor() {
+    let dir = std::env::temp_dir().join(format!("rz-arq-coment-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("c.txt"), "um\ndois\ntres\n").unwrap();
+    let mut h = app_com_pasta(&dir);
+    h.get_by_label("c.txt").click();
+    h.run_steps(3);
+    let campo = h.get_all_by_role(egui::accesskit::Role::TextInput).max_by(|a, b| a.rect().min.x.partial_cmp(&b.rect().min.x).unwrap()).expect("campo do comentário");
+    campo.click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("troque o dois".into()));
+    h.run_steps(3);
+    h.get_all_by_label("Enviar").max_by(|a, b| a.rect().min.x.partial_cmp(&b.rect().min.x).unwrap()).unwrap().click();
+    h.run_steps(3);
+    assert!(h.state().composer.contains("troque o dois"), "o comentário foi para o compositor: {:?}", h.state().composer);
+    let _ = std::fs::remove_dir_all(&dir);
+}

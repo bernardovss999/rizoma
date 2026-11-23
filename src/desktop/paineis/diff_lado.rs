@@ -75,7 +75,7 @@ pub(in crate::desktop) fn caixa_de_comentario(ui: &mut Ui, cwd: &str, caminho: &
         });
     }
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut texto).hint_text(if faixa.is_some() { "Comentar estas linhas para o agente" } else { "Comentar este arquivo para o agente" }).desired_width((ui.available_width() - 90.0).max(80.0)));
+        ui.add(egui::TextEdit::singleline(&mut texto).id(egui::Id::new(("t3-comentario-campo", caminho))).hint_text(if faixa.is_some() { "Comentar estas linhas para o agente" } else { "Comentar este arquivo para o agente" }).desired_width((ui.available_width() - 90.0).max(80.0)));
         if ui.button("Enviar").clicked() && !texto.trim().is_empty() {
             let alvo = super::diff_extra::resolve_diff_path_for_workspace(cwd, caminho);
             let conteudo = std::fs::read_to_string(&alvo).unwrap_or_default();
