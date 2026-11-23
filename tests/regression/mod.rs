@@ -165,3 +165,4 @@ mod colar_mensagem_com_texto_e_figura_mantem_os_dois;
 mod git_do_rizoma_sem_manutencao_automatica;
 mod ramo_mantem_espaco_unicode_nas_pontas;
 mod pastas_do_zip_com_barras_mostram_o_nome;
+mod rtf_com_pagina_de_codigo_0_ou_866_abre;

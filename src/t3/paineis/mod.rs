@@ -2,6 +2,7 @@
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT. Cada arquivo lista as origens.
 pub mod arquivos;
 pub mod arquivo_zip; // ENCAIXE paridade v0.1.9
+pub mod rtf; // ENCAIXE paridade v0.1.9
 pub mod pr_detalhe;
 pub mod pr_lista;
 pub mod previa;
