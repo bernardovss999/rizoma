@@ -223,3 +223,4 @@ pub mod metadados_arquivo;
 pub mod politica_arquivo;
 pub mod limites_uso;
 pub mod scripts_embutidos;
+pub mod web_logica;
