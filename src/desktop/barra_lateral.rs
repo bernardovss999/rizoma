@@ -458,6 +458,7 @@ impl Desktop {
         let mut accepted_name = None;
         // Fixar, desafixar, arquivar ou desarquivar uma thread (id, o que fazer): aplicado depois de desenhar a lista.
         let mut mark: Option<(String, &'static str)> = None;
+        let mut linhas_da_lista: Vec<(String, Rect, bool)> = Vec::new();
         let mut batch_mark: Option<(Vec<String>, &'static str)> = None;
         let mut batch_delete: Option<Vec<String>> = None;
         let mut snooze: Option<(String, &'static str)> = None;
@@ -653,6 +654,7 @@ impl Desktop {
                             status = Status::Unread;
                         }
                         let (rect, response) = ui.allocate_exact_size(vec2(width, LINHA_DA_THREAD), Sense::click_and_drag());
+                        linhas_da_lista.push((thread.id.clone(), rect, self.runs.contains_key(&thread.id)));
                         if response.drag_started() && !self.runs.contains_key(&thread.id) {
                             self.t3.side.dragging_thread = Some(thread.id.clone());
                         }
@@ -753,7 +755,8 @@ impl Desktop {
                             ui.painter().text(kbd.center(), Align2::CENTER_CENTER, (n + 1).to_string(), FontId::proportional(tipo::SELO), PAPER);
                         }
                         let dot = pos2(rect.right() - 12.0, rect.center().y);
-                        let row_hover = response.hovered() && !editing;
+                        let varrendo_daqui = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("t3-varredura-origem"))).is_some_and(|o| o == thread.id);
+                        let row_hover = (response.hovered() || ui.rect_contains_pointer(rect) || varrendo_daqui) && !editing;
                         if row_hover {
                             // Ações no hover (como o t3code): fixar e arquivar, no lugar da bolinha de estado.
                             let size = Vec2::splat(20.0);
@@ -761,13 +764,16 @@ impl Desktop {
                             let pin = Rect::from_center_size(pos2(rect.right() - 40.0, rect.top() + 17.0), size);
                             let (pin_hit, archive_hit) = (
                                 ui.interact(pin, response.id.with("fixar"), Sense::click()),
-                                ui.interact(archive, response.id.with("arquivar"), Sense::click()),
+                                ui.interact(archive, response.id.with("arquivar"), Sense::click_and_drag()),
                             );
                             let glow = |hit: &egui::Response, on: bool| if hit.hovered() || on { PAPER } else { PALE };
                             icon(ui.painter(), pin.shrink(3.0), Icon::Pin, glow(&pin_hit, thread.pinned));
                             icon(ui.painter(), archive.shrink(3.0), Icon::Archive, glow(&archive_hit, false));
                             if labeled(pin_hit, if thread.pinned { "Desafixar" } else { "Fixar" }).clicked() {
                                 mark = Some((thread.id.clone(), if thread.pinned { "desafixar" } else { "fixar" }));
+                            }
+                            if archive_hit.drag_started() && !running {
+                                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("t3-varredura-origem"), thread.id.clone())); // `startActionSweep`
                             }
                             if !running && labeled(archive_hit, "Arquivar").clicked() {
                                 mark = Some((thread.id.clone(), "arquivar"));
@@ -1016,6 +1022,9 @@ impl Desktop {
         if let Some((id, what)) = mark {
             self.apply_mark(&ctx, &[id], what);
         }
+        if let Some(feita) = self.varredura_de_arquivar(&ctx, &ordered, &linhas_da_lista) {
+            batch_mark = Some((feita, "arquivar"));
+        }
         if let Some((ids, what)) = batch_mark {
             self.apply_mark(&ctx, &ids, what);
         }
@@ -1084,3 +1093,34 @@ impl Desktop {
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-pasta-recolhida-mostra-contagem.rs"]
 mod pasta_recolhida;
+
+/// `resolveSidebarSweepKeys`: as threads da faixa entre a origem e o alvo (na ordem da lista) em que a ação vale.
+pub(super) fn faixa_da_varredura(ordenadas: &[String], origem: &str, alvo: &str, pode: impl Fn(&str) -> bool) -> Vec<String> {
+    let (Some(a), Some(b)) = (ordenadas.iter().position(|k| k == origem), ordenadas.iter().position(|k| k == alvo)) else { return Vec::new() };
+    ordenadas[a.min(b)..=a.max(b)].iter().filter(|k| pode(k)).cloned().collect()
+}
+
+impl Desktop {
+    /// Varredura de ação (`startActionSweep`): segurar o botão Arquivar de uma linha e arrastar sobre outras arquiva a faixa
+    /// toda ao soltar; as linhas da faixa ficam realçadas durante o arraste. Devolve as threads a arquivar ao soltar.
+    fn varredura_de_arquivar(&mut self, ctx: &egui::Context, ordenadas: &[String], linhas: &[(String, Rect, bool)]) -> Option<Vec<String>> {
+        let id_origem = egui::Id::new("t3-varredura-origem");
+        let origem: String = ctx.data(|d| d.get_temp(id_origem))?;
+        let (pos, solto) = ctx.input(|i| (i.pointer.interact_pos(), !i.pointer.primary_down()));
+        let alvo = pos.and_then(|p| linhas.iter().min_by(|a, b| (a.1.center().y - p.y).abs().total_cmp(&(b.1.center().y - p.y).abs()))).map(|l| l.0.clone()).unwrap_or_else(|| origem.clone());
+        let executando: std::collections::HashSet<&str> = linhas.iter().filter(|l| l.2).map(|l| l.0.as_str()).collect();
+        let faixa = faixa_da_varredura(ordenadas, &origem, &alvo, |k| !executando.contains(k));
+        if solto {
+            ctx.data_mut(|d| d.remove_temp::<String>(id_origem));
+            return if faixa.is_empty() { None } else { Some(faixa) };
+        }
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("t3-varredura-pintura")));
+        for (id, rect, _) in linhas {
+            if faixa.contains(id) {
+                painter.rect_filled(*rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.10));
+            }
+        }
+        ctx.request_repaint();
+        None
+    }
+}

@@ -21,3 +21,5 @@ mod paineis_atalhos_restantes;
 mod paineis_terminal_limpar;
 #[path = "paineis_barra_menu_da_conversa.rs"]
 mod paineis_barra_menu_da_conversa;
+#[path = "paineis_barra_varredura.rs"]
+mod paineis_barra_varredura;
