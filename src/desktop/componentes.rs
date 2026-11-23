@@ -464,10 +464,15 @@ pub(in crate::desktop) fn guardar_linha_de_busca(ui: &Ui, linha: egui::Id, area:
 pub(in crate::desktop) fn linha_de_autor(ui: &mut Ui, texto: RichText) -> egui::Response {
     let nome = texto.text().to_owned();
     let resposta = ui.label(texto);
+    // A árvore de acessibilidade só existe com o recurso `accesskit` do egui, que o app liga nos testes (kittest);
+    // sem ele o build normal não tem `accesskit_node_builder`.
+    #[cfg(test)]
     ui.ctx().accesskit_node_builder(resposta.id, |no| {
         no.set_role(egui::accesskit::Role::Heading);
         no.set_label(nome);
         no.set_level(3);
     });
+    #[cfg(not(test))]
+    let _ = nome;
     resposta
 }
