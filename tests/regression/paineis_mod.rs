@@ -5,3 +5,5 @@ mod paineis_terminal_dividir;
 mod paineis_diff_comentario_por_linha;
 #[path = "paineis_terminal_link_na_previa.rs"]
 mod paineis_terminal_link_na_previa;
+#[path = "paineis_atalhos_padrao.rs"]
+mod paineis_atalhos_padrao;

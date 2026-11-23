@@ -615,6 +615,7 @@ impl Desktop {
                         } else {
                             pill.on_hover_text(format!("{text} · esforço {}", crate::t3::models::effort_label(&self.t3.effort).to_lowercase()))
                         };
+                        if super::atalhos_extra::pedido(ui.ctx(), "modelo") { Popup::toggle_id(ui.ctx(), Popup::default_response_id(&pill)); } // ENCAIXE paineis: atalho do seletor de modelo
                         Popup::menu(&pill)
                             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                             .align(RectAlign::TOP_START)
