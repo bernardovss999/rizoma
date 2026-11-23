@@ -197,3 +197,4 @@ pub mod fala_contrato;
 pub mod editor_contrato;
 pub mod ambiente_contrato;
 pub mod midia_tipos;
+pub mod fala_modelos;

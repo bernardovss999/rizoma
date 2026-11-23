@@ -79,3 +79,5 @@ mod contratos_midia_tipos;
 mod contratos_caminhos_t3;
 #[path = "contratos_json_e_tarefas.rs"]
 mod contratos_json_e_tarefas;
+#[path = "contratos_fala_modelos.rs"]
+mod contratos_fala_modelos;
