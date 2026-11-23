@@ -230,3 +230,20 @@ fn link_de_issue_abre_no_painel_ou_na_pagina_de_issues() {
     assert_eq!(abrir_link_issue(m, "https://example.com/x", Some("env"), false, Some("env"), None, true, &ps, None, false), None);
     assert_eq!(abrir_link_issue(m, url, None, false, Some("env"), None, true, &ps, None, false), None);
 }
+
+#[test]
+fn menu_da_selecao_fica_dentro_da_area_e_da_janela() {
+    let area = (100.0, 50.0, 400.0, 300.0);
+    let janela = (1000.0, 800.0);
+    assert_eq!(resolve_selection_action_position(area, None, Some((250.0, 120.0)), janela), (250.0, 120.0));
+    assert_eq!(resolve_selection_action_position(area, Some((300.0, 90.0)), None, janela), (300.0, 94.0));
+    assert_eq!(resolve_selection_action_position(area, None, None, janela), (360.0, 62.0));
+    // Fora da área: puxa para a borda; fora da janela: margem de 8.
+    assert_eq!(resolve_selection_action_position(area, None, Some((900.0, 10.0)), janela), (500.0, 50.0));
+    assert_eq!(resolve_selection_action_position((0.0, 0.0, 2000.0, 2000.0), None, Some((1500.0, 1500.0)), janela), (992.0, 792.0));
+    let r = Retangulo { left: 10.0, top: 10.0, right: 50.0, bottom: 20.0 };
+    assert!(is_selection_rect_visible(r, &[Retangulo { left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 }]));
+    assert!(!is_selection_rect_visible(r, &[Retangulo { left: 0.0, top: 30.0, right: 100.0, bottom: 100.0 }]));
+    assert!(!is_selection_rect_visible(r, &[Retangulo { left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 }, Retangulo { left: 60.0, top: 0.0, right: 90.0, bottom: 100.0 }]));
+    assert_eq!(SELECTION_MULTI_CLICK_INTERVAL_MS, 500);
+}
