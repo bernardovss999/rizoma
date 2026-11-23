@@ -170,3 +170,4 @@ mod leitura_fica_no_lugar_quando_painel_abre;
 mod link_de_arquivo_em_projeto_ambiguo_nao_abre;
 mod remoto_com_insteadof_e_reconhecido_como_github;
 mod tiff_com_subifd_e_whiteiszero_com_alfa_abre;
+mod odt_imagem_leva_titulo_e_descricao;

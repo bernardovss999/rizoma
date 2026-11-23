@@ -4,6 +4,7 @@ pub mod arquivos;
 pub mod arquivo_zip; // ENCAIXE paridade v0.1.9
 pub mod rtf; // ENCAIXE paridade v0.1.9
 pub mod tiff; // ENCAIXE paridade v0.1.9
+pub mod odf_alt; // ENCAIXE paridade v0.1.9
 pub mod pr_detalhe;
 pub mod pr_lista;
 pub mod previa;
