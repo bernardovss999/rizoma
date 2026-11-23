@@ -73,6 +73,10 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
         "." => Key::Period,
         "/" => Key::Slash,
         "-" => Key::Minus,
+        "arrowup" => Key::ArrowUp,
+        "arrowdown" => Key::ArrowDown,
+        "arrowleft" => Key::ArrowLeft,
+        "arrowright" => Key::ArrowRight,
         other => {
             let mut chars = other.chars();
             let first = chars.next()?;
@@ -192,9 +196,13 @@ impl Desktop {
             "thread.jump.6", "thread.jump.7", "thread.jump.8", "thread.jump.9",
         ];
         let keys = self.t3.keys.clone();
+        let seletor_aberto = super::atalhos_extra::seletor_aberto(ctx);
         let mut hit: Option<&str> = None;
         ctx.input_mut(|i| {
             for command in COMMANDS {
+                if command.starts_with("thread.jump.") && seletor_aberto {
+                    continue;
+                }
                 let Some((modifiers, key)) = keys.shortcut_for(command).and_then(|s| egui_binding(&s)) else { continue };
                 if consumir_exato(i, modifiers, key) {
                     hit = Some(command);
