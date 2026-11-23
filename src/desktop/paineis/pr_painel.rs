@@ -447,7 +447,11 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
     });
     ui.add_space(espaco::XS);
     let aba = e.aba.unwrap_or(Aba::Resumo);
-    egui::ScrollArea::vertical().id_salt("t3-pr-detalhe").auto_shrink([false, false]).show(ui, |ui| match aba {
+    // T3 #39319: setas e PageUp/PageDown rolam o PR depois de um clique no painel ou quando ele abre.
+    let id_aberto = egui::Id::new("t3-pr-detalhe-aberto");
+    let abriu = ui.data(|d| d.get_temp::<Option<u64>>(id_aberto)).flatten() != e.selecionado;
+    ui.data_mut(|d| d.insert_temp(id_aberto, e.selecionado));
+    egui::ScrollArea::vertical().id_salt("t3-pr-detalhe").auto_shrink([false, false]).show(ui, |ui| { crate::desktop::rolar_por_teclado(ui, egui::Id::new("t3-pr-detalhe"), ui.clip_rect(), abriu); match aba {
         Aba::Resumo => {
             ui.horizontal_wrapped(|ui| {
                 tag(ui, if d.rascunho { "Rascunho" } else { &d.estado }, c_card(), c_muted());
@@ -618,6 +622,7 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                     ui.label(RichText::new(f).monospace().size(tipo::MONO).color(c_muted()));
                 }
             }
+        }
         }
     });
     if !e.resultado.is_empty() {

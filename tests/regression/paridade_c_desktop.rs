@@ -21,3 +21,5 @@ mod condicao_compositor_vazio;
 mod atalhos_busca_de_acoes;
 #[path = "previa_de_arquivo_copia_o_conteudo.rs"]
 mod previa_de_arquivo_copia_o_conteudo;
+#[path = "painel_rola_com_setas_e_page.rs"]
+mod painel_rola_com_setas_e_page;
