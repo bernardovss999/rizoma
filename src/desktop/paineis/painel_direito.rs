@@ -443,6 +443,19 @@ impl Desktop {
                 if ui.small_button("Abrir no sistema").clicked() {
                     abrir_no_sistema(&caminho);
                 }
+                // T3 #34769: copiar o conteúdo do arquivo de texto aberto inteiro (nem mídia, nem documento, nem cortado).
+                if let Some(texto) = crate::t3::paineis::arquivos::conteudo_copiavel(estado.extra.is_some() || estado.imagem.is_some(), conteudo.as_ref().ok().map(String::as_str)) {
+                    let id_copiado = egui::Id::new(("arquivo-copiado", &caminho));
+                    let copiado = ui.data(|d| d.get_temp::<f64>(id_copiado)).is_some_and(|t| ui.input(|i| i.time) - t < 2.0);
+                    if ui.small_button(if copiado { "Copiado" } else { "Copiar conteúdo" }).clicked() {
+                        ui.ctx().copy_text(texto.to_owned());
+                        let agora = ui.input(|i| i.time);
+                        ui.data_mut(|d| d.insert_temp(id_copiado, agora));
+                    }
+                    if copiado {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                    }
+                }
                 let rel = caminho.strip_prefix(cwd).unwrap_or(&caminho).to_string_lossy().into_owned();
                 let migalhas = crate::t3::paineis::arquivos::migalhas(&rel);
                 let ultima = migalhas.len().saturating_sub(1);

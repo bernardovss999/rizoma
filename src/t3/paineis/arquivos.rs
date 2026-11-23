@@ -496,3 +496,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// O que "Copiar conteúdo" copia (`FilePreviewPanel`, T3 #34769): o texto inteiro do arquivo aberto. Mídia, documento
+/// e arquivo cortado (lido só em parte) não oferecem a cópia; texto vazio também não.
+pub fn conteudo_copiavel(midia_ou_documento: bool, conteudo: Option<&str>) -> Option<&str> {
+    let texto = conteudo?;
+    if midia_ou_documento || texto.is_empty() || texto.contains("(arquivo cortado em") {
+        return None;
+    }
+    Some(texto)
+}

@@ -19,3 +19,5 @@ mod dica_de_caminho_fica_aberta_para_selecionar;
 mod condicao_compositor_vazio;
 #[path = "atalhos_busca_de_acoes.rs"]
 mod atalhos_busca_de_acoes;
+#[path = "previa_de_arquivo_copia_o_conteudo.rs"]
+mod previa_de_arquivo_copia_o_conteudo;
