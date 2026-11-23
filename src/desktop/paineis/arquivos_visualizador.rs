@@ -29,6 +29,41 @@ pub(super) fn carregar(caminho: &Path, modo: Modo) -> std::result::Result<Extra,
     Ok(Extra { modo, bytes, total })
 }
 
+/// Editor de texto do arquivo aberto (Salvar/Descartar). Devolve o que o chamador deve fazer.
+pub(super) struct Edicao {
+    pub texto: String,
+    pub lido: Option<std::time::SystemTime>,
+    pub erro: String,
+}
+
+pub(super) enum AcaoEdicao {
+    Nada,
+    Descartar,
+    Salvou(String),
+}
+
+pub(super) fn editor(ui: &mut Ui, caminho: &Path, ed: &mut Edicao) -> AcaoEdicao {
+    let mut acao = AcaoEdicao::Nada;
+    ui.horizontal(|ui| {
+        if ui.button("Salvar").clicked() {
+            match arq::salvar_texto(caminho, &ed.texto, ed.lido) {
+                Ok(()) => acao = AcaoEdicao::Salvou(ed.texto.clone()),
+                Err(m) => ed.erro = m,
+            }
+        }
+        if ui.button("Descartar").clicked() {
+            acao = AcaoEdicao::Descartar;
+        }
+    });
+    if !ed.erro.is_empty() {
+        ui.label(RichText::new(&ed.erro).size(tipo::META).color(c_muted()));
+    }
+    egui::ScrollArea::both().id_salt("t3-arquivo-editor").auto_shrink([false, false]).show(ui, |ui| {
+        ui.add(egui::TextEdit::multiline(&mut ed.texto).code_editor().desired_width(f32::INFINITY).desired_rows(20).lock_focus(true));
+    });
+    acao
+}
+
 fn texto(extra: &Extra) -> String {
     String::from_utf8_lossy(&extra.bytes).into_owned()
 }
