@@ -61,7 +61,7 @@ fn filtro_de_projetos_dos_prs() {
     ];
     let r = pull_request_filter_projects(&ps, &HashMap::new(), Some(("2", "local")));
     let t: Vec<&str> = r.iter().map(|p| p.titulo.as_str()).collect();
-    assert_eq!(t, ["app-worktree", "Beta", "zeta · C:\\z", "zeta · D:\\z"]);
+    assert_eq!(t, ["app-worktree", "Beta", "zeta · local · C:\\z", "zeta · local · D:\\z"]);
 }
 
 fn rev(login: &str) -> CandidatoRevisor {

@@ -168,3 +168,6 @@ pub mod edicao_pr_e_midia;
 pub mod fonte_midia_e_mencoes;
 pub mod tracos_modelo;
 pub mod rotulos_contrato;
+pub mod acoes_conversa;
+pub mod contexto_elemento;
+pub mod caminhos_windows_markdown;
