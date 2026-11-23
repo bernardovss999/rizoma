@@ -614,12 +614,12 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
 /// Menu de contexto de um link de PR (`pullRequestLinkContextMenu`): copiar número, copiar link e abrir.
 fn menu_do_link(ui: &mut Ui, numero: u64, url: &str) {
     if ui.button("Copiar número").clicked() {
-        ui.ctx().copy_text(format!("#{numero}"));
+        copiar(ui.ctx(), format!("#{numero}"));
         ui.close();
     }
     if !url.is_empty() {
         if ui.button("Copiar link").clicked() {
-            ui.ctx().copy_text(url.to_owned());
+            copiar(ui.ctx(), url.to_owned());
             ui.close();
         }
         if ui.button("Abrir no GitHub").clicked() {
@@ -627,6 +627,12 @@ fn menu_do_link(ui: &mut Ui, numero: u64, url: &str) {
             ui.close();
         }
     }
+}
+
+/// Copia para a área de transferência e guarda o último texto copiado (para os testes).
+fn copiar(ctx: &egui::Context, texto: String) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-ultimo-copiado"), texto.clone()));
+    ctx.copy_text(texto);
 }
 
 fn abrir_no_sistema_url(url: &str) {
@@ -672,6 +678,33 @@ mod tests {
         assert!(h.query_by_label_contains("Primeiro aberto").is_none());
         assert_eq!(travar(&estado).prefs.state, EstadoLista::Merged);
         assert!(arquivo_prefs(dir.to_str().unwrap()).exists(), "preferência gravada no disco");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Menu de contexto do link do PR (botão direito): "Copiar número" copia #1.
+    #[test]
+    fn menu_do_link_copia_o_numero() {
+        let dir = std::env::temp_dir().join(format!("rz-pr-ui-menu-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap().to_owned();
+        let estado = semeado(&cwd);
+        travar(&estado).vinculos = vec![1];
+        let e2 = estado.clone();
+        let mut h = Harness::new_ui(move |ui| {
+            if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("dm-bold".into()))) {
+                crate::desktop::install_fonts(ui.ctx());
+                return;
+            }
+            desenhar(ui, &e2, &cwd, false)
+        });
+        h.run();
+        h.get_by_label_contains("Primeiro aberto").click_secondary();
+        h.run();
+        h.get_by_label("Copiar número").click();
+        h.run();
+        let copiado: Option<String> = h.ctx.data(|d| d.get_temp(egui::Id::new("t3-ultimo-copiado")));
+        let copiado = copiado.as_deref() == Some("#1");
+        assert!(copiado, "Copiar número copia #1");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
