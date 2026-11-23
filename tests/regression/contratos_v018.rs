@@ -37,3 +37,5 @@ mod contratos_gatilho_compositor;
 mod contratos_apresentacao_ferramenta;
 #[path = "contratos_mcp_respostas.rs"]
 mod contratos_mcp_respostas;
+#[path = "contratos_link_arquivo_workspace.rs"]
+mod contratos_link_arquivo_workspace;
