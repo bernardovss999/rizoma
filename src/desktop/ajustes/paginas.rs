@@ -587,6 +587,7 @@ fn tarefas(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Tarefas agendadas", "Rode um prompt automaticamente num intervalo, num horário fixo ou uma vez numa data.");
     grupo(ui, |ui, l| {
         linha_chave(ui, l, "Rodar tarefas", "Desligar pausa o que esta máquina dispararia.", "Rodar tarefas agendadas", &mut p.extras.tarefas_ligadas);
+        linha_chave(ui, l, "Automações na conversa", "Mostra as automações ligadas à conversa no cabeçalho dela.", "Automações nos detalhes da conversa", &mut p.extras.detalhes_automacoes);
     });
 }
 

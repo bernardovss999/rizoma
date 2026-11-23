@@ -59,11 +59,15 @@ impl Desktop {
 
     /// O botão "Automações" do cabeçalho da conversa: só aparece com tarefas ligadas; abre a seção.
     pub(in crate::desktop) fn botao_automacoes_da_conversa(&mut self, ui: &mut Ui, conversa: &str) {
+        // O item "Automações" dos detalhes pode ser escondido em Ajustes (visível por padrão, como no T3).
+        if !self.t3.padroes.as_ref().is_none_or(|p| p.extras.detalhes_automacoes) {
+            return;
+        }
         let (tarefas, erro) = self.tarefas_da_conversa(conversa);
         if tarefas.is_empty() && erro.is_none() {
             return;
         }
-        let botao = botao_icone(ui, Icon::Calendar, true);
+        let botao =botao_icone(ui, Icon::Calendar, true);
         let botao = labeled(botao, "Automações da conversa").on_hover_text(format!("Automações ({})", tarefas.len()));
         egui::Popup::menu(&botao).align(egui::RectAlign::BOTTOM_END).gap(6.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_width(340.0);
