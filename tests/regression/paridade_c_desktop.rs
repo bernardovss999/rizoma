@@ -37,3 +37,5 @@ mod clique_na_linha_de_busca_foca_o_campo;
 mod autor_do_comentario_e_titulo;
 #[path = "lista_de_microfones_antiga_nao_sobrescreve.rs"]
 mod lista_de_microfones_antiga_nao_sobrescreve;
+#[path = "rtf_aparece_como_texto_e_le_mac_roman.rs"]
+mod rtf_aparece_como_texto_e_le_mac_roman;
