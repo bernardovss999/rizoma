@@ -203,3 +203,5 @@ pub mod caixa_entrada;
 pub mod linear_reacoes;
 pub mod issue_eventos;
 pub mod contexto_provedor;
+pub mod links_conversa;
+pub mod contexto_conversa;

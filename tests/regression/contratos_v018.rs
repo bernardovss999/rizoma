@@ -93,3 +93,7 @@ mod contratos_linear_reacoes;
 mod contratos_issue_eventos;
 #[path = "contratos_contexto_provedor.rs"]
 mod contratos_contexto_provedor;
+#[path = "contratos_links_conversa.rs"]
+mod contratos_links_conversa;
+#[path = "contratos_contexto_conversa.rs"]
+mod contratos_contexto_conversa;
