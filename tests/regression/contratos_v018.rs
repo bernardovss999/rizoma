@@ -21,3 +21,5 @@ mod contratos_fonte_midia_e_mencoes;
 mod contratos_tracos_modelo;
 #[path = "contratos_rotulos_contrato.rs"]
 mod contratos_rotulos_contrato;
+#[path = "contratos_acoes_conversa.rs"]
+mod contratos_acoes_conversa;
