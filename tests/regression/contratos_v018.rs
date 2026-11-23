@@ -135,3 +135,5 @@ mod contratos_politica_arquivo;
 mod contratos_limites_uso;
 #[path = "contratos_scripts_embutidos.rs"]
 mod contratos_scripts_embutidos;
+#[path = "contratos_web_logica.rs"]
+mod contratos_web_logica;
