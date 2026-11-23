@@ -25,3 +25,5 @@ mod paineis_barra_menu_da_conversa;
 mod paineis_barra_varredura;
 #[path = "paineis_scripts_do_t3_json.rs"]
 mod paineis_scripts_do_t3_json;
+#[path = "paineis_arquivos_metadados.rs"]
+mod paineis_arquivos_metadados;
