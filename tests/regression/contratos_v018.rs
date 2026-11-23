@@ -29,3 +29,5 @@ mod contratos_pr_busca_e_ferramentas;
 mod contratos_licencas_e_pty;
 #[path = "contratos_ranking_busca.rs"]
 mod contratos_ranking_busca;
+#[path = "contratos_utilitarios_pequenos.rs"]
+mod contratos_utilitarios_pequenos;
