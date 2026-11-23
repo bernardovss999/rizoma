@@ -139,8 +139,10 @@ pub fn banner_limite(erro_de_limite: bool, reset_ms: Option<u64>, parado_ms: u64
     let passou = reset.is_some_and(|r| r <= agora_ms);
     let descricao = match reset {
         None => "Horário de reinício indisponível; tente de novo à mão".to_owned(),
-        Some(_) if retoma => format!("Retoma em {}", if passou { "instantes".into() } else { relogio(quando) }),
-        Some(_) => format!("Reinicia em {}", if passou { "instantes".into() } else { relogio(quando) }),
+        // T3 #39889: depois do horário o texto vai para o passado, com a hora em que reiniciou.
+        Some(_) if passou => format!("Reiniciou às {}", relogio(quando)),
+        Some(_) if retoma => format!("Retoma em {}", relogio(quando)),
+        Some(_) => format!("Reinicia em {}", relogio(quando)),
     };
     let (retomar, soneca_rotulo) = if !pode {
         (None, None)
