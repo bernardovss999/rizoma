@@ -29,6 +29,11 @@ pub struct Trigger {
     pub end: usize,
 }
 
+/// `isSameTrigger` (T3 #37122): o mesmo tipo começando no mesmo lugar, mesmo com o cursor em outro ponto da palavra.
+pub fn mesmo_gatilho(a: Option<&Trigger>, b: Option<&Trigger>) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if a.kind == b.kind && a.start == b.start)
+}
+
 /// O gatilho na palavra antes do cursor (`cursor` em caracteres).
 pub fn detect_trigger(text: &str, cursor: usize) -> Option<Trigger> {
     let chars: Vec<char> = text.chars().collect();

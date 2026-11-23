@@ -76,6 +76,11 @@ impl Desktop {
             Some(c) if edit.has_focus() => composer::detect_trigger(&self.composer, c),
             _ => None,
         };
+        // T3 #37122: só editar o texto abre sugestões; mover o cursor mantém aberto o mesmo gatilho e fecha o resto.
+        let id_texto = Id::new("compositor-texto-anterior");
+        let texto_mudou = ctx.data(|d| d.get_temp::<String>(id_texto)).as_deref() != Some(self.composer.as_str());
+        ctx.data_mut(|d| d.insert_temp(id_texto, self.composer.clone()));
+        let trigger = trigger.filter(|t| texto_mudou || composer::mesmo_gatilho(self.ag.menu_trigger.as_ref(), Some(t)));
         if self.ag.menu_hidden_for.as_deref() == Some(self.composer.as_str()) {
             self.ag.menu.clear();
             return;
