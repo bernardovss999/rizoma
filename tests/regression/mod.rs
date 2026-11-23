@@ -157,3 +157,4 @@ mod atalho_com_tecla_mais_vira_parte_propria;
 mod fila_quando_sessao_nao_conduz;
 mod seletor_esforco_letra_digitada;
 mod link_de_arquivo_com_pontuacao_abre_depois_de_enviar;
+mod seletor_de_arquivos_destaca_as_letras_digitadas;
