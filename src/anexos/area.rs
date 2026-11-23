@@ -31,6 +31,7 @@ fn ler_windows() -> ConteudoArea {
         fn IsClipboardFormatAvailable(format: u32) -> i32;
         fn EnumClipboardFormats(format: u32) -> u32;
         fn GetClipboardFormatNameW(format: u32, nome: *mut u16, tam: i32) -> i32;
+        fn RegisterClipboardFormatW(nome: *const u16) -> u32;
     }
     #[link(name = "shell32")]
     unsafe extern "system" {
@@ -88,6 +89,23 @@ fn ler_windows() -> ConteudoArea {
                 conteudo.texto = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, n));
                 GlobalUnlock(handle);
             }
+        }
+    }
+
+    // T3 #40909: o HTML diz se a imagem veio junto do texto de uma mensagem (ou só como imagem).
+    let nome_html: Vec<u16> = "HTML Format".encode_utf16().chain(std::iter::once(0)).collect();
+    let cf_html = RegisterClipboardFormatW(nome_html.as_ptr());
+    if cf_html != 0 && IsClipboardFormatAvailable(cf_html) != 0 {
+        let handle = GetClipboardData(cf_html);
+        if !handle.is_null() {
+            let ptr = GlobalLock(handle) as *const u8;
+            let tam = GlobalSize(handle);
+            if !ptr.is_null() && tam < 8 * 1024 * 1024 {
+                let bytes = std::slice::from_raw_parts(ptr, tam);
+                let fim = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+                conteudo.html = String::from_utf8_lossy(&bytes[..fim]).into_owned();
+            }
+            GlobalUnlock(handle);
         }
     }
 
