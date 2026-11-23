@@ -506,6 +506,50 @@ impl Desktop {
             let textura = estado.imagem.clone();
             let extra = estado.extra.clone();
             let linha_alvo = estado.linha;
+            // T3 #39616: Ctrl+F busca no arquivo de texto aberto; Enter vai à próxima ocorrência e a rolagem a mostra.
+            let mut achado: Option<u32> = None;
+            let mut rolar_ao_achado = false;
+            if let Ok(texto) = &conteudo
+                && extra.is_none()
+                && textura.is_none()
+                && tipo_arq != super::arquivos_extra::Visualizacao::Markdown
+            {
+                let id_busca = egui::Id::new(("t3-arquivo-busca", &caminho));
+                let (mut consulta, mut indice): (String, usize) = ui.data(|d| d.get_temp(id_busca)).unwrap_or_default();
+                let antes = (consulta.clone(), indice);
+                let linhas = crate::t3::paineis::arquivos::linhas_que_casam(texto, &consulta);
+                ui.horizontal(|ui| {
+                    let campo = ui.add(egui::TextEdit::singleline(&mut consulta).hint_text("Buscar no arquivo").desired_width(200.0));
+                    // Com o ponteiro no painel, Ctrl+F é do arquivo (fora dele continua sendo a busca na conversa).
+                    let no_painel = ui.ctx().pointer_hover_pos().is_some_and(|p| ui.clip_rect().contains(p));
+                    if no_painel && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+                        campo.request_focus();
+                    }
+                    let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let voltar = ui.input(|i| i.modifiers.shift);
+                    let n = linhas.len();
+                    if !consulta.trim().is_empty() {
+                        ui.label(RichText::new(if n == 0 { "Nenhuma ocorrência".to_owned() } else { format!("{} de {n}", indice.min(n - 1) + 1) }).size(tipo::META).color(c_muted()));
+                    }
+                    let anterior = ui.add_enabled(n > 0, egui::Button::new("↑").small()).on_hover_text("Ocorrência anterior").clicked();
+                    let proxima = ui.add_enabled(n > 0, egui::Button::new("↓").small()).on_hover_text("Próxima ocorrência").clicked();
+                    if n > 0 && (proxima || (enter && !voltar)) {
+                        indice = (indice.min(n - 1) + 1) % n;
+                    } else if n > 0 && (anterior || (enter && voltar)) {
+                        indice = (indice.min(n - 1) + n - 1) % n;
+                    }
+                    if enter {
+                        campo.request_focus();
+                    }
+                });
+                if consulta != antes.0 {
+                    indice = 0;
+                }
+                let linhas = crate::t3::paineis::arquivos::linhas_que_casam(texto, &consulta);
+                achado = linhas.get(indice.min(linhas.len().saturating_sub(1))).copied();
+                rolar_ao_achado = (consulta.clone(), indice) != antes && achado.is_some();
+                ui.data_mut(|d| d.insert_temp(id_busca, (consulta, indice)));
+            }
             egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").max_height((ui.available_height() - 52.0).max(120.0)).auto_shrink([false, false]).show(ui, |ui| match &conteudo {
                 _ if extra.is_some() => match &extra {
                     Some(Ok(e)) => super::arquivos_visualizador::desenhar(ui, &caminho, e),
@@ -546,9 +590,10 @@ impl Desktop {
                 Ok(texto) => {
                     for (i, l) in texto.lines().enumerate() {
                         let n = i as u32 + 1;
-                        let alvo = linha_alvo == Some(n);
+                        let do_achado = achado == Some(n);
+                        let alvo = linha_alvo == Some(n) || do_achado;
                         let r = ui.add(egui::Label::new(RichText::new(format!("{n:>4}  {l}")).monospace().size(tipo::MONO).color(if alvo { c_ink() } else { c_muted() }).background_color(if alvo { c_muted().gamma_multiply(0.2) } else { Color32::TRANSPARENT })).extend());
-                        if alvo {
+                        if (linha_alvo == Some(n) && achado.is_none()) || (do_achado && rolar_ao_achado) {
                             r.scroll_to_me(Some(Align::Center));
                         }
                     }

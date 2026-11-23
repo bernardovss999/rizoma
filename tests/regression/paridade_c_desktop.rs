@@ -39,3 +39,5 @@ mod autor_do_comentario_e_titulo;
 mod lista_de_microfones_antiga_nao_sobrescreve;
 #[path = "rtf_aparece_como_texto_e_le_mac_roman.rs"]
 mod rtf_aparece_como_texto_e_le_mac_roman;
+#[path = "busca_no_arquivo_rola_ate_a_ocorrencia.rs"]
+mod busca_no_arquivo_rola_ate_a_ocorrencia;
