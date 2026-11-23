@@ -551,21 +551,8 @@ impl Desktop {
         }
     }
 
-    fn t3_previa(&mut self, ui: &mut Ui, cwd: &str, index: usize) {
-        ui.label(display("Prévia", tipo::TITULO_SECAO, c_ink()));
-        match crate::previa::target(Path::new(cwd), "") {
-            Some(url) => {
-                ui.label(RichText::new(&url).size(tipo::MONO).color(c_muted()));
-                ui.add_space(espaco::S);
-                if ui.button("Abrir prévia interativa").clicked() {
-                    self.open_interactive_preview(ui.ctx(), index);
-                }
-            }
-            None => {
-                ui.add_space(espaco::XL);
-                ui.vertical_centered(|ui| ui.label(RichText::new("Nenhum index.html encontrado na pasta (raiz, dist, public, build ou out).").size(tipo::SECUNDARIO).color(c_muted())));
-            }
-        }
+    fn t3_previa(&mut self, ui: &mut Ui, cwd: &str, _index: usize) {
+        super::previa_aba::desenhar(ui, cwd);
     }
 
     fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {

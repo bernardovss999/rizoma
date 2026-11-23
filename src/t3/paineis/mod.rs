@@ -3,4 +3,5 @@
 pub mod arquivos;
 pub mod pr_detalhe;
 pub mod pr_lista;
+pub mod previa;
 pub mod vistos;
