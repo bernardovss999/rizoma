@@ -119,3 +119,9 @@ mod contratos_acao_vcs;
 mod contratos_historico_terminal;
 #[path = "contratos_editor_plataformas.rs"]
 mod contratos_editor_plataformas;
+#[path = "contratos_registro_controle.rs"]
+mod contratos_registro_controle;
+#[path = "contratos_entrada_link_pedido.rs"]
+mod contratos_entrada_link_pedido;
+#[path = "contratos_links_issue.rs"]
+mod contratos_links_issue;
