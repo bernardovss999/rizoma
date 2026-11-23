@@ -153,3 +153,4 @@ mod pasta_solta_abre_o_projeto_que_ja_existe;
 mod contratos_v018;
 mod atalho_com_mais_sobrando_e_invalido;
 mod marcar_nao_lida_so_com_execucao_concluida;
+mod atalho_com_tecla_mais_vira_parte_propria;

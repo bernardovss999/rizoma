@@ -295,6 +295,21 @@ pub fn key_label(key: &str) -> String {
 }
 
 /// `formatShortcutLabel`: `Ctrl+Shift+K` no Windows; `⇧⌘K` no Mac.
+/// `shortcutToKeybindingParts`: as partes do atalho em ordem; a tecla `+` é uma parte própria (T3 #40808).
+pub fn shortcut_parts(shortcut: &Shortcut) -> Vec<String> {
+    let mut parts = Vec::new();
+    for (on, name) in [(shortcut.modifier, "mod"), (shortcut.ctrl, "ctrl"), (shortcut.meta, "meta"), (shortcut.alt, "alt"), (shortcut.shift, "shift")] {
+        if on {
+            parts.push(name.to_owned());
+        }
+    }
+    parts.push(match shortcut.key.as_str() {
+        " " => "space".to_owned(),
+        other => other.to_owned(),
+    });
+    parts
+}
+
 pub fn shortcut_label(shortcut: &Shortcut, mac: bool) -> String {
     let key = key_label(&shortcut.key);
     let ctrl = shortcut.ctrl || (shortcut.modifier && !mac);
