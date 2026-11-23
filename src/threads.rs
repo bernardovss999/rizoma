@@ -495,6 +495,8 @@ pub(crate) fn now_ms() -> u64 {
 
 /// Título curto a partir do primeiro pedido: a primeira linha com texto, em até 60 caracteres.
 pub fn title_from(text: &str) -> String {
+    // T3 #40924: link de arquivo do compositor aparece pelo nome, não como `[a.ts](src/a.ts)`.
+    let text = crate::contratos::tokens_compositor::composer_file_links_to_plain_text(text);
     let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Nova thread");
     let line = line.trim_start_matches(['#', '-', '*', ' ']);
     if line.chars().count() > 60 {

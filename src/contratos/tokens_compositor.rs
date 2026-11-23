@@ -62,6 +62,24 @@ pub fn decodificar_percentual(value: &str) -> Option<String> {
     decode_uri_component(value)
 }
 
+/// `composerFileLinksToPlainText` (T3 #40924): cada link `[nome](caminho)` de arquivo vira só o nome,
+/// como o chip do compositor, para prévias de uma linha (fila, título da conversa).
+pub fn composer_file_links_to_plain_text(text: &str) -> String {
+    let units = utf16(&format!("{text} "));
+    let mut result = String::new();
+    let mut cursor = 0;
+    for token in collect_mentions(&units) {
+        if !token.source.starts_with('[') {
+            continue;
+        }
+        result.push_str(&slice_units(&units, cursor, token.start));
+        result.push_str(&basename(&token.value));
+        cursor = token.end;
+    }
+    result.push_str(&slice_units(&units, cursor, units.len() - 1));
+    result
+}
+
 pub fn collect_composer_inline_tokens(text: &str, preserve: &[InlineToken]) -> Vec<InlineToken> {
     let units = utf16(text);
     let mut matches = collect_mentions(&units);
