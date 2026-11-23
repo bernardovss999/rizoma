@@ -180,3 +180,53 @@ fn realce_preserva_crlf_e_cr_refazendo_tudo() {
     ansi.atualiza("xy", &realca);
     assert_eq!(ansi.reinicios, 2);
 }
+
+fn linha(id: &str, parent: Option<&str>, expanded: Option<bool>) -> LinhaLateral {
+    LinhaLateral { id: id.into(), parent: parent.map(str::to_string), expanded, visible: true }
+}
+
+#[test]
+fn setas_movem_o_foco_entre_linhas_sem_abrir() {
+    let mut ls = vec![linha("p1", None, Some(true)), linha("t1", Some("p1"), None), linha("t2", Some("p1"), None), linha("p2", None, Some(false))];
+    let m = Mods::default();
+    assert_eq!(tecla_lateral(&ls, "p1", "ArrowDown", m), AcaoLateral::Focar("t1".into()));
+    assert_eq!(tecla_lateral(&ls, "p2", "ArrowDown", m), AcaoLateral::Focar("p2".into()));
+    assert_eq!(tecla_lateral(&ls, "p1", "ArrowUp", m), AcaoLateral::Focar("p1".into()));
+    assert_eq!(tecla_lateral(&ls, "t2", "Home", m), AcaoLateral::Focar("p1".into()));
+    assert_eq!(tecla_lateral(&ls, "t1", "End", m), AcaoLateral::Focar("p2".into()));
+    assert_eq!(tecla_lateral(&ls, "p1", "ArrowRight", m), AcaoLateral::Focar("t1".into()));
+    assert_eq!(tecla_lateral(&ls, "p2", "ArrowRight", m), AcaoLateral::Alternar("p2".into()));
+    assert_eq!(tecla_lateral(&ls, "p1", "ArrowLeft", m), AcaoLateral::Alternar("p1".into()));
+    assert_eq!(tecla_lateral(&ls, "t2", "ArrowLeft", m), AcaoLateral::Focar("p1".into()));
+    assert_eq!(tecla_lateral(&ls, "t1", "Enter", m), AcaoLateral::Nada);
+    assert_eq!(tecla_lateral(&ls, "t1", "ArrowDown", Mods { shift: true, ..m }), AcaoLateral::Nada);
+    assert_eq!(tecla_lateral(&ls, "t1", "F10", Mods { shift: true, ..m }), AcaoLateral::MenuAoSoltar("t1".into()));
+    assert_eq!(tecla_lateral(&ls, "t1", "ContextMenu", m), AcaoLateral::MenuAoSoltar("t1".into()));
+    // Linhas escondidas não contam.
+    ls[1].visible = false;
+    assert_eq!(tecla_lateral(&ls, "p1", "ArrowDown", m), AcaoLateral::Focar("t2".into()));
+    assert_eq!(restaurar_foco_lateral(&ls, "t1", Some("p1"), 1), Some("p1".into()));
+    assert_eq!(restaurar_foco_lateral(&ls, "x", None, 9), Some("p2".into()));
+    assert_eq!(restaurar_foco_lateral(&ls, "t2", None, 0), Some("t2".into()));
+}
+
+#[test]
+fn link_de_issue_abre_no_painel_ou_na_pagina_de_issues() {
+    use crate::contratos::clientes_controle::ProjetoIssue;
+    use crate::contratos::registro_controle::Identidade;
+    let ps = vec![ProjetoIssue { id: "p1".into(), repository_identity: Some(Identidade { canonical_key: Some("github.com/acme/web".into()), provider: Some("github".into()), display_name: Some("acme/web".into()), ..Default::default() }) }];
+    let url = "https://github.com/acme/web/issues/7";
+    let m = Mods::default();
+    match abrir_link_issue(m, url, Some("env"), false, Some("env"), None, true, &ps, None, false) {
+        Some(AbrirIssue::Painel { ref_issue, environment_id, .. }) => {
+            assert_eq!((ref_issue.project_id.as_str(), ref_issue.key.as_str()), ("p1", "7"));
+            assert_eq!(environment_id, None);
+        }
+        outro => panic!("{outro:?}"),
+    }
+    assert!(matches!(abrir_link_issue(m, url, Some("lista"), true, None, Some("env"), true, &ps, None, true), Some(AbrirIssue::PaginaIssues { mantem_filtros: true, .. })));
+    assert_eq!(abrir_link_issue(Mods { ctrl: true, ..m }, url, Some("env"), false, Some("env"), None, true, &ps, None, false), None);
+    assert_eq!(abrir_link_issue(m, url, Some("env"), false, Some("env"), None, false, &ps, None, false), None);
+    assert_eq!(abrir_link_issue(m, "https://example.com/x", Some("env"), false, Some("env"), None, true, &ps, None, false), None);
+    assert_eq!(abrir_link_issue(m, url, None, false, Some("env"), None, true, &ps, None, false), None);
+}
