@@ -63,6 +63,9 @@ mod ui_tests;
 #[path = "../tests/regression/paineis_mod.rs"]
 mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
 #[cfg(test)]
+#[path = "../tests/regression/paridade_c_desktop.rs"]
+mod paridade_c_desktop; // ENCAIXE paridade-c: regressões da v0.1.9
+#[cfg(test)]
 #[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
 mod cores_telas_pintavam_menta_e_coral_soltos;
 

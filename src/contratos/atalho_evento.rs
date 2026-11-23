@@ -24,6 +24,13 @@ const EVENT_CODES: &[(&str, &str)] = &[
     ("Slash", "/"),
 ];
 
+/// Option+letra no layout US do macOS (Option+P digita "π"). As teclas mortas (E, I, N, U) não entram (#39967).
+const US_MAC_OPTION_GLYPH_LETTERS: &[(&str, &str)] = &[
+    ("å", "a"), ("∫", "b"), ("ç", "c"), ("∂", "d"), ("ƒ", "f"), ("©", "g"), ("˙", "h"), ("∆", "j"), ("˚", "k"),
+    ("¬", "l"), ("µ", "m"), ("ø", "o"), ("π", "p"), ("œ", "q"), ("®", "r"), ("ß", "s"), ("†", "t"), ("√", "v"),
+    ("∑", "w"), ("≈", "x"), ("¥", "y"), ("Ω", "z"),
+];
+
 pub struct ShortcutEvent {
     pub key: String,
     pub code: Option<String>,
@@ -57,6 +64,13 @@ pub fn shortcut_key_from_event(event: &ShortcutEvent) -> String {
     let layout = normalize_event_key(&event.key);
     if layout.len() == 1 && layout.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
         return layout;
+    }
+    // Só o glifo do layout US na própria tecla: outros layouts e o AltGr mantêm o caractere.
+    if event.alt
+        && let Some((_, letter)) = US_MAC_OPTION_GLYPH_LETTERS.iter().find(|(glyph, _)| *glyph == event.key)
+        && event.code.as_deref() == Some(format!("Key{}", letter.to_uppercase()).as_str())
+    {
+        return (*letter).to_owned();
     }
     let zoom_plus = layout == "+" && !event.shift && !event.alt;
     if zoom_plus && !event.code.as_deref().is_some_and(|code| code.starts_with("Digit")) {

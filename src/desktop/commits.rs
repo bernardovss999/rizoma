@@ -281,6 +281,15 @@ pub(in crate::desktop) fn partes_do_cabecalho(cabecalho: &str) -> (&str, &str) {
     }
 }
 
+/// O que o leitor de tela diz de uma linha do diff: a cor sozinha não conta qual saiu e qual entrou (T3 #40152).
+pub(in crate::desktop) fn rotulo_para_leitor_de_tela(kind: LineKind, texto: &str) -> String {
+    match kind {
+        LineKind::Del => format!("Removida: {texto}"),
+        LineKind::Add => format!("Adicionada: {texto}"),
+        LineKind::Context => texto.to_owned(),
+    }
+}
+
 /// As linhas de um arquivo: faixa de cabeçalho de cada trecho, número da linha, sinal e texto em fonte mono. Linhas
 /// somadas e removidas ganham o fundo `diff-addition`/`diff-deletion` do T3 e a faixa do número um tom mais forte.
 pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: impl std::hash::Hash, limite: usize) {
@@ -316,6 +325,8 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                     LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
                     LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                 };
+                let rotulo = rotulo_para_leitor_de_tela(line.kind, &line.text);
+                resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo));
                 if let (Some(n), Some((a, b))) = (numero_da_linha, linhas_escolhidas(ui.ctx(), &file.path()))
                     && (a..=b).contains(&n)
                 {
