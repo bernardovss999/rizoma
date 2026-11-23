@@ -583,7 +583,9 @@ impl Desktop {
     fn efeito_transcrever(&mut self, ctx: &egui::Context, op: u64, gravacao: Option<PathBuf>) {
         let opcoes = self.opcoes_da_gravacao();
         let prefs = self.prefs_voz();
-        let vocab = self.vocabulario_da_gravacao(&prefs);
+        // T3 #39884: as dicas (nome do projeto, frase de correção) só ajudam o reconhecimento; o corretor usa só os
+        // dicionários, para não trocar a caixa de palavras comuns iguais ao nome do projeto.
+        let vocab = limpeza::vocabulario_para_corrigir(&prefs.dicionario, &prefs.dicionarios_de_projeto.get(&self.project).cloned().unwrap_or_default());
         let idioma = self.padroes().voice_language;
         let motor = self.ag.ditado.motor.clone();
         // O microfone é liberado antes de transcrever.

@@ -21,3 +21,5 @@ mod notebook_sem_cores_de_terminal;
 mod numero_da_issue_so_na_propria_equipe;
 #[path = "limite_de_uso_diz_reiniciou_depois_do_horario.rs"]
 mod limite_de_uso_diz_reiniciou_depois_do_horario;
+#[path = "nome_do_projeto_nao_muda_palavras_comuns_no_ditado.rs"]
+mod nome_do_projeto_nao_muda_palavras_comuns_no_ditado;
