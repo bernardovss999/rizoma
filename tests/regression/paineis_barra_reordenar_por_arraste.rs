@@ -44,3 +44,21 @@ fn arrastar_a_ultima_sobre_a_primeira_poe_ela_no_topo() {
     let na_tela = h.state().t3.side.ordem.aplicar(&depois);
     assert_eq!(na_tela.first(), Some(&ultima), "a thread arrastada foi para o topo: {:?}", h.state().t3.side.ordem);
 }
+
+// Itens "Pull requests" e "Issues" na barra lateral: o primeiro abre o painel direito na aba de PRs, o segundo a área de issues.
+#[test]
+fn item_de_pull_requests_na_barra_abre_a_aba_de_prs() {
+    let mut h = Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
+        let mut app = Desktop::new(cc, Err("teste sem pasta local".into()), None);
+        app.motion_on = false;
+        app
+    });
+    h.run_steps(6);
+    h.get_by_label("Issues");
+    assert!(!h.state().t3.diff_open);
+    h.get_by_label("Pull requests").click();
+    h.run_steps(4);
+    assert!(h.state().t3.diff_open);
+    let aba: Option<crate::desktop::paineis::AbaDireita> = h.ctx.data(|d| d.get_temp(egui::Id::new("t3-aba-direita")));
+    assert_eq!(aba, Some(crate::desktop::paineis::AbaDireita::Prs));
+}
