@@ -80,6 +80,9 @@ impl Desktop {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = espaco::XXS;
                     ui.add_enabled_ui(!editing, |ui| {
+                        if !queued.scheduled_task.is_empty() && super::t3::ghost_button(ui, Icon::Calendar, "Abrir automação").clicked() {
+                            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("abrir-automacao"), queued.scheduled_task.clone())); // ENCAIXE automacoes
+                        }
                         if super::t3::ghost_button(ui, Icon::Close, "Tirar").clicked() {
                             action = Some(QueueAction::Remove(i));
                         }

@@ -244,6 +244,8 @@ pub(super) struct AgendaUi {
     thread_query: String,
     /// A tarefa com uma ação em andamento no painel da conversa.
     busy: Option<String>,
+    /// O arquivo existe e não se lê (`Could not load scheduled tasks`).
+    erro_leitura: Option<String>,
 }
 
 impl AgendaUi {
@@ -256,6 +258,8 @@ impl AgendaUi {
             return list.clone();
         }
         let list = agenda::load(path);
+        // O erro de leitura fica junto, para a lista e o painel avisarem sem reler o arquivo a cada quadro.
+        self.erro_leitura = std::fs::read(path).ok().and_then(|raw| serde_json::from_slice::<Vec<Agendado>>(&raw).err()).map(|e| e.to_string());
         self.loads += 1;
         self.cache = Some((stamp, list.clone()));
         list
@@ -291,6 +295,7 @@ impl Default for AgendaUi {
             confirm_delete: None,
             thread_query: String::new(),
             busy: None,
+            erro_leitura: None,
         }
     }
 }
@@ -351,6 +356,7 @@ mod motor;
 mod tests {
     use super::*;
     use egui_kittest::{Harness, kittest::Queryable};
+    use crate::threads::Message;
 
     /// Defeito: o painel de pedidos agendados relia e reanalisava o arquivo a cada quadro.
     #[test]
@@ -403,7 +409,11 @@ mod tests {
         assert_eq!((a.freq(), a.hour, a.minute), (Freq::Diaria, 6, 30));
         form.kind = Kind::Intervalo;
         form.item.every_minutes = 1;
-        assert_eq!(form.build(QUI_7H_BRT, BRT).unwrap().freq(), Freq::Intervalo(5), "mínimo de 5 min");
+        // T3: o mínimo é 1 minuto (`MIN_SCHEDULED_TASK_INTERVAL_MS`); zero é recusado. A v0.1.8 subia para 5.
+        assert_eq!(form.build(QUI_7H_BRT, BRT).unwrap().freq(), Freq::Intervalo(1), "mínimo de 1 min");
+        form.item.every_minutes = 0;
+        assert!(form.build(QUI_7H_BRT, BRT).unwrap_err().contains("pelo menos um minuto"));
+        form.item.every_minutes = 1;
         form.kind = Kind::Data;
         form.date = "19/11/2026".into();
         form.time = "06:00".into();
@@ -450,6 +460,7 @@ mod tests {
         h
     }
 
+    // v0.1.9: no T3 a tarefa de conversa nova não tem conversa ligada; o projeto ocupa o lugar da conversa base.
     #[test]
     fn aba_automacoes_vazia_oferece_modelos_e_cria_pelo_formulario() {
         let dir = temp_dir("criar");
@@ -457,24 +468,26 @@ mod tests {
             app.threads.push(conversa("t1", "Conversa do site"));
             app.current = Some("t1".into());
         });
-        h.get_by_label_contains("Nenhuma automação ainda");
+        h.get_by_label_contains("Nenhuma tarefa agendada");
         h.get_all_by_label("Usar").next().expect("modelos prontos").click();
         h.run_steps(4);
         assert!(h.state().agenda.form.is_some(), "o modelo abriu o formulário");
         assert_eq!(h.state().agenda.form.as_ref().unwrap().item.name, agenda::MODELOS[0].name);
-        h.get_by_label("Criar automação").click();
+        h.get_by_label("Criar tarefa").click();
         h.run_steps(4);
         assert!(h.state().agenda.form.is_none(), "salvou e fechou o formulário");
         let saved = agenda::load(&dir.join(agenda::FILE));
         assert_eq!(saved.len(), 1);
-        assert_eq!((saved[0].thread.as_str(), saved[0].enabled, saved[0].new_thread), ("t1", true, true));
+        assert_eq!((saved[0].thread.as_str(), saved[0].project.as_str(), saved[0].enabled, saved[0].new_thread), ("", "rizoma", true, true));
         assert!(saved[0].last_ms > 0, "horários de antes da criação não contam");
+        assert_eq!(saved[0].last_status, agenda::Estado::Never);
         h.run_steps(2);
         h.get_by_label_contains(agenda::MODELOS[0].name);
-        h.get_by_label("nunca rodou");
+        h.get_by_label_contains("Próxima execução em");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // v0.1.9: o interruptor, o menu "Ações de …" e o selo do T3; apagar pede confirmação.
     #[test]
     fn linha_mostra_ultima_execucao_e_pausar_duplicar_remover_gravam_no_disco() {
         let dir = temp_dir("linha");
@@ -483,17 +496,19 @@ mod tests {
         agenda::save(&dir.join(agenda::FILE), &[a]).unwrap();
         let mut h = harness(dir.clone(), |app| app.threads.push(conversa("t1", "Conversa do site")));
         h.get_by_label_contains("Testes da manhã");
-        h.get_by_label("falhou").click();
+        // O erro da última execução aparece na linha; o selo abre o histórico com a saída.
+        h.get_by_label("3 testes falharam");
+        h.get_by_label("Falhou").click();
         h.run_steps(3);
-        h.get_by_label_contains("3 testes falharam");
+        assert_eq!(h.get_all_by_label_contains("3 testes falharam").count(), 2, "o erro na linha e a saída no histórico");
         h.get_by_label("Abrir a conversa");
-        // Pausar pela caixa da linha.
-        h.get_by_label("Pausar").click();
+        // Pausar pelo interruptor da linha.
+        h.get_by_label("Ativar Testes da manhã").click();
         h.run_steps(3);
         assert!(!agenda::load(&dir.join(agenda::FILE))[0].enabled);
-        h.get_by_label("pausada");
-        // Duplicar e remover pelo menu.
-        h.get_by_label("Mais ações").click();
+        h.get_by_label_contains("Pausada");
+        // Duplicar e apagar pelo menu.
+        h.get_by_label("Ações de Testes da manhã").click();
         h.run_steps(2);
         h.get_by_label("Duplicar").click();
         h.run_steps(3);
@@ -501,23 +516,28 @@ mod tests {
         assert_eq!(saved.len(), 2);
         assert_eq!(saved[1].name, "Testes da manhã (cópia)");
         assert!(saved[1].runs.is_empty());
-        h.get_all_by_label("Mais ações").nth(1).unwrap().click();
+        h.get_by_label("Ações de Testes da manhã (cópia)").click();
         h.run_steps(2);
-        h.get_by_label("Remover").click();
+        h.get_by_label("Apagar").click();
         h.run_steps(3);
-        assert_eq!(agenda::load(&dir.join(agenda::FILE)).len(), 1);
+        assert_eq!(agenda::load(&dir.join(agenda::FILE)).len(), 2, "só apaga depois de confirmar");
+        h.get_by_label("Confirmar").click();
+        h.run_steps(3);
+        let saved = agenda::load(&dir.join(agenda::FILE));
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].name, "Testes da manhã");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // v0.1.4: "Nova automação" fica no topo da aba, antes das rotinas dos bots, e abre o formulário direto.
+    // v0.1.4: criar fica no topo da aba, antes das rotinas dos bots, e abre o formulário direto ("Nova tarefa" no T3).
     #[test]
     fn nova_automacao_no_topo_abre_o_formulario() {
         let dir = temp_dir("novo");
         let mut h = harness(dir.clone(), |app| app.threads.push(conversa("t1", "Conversa do site")));
-        let novo = h.get_by_label("Nova automação").rect();
+        let novo = h.get_by_label("Nova tarefa").rect();
         let bots = h.get_by_label("Rotinas dos bots").rect();
         assert!(novo.top() < bots.top(), "criar vem antes da lista dos bots");
-        h.get_by_label("Nova automação").click();
+        h.get_by_label("Nova tarefa").click();
         h.run_steps(4);
         assert!(h.state().agenda.form.is_some(), "o botão abriu o formulário");
         let _ = std::fs::remove_dir_all(&dir);
@@ -526,7 +546,8 @@ mod tests {
     #[test]
     fn tabela_cabe_na_janela_minima() {
         let dir = temp_dir("estreita");
-        let a = Agendado { id: "a1".into(), name: "Uma automação com um nome comprido o bastante para precisar ser cortado na linha".into(), thread: "t1".into(), prompt: "p".into(), hour: 7, enabled: true, last_ms: now_ms(), ..Default::default() };
+        let nome = "Uma automação com um nome comprido o bastante para precisar ser cortado na linha";
+        let a = Agendado { id: "a1".into(), name: nome.into(), thread: "t1".into(), prompt: "p".into(), hour: 7, enabled: true, last_ms: now_ms(), ..Default::default() };
         agenda::save(&dir.join(agenda::FILE), &[a]).unwrap();
         let mut h = Harness::builder().with_size(vec2(860.0, 620.0)).build_eframe(|cc| {
             let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
@@ -540,29 +561,41 @@ mod tests {
             app.threads.push(conversa("t1", "Conversa"));
         }
         h.run_steps(6);
-        for label in ["Executar agora", "Mais ações", "Nova automação"] {
-            let r = h.get_by_label(label).rect();
+        for label in [format!("Ativar {nome}"), format!("Ações de {nome}"), "Nova tarefa".to_owned()] {
+            let r = h.get_by_label(&label).rect();
             assert!(r.max.x <= 860.5, "{label} fora da janela: {r:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // v0.1.9: como no T3, executar agora numa conversa ocupada põe o pedido na fila dela; a ocorrência agendada
+    // seguinte, com a anterior ainda na fila, é pulada (sem acumular cópias).
     #[test]
     fn executar_agora_com_conversa_ocupada_registra_pulada() {
         let dir = temp_dir("ocupada");
         let a = Agendado { id: "a1".into(), name: "Revisão".into(), thread: "t1".into(), prompt: "revise".into(), hour: 7, enabled: true, last_ms: now_ms(), ..Default::default() };
-        agenda::save(&dir.join(agenda::FILE), &[a]).unwrap();
+        agenda::save(&dir.join(agenda::FILE), std::slice::from_ref(&a)).unwrap();
         let mut h = harness(dir.clone(), |app| {
             let mut t = conversa("t1", "Ocupada");
             t.messages.push(Message { role: Role::Agent, ok: None, ..Default::default() });
             app.threads.push(t);
         });
+        h.get_by_label("Ações de Revisão").click();
+        h.run_steps(2);
         h.get_by_label("Executar agora").click();
         h.run_steps(3);
         let saved = agenda::load(&dir.join(agenda::FILE));
         let run = saved[0].last_run().expect("a execução entrou no histórico");
-        assert_eq!((run.status, run.trigger), (Status::Pulada, Gatilho::Manual));
-        h.get_by_label("pulada");
+        assert_eq!((run.status, run.trigger), (Status::NaFila, Gatilho::Manual));
+        assert_eq!(saved[0].last_status, agenda::Estado::Succeeded, "o envio para a fila foi aceito");
+        let fila: Vec<String> = h.state().threads[0].queue.iter().map(|q| q.scheduled_task.clone()).collect();
+        assert_eq!(fila, ["a1"]);
+        let ctx = h.ctx.clone();
+        h.state_mut().fire_automation(&ctx, Disparo { item: saved[0].clone(), trigger: Gatilho::Agenda });
+        h.run_steps(2);
+        let saved = agenda::load(&dir.join(agenda::FILE));
+        assert_eq!(saved[0].last_run().unwrap().status, Status::Pulada);
+        assert_eq!(h.state().threads[0].queue.len(), 1, "sem segunda cópia na fila");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -628,3 +661,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/automacoes_tela_e_conversa.rs"]
+mod automacoes_tela_e_conversa;
