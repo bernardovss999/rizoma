@@ -14,6 +14,7 @@ impl Desktop {
     /// desenhadas; as outras ocupam a altura medida da última vez. A thread não é mais copiada inteira a cada quadro:
     /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     pub(in crate::desktop) fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
+        crate::desktop::cartao_thread::atender(ui.ctx(), &self.threads); // ENCAIXE paridade-c (T3 #38895)
         let messages = std::mem::take(&mut self.threads[index].messages);
         let mut thread = self.threads[index].clone();
         self.threads[index].messages = messages;

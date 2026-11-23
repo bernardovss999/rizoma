@@ -670,16 +670,8 @@ impl Desktop {
                         }
                         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
                         // `ThreadHoverCard.tsx`: título, projeto, destino e a última mensagem, no cartão que abre depois de uma pausa.
-                        let response = response.on_hover_ui(|ui| {
-                            ui.set_max_width(280.0);
-                            ui.label(bold(&thread.title, 13.5, c_ink()));
-                            ui.label(RichText::new(format!("{}  ·  {}", thread.project, thread.target.label())).size(tipo::META).color(c_muted()));
-                            if let Some(last) = thread.messages.iter().rev().find(|m| !m.text.trim().is_empty()) {
-                                let preview: String = last.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
-                                ui.add_space(4.0);
-                                ui.label(RichText::new(preview).size(tipo::META).color(c_ink()));
-                            }
-                        });
+                        // O mesmo cartão aparece no hover dos chips de conversa (`super::cartao_thread`).
+                        let response = response.on_hover_ui(|ui| super::cartao_thread::desenhar(ui, &super::cartao_thread::cartao_de(thread)));
                         let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().filter(|n| *n < 9);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
