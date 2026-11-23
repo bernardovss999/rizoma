@@ -40,47 +40,10 @@ fn abertura(c: char) -> bool {
         | '｛' | '｟' | '｢')
 }
 
-fn basename(path: &str) -> &str {
-    match path.rfind(['/', '\\']) {
-        Some(i) => &path[i + 1..],
-        None => path,
-    }
-}
-
-fn escape_label(l: &str) -> String {
-    let mut o = String::new();
-    for c in l.chars() {
-        if matches!(c, '\\' | '[' | ']' | '*' | '_') {
-            o.push('\\');
-        }
-        o.push(c);
-    }
-    o
-}
-
-fn encode_destination(path: &str) -> String {
-    let mut o = String::new();
-    for c in path.chars() {
-        match c {
-            '(' => o.push_str("%28"),
-            ')' => o.push_str("%29"),
-            '#' => o.push_str("%23"),
-            '?' => o.push_str("%3F"),
-            c if c.is_ascii_alphanumeric() || ";,/:@&=+$-_.!~*'".contains(c) => o.push(c),
-            c => {
-                let mut b = [0u8; 4];
-                for byte in c.encode_utf8(&mut b).bytes() {
-                    o.push_str(&format!("%{byte:02X}"));
-                }
-            }
-        }
-    }
-    o
-}
-
 /// `serializeComposerFileLink`: `[nome](caminho codificado)`; `__init__.py` não vira negrito.
 pub fn serialize_composer_file_link(path: &str) -> String {
-    format!("[{}]({})", escape_label(basename(path)), encode_destination(path))
+    // Mesma serialização do compositor (com o `./` do T3 #41270 onde o leitor de links recusaria o destino).
+    crate::contratos::tokens_compositor::serialize_composer_file_link(path)
 }
 
 fn espaco(c: char) -> bool {

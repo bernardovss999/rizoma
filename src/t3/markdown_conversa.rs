@@ -177,6 +177,44 @@ pub struct ChipArquivo {
     pub pontuacao: String,
 }
 
+/// Destino de um link Markdown (`[nome](destino)`), como o `parseMarkdownFileLink` do T3: corta `?` e `#`,
+/// decodifica `%XX` (T3 #41270: `C%23/Program.cs` abre `C#/Program.cs`) e lê `#L12`/`#L12C3` como posição.
+pub fn chip_de_link(url: &str) -> Option<ChipArquivo> {
+    let url = url.trim();
+    if url.is_empty() || url.starts_with('#') || url.starts_with("//") {
+        return None;
+    }
+    let corte = url.find(['?', '#']).unwrap_or(url.len());
+    let (cru, resto) = url.split_at(corte);
+    let hash = resto.find('#').map(|i| &resto[i + 1..]).unwrap_or("");
+    let caminho = crate::contratos::tokens_compositor::decodificar_percentual(cru).unwrap_or_else(|| cru.to_string());
+    if caminho.trim().is_empty() {
+        return None;
+    }
+    let completo = format!("{caminho}{}", posicao_do_hash(hash));
+    // O destino de um link é explícito: espaço no nome (`Bob's notes.md`) não o desqualifica como no código inline.
+    let sonda: String = completo.chars().map(|c| if c.is_whitespace() { '_' } else { c }).collect();
+    chip_de_codigo(&sonda)?;
+    let (caminho, linha, coluna, sufixo) = partir_posicao(&completo);
+    let base = caminho.rsplit(['/', '\\']).next().unwrap_or(caminho.as_str()).to_string();
+    Some(ChipArquivo { nome_curto: format!("{base}{sufixo}"), href: completo, caminho, linha, coluna, pontuacao: String::new() })
+}
+
+/// `L12` → `:12`; `L12C3` → `:12:3`; outro hash não vira posição.
+fn posicao_do_hash(hash: &str) -> String {
+    let Some(resto) = hash.strip_prefix('L') else { return String::new() };
+    let (linha, coluna) = match resto.split_once('C') {
+        Some((l, c)) => (l, Some(c)),
+        None => (resto, None),
+    };
+    let numero = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    match coluna {
+        Some(c) if numero(linha) && numero(c) => format!(":{linha}:{c}"),
+        None if numero(linha) => format!(":{linha}"),
+        _ => String::new(),
+    }
+}
+
 /// Código inline que é caminho vira chip. `None` para comando, hostname, versão e caminho elidido.
 pub fn chip_de_codigo(code: &str) -> Option<ChipArquivo> {
     let (miolo, pontuacao) = separar_pontuacao_final(code.trim());
@@ -492,7 +530,7 @@ pub fn classificar_link(texto: &str, url: &str) -> LinkNaConversa {
         let rotulo = if texto_e_url { host.clone() } else { texto.to_string() };
         return LinkNaConversa::Web { host, rotulo, href: url.to_string() };
     }
-    if let Some(chip) = chip_de_codigo(url).or_else(|| chip_de_codigo(texto)) {
+    if let Some(chip) = chip_de_link(url).or_else(|| chip_de_codigo(texto)) {
         let prefixo = if texto.trim().is_empty() || texto == url || texto == chip.nome_curto || texto.ends_with(&chip.nome_curto) {
             None
         } else {
