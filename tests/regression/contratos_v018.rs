@@ -125,3 +125,5 @@ mod contratos_registro_controle;
 mod contratos_entrada_link_pedido;
 #[path = "contratos_links_issue.rs"]
 mod contratos_links_issue;
+#[path = "contratos_issues_estado.rs"]
+mod contratos_issues_estado;

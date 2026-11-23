@@ -218,3 +218,4 @@ pub mod acao_vcs;
 pub mod historico_terminal;
 pub mod registro_controle;
 pub mod clientes_controle;
+pub mod issues_estado;
