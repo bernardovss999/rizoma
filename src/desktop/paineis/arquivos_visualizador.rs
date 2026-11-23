@@ -223,7 +223,7 @@ fn rtf(ui: &mut Ui, extra: &Extra) {
             let mut formato = egui::TextFormat::simple(if t.negrito { egui::FontId::new(tipo::SECUNDARIO, egui::FontFamily::Name("dm-bold".into())) } else { egui::FontId::proportional(tipo::SECUNDARIO) }, c_ink());
             formato.italics = t.italico;
             if t.sublinhado {
-                formato.underline = Stroke::new(1.0, c_ink());
+                formato.underline = Stroke::new(1.0_f32, c_ink());
             }
             job.append(&t.texto, 0.0, formato);
         }
