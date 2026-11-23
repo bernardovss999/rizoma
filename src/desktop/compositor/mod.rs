@@ -298,7 +298,7 @@ impl Desktop {
     }
 
     fn ficha_mencao(&self, ui: &mut Ui, caminho: &str) -> bool {
-        let nome = caminho.rsplit(['/', '\\']).next().unwrap_or(caminho);
+        let nome = &crate::contratos::navegacao_pastas::nfc(caminho.rsplit(['/', '\\']).next().unwrap_or(caminho)); // T3 #39610
         let (rect, resposta) = ui.allocate_exact_size(vec2(148.0, 28.0), Sense::click());
         ui.painter().rect_filled(rect, raio::SELO, c_ink().gamma_multiply(0.06));
         ui.painter().rect_stroke(rect, raio::SELO, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);

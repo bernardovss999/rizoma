@@ -7,3 +7,5 @@ mod atalho_casamento_do_t3;
 mod conversa_nova_do_grupo_comeca_na_raiz;
 #[path = "permissoes_da_sessao_ordem_das_mensagens.rs"]
 mod permissoes_da_sessao_ordem_das_mensagens;
+#[path = "nome_nfd_aparece_composto.rs"]
+mod nome_nfd_aparece_composto;

@@ -241,6 +241,16 @@ pub fn nfc(s: &str) -> String {
     for c in s.chars() {
         let c = if c == '\u{212B}' { 'Å' } else { c };
         if let Some(&base) = out.last() {
+            // Hangul decomposto (como o macOS grava nomes coreanos): inicial + vogal (+ final) → sílaba (T3 #39610).
+            let (b, m) = (base as u32, c as u32);
+            if (0x1100..=0x1112).contains(&b) && (0x1161..=0x1175).contains(&m) {
+                *out.last_mut().unwrap() = char::from_u32(0xAC00 + ((b - 0x1100) * 21 + (m - 0x1161)) * 28).unwrap_or(c);
+                continue;
+            }
+            if (0xAC00..=0xD7A3).contains(&b) && (b - 0xAC00) % 28 == 0 && (0x11A8..=0x11C2).contains(&m) {
+                *out.last_mut().unwrap() = char::from_u32(b + (m - 0x11A7)).unwrap_or(c);
+                continue;
+            }
             if let Some(&(_, _, composto)) = COMPOSICAO.iter().find(|(b, m, _)| *b == base && *m == c) {
                 *out.last_mut().unwrap() = composto;
                 continue;
