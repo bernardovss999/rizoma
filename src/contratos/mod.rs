@@ -181,3 +181,4 @@ pub mod gatilho_compositor;
 pub mod apresentacao_ferramenta;
 pub mod mcp_respostas;
 pub mod link_arquivo_workspace;
+pub mod mensagem_usuario;
