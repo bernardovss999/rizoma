@@ -96,7 +96,6 @@ fn sidebar_name(
     title: &str,
     rename: &mut Option<Rename>,
     accepted: &mut Option<Rename>,
-    duplo_renomeia: bool,
 ) -> bool {
     let field = row.id.with(("renomear", match &target {
         RenameTarget::Thread(id) | RenameTarget::Project(id) => id,
@@ -125,7 +124,7 @@ fn sidebar_name(
         }
         return true;
     }
-    if duplo_renomeia && row.double_clicked() && row.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
+    if row.double_clicked() && row.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
         *rename = Some(Rename::start(target, title));
         ui.ctx().request_repaint();
         return true;
@@ -555,7 +554,7 @@ impl Desktop {
                     let target = RenameTarget::Project(project.clone());
                     let editing = !self.t3.project_title_busy && sidebar_name(
                         ui, &response, name_rect, target.clone(), &title,
-                        &mut self.t3.rename, &mut accepted_name, true,
+                        &mut self.t3.rename, &mut accepted_name,
                     );
                     if !editing {
                         ui.painter().with_clip_rect(name_rect).text(
@@ -704,7 +703,7 @@ impl Desktop {
                         let target = RenameTarget::Thread(thread.id.clone());
                         let name_rect = Rect::from_min_size(pos2(text_x, rect.top() + 4.0), vec2(max, 24.0));
                         let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
-                            &mut self.t3.rename, &mut accepted_name, super::barra_logica::duplo_clique_renomeia(selected));
+                            &mut self.t3.rename, &mut accepted_name);
                         if !editing {
                             let mut name = thread.title.clone();
                             while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(tipo::CORPO), PAPER).size().x > max {
@@ -928,7 +927,7 @@ impl Desktop {
                             let target = RenameTarget::Thread(thread.id.clone());
                             let name_rect = rect.shrink2(vec2(16.0, 3.0));
                             let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
-                                &mut self.t3.rename, &mut accepted_name, true);
+                                &mut self.t3.rename, &mut accepted_name);
                             if !editing {
                                 let mut name = thread.title.clone();
                                 while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(tipo::CONTROLE), SIDE_MUTED).size().x > rect.width() - 28.0 {

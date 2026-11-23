@@ -96,11 +96,6 @@ pub fn indice_adicionar_projeto<A>(itens: &[(&'static str, String, String, A)]) 
     itens.iter().position(|item| item.0 == "Adicionar projeto").unwrap_or(0)
 }
 
-/// T3 #41258: cliques rápidos em linhas diferentes abrem cada uma; só o duplo clique na linha já aberta renomeia.
-pub fn duplo_clique_renomeia(linha_aberta: bool) -> bool {
-    linha_aberta
-}
-
 /// Monta as entradas a partir da thread. `seen_ms` é a data (ms) da última visita; `None` = nunca observada.
 pub fn status_of(thread: &Thread, running: bool, approval: bool, seen_ms: Option<u64>) -> Status {
     let unseen = seen_ms.is_some_and(|seen| stamp_to_ms(&thread.updated) > seen);

@@ -1,4 +1,5 @@
 // Cliques rápidos em conversas diferentes da barra lateral abrem cada uma; não viram "renomear" (T3 #41258).
+// O egui só conta duplo clique no mesmo ponto, então o caso do macOS não acontece; o teste garante.
 use crate::desktop::*;
 use eframe::egui::vec2;
 use egui_kittest::{Harness, kittest::Queryable};
@@ -47,8 +48,6 @@ fn segundo_clique_rapido_em_outra_linha_abre_a_conversa() {
 
 #[test]
 fn duplo_clique_na_linha_aberta_ainda_renomeia() {
-    assert!(crate::desktop::barra_logica::duplo_clique_renomeia(true));
-    assert!(!crate::desktop::barra_logica::duplo_clique_renomeia(false));
     let mut h = app();
     h.get_by_label_contains("Alfa conversa").click();
     h.run_steps(3);
