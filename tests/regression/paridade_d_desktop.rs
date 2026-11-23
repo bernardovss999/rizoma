@@ -3,3 +3,5 @@
 mod painel_git_fazer_pull_clique;
 #[path = "clone_mostra_falha_depois_do_progresso.rs"]
 mod clone_mostra_falha_depois_do_progresso;
+#[path = "rascunho_t3_json_na_tela.rs"]
+mod rascunho_t3_json_na_tela;

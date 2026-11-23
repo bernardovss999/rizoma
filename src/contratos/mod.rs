@@ -236,3 +236,5 @@ pub mod diff_ferramenta;
 pub mod foco_workspace;
 pub mod sincronizar_ramo;
 pub mod adiar_presets;
+pub mod tema_arquivo;
+pub mod rascunho_t3_json;

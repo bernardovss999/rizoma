@@ -23,6 +23,10 @@ pub(super) struct Bg {
     pub wt_busy: bool,
     /// Worktree pronta (id da conversa, pasta): o envio recomeça e a usa.
     pub wt_ready: Option<(String, String)>,
+    /// T3 #41070: a leitura do `t3.json` do rascunho aberto (o modo de espaço de trabalho chega depois).
+    pub t3_json: crate::contratos::rascunho_t3_json::Pendente,
+    /// A janela, guardada no primeiro quadro, para acordar quem não recebe o contexto (`spawn_sem_contexto`).
+    janela: Option<egui::Context>,
     tx: mpsc::Sender<Done>,
     rx: mpsc::Receiver<Done>,
 }
@@ -30,7 +34,7 @@ pub(super) struct Bg {
 impl Default for Bg {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { dialog: false, wt_busy: false, wt_ready: None, tx, rx }
+        Self { dialog: false, wt_busy: false, wt_ready: None, t3_json: Default::default(), janela: None, tx, rx }
     }
 }
 
@@ -50,6 +54,24 @@ impl Bg {
         });
     }
 
+    /// Como `spawn`, para quem não tem o contexto à mão: acorda a janela guardada (antes do primeiro quadro, o
+    /// próximo quadro aplica o resultado).
+    pub(super) fn spawn_sem_contexto<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut Desktop, T) + Send + 'static) {
+        let (tx, wake) = (self.tx.clone(), self.janela.clone());
+        std::thread::spawn(move || {
+            let value = work();
+            let _ = tx.send(Box::new(move |desktop: &mut Desktop| done(desktop, value)));
+            if let Some(wake) = wake {
+                wake.request_repaint();
+            }
+        });
+    }
+
+    /// A janela guardada no primeiro quadro.
+    pub(super) fn janela(&self) -> Option<egui::Context> {
+        self.janela.clone()
+    }
+
     /// Os fechos prontos, sem esperar.
     pub(super) fn ready(&self) -> Vec<Done> {
         self.rx.try_iter().collect()
@@ -58,7 +80,10 @@ impl Bg {
 
 impl Desktop {
     /// Aplica o que o trabalho em segundo plano já terminou (chamado a cada quadro, sem bloquear).
-    pub(super) fn poll_segundo_plano(&mut self) {
+    pub(super) fn poll_segundo_plano(&mut self, ctx: &egui::Context) {
+        if self.cb.bg.janela.is_none() {
+            self.cb.bg.janela = Some(ctx.clone());
+        }
         for done in self.cb.bg.ready() {
             done(self);
         }

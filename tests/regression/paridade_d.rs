@@ -5,3 +5,7 @@ pub(crate) mod painel_git_fazer_pull;
 mod adiar_rotulos_em_pt_br;
 #[path = "descoberta_de_comando_segue_o_path.rs"]
 mod descoberta_de_comando_segue_o_path;
+#[path = "tema_grande_invalida_leitura_pendente.rs"]
+mod tema_grande_invalida_leitura_pendente;
+#[path = "rascunho_abre_sem_esperar_t3_json.rs"]
+mod rascunho_abre_sem_esperar_t3_json;
