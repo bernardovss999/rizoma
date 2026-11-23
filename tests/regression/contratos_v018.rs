@@ -139,3 +139,5 @@ mod contratos_scripts_embutidos;
 mod contratos_web_logica;
 #[path = "contratos_frases_ferramentas_t3.rs"]
 mod contratos_frases_ferramentas_t3;
+#[path = "contratos_uso_tela.rs"]
+mod contratos_uso_tela;
