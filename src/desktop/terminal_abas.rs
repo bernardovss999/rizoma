@@ -307,7 +307,12 @@ impl Desktop {
                         let x0 = rect.left() + 7.0 + link.start as f32 * char_width;
                         ui.painter().line_segment([pos2(x0, y), pos2(x0 + (link.end - link.start) as f32 * char_width, y)], Stroke::new(1.0_f32, PAPER));
                         if response.clicked() {
-                            super::paineis::abrir_link(&link, cwd);
+                            if super::paineis::link_local(&link.text) {
+                                super::paineis::abrir_link_na_previa(ui.ctx(), cwd, &link.text);
+                                self.t3.diff_open = true;
+                            } else {
+                                super::paineis::abrir_link(&link, cwd);
+                            }
                         }
                     }
                 }

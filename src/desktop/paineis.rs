@@ -15,6 +15,8 @@ mod arquivos_extra;
 mod pr_painel;
 mod arquivos_visualizador;
 mod previa_aba;
+pub(in crate::desktop) use previa_aba::{abrir_link_na_previa, link_local};
+pub(in crate::desktop) use painel_direito::AbaDireita;
 pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 pub(in crate::desktop) use terminal_links::{abrir_link, is_activation, link_na_coluna};
 pub(in crate::desktop) use diff_lado::{caixa_de_comentario, linhas_lado_a_lado};

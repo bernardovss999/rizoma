@@ -3,3 +3,5 @@
 mod paineis_terminal_dividir;
 #[path = "paineis_diff_comentario_por_linha.rs"]
 mod paineis_diff_comentario_por_linha;
+#[path = "paineis_terminal_link_na_previa.rs"]
+mod paineis_terminal_link_na_previa;
