@@ -219,3 +219,4 @@ pub mod historico_terminal;
 pub mod registro_controle;
 pub mod clientes_controle;
 pub mod issues_estado;
+pub mod metadados_arquivo;
