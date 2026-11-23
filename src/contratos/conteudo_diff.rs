@@ -36,8 +36,11 @@ fn nome_cabecalho(resto: &str, prefixo: &str) -> Option<String> {
         return None;
     }
     // O git acrescenta um TAB quando o nome termina em espaço.
+    // Nome com espaço ou barra invertida vem entre aspas, com os escapes do C (os do JSON nos casos
+    // que aparecem).
     let r = resto.strip_suffix('\t').unwrap_or(resto);
-    Some(r.strip_prefix(prefixo).unwrap_or(r).to_string())
+    let r = if r.starts_with('"') { serde_json::from_str::<String>(r).unwrap_or_else(|_| r.to_string()) } else { r.to_string() };
+    Some(r.strip_prefix(prefixo).unwrap_or(&r).to_string())
 }
 
 fn faixa(s: &str) -> Option<(usize, usize)> {
@@ -146,6 +149,27 @@ pub fn ler_patch_arquivo(patch: &str) -> Option<MetaDiffArquivo> {
         m.tipo = "deleted".into();
     }
     Some(m)
+}
+
+/// Lê um patch de vários arquivos: um por `diff --git` (ou o patch inteiro, quando não tem).
+pub fn ler_patch(patch: &str) -> Vec<MetaDiffArquivo> {
+    let mut partes: Vec<String> = Vec::new();
+    for l in patch.split_inclusive('\n') {
+        if l.starts_with("diff --git ") || partes.is_empty() {
+            partes.push(String::new());
+        }
+        partes.last_mut().unwrap().push_str(l);
+    }
+    partes.iter().filter_map(|p| ler_patch_arquivo(p)).collect()
+}
+
+/// `resolveFileDiffPath`.
+pub fn resolve_file_diff_path(m: &MetaDiffArquivo) -> String {
+    if m.name.is_empty() {
+        m.prev_name.clone().unwrap_or_default()
+    } else {
+        m.name.clone()
+    }
 }
 
 /// `splitFileContents` do Pierre: linhas com a quebra; vazio = nenhuma.

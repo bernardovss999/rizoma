@@ -153,3 +153,5 @@ mod contratos_abrir_link_pedido;
 mod contratos_registros_contexto;
 #[path = "contratos_conteudo_diff.rs"]
 mod contratos_conteudo_diff;
+#[path = "contratos_diff_ferramenta.rs"]
+mod contratos_diff_ferramenta;
