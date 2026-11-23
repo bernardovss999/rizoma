@@ -27,3 +27,5 @@ mod painel_rola_com_setas_e_page;
 mod salto_numerado_conta_o_rascunho;
 #[path = "pontos_digitados_no_compositor_ficam.rs"]
 mod pontos_digitados_no_compositor_ficam;
+#[path = "ime_substitui_a_selecao_no_compositor.rs"]
+mod ime_substitui_a_selecao_no_compositor;
