@@ -9,3 +9,5 @@ mod conversa_nova_do_grupo_comeca_na_raiz;
 mod permissoes_da_sessao_ordem_das_mensagens;
 #[path = "nome_nfd_aparece_composto.rs"]
 mod nome_nfd_aparece_composto;
+#[path = "verilog_e_vhdl_tem_realce.rs"]
+mod verilog_e_vhdl_tem_realce;
