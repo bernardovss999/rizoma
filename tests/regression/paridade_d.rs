@@ -9,3 +9,5 @@ mod descoberta_de_comando_segue_o_path;
 mod tema_grande_invalida_leitura_pendente;
 #[path = "rascunho_abre_sem_esperar_t3_json.rs"]
 mod rascunho_abre_sem_esperar_t3_json;
+#[path = "notebook_saida_so_em_html_aparece.rs"]
+mod notebook_saida_so_em_html_aparece;
