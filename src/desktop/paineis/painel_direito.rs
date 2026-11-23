@@ -116,6 +116,8 @@ struct EstadoArquivos {
     raiz: String,
     visualizando: Option<(PathBuf, std::result::Result<String, String>)>,
     imagem: Option<egui::TextureHandle>,
+    extra: Option<std::result::Result<super::arquivos_visualizador::Extra, String>>,
+    linha: Option<u32>,
 }
 
 const LIMITE_VISUALIZADOR: usize = 256 * 1024;
@@ -399,12 +401,31 @@ impl Desktop {
                     abrir_no_sistema(&caminho);
                 }
                 let rel = caminho.strip_prefix(cwd).unwrap_or(&caminho).to_string_lossy().into_owned();
-                ui.label(RichText::new(rel).monospace().size(tipo::MONO).color(c_muted()));
+                let migalhas = crate::t3::paineis::arquivos::migalhas(&rel);
+                let ultima = migalhas.len().saturating_sub(1);
+                for (i, (parte, _)) in migalhas.iter().enumerate() {
+                    if i > 0 {
+                        ui.label(RichText::new("/").size(tipo::MONO).color(c_muted()));
+                    }
+                    let r = ui.add(egui::Label::new(RichText::new(parte).monospace().size(tipo::MONO).color(if i == ultima { c_ink() } else { c_muted() })).sense(Sense::click()));
+                    if i != ultima && r.clicked() {
+                        fechar = true;
+                    }
+                }
             });
             ui.add_space(espaco::XS);
             let tipo_arq = super::arquivos_extra::tipo_de_visualizacao(&caminho);
             let textura = estado.imagem.clone();
+            let extra = estado.extra.clone();
+            let linha_alvo = estado.linha;
             egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").auto_shrink([false, false]).show(ui, |ui| match &conteudo {
+                _ if extra.is_some() => match &extra {
+                    Some(Ok(e)) => super::arquivos_visualizador::desenhar(ui, &caminho, e),
+                    Some(Err(m)) => {
+                        ui.label(RichText::new(m).size(tipo::SECUNDARIO).color(c_muted()));
+                    }
+                    None => {}
+                },
                 Ok(_) if textura.is_some() => {
                     if let Some(t) = &textura {
                         let tam = t.size_vec2();
@@ -435,7 +456,14 @@ impl Desktop {
                     }
                 }
                 Ok(texto) => {
-                    ui.add(egui::Label::new(RichText::new(texto).monospace().size(tipo::MONO).color(c_ink())).extend());
+                    for (i, l) in texto.lines().enumerate() {
+                        let n = i as u32 + 1;
+                        let alvo = linha_alvo == Some(n);
+                        let r = ui.add(egui::Label::new(RichText::new(format!("{n:>4}  {l}")).monospace().size(tipo::MONO).color(if alvo { c_ink() } else { c_muted() }).background_color(if alvo { c_muted().gamma_multiply(0.2) } else { Color32::TRANSPARENT })).extend());
+                        if alvo {
+                            r.scroll_to_me(Some(Align::Center));
+                        }
+                    }
                 }
                 Err(erro) => {
                     ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
@@ -443,6 +471,8 @@ impl Desktop {
             });
             if fechar {
                 estado.visualizando = None;
+                estado.extra = None;
+                estado.linha = None;
             }
             return;
         }
@@ -494,8 +524,16 @@ impl Desktop {
                 });
             }
         });
+        let pedido_id = Id::new("t3-arquivos-abrir");
+        if let Some(destino) = ui.ctx().data_mut(|d| d.remove_temp::<String>(pedido_id)) {
+            let (rel, linha) = crate::t3::paineis::arquivos::caminho_e_linha(&destino);
+            let c = PathBuf::from(&rel);
+            visualizar = Some(if c.is_absolute() { c } else { raiz.join(c) });
+            estado.linha = linha;
+        }
         if let Some(caminho) = visualizar {
             estado.imagem = None;
+            estado.extra = super::arquivos_visualizador::modo_extra(&caminho).map(|m| super::arquivos_visualizador::carregar(&caminho, m));
             let conteudo = if super::arquivos_extra::tipo_de_visualizacao(&caminho) == super::arquivos_extra::Visualizacao::Imagem {
                 super::arquivos_extra::ler_imagem(&caminho).map(|(l, a, bytes)| {
                     estado.imagem = Some(ui.ctx().load_texture("t3-arquivo-imagem", egui::ColorImage::from_rgba_unmultiplied([l, a], &bytes), Default::default()));
