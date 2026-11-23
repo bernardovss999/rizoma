@@ -403,3 +403,45 @@ pub(in crate::desktop) fn dica_de_caminho(response: egui::Response, caminho: &st
         ui.add(egui::Label::new(RichText::new(caminho).monospace().size(tipo::META)).selectable(true));
     })
 }
+
+/// Quanto rolar por teclado (T3 #39319): setas andam 40 px, PageUp/PageDown uma tela menos uma linha, Home/End até a
+/// ponta. Positivo sobe o conteúdo para baixo (convenção do `scroll_with_delta` do egui).
+pub(in crate::desktop) fn delta_de_rolagem(baixo: bool, cima: bool, pagina_baixo: bool, pagina_cima: bool, inicio: bool, fim: bool, altura: f32) -> f32 {
+    let pagina = (altura - 40.0).max(40.0);
+    if fim {
+        -1.0e7
+    } else if inicio {
+        1.0e7
+    } else if pagina_baixo {
+        -pagina
+    } else if pagina_cima {
+        pagina
+    } else if baixo {
+        -40.0
+    } else if cima {
+        40.0
+    } else {
+        0.0
+    }
+}
+
+/// Rolagem por teclado de um painel (dentro do `ScrollArea`): vale depois de um clique no painel ou quando ele abre
+/// (`abriu`), até um clique fora; um campo de texto com foco fica com as teclas.
+pub(in crate::desktop) fn rolar_por_teclado(ui: &mut Ui, id: egui::Id, area: egui::Rect, abriu: bool) {
+    let id = id.with("foco-de-rolagem");
+    let mut ativo: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false) || abriu;
+    if let Some(p) = ui.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
+        ativo = area.contains(p);
+    }
+    ui.data_mut(|d| d.insert_temp(id, ativo));
+    if !ativo || ui.ctx().wants_keyboard_input() {
+        return;
+    }
+    let delta = ui.input(|i| {
+        let k = |t| i.key_pressed(t);
+        delta_de_rolagem(k(egui::Key::ArrowDown), k(egui::Key::ArrowUp), k(egui::Key::PageDown), k(egui::Key::PageUp), k(egui::Key::Home), k(egui::Key::End), area.height())
+    });
+    if delta != 0.0 {
+        ui.scroll_with_delta(egui::vec2(0.0, delta));
+    }
+}
