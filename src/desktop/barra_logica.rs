@@ -91,6 +91,11 @@ pub fn pode_marcar_nao_lida(thread: &Thread, running: bool) -> bool {
     !running && thread.messages.iter().any(|m| m.role == Role::Agent && m.ok.is_some())
 }
 
+/// T3 #33057: "Adicionar projeto" no seletor de projetos abre a paleta já no primeiro item desse grupo.
+pub fn indice_adicionar_projeto<A>(itens: &[(&'static str, String, String, A)]) -> usize {
+    itens.iter().position(|item| item.0 == "Adicionar projeto").unwrap_or(0)
+}
+
 /// T3 #41258: cliques rápidos em linhas diferentes abrem cada uma; só o duplo clique na linha já aberta renomeia.
 pub fn duplo_clique_renomeia(linha_aberta: bool) -> bool {
     linha_aberta
