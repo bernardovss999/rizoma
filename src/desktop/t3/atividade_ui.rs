@@ -28,6 +28,15 @@ pub(in crate::desktop) fn icone_egui(icone: IconePasso) -> Icon {
     }
 }
 
+/// Se o passo abre ao clicar (T3 #40076): uma nota repete no detalhe o que a linha já mostra, então só abre quando a
+/// linha a corta; os outros passos abrem quando têm detalhe ou falharam.
+pub(in crate::desktop) fn passo_expande(tipo: StepKind, titulo_mostrado: &str, detalhe: &str, falhou: bool) -> bool {
+    if detalhe.is_empty() && !falhou {
+        return false;
+    }
+    tipo != StepKind::Note || falhou || titulo_mostrado.trim() != detalhe.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Desktop {
     pub(in crate::desktop) fn passo_de_atividade(&mut self, ui: &mut Ui, chave: &str, indice: usize, linha: &str, registro: Option<&Passo>, ativo: bool, diff_turno: &str) {
         let (nome, detalhe_linha) = linha.split_once(" · ").unwrap_or((linha, ""));
@@ -38,15 +47,18 @@ impl Desktop {
         let cor = if falhou { c_perigo() } else if ativo { c_ink() } else { c_muted() };
         let passo_id = Id::new(("passo-aberto", chave, indice));
         let aberto: bool = ui.data(|d| d.get_temp(passo_id)).unwrap_or(false);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), if detalhe.is_empty() && !falhou { Sense::hover() } else { Sense::click() });
-        if response.clicked() {
-            ui.data_mut(|d| d.insert_temp(passo_id, !aberto));
-        }
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(icone::PADRAO)), icone, cor);
-        let max = rect.width() - 44.0;
+        let max = ui.available_width() - 44.0;
         while titulo.chars().count() > 8 && ui.painter().layout_no_wrap(titulo.clone(), FontId::proportional(tipo::CORPO), cor).size().x > max {
             titulo = format!("{}…", titulo.chars().take(titulo.chars().count().saturating_sub(4)).collect::<String>().trim_end());
         }
+        let expande = passo_expande(tipo, &titulo, detalhe, falhou);
+        let aberto = aberto && expande;
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), if expande { Sense::click() } else { Sense::hover() });
+        if response.clicked() {
+            ui.data_mut(|d| d.insert_temp(passo_id, !aberto));
+        }
+        response.widget_info(|| egui::WidgetInfo::labeled(if expande { egui::WidgetType::Button } else { egui::WidgetType::Label }, true, &titulo));
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(icone::PADRAO)), icone, cor);
         ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, titulo, FontId::proportional(tipo::CORPO), cor);
         if falhou {
             ui.label(RichText::new(atividade_blocos::FALHA_DA_FERRAMENTA).size(tipo::SECUNDARIO).color(c_perigo()));
@@ -55,7 +67,7 @@ impl Desktop {
             ui.label(RichText::new(aviso).size(tipo::SECUNDARIO).color(c_aviso()));
         }
         if !aberto {
-            if !detalhe.is_empty() {
+            if expande && !detalhe.is_empty() {
                 response.on_hover_text(detalhe);
             }
             return;

@@ -9,3 +9,5 @@ mod terminal_powerline_preenche_a_celula;
 mod chip_de_conversa_mostra_o_cartao;
 #[path = "tabela_copiada_como_html.rs"]
 mod tabela_copiada_como_html;
+#[path = "aviso_da_linha_do_tempo_so_abre_se_cortado.rs"]
+mod aviso_da_linha_do_tempo_so_abre_se_cortado;
