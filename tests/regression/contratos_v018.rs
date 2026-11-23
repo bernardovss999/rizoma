@@ -39,3 +39,5 @@ mod contratos_apresentacao_ferramenta;
 mod contratos_mcp_respostas;
 #[path = "contratos_link_arquivo_workspace.rs"]
 mod contratos_link_arquivo_workspace;
+#[path = "contratos_mensagem_usuario.rs"]
+mod contratos_mensagem_usuario;
