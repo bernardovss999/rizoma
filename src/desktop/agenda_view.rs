@@ -473,16 +473,17 @@ mod tests {
         h.run_steps(4);
         assert!(h.state().agenda.form.is_some(), "o modelo abriu o formulário");
         assert_eq!(h.state().agenda.form.as_ref().unwrap().item.name, agenda::MODELOS[0].name);
+        h.run_steps(8); // a janela do editor acha a altura nos primeiros quadros
         h.get_by_label("Criar tarefa").click();
         h.run_steps(4);
-        assert!(h.state().agenda.form.is_none(), "salvou e fechou o formulário");
+        assert!(h.state().agenda.form.is_none(), "salvou e fechou o formulário: {:?}", h.state().agenda.form.as_ref().map(|f| f.error.clone()));
         let saved = agenda::load(&dir.join(agenda::FILE));
         assert_eq!(saved.len(), 1);
         assert_eq!((saved[0].thread.as_str(), saved[0].project.as_str(), saved[0].enabled, saved[0].new_thread), ("", "rizoma", true, true));
         assert!(saved[0].last_ms > 0, "horários de antes da criação não contam");
         assert_eq!(saved[0].last_status, agenda::Estado::Never);
         h.run_steps(2);
-        h.get_by_label_contains(agenda::MODELOS[0].name);
+        h.get_by_label(agenda::MODELOS[0].name);
         h.get_by_label_contains("Próxima execução em");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -495,7 +496,7 @@ mod tests {
         a.push_run(Execucao { at_ms: now_ms() - 60_000, end_ms: now_ms(), status: Status::Falhou, output: "3 testes falharam".into(), thread: "t1".into(), ..Default::default() });
         agenda::save(&dir.join(agenda::FILE), &[a]).unwrap();
         let mut h = harness(dir.clone(), |app| app.threads.push(conversa("t1", "Conversa do site")));
-        h.get_by_label_contains("Testes da manhã");
+        h.get_by_label("Testes da manhã");
         // O erro da última execução aparece na linha; o selo abre o histórico com a saída.
         h.get_by_label("3 testes falharam");
         h.get_by_label("Falhou").click();
@@ -665,3 +666,8 @@ mod tests {
 #[cfg(test)]
 #[path = "../../tests/regression/automacoes_tela_e_conversa.rs"]
 mod automacoes_tela_e_conversa;
+
+/// O estado vazio da lista ("No scheduled tasks"), com a gravura da mão (a placa da automação).
+pub(super) fn vazio_da_agenda(ui: &mut Ui) {
+    gravuras::vazio(ui, gravuras::Placa::Mao, RichText::new("Nenhuma tarefa agendada").size(13.0).color(c_ink()));
+}

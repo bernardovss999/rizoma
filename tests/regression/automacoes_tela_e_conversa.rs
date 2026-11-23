@@ -80,7 +80,7 @@ fn editor_guarda_o_rascunho_com_clique_fora_e_fecha_com_esc() {
     let mut h = app(&dir, Page::Auto, |a| a.threads.push(conversa("t1", "Conversa")));
     h.get_by_label("Nova tarefa").click();
     h.run_steps(3);
-    h.get_by_label("Nova tarefa");
+    assert_eq!(h.get_all_by_label("Nova tarefa").count(), 2, "o botão e o título da janela");
     h.state_mut().agenda.form.as_mut().unwrap().item.name = "Meu rascunho".into();
     let fora = egui::pos2(3.0, 3.0);
     h.input_mut().events.push(egui::Event::PointerMoved(fora));
@@ -108,10 +108,10 @@ fn nova_tarefa_cria_conversa_nova_no_projeto() {
         form.item.name = "Verificar o Sentry".into();
         form.item.prompt = "Olhe os erros novos".into();
     }
-    h.run_steps(1);
+    h.run_steps(8); // a janela do editor acha a altura nos primeiros quadros
     h.get_by_label("Criar tarefa").click();
     h.run_steps(3);
-    assert!(h.state().agenda.form.is_none());
+    assert!(h.state().agenda.form.is_none(), "{:?}", h.state().agenda.form.as_ref().map(|f| f.error.clone()));
     let salvo = &ler(&dir)[0];
     assert_eq!((salvo.thread.as_str(), salvo.project.as_str(), salvo.modo(), salvo.espaco(), salvo.from_origin), ("", "rizoma", agenda::ModoConversa::NovaConversa, agenda::Espaco::Worktree, true));
     assert_eq!((salvo.freq(), salvo.hour, salvo.minute), (Freq::Semanal(vec![1, 2, 3, 4, 5]), 9, 0));
@@ -127,6 +127,7 @@ fn salvar_sem_titulo_mostra_o_aviso_do_t3() {
     h.get_by_label("Nova tarefa").click();
     h.run_steps(3);
     h.state_mut().agenda.form.as_mut().unwrap().item.prompt = "faça".into();
+    h.run_steps(8);
     h.get_by_label("Criar tarefa").click();
     h.run_steps(3);
     assert!(h.state().agenda.form.is_some());
@@ -150,9 +151,10 @@ fn tarefa_ligada_nao_oferece_escolha_de_modelo() {
     h.get_by_label("Editar").click();
     h.run_steps(3);
     h.get_by_label("Editar tarefa");
-    let travado = h.get_by_label_contains("gpt-5.5");
+    let nome_do_modelo = crate::ecosystem::pretty("gpt-5.5");
+    let travado = h.get_by_label_contains(&nome_do_modelo);
     assert!(travado.accesskit_node().is_disabled(), "o modelo da conversa aparece travado");
-    assert_eq!(h.get_all_by_label("Padrão do projeto").count(), 0, "sem seletor de agente");
+    assert_eq!(h.query_all_by_label("Padrão do projeto").count(), 0, "sem seletor de agente");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -181,7 +183,7 @@ fn painel_da_conversa_roda_e_pausa_e_some_sem_tarefas() {
         a.threads.push(conversa("t1", "Conversa"));
         a.current = Some("t1".into());
     });
-    assert_eq!(h.get_all_by_label("Automações da conversa").count(), 0, "sem tarefas ligadas, a seção some");
+    assert_eq!(h.query_all_by_label("Automações da conversa").count(), 0, "sem tarefas ligadas, a seção some");
     let mut b = tarefa("a1", "Daily review", "t1");
     b.set_interval_ms(60_000);
     salvar(&dir, &[b]);
@@ -195,7 +197,10 @@ fn painel_da_conversa_roda_e_pausa_e_some_sem_tarefas() {
     let salvo = &ler(&dir)[0];
     assert_eq!(salvo.last_run().map(|r| r.trigger), Some(Gatilho::Manual), "rodou pelo painel");
     assert!(h.state().threads[0].messages.iter().any(|m| m.scheduled_task == "a1"), "a mensagem leva a tarefa");
-    h.get_by_label("Automações da conversa").click();
+    // O menu da seção continua aberto depois de "Executar"; reabre se tiver fechado.
+    if h.query_by_label("Pausar Daily review").is_none() {
+        h.get_by_label("Automações da conversa").click();
+    }
     h.run_steps(3);
     h.get_by_label("Pausar Daily review").click();
     h.run_steps(3);
@@ -235,8 +240,8 @@ fn mensagem_de_automacao_dobrada_com_o_titulo_da_tarefa() {
         a.threads.push(t);
         a.current = Some("t1".into());
     });
-    assert_eq!(h.get_all_by_label_contains("Label every new issue").count(), 0, "dobrada");
-    assert_eq!(h.get_all_by_label("Automação pedido").count(), 0, "mensagem digitada não dobra");
+    assert_eq!(h.query_all_by_label_contains("Label every new issue").count(), 0, "dobrada");
+    assert_eq!(h.query_all_by_label("Automação pedido").count(), 0, "mensagem digitada não dobra");
     h.get_by_label("Automação Nightly triage").click();
     h.run_steps(3);
     h.get_by_label_contains("Label every new issue");
@@ -485,7 +490,7 @@ fn editar_so_o_titulo_mantem_a_proxima_execucao() {
     let mut form = Form::from_item(ler(&dir)[0].clone(), true);
     form.item.name = "Depois".into();
     h.state_mut().agenda.form = Some(form);
-    h.run_steps(2);
+    h.run_steps(8);
     h.get_by_label("Salvar tarefa").click();
     h.run_steps(3);
     let salvo = &ler(&dir)[0];
@@ -494,7 +499,7 @@ fn editar_so_o_titulo_mantem_a_proxima_execucao() {
     let mut form = Form::from_item(salvo.clone(), true);
     form.time = "08:15".into();
     h.state_mut().agenda.form = Some(form);
-    h.run_steps(2);
+    h.run_steps(8);
     h.get_by_label("Salvar tarefa").click();
     h.run_steps(3);
     let salvo = &ler(&dir)[0];
@@ -548,7 +553,7 @@ fn arquivo_ilegivel_e_tarefa_indisponivel_avisam() {
     let ctx = h.ctx.clone();
     h.state_mut().abrir_tarefas_agendadas(&ctx, Some("sumiu"));
     h.run_steps(3);
-    assert!(h.state().agenda.form.is_none());
+    assert!(h.state().agenda.form.is_none(), "{:?}", h.state().agenda.form.as_ref().map(|f| f.error.clone()));
     h.get_by_label_contains("Tarefa indisponível");
     let _ = std::fs::remove_dir_all(&dir);
 }

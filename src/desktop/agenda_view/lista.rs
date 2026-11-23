@@ -169,7 +169,7 @@ impl Desktop {
             ui.label(bold("Não consegui carregar as tarefas agendadas", tipo::CORPO, c_perigo()));
             ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_muted()));
         } else if shown.is_empty() {
-            gravuras::vazio(ui, gravuras::Placa::Mao, RichText::new("Nenhuma tarefa agendada").size(13.0).color(c_ink()));
+            vazio_da_agenda(ui);
             ui.label(RichText::new(if list.is_empty() { "Crie uma tarefa ou comece por um modelo:" } else { "Nenhuma tarefa neste projeto." }).size(tipo::SECUNDARIO).color(c_muted()));
             if list.is_empty() {
                 for (i, m) in agenda::MODELOS.iter().enumerate() {
