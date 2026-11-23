@@ -29,3 +29,5 @@ mod salto_numerado_conta_o_rascunho;
 mod pontos_digitados_no_compositor_ficam;
 #[path = "ime_substitui_a_selecao_no_compositor.rs"]
 mod ime_substitui_a_selecao_no_compositor;
+#[path = "mover_o_cursor_nao_abre_sugestoes.rs"]
+mod mover_o_cursor_nao_abre_sugestoes;
