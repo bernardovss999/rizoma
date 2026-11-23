@@ -433,7 +433,9 @@ impl Desktop {
                 if ui.small_button("Voltar").clicked() {
                     fechar = true;
                 }
-                if estado.edicao.is_none() && estado.extra.is_none() && estado.imagem.is_none() && matches!(&conteudo, Ok(t) if t.len() < LIMITE_VISUALIZADOR) && ui.small_button("Editar").clicked() {
+                // O RTF aparece como texto convertido: editar gravaria o texto por cima do documento.
+                let rtf = caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf"));
+                if !rtf && estado.edicao.is_none() && estado.extra.is_none() && estado.imagem.is_none() && matches!(&conteudo, Ok(t) if t.len() < LIMITE_VISUALIZADOR) && ui.small_button("Editar").clicked() {
                     editar = true;
                 }
                 if matches!(&conteudo, Ok(t) if t.contains("(arquivo cortado em")) && estado.limite < LIMITE_VISUALIZADOR * 64 && ui.small_button("Carregar mais").clicked() {
@@ -659,7 +661,12 @@ impl Desktop {
                 })
             } else {
                 estado.limite = 0;
-                ler_texto_limitado(&caminho)
+                // T3 #39846: o RTF vira o texto do documento (Windows-1252, Mac Roman ou UTF-8), não o código cru.
+                if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf")) {
+                    std::fs::read(&caminho).map_err(|e| e.to_string()).and_then(|b| crate::contratos::rtf_texto::rtf_para_texto(&b))
+                } else {
+                    ler_texto_limitado(&caminho)
+                }
             };
             estado.visualizando = Some((caminho, conteudo));
         }
