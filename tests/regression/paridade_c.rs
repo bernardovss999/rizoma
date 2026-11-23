@@ -5,3 +5,5 @@ mod atalho_option_letra_grava_a_letra;
 mod atalho_casamento_do_t3;
 #[path = "conversa_nova_do_grupo_comeca_na_raiz.rs"]
 mod conversa_nova_do_grupo_comeca_na_raiz;
+#[path = "permissoes_da_sessao_ordem_das_mensagens.rs"]
+mod permissoes_da_sessao_ordem_das_mensagens;

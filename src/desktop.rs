@@ -11,6 +11,7 @@ mod paineis;
 mod t3;
 mod selecao;
 mod barra_lateral;
+mod cartao_thread; // ENCAIXE paridade-c: cartão da conversa no hover dos chips (T3 #38895)
 pub(crate) mod barra_logica;
 mod agentico;
 mod extras;

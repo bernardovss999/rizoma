@@ -132,6 +132,10 @@ fn tecla(ui: &mut Ui, nome: &str) {
 }
 
 fn desenhar_chip(ui: &mut Ui, nome: &str, dica: &str, qual: Icon) -> egui::Response {
+    desenhar_chip_sem_dica(ui, nome, qual).on_hover_text(dica)
+}
+
+fn desenhar_chip_sem_dica(ui: &mut Ui, nome: &str, qual: Icon) -> egui::Response {
     let fonte = FontId::proportional(tipo::SECUNDARIO);
     let galley = ui.painter().layout_no_wrap(nome.to_owned(), fonte, c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 26.0, 22.0), Sense::click());
@@ -139,7 +143,8 @@ fn desenhar_chip(ui: &mut Ui, nome: &str, dica: &str, qual: Icon) -> egui::Respo
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), qual, c_muted());
     ui.painter().galley(pos2(rect.left() + 20.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     visto_rect(ui, nome, response.rect);
-    response.on_hover_text(dica)
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, nome));
+    response
 }
 
 fn favicon(ui: &mut Ui, host: &str) {
@@ -270,7 +275,7 @@ fn desenhar_link(ui: &mut Ui, inlines: &[Inline], i: usize, text: &str, url: &st
             consumir
         }
         LinkNaConversa::Thread { rotulo, id: thread } => {
-            let resposta = desenhar_chip(ui, &rotulo, &format!("Abrir a conversa {thread}"), Icon::Chat);
+            let resposta = crate::desktop::cartao_thread::no_chip(desenhar_chip_sem_dica(ui, &rotulo, Icon::Chat), &thread, &format!("Abrir a conversa {thread}"));
             if resposta.clicked() {
                 ui.data_mut(|d| d.insert_temp(id(ID_ABRIR_THREAD), thread));
             }

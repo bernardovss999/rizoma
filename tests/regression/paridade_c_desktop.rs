@@ -5,3 +5,5 @@ mod diff_leitor_de_tela_diz_removida_e_adicionada;
 mod erro_dispensado_nao_esconde_o_repetido;
 #[path = "terminal_powerline_preenche_a_celula.rs"]
 mod terminal_powerline_preenche_a_celula;
+#[path = "chip_de_conversa_mostra_o_cartao.rs"]
+mod chip_de_conversa_mostra_o_cartao;
