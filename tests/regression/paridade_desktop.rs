@@ -13,3 +13,5 @@ mod zip_na_aba_arquivos_lista_e_navega;
 mod rtf_na_aba_arquivos_mostra_o_documento;
 #[path = "sem_projeto_nao_oferece_nova_worktree.rs"]
 mod sem_projeto_nao_oferece_nova_worktree;
+#[path = "leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda.rs"]
+mod leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda;
