@@ -305,6 +305,8 @@ pub(super) fn limit_row(ui: &mut Ui, w: &Window, now: i64, tone: Color32) {
     let painter = ui.painter();
     painter.rect_filled(bar, 4, c_line().gamma_multiply(0.55));
     painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, bar.height())), 4, fill);
+    let recarga = super::listras_recarga::fracao(used as f64, used as f64, w.resets_at.is_some()).min(shown); // ENCAIXE paridade-c: T3 #30407
+    super::listras_recarga::desenhar(painter, Rect::from_min_size(bar.min, vec2(bar.width() * recarga, bar.height())), c_paper().gamma_multiply(0.35));
     if let Some(mark) = limits::pace_mark(w, now) {
         let x = bar.left() + bar.width() * mark as f32 / 100.0;
         painter.line_segment([pos2(x, bar.top() - 3.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.5_f32, c_ink().gamma_multiply(0.55)));

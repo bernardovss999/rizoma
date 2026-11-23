@@ -43,3 +43,5 @@ mod rtf_aparece_como_texto_e_le_mac_roman;
 mod busca_no_arquivo_rola_ate_a_ocorrencia;
 #[path = "claude_modo_rapido_no_seletor.rs"]
 mod claude_modo_rapido_no_seletor;
+#[path = "listras_de_recarga_tem_a_mesma_largura.rs"]
+mod listras_de_recarga_tem_a_mesma_largura;
