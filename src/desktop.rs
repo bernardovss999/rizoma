@@ -65,6 +65,9 @@ mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
 #[cfg(test)]
 #[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
 mod cores_telas_pintavam_menta_e_coral_soltos;
+#[cfg(test)]
+#[path = "../tests/regression/paridade_desktop.rs"]
+mod paridade_desktop; // ENCAIXE paridade v0.1.9: regressões que leem o estado interno do app
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};
