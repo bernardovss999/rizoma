@@ -6,6 +6,18 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.8 — 23/11/2026
+
+Paridade com o T3 Code v0.1.11 medida por área, com denominador e exclusões em cada `PARIDADE.md`: conversa 94,4% (89 itens), contratos 90,1% (429 itens) e painéis 90,6% (376 itens).
+
+Conversa: o botão "Rolar até o fim" mostra o que espera no fim ("Aguardando N subagentes · N na fila"), como o T3.
+
+Contratos: lógica do T3 trazida para `src/contratos`, com teste por item: diff das chamadas de ferramenta que mudam arquivo, carregar o conteúdo para expandir o diff (recusando conteúdo que mudou), foco entre áreas do workspace, registros de contexto do compositor, links de PR, painéis proativos e resumo de ferramentas. Corrigido: falha do `reg.exe` deixava de ser tomada como "chave ausente".
+
+Painéis: PRs (lista e detalhe), arquivos com visualizador, metadados, edição e arrastar como menção, prévia em aba, diff com comentário por linha, terminal com dividir, limpar e link na prévia, aba Scripts com os scripts do `t3.json`, ordem manual da barra lateral por arraste, menu da conversa, atalhos padrão do T3, F6/Shift+F6 entre áreas, fechar e redimensionar o painel, fila de ajustes e região viva. Corrigido: a aba Scripts não duplica mais os scripts do `t3.json`.
+
+Não testado em hardware: microfone/ditado físico, segundo monitor e leitor de tela real.
+
 ### v0.1.7 — 22/11/2026
 
 O servidor do T3 passa a viver dentro do app, sem HTTP: fila de turnos na ordem do T3, regras de sessão, modos, agenda, compactação, gitignore, `.ignore` na lista de arquivos e teto do buffer ao vivo. Desfazer arquivos numa worktree compartilhada é recusado. Um turno cortado deixa a continuação na fila, no máximo três vezes, e só segue quando a pessoa retoma.
