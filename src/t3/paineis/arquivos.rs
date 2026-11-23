@@ -506,3 +506,12 @@ pub fn conteudo_copiavel(midia_ou_documento: bool, conteudo: Option<&str>) -> Op
     }
     Some(texto)
 }
+
+/// As linhas (a partir de 1) em que a busca no arquivo casa, sem diferenciar maiúsculas (T3 #39616).
+pub fn linhas_que_casam(texto: &str, consulta: &str) -> Vec<u32> {
+    let q = consulta.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    texto.lines().enumerate().filter(|(_, l)| l.to_lowercase().contains(&q)).map(|(i, _)| i as u32 + 1).collect()
+}
