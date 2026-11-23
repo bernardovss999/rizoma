@@ -35,3 +35,5 @@ mod contratos_utilitarios_pequenos;
 mod contratos_gatilho_compositor;
 #[path = "contratos_apresentacao_ferramenta.rs"]
 mod contratos_apresentacao_ferramenta;
+#[path = "contratos_mcp_respostas.rs"]
+mod contratos_mcp_respostas;
