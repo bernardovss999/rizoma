@@ -77,3 +77,5 @@ mod contratos_contexto_registros;
 mod contratos_midia_tipos;
 #[path = "contratos_caminhos_t3.rs"]
 mod contratos_caminhos_t3;
+#[path = "contratos_json_e_tarefas.rs"]
+mod contratos_json_e_tarefas;
