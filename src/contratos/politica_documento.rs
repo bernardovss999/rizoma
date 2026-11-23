@@ -30,8 +30,9 @@ fn bool_opc(o: &Map<String, Value>, k: &str) -> Result<Option<bool>, String> {
 
 /// Slug de driver/instância: letras minúsculas, dígitos, `-` e `_`, começando por letra ou dígito.
 fn slug_ok(s: &str) -> bool {
+    // `PROVIDER_SLUG_PATTERN` do T3: `^[a-zA-Z][a-zA-Z0-9_-]*$`, até 64 caracteres.
     let mut c = s.chars();
-    c.next().is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit()) && c.all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '-' || x == '_')
+    s.len() <= 64 && c.next().is_some_and(|p| p.is_ascii_alphabetic()) && c.all(|x| x.is_ascii_alphanumeric() || x == '-' || x == '_')
 }
 
 fn nome_de_variavel_ok(s: &str) -> bool {
