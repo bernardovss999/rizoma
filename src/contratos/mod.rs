@@ -224,3 +224,4 @@ pub mod politica_arquivo;
 pub mod limites_uso;
 pub mod scripts_embutidos;
 pub mod web_logica;
+pub mod frases_ferramentas_t3;
