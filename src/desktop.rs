@@ -1128,3 +1128,6 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
 #[cfg(test)]
 #[path = "../tests/regression/logo-antiga-em-algum-lugar.rs"]
 mod logo_antiga_em_algum_lugar;
+#[cfg(test)]
+#[path = "../tests/regression/paridade_d_desktop.rs"]
+mod paridade_d_desktop; // ENCAIXE paridade-d: regressões da v0.1.9

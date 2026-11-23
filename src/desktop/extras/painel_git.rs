@@ -124,11 +124,28 @@ impl Desktop {
                 });
             }
         });
-        if status.has_remote && status.changed.is_empty() && status.upstream.is_some() && status.ahead > 0 {
-            if outline_button(ui, Some(Icon::Send), &format!("Enviar {} commit(s)", status.ahead), false).clicked() && busy.is_none() {
-                let st = status.clone();
-                self.git_job(&ctx, "Enviando…", move |cwd| Job::GitDone("push", gitops::push(cwd, &st)));
+        // T3 #41193 (`resolveQuickAction`): só à frente envia, só atrás faz pull, os dois juntos pedem rebase/merge.
+        use crate::contratos::sincronizar_ramo::{self as sinc, Sincronizar};
+        match sinc::sincronizar(&status) {
+            Sincronizar::Enviar(n) => {
+                if outline_button(ui, Some(Icon::Send), &format!("Enviar {n} commit(s)"), false).clicked() && busy.is_none() {
+                    let st = status.clone();
+                    self.git_job(&ctx, "Enviando…", move |cwd| Job::GitDone("push", gitops::push(cwd, &st)));
+                }
             }
+            Sincronizar::Pull => {
+                if outline_button(ui, Some(Icon::ArrowDown), sinc::ROTULO_PULL, false).clicked() && busy.is_none() {
+                    let st = status.clone();
+                    self.git_job(&ctx, sinc::OCUPADO_PULL, move |cwd| Job::GitDone("pull", sinc::pull(cwd, &st)));
+                }
+            }
+            Sincronizar::Divergiu => {
+                ui.add_enabled_ui(false, |ui| outline_button(ui, Some(Icon::ArrowDown), sinc::ROTULO_SINCRONIZAR, false))
+                    .inner
+                    .on_disabled_hover_text(sinc::DICA_DIVERGIU);
+                ui.label(RichText::new(sinc::DICA_DIVERGIU).size(tipo::CONTROLE).color(c_muted()));
+            }
+            Sincronizar::Nada => {}
         }
         divider(ui);
         section_title(ui, "Pull request");
