@@ -735,7 +735,7 @@ impl Desktop {
                                     ui.close();
                                 }
                             }
-                            if current.is_none() {
+                            if current.is_none() && self.oferece_worktree() {
                                 ui.separator();
                                 ui.checkbox(&mut self.t3.new_worktree, "Usar worktree para esta conversa")
                                     .on_hover_text("Abre uma cópia do último commit numa branch própria.");
