@@ -15,3 +15,5 @@ mod paineis_arquivos_arrastar_mencao;
 mod paineis_atalhos_todos_os_padroes;
 #[path = "paineis_arquivos_viewer_editar_salvar.rs"]
 mod paineis_arquivos_viewer_editar_salvar;
+#[path = "paineis_atalhos_restantes.rs"]
+mod paineis_atalhos_restantes;

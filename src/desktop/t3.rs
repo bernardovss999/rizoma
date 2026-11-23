@@ -638,6 +638,7 @@ impl Desktop {
                                 let visiveis = super::ajustes::nucleo::modelos_visiveis(&catalog.models, |m| m.id.as_str(), &ordem, &prefs.extras.favoritos, &prefs.hidden_models, &selected);
                                 let logo = crate::ecosystem::harness_logo(&cli);
                                 egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                                    if let Some(m) = super::atalhos_extra::no_seletor_de_modelos(ui.ctx(), visiveis.len()).and_then(|n| visiveis.get(n)) { self.t3.model = m.id.clone(); self.remember_padroes(); } // ENCAIXE paineis: modelPicker.jump.N
                                     for model in visiveis {
                                         if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &model.label, "", self.t3.model == model.id, true).on_hover_text(&model.id).clicked() {
                                             self.t3.model = model.id.clone();

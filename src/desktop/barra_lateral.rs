@@ -147,7 +147,7 @@ fn toggle_group(collapsed: &mut std::collections::HashSet<String>, project: &str
 
 impl Desktop {
     /// Fixar, arquivar, concluir, adiar e marcar como lida: uma ou várias threads, com o aviso de desfazer.
-    fn apply_mark(&mut self, ctx: &egui::Context, ids: &[String], what: &str) {
+    pub(in crate::desktop) fn apply_mark(&mut self, ctx: &egui::Context, ids: &[String], what: &str) {
         use crate::t3::navegacao::{ClosedView, UndoKind, UndoNotice};
         let now = ctx.input(|i| i.time);
         let mut done: Vec<String> = Vec::new();
@@ -191,7 +191,7 @@ impl Desktop {
         self.save_threads();
     }
 
-    fn undo_last(&mut self, ctx: &egui::Context) {
+    pub(in crate::desktop) fn undo_last(&mut self, ctx: &egui::Context) {
         use crate::t3::navegacao::UndoKind;
         let Some(notice) = self.t3.side.undo.take() else { return };
         for id in &notice.ids {

@@ -2,6 +2,7 @@
 //! painel direito, prévia, foco do compositor, seletores de modelo e modo, buscar na conversa e abrir no editor.
 //! As condições `when` (`terminalFocus`, `previewFocus`…) seguem `t3::keys::when_matches`.
 use super::*;
+use eframe::egui::{Key, Modifiers};
 use crate::t3::keys::{self, DEFAULTS};
 use std::collections::HashSet;
 use std::path::Path;
@@ -27,7 +28,52 @@ pub(super) const COMANDOS: &[&str] = &[
     "preview.zoomOut",
     "preview.resetZoom",
     "editor.openFavorite",
+    "projectSearch.toggle",
+    "composer.stash",
+    "composer.sendAndNewThread",
+    "composer.sendBackground",
+    "composer.workspace",
+    "composer.branch",
+    "composer.previousWorktree",
+    "thread.steerQueuedMessage",
+    "thread.editQueuedMessage",
+    "thread.settle",
+    "thread.undo",
+    "threadPanel.toggle",
+    "rightPanel.new",
+    "pullRequest.copyNumber",
 ];
+
+const ID_SELETOR_ABERTO: &str = "t3-seletor-de-modelo-aberto";
+
+/// O seletor de modelo chama isto a cada quadro em que está aberto: avisa que está aberto e devolve o modelo
+/// escolhido por `mod+1`…`mod+9` (índice na lista visível), como `modelPicker.jump.N` do T3.
+pub(super) fn no_seletor_de_modelos(ctx: &egui::Context, quantos: usize) -> Option<usize> {
+    let quadro = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(ID_SELETOR_ABERTO), quadro));
+    let mut achado = None;
+    ctx.input_mut(|i| {
+        for (n, tecla) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9].into_iter().enumerate() {
+            if n < quantos && super::atalhos::consumir_exato(i, Modifiers::COMMAND, tecla) {
+                achado = Some(n);
+                break;
+            }
+        }
+    });
+    achado
+}
+
+/// O seletor de modelo está aberto neste quadro (ou no anterior).
+pub(super) fn seletor_aberto(ctx: &egui::Context) -> bool {
+    let agora = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::new(ID_SELETOR_ABERTO))).is_some_and(|q| agora <= q + 2)
+}
+
+/// O número de PR de um endereço (`…/pull/123`) ou de um `#123`.
+pub(super) fn numero_do_pr(texto: &str) -> Option<u64> {
+    let t = texto.trim().trim_end_matches('/');
+    t.rsplit(['/', '#']).next()?.parse().ok()
+}
 
 const ID_TERMINAL_FOCADO: &str = "t3-terminal-focado";
 
@@ -67,6 +113,18 @@ impl Desktop {
         }
         if self.current.as_deref().is_some_and(|id| self.runs.contains_key(id)) {
             c.insert("turnRunning");
+        }
+        if ctx.memory(|m| m.has_focus(egui::Id::new(super::agentico::COMPOSER_ID))) {
+            c.insert("composerFocus");
+        }
+        if ctx.wants_keyboard_input() {
+            c.insert("editableFocus");
+        }
+        if self.current.is_none() {
+            c.insert("draftThreadRoute");
+        }
+        if seletor_aberto(ctx) {
+            c.insert("modelPickerOpen");
         }
         c
     }
@@ -147,6 +205,66 @@ impl Desktop {
                 super::paineis::comando_da_previa(ctx, &pasta, comando.trim_start_matches("preview."));
             }
             "editor.openFavorite" => super::paineis::abrir_no_sistema(Path::new(&pasta)),
+            "projectSearch.toggle" => self.t3.palette = Some(super::t3::Palette { query: "?".into(), index: 0, focus: true }),
+            "composer.stash" => {
+                if self.composer.trim().is_empty() {
+                    self.stash_restore(0);
+                } else {
+                    self.stash_save();
+                }
+            }
+            "composer.sendAndNewThread" | "composer.sendBackground" => {
+                self.send(ctx);
+                self.run_action(ctx, super::t3::Action::NewThread);
+            }
+            "composer.workspace" => self.t3.new_worktree = !self.t3.new_worktree,
+            "composer.branch" | "composer.previousWorktree" => {
+                self.t3.diff_open = true;
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-aba-direita"), super::paineis::AbaDireita::Git));
+            }
+            "thread.steerQueuedMessage" => {
+                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
+                    && self.runs.contains_key(&self.threads[index].id)
+                    && let Some(item) = self.threads[index].take_next_queued()
+                {
+                    self.composer = item.text;
+                    self.steer_turn(index);
+                    self.save_threads();
+                }
+            }
+            "thread.editQueuedMessage" => {
+                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
+                    && let Some(item) = self.threads[index].queue.pop()
+                {
+                    self.composer = item.text;
+                    self.t3.focus_composer = true;
+                    self.save_threads();
+                }
+            }
+            "thread.settle" => {
+                if let Some(id) = self.current.clone() {
+                    self.apply_mark(ctx, &[id], "concluir");
+                }
+            }
+            "thread.undo" => self.undo_last(ctx),
+            "threadPanel.toggle" => self.t3.diff_open = !self.t3.diff_open,
+            "rightPanel.new" => {
+                let id = egui::Id::new("t3-aba-direita");
+                let atual = ctx.data(|d| d.get_temp::<super::paineis::AbaDireita>(id)).unwrap_or_default();
+                let todas = super::paineis::AbaDireita::TODAS;
+                let pos = todas.iter().position(|a| *a == atual).unwrap_or(0);
+                ctx.data_mut(|d| d.insert_temp(id, todas[(pos + 1) % todas.len()]));
+            }
+            "pullRequest.copyNumber" => {
+                let numero = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).and_then(|t| numero_do_pr(&t.watch_pr));
+                match numero {
+                    Some(n) => {
+                        ctx.copy_text(n.to_string());
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-ultimo-copiado"), n.to_string()));
+                    }
+                    None => self.notice("Esta conversa não tem pull request.", true),
+                }
+            }
             _ => {}
         }
     }

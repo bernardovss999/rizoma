@@ -189,7 +189,7 @@ impl Desktop {
         self.notice("Roteiro de diagnóstico no compositor. Escolha o agente, descreva o problema depois do roteiro e envie.", false);
     }
 
-    fn stash_save(&mut self) {
+    pub(in crate::desktop) fn stash_save(&mut self) {
         self.rec_load();
         let at = crate::local::now_stamp();
         if rascunho::stash_push(&mut self.t3.rec.stash, &self.composer, &at) {
@@ -201,7 +201,7 @@ impl Desktop {
         }
     }
 
-    fn stash_restore(&mut self, index: usize) {
+    pub(in crate::desktop) fn stash_restore(&mut self, index: usize) {
         if !self.composer.trim().is_empty() {
             // Não perde o que está escrito: vai para a lista antes.
             let at = crate::local::now_stamp();

@@ -85,6 +85,20 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+-", "preview.zoomOut", "previewFocus", "Diminuir o zoom da prévia"),
     b("mod+0", "preview.resetZoom", "previewFocus", "Zoom da prévia em 100%"),
     b("mod+o", "editor.openFavorite", "", "Abrir a pasta no editor"),
+    b("mod+shift+b", "threadPanel.toggle", "!terminalFocus", "Mostrar ou esconder o painel da thread"),
+    b("mod+t", "rightPanel.new", "rightPanelOpen && !terminalFocus", "Nova aba no painel direito"),
+    b("mod+shift+f", "projectSearch.toggle", "!terminalFocus", "Buscar no projeto"),
+    b("mod+s", "composer.stash", "!terminalFocus", "Guardar o rascunho"),
+    b("mod+shift+enter", "thread.steerQueuedMessage", "!terminalFocus", "Orientar com a mensagem da fila"),
+    b("alt+arrowup", "thread.editQueuedMessage", "composerFocus", "Editar a última mensagem da fila"),
+    b("mod+alt+enter", "composer.sendBackground", "composerFocus && draftThreadRoute", "Enviar e seguir em nova thread"),
+    b("mod+alt+enter", "composer.sendAndNewThread", "composerFocus && !draftThreadRoute", "Enviar e abrir nova thread"),
+    b("mod+shift+x", "composer.workspace", "!terminalFocus", "Usar worktree nesta conversa"),
+    b("mod+shift+g", "composer.branch", "!terminalFocus", "Ramo"),
+    b("mod+shift+l", "composer.previousWorktree", "!terminalFocus", "Worktrees anteriores"),
+    b("mod+shift+k", "pullRequest.copyNumber", "!terminalFocus", "Copiar o número do pull request"),
+    b("mod+shift+s", "thread.settle", "!terminalFocus", "Concluir a thread"),
+    b("mod+z", "thread.undo", "!terminalFocus && !editableFocus", "Desfazer concluir ou arquivar"),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
