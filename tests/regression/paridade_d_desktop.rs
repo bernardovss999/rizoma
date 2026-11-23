@@ -9,3 +9,5 @@ mod rascunho_t3_json_na_tela;
 mod link_da_descricao_do_pr_abre_na_raiz_do_repo;
 #[path = "arquivo_grande_na_aba_sem_travar.rs"]
 mod arquivo_grande_na_aba_sem_travar;
+#[path = "dica_do_link_abre_ao_lado.rs"]
+mod dica_do_link_abre_ao_lado;
