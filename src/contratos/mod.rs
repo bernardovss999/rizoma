@@ -240,3 +240,4 @@ pub mod tema_arquivo;
 pub mod rascunho_t3_json;
 pub mod saida_notebook;
 pub mod link_descricao_pr;
+pub mod texto_inteiro;

@@ -7,3 +7,5 @@ mod clone_mostra_falha_depois_do_progresso;
 mod rascunho_t3_json_na_tela;
 #[path = "link_da_descricao_do_pr_abre_na_raiz_do_repo.rs"]
 mod link_da_descricao_do_pr_abre_na_raiz_do_repo;
+#[path = "arquivo_grande_na_aba_sem_travar.rs"]
+mod arquivo_grande_na_aba_sem_travar;

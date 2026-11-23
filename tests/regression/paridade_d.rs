@@ -11,3 +11,5 @@ mod tema_grande_invalida_leitura_pendente;
 mod rascunho_abre_sem_esperar_t3_json;
 #[path = "notebook_saida_so_em_html_aparece.rs"]
 mod notebook_saida_so_em_html_aparece;
+#[path = "arquivo_grande_carrega_inteiro.rs"]
+mod arquivo_grande_carrega_inteiro;
