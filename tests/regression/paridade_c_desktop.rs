@@ -13,3 +13,5 @@ mod tabela_copiada_como_html;
 mod aviso_da_linha_do_tempo_so_abre_se_cortado;
 #[path = "saida_da_ferramenta_fora_do_botao.rs"]
 mod saida_da_ferramenta_fora_do_botao;
+#[path = "dica_de_caminho_fica_aberta_para_selecionar.rs"]
+mod dica_de_caminho_fica_aberta_para_selecionar;

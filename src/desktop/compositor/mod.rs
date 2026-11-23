@@ -293,7 +293,7 @@ impl Desktop {
         ui.painter().text(pos2(rect.left() + 58.0, rect.bottom() - 18.0), egui::Align2::LEFT_TOP, "Imagem", FontId::proportional(tipo::META), c_muted());
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(12.0)), Icon::Close, c_muted());
         let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 28.0);
-        resposta.on_hover_text(caminho);
+        crate::desktop::dica_de_caminho(resposta, caminho);
         clicou
     }
 
@@ -307,7 +307,7 @@ impl Desktop {
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), Vec2::splat(10.0)), Icon::Close, c_muted());
         let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 24.0);
         let resposta = super::labeled(resposta, &format!("Menção {nome}"));
-        resposta.on_hover_text(caminho);
+        crate::desktop::dica_de_caminho(resposta, caminho);
         clicou
     }
 

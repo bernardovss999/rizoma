@@ -131,6 +131,10 @@ fn tecla(ui: &mut Ui, nome: &str) {
     visto(ui, nome);
 }
 
+fn desenhar_chip_de_arquivo(ui: &mut Ui, nome: &str, caminho: &str) -> egui::Response {
+    dica_de_caminho(desenhar_chip_sem_dica(ui, nome, Icon::File), caminho)
+}
+
 fn desenhar_chip(ui: &mut Ui, nome: &str, dica: &str, qual: Icon) -> egui::Response {
     desenhar_chip_sem_dica(ui, nome, qual).on_hover_text(dica)
 }
@@ -201,7 +205,7 @@ pub(super) fn empurrar(ui: &mut Ui, inlines: &[Inline], i: usize, size: f32, str
             if let Some(chip) = conv::chip_de_codigo(code) {
                 let (extra, consumir, resto) = pontuacao_seguinte(inlines.get(i + 1), &chip);
                 grupo(ui, |ui| {
-                    let resposta = desenhar_chip(ui, &chip.nome_curto, &chip.caminho, Icon::File);
+                    let resposta = desenhar_chip_de_arquivo(ui, &chip.nome_curto, &chip.caminho);
                     if resposta.clicked() {
                         on_link(&chip.href);
                     }
@@ -287,7 +291,7 @@ fn desenhar_link(ui: &mut Ui, inlines: &[Inline], i: usize, text: &str, url: &st
                 anotar(ui, &prefixo, size, strong, italic, strike);
                 ui.add_space(4.0);
             }
-            let resposta = desenhar_chip(ui, &chip.nome_curto, &chip.caminho, Icon::File);
+            let resposta = desenhar_chip_de_arquivo(ui, &chip.nome_curto, &chip.caminho);
             if resposta.clicked() {
                 on_link(&chip.href);
             }

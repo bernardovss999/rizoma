@@ -395,3 +395,11 @@ pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent
         }
     });
 }
+
+/// Dica com um caminho de arquivo que fica aberta enquanto o ponteiro está nela e deixa selecionar o texto (T3 #24603,
+/// `pointer-events-auto` no `TooltipPopup`): o egui mantém aberta a dica que tem algo interativo, como texto selecionável.
+pub(in crate::desktop) fn dica_de_caminho(response: egui::Response, caminho: &str) -> egui::Response {
+    response.on_hover_ui(|ui| {
+        ui.add(egui::Label::new(RichText::new(caminho).monospace().size(tipo::META)).selectable(true));
+    })
+}
