@@ -202,3 +202,4 @@ pub mod politica_documento;
 pub mod caixa_entrada;
 pub mod linear_reacoes;
 pub mod issue_eventos;
+pub mod contexto_provedor;
