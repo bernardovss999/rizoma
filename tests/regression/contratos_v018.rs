@@ -147,3 +147,5 @@ mod contratos_pedidos_conversa;
 mod contratos_paineis_proativos;
 #[path = "contratos_resumo_ferramentas_t3.rs"]
 mod contratos_resumo_ferramentas_t3;
+#[path = "contratos_abrir_link_pedido.rs"]
+mod contratos_abrir_link_pedido;

@@ -229,3 +229,4 @@ pub mod uso_tela;
 pub mod pedidos_conversa;
 pub mod paineis_proativos;
 pub mod resumo_ferramentas_t3;
+pub mod abrir_link_pedido;
