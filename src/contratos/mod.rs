@@ -171,3 +171,6 @@ pub mod rotulos_contrato;
 pub mod acoes_conversa;
 pub mod contexto_elemento;
 pub mod caminhos_windows_markdown;
+pub mod pr_consulta;
+pub mod reacoes_pr;
+pub mod atividade_ferramenta;

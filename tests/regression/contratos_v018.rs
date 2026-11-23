@@ -23,3 +23,5 @@ mod contratos_tracos_modelo;
 mod contratos_rotulos_contrato;
 #[path = "contratos_acoes_conversa.rs"]
 mod contratos_acoes_conversa;
+#[path = "contratos_pr_busca_e_ferramentas.rs"]
+mod contratos_pr_busca_e_ferramentas;
