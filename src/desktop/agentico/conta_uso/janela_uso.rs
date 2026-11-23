@@ -251,14 +251,31 @@ impl Desktop {
                                 let pick = select_box(ui, &self.logos, None, &label, 100.0);
                                 Popup::menu(&pick).align(egui::RectAlign::BOTTOM_START).gap(4.0).show(|ui| {
                                     ui.set_min_width(180.0);
-                                    if menu_row(ui, &self.logos, None, "Padrão", self.t3.effort.is_empty()).clicked() {
+                                    let mut rotulos = vec!["Padrão".to_string()];
+                                    let mut linhas = Vec::new();
+                                    let padrao = menu_row(ui, &self.logos, None, "Padrão", self.t3.effort.is_empty());
+                                    if padrao.clicked() {
                                         self.set_effort(String::new());
                                         ui.close();
                                     }
+                                    linhas.push(padrao);
                                     for effort in &efforts {
-                                        if menu_row(ui, &self.logos, None, &crate::t3::models::effort_label(effort), &self.t3.effort == effort).on_hover_text(effort_hint(effort)).clicked() {
+                                        let rotulo = crate::t3::models::effort_label(effort);
+                                        let linha = menu_row(ui, &self.logos, None, &rotulo, &self.t3.effort == effort).on_hover_text(effort_hint(effort));
+                                        if linha.clicked() {
                                             self.set_effort(effort.clone());
                                             ui.close();
+                                        }
+                                        rotulos.push(rotulo);
+                                        linhas.push(linha);
+                                    }
+                                    // T3 #40798: uma letra digitada leva à próxima linha cujo rótulo começa com ela.
+                                    let atual = linhas.iter().position(|l| l.has_focus());
+                                    let (letras, modificador) = ui.input(|i| (i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.clone()) } else { None }).collect::<Vec<_>>(), i.modifiers.ctrl || i.modifiers.alt || i.modifiers.command));
+                                    let refs: Vec<&str> = rotulos.iter().map(String::as_str).collect();
+                                    for letra in letras {
+                                        if let Some(i) = crate::contratos::typeahead_esforco::proxima_linha_esforco(&refs, atual, &letra, modificador, false) {
+                                            linhas[i].request_focus();
                                         }
                                     }
                                 });
