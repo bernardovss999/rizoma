@@ -226,6 +226,11 @@ pub(in crate::desktop) fn comando_da_previa(ctx: &egui::Context, cwd: &str, coma
     ctx.request_repaint();
 }
 
+/// O zoom atual da prévia da pasta (em %).
+pub(in crate::desktop) fn zoom_da_previa(ctx: &egui::Context, cwd: &str) -> u32 {
+    travar(&estado(ctx, cwd)).zoom
+}
+
 /// Link do terminal que aponta para um servidor da própria máquina: abre na prévia em vez do navegador.
 pub(in crate::desktop) fn link_local(texto: &str) -> bool {
     pv::host_e_porta(texto).is_some_and(|(h, _)| h == "localhost" || h == "127.0.0.1" || h == "::1")

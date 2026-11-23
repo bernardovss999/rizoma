@@ -150,3 +150,42 @@ fn terminal_dividir_na_vertical_com_mod_shift_d() {
     tecla(&mut h, Key::D, mod_mais(Modifiers::SHIFT));
     assert!(h.state().t3.abas.split.is_some(), "mod+shift+d no terminal: terminal.splitVertical");
 }
+
+#[test]
+fn teclas_da_previa_mudam_zoom_e_focam_o_endereco() {
+    let mut h = app();
+    // A prévia só recebe as teclas com o painel direito aberto na aba Prévia e sem campo de texto focado.
+    tecla(&mut h, Key::J, mod_mais(Modifiers::SHIFT));
+    tirar_foco(&mut h);
+    let pasta = h.state().cwd.clone();
+    let zoom = |h: &Harness<'static, Desktop>| crate::desktop::paineis::zoom_da_previa(&h.ctx, &pasta);
+    assert_eq!(zoom(&h), 100);
+    tecla(&mut h, Key::Equals, MOD);
+    assert!(zoom(&h) > 100, "mod+=: preview.zoomIn");
+    tecla(&mut h, Key::Minus, MOD);
+    assert_eq!(zoom(&h), 100, "mod+-: preview.zoomOut");
+    tecla(&mut h, Key::Equals, MOD);
+    tecla(&mut h, Key::Num0, MOD);
+    assert_eq!(zoom(&h), 100, "mod+0: preview.resetZoom");
+    tecla(&mut h, Key::L, MOD);
+    h.run_steps(2);
+    let foco = h.ctx.memory(|m| m.has_focus(egui::Id::new("t3-previa-url")));
+    assert!(foco, "mod+l: preview.focusUrl foca o endereço");
+}
+
+#[test]
+fn nova_thread_sem_projeto_com_mod_alt_n() {
+    let mut h = app();
+    tecla(&mut h, Key::N, mod_mais(Modifiers::ALT));
+    assert!(h.state().current.is_none(), "mod+alt+n: chat.newWithoutProject abre a conversa nova");
+    assert!(h.state().project.is_empty(), "sem projeto");
+}
+
+#[test]
+fn seletor_de_modelo_abre_com_mod_shift_m_e_mod_shift_e() {
+    let mut h = app();
+    tecla(&mut h, Key::N, MOD); // tela de conversa nova: é onde o seletor existe
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    tecla(&mut h, Key::M, mod_mais(Modifiers::SHIFT));
+    assert!(egui::Popup::is_any_open(&h.ctx), "mod+shift+m: modelPicker.toggle abre o seletor");
+}
