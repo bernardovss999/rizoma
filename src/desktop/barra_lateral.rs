@@ -461,7 +461,7 @@ impl Desktop {
         let mut linhas_da_lista: Vec<(String, Rect, bool)> = Vec::new();
         let mut batch_mark: Option<(Vec<String>, &'static str)> = None;
         let mut batch_delete: Option<Vec<String>> = None;
-        let mut snooze: Option<(String, &'static str)> = None;
+        let mut snooze: Option<(String, String)> = None;
         let mut pin_project: Option<String> = None;
         let mut copy_project: Option<String> = None;
         let mut move_project: Option<(String, String)> = None;
@@ -855,8 +855,9 @@ impl Desktop {
                                 }
                             } else {
                                 ui.menu_button("Adiar", |ui| {
-                                    for preset in crate::t3::navegacao::snooze_presets(now_ms, crate::t3::navegacao::weekday_of(now_ms)) {
-                                        if ui.button(preset.label).clicked() {
+                                    // T3 #39494: rótulo e horário (dia abreviado e 24 h) em pt-BR, à direita.
+                                    for preset in crate::contratos::adiar_presets::resolver_todos(now_ms, &crate::contratos::adiar_presets::PADRAO) {
+                                        if ui.add(egui::Button::new(&preset.rotulo).shortcut_text(&preset.quando)).clicked() {
                                             snooze = Some((id.clone(), preset.id));
                                             ui.close();
                                         }
@@ -1029,10 +1030,10 @@ impl Desktop {
             self.apply_mark(&ctx, &ids, what);
         }
         if let Some((id, preset)) = snooze {
-            let shown = crate::t3::navegacao::snooze_presets(now_ms, crate::t3::navegacao::weekday_of(now_ms));
-            if let Some(picked) = crate::t3::navegacao::pick_snooze(&shown, preset, now_ms) {
+            let shown = crate::contratos::adiar_presets::resolver_todos(now_ms, &crate::contratos::adiar_presets::PADRAO);
+            if let Some(picked) = crate::contratos::adiar_presets::escolher(&shown, &preset, now_ms, &crate::contratos::adiar_presets::PADRAO) {
                 if let Some(thread) = self.threads.iter_mut().find(|t| t.id == id) {
-                    thread.snoozed_until = picked.wake_ms;
+                    thread.snoozed_until = picked.acorda_ms;
                 }
                 self.t3.side.undo = Some(crate::t3::navegacao::UndoNotice::new(crate::t3::navegacao::UndoKind::Snoozed, vec![id], ctx.input(|i| i.time)));
                 self.save_threads();
