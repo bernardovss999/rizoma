@@ -140,13 +140,26 @@ fn lista<T: for<'de> Deserialize<'de>>(v: &Value, k: &str) -> Option<Vec<T>> {
     Some(itens.iter().filter_map(|i| serde_json::from_value::<T>(i.clone()).ok()).collect())
 }
 
+/// `UsageProviderKind` do T3: provedor fora da lista é variante nova e o elemento é descartado.
+pub const USAGE_PROVIDER_KINDS: [&str; 8] = ["claude", "codex", "grok", "cursor", "opencode", "antigravity", "pi", "muse"];
+pub const USAGE_COST_SOURCES: [&str; 3] = ["providerReported", "modelPriced", "unpriced"];
+
 fn bucket_valido(b: &UsageBucket) -> bool {
-    usage_day_valido(&b.day) && !b.model.trim().is_empty() && !b.provider.trim().is_empty()
+    usage_day_valido(&b.day)
+        && !b.model.trim().is_empty()
+        && USAGE_PROVIDER_KINDS.contains(&b.provider.as_str())
+        && USAGE_COST_SOURCES.contains(&b.cost_source.as_str())
+}
+
+/// `TrimmedNonEmptyString`: o modelo é aparado na decodificação, antes de agrupar.
+fn normalizar_bucket(mut b: UsageBucket) -> UsageBucket {
+    b.model = b.model.trim().to_string();
+    b
 }
 
 pub fn decodificar_resumo(valor: &Value) -> Option<UsageSummary> {
     let buckets: Vec<UsageBucket> =
-        lista::<UsageBucket>(valor, "buckets")?.into_iter().filter(bucket_valido).collect();
+        lista::<UsageBucket>(valor, "buckets")?.into_iter().filter(bucket_valido).map(normalizar_bucket).collect();
     Some(UsageSummary {
         contract_version: u32::try_from(valor.get("contractVersion")?.as_u64()?).ok()?,
         read_at: texto(valor, "readAt")?,
@@ -154,7 +167,10 @@ pub fn decodificar_resumo(valor: &Value) -> Option<UsageSummary> {
         since_day: dia(valor, "sinceDay")?,
         until_day: dia(valor, "untilDay")?,
         buckets,
-        sources: lista(valor, "sources")?,
+        sources: lista::<UsageSource>(valor, "sources")?
+            .into_iter()
+            .filter(|f| USAGE_PROVIDER_KINDS.contains(&f.fingerprint.provider.as_str()))
+            .collect(),
         pricing: serde_json::from_value(valor.get("pricing")?.clone()).ok()?,
         scan_duration_ms: valor.get("scanDurationMs")?.as_u64()?,
         model_filter: match valor.get("modelFilter") {
