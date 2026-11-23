@@ -91,3 +91,5 @@ mod contratos_caixa_entrada;
 mod contratos_linear_reacoes;
 #[path = "contratos_issue_eventos.rs"]
 mod contratos_issue_eventos;
+#[path = "contratos_contexto_provedor.rs"]
+mod contratos_contexto_provedor;
