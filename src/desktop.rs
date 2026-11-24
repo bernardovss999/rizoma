@@ -19,6 +19,7 @@ mod dobrar_diff; // ENCAIXE paridade-c: recolher/expandir tudo no diff (diffColl
 mod tecla_altgr; // ENCAIXE paridade-c: AltGr digita texto, não dispara atalho (surfaceShortcutKey do T3)
 mod desfazer_aviso; // ENCAIXE paridade-c: textos e prazo do aviso de desfazer (showThreadUndoNotice do T3)
 mod relogio; // ENCAIXE paridade-c: useNowSecond/useNowMinute/useDeadline do T3
+pub(crate) mod diff_proativo; // ENCAIXE paridade-c: diff do turno concluído abre sozinho (useProactivePanels do T3)
 mod copia_html; // ENCAIXE paridade-c: copiar tabela como HTML (T3 #33286)
 pub(crate) mod barra_logica;
 mod agentico;

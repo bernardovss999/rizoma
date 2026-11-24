@@ -19,6 +19,7 @@ impl Desktop {
         ctx.data_mut(|d| d.insert_temp(chave, vistos));
         // Primeira vez que esta conversa aparece: só lembra o PR, como `observedThreadPullRequests` do T3.
         let (Some(_), Some(numero)) = (anterior, numero) else { return };
+        if !self.padroes().extras.paineis_proativos { return; } // ENCAIXE paridade-c: proactivePanelsEnabled do T3 (ligado por padrão no Rizoma)
         self.t3.diff_open = true;
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-aba-direita"), super::paineis::AbaDireita::Prs));
         super::paineis::abrir_pr_no_painel(ctx, numero);
