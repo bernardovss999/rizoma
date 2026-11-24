@@ -23,7 +23,7 @@ impl Desktop {
         let cwd = thread.cwd.clone();
         let latest = thread.messages.iter().enumerate().rev().find(|(_, message)| message.ok.is_some() && (!message.checkpoint.is_empty() || !message.diff.is_empty()));
         let (position, saved) = latest.map_or((0, ""), |(i, message)| (i + 1, message.diff.as_str()));
-        let key = if self.t3.diff.live { format!("{}|pasta", thread.id) } else { format!("{}|turno|{position}|{}", thread.id, saved.len()) };
+        let key = if self.t3.diff.live { format!("{}|pasta{}", thread.id, crate::desktop::diff_ramo::sufixo_chave(ui.ctx(), &thread.id)) } else { format!("{}|turno|{position}|{}", thread.id, saved.len()) };
         if self.t3.diff.key != key {
             self.t3.diff.key = key;
             self.t3.diff.note.clear();
@@ -79,10 +79,12 @@ impl Desktop {
                 self.t3.diff.live = false;
                 self.t3.commits.open = false;
             }
-            if chip(ui, "Pasta agora", self.t3.diff.live && !self.t3.commits.open).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
+            if chip(ui, "Pasta agora", self.t3.diff.live && !self.t3.commits.open && !crate::desktop::diff_ramo::ativo(ui.ctx())).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
                 self.t3.diff.live = true;
                 self.t3.commits.open = false;
+                crate::desktop::diff_ramo::definir_ativo(ui.ctx(), false); // ENCAIXE paridade-c: escopo Ramo (baseRefChoices do T3)
             }
+            crate::desktop::diff_ramo::chip_ramo(ui, &mut self.t3.diff.live, &mut self.t3.commits.open); // ENCAIXE paridade-c
             if chip(ui, "Commits", self.t3.commits.open).on_hover_text("Um commit de cada vez, ou cole um link de commit.").clicked() {
                 self.t3.commits.open = true;
             }
@@ -102,15 +104,21 @@ impl Desktop {
                 ui.spinner();
             }
         });
+        if self.t3.diff.live && !self.t3.commits.open {
+            crate::desktop::diff_ramo::linha_da_base(ui, &cwd, &self.threads[index].id.clone()); // ENCAIXE paridade-c
+        }
         ui.add_space(espaco::XS);
         if self.t3_commits_view(ui, &cwd) {
             return;
         }
         if files.is_empty() {
+            let frase_ramo = if self.t3.diff.live { crate::desktop::diff_ramo::frase_vazia(ui.ctx(), &cwd) } else { None }; // ENCAIXE paridade-c
             let text = if self.t3.diff.loading {
                 "Lendo as alterações…"
             } else if !self.t3.diff.note.is_empty() {
                 self.t3.diff.note.as_str()
+            } else if let Some(frase) = frase_ramo.as_deref() {
+                frase
             } else if self.t3.diff.live {
                 "Nenhuma alteração na pasta em relação ao último commit."
             } else {
@@ -224,8 +232,9 @@ impl Desktop {
     pub(in crate::desktop) fn refresh_live_diff(&mut self, ctx: &egui::Context, cwd: &str) {
         let (sender, receiver) = mpsc::channel();
         let (path, wake) = (PathBuf::from(cwd), ctx.clone());
+        let pedido = crate::desktop::diff_ramo::pedido_atual(ctx); // ENCAIXE paridade-c: escopo Ramo
         thread::spawn(move || {
-            let _ = sender.send(crate::sessions::git_diff(&path).map(|text| diff::parse_all(&text)));
+            let _ = sender.send(crate::desktop::diff_ramo::ler_pedido(&wake, &path, &pedido).map(|text| diff::parse_all(&text)));
             wake.request_repaint();
         });
         self.t3.diff.rx = Some(receiver);
