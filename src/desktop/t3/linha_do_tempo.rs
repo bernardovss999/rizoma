@@ -395,6 +395,7 @@ impl Desktop {
                                 if !files.is_empty() && ghost_button(ui, Icon::Branch, "Abrir diff").clicked() {
                                     self.t3.diff_open = true;
                                     self.t3.diff.live = false;
+                                    crate::desktop::diff_turno::escolher(ui.ctx(), &thread.id, Some(at)); // ENCAIXE paridade-c: abre o diff deste turno
                                 }
                             });
                         });
@@ -446,6 +447,7 @@ impl Desktop {
                                 } else if linha.stat.is_some() {
                                     self.t3.diff_open = true;
                                     self.t3.diff.live = false;
+                                    crate::desktop::diff_turno::escolher(ui.ctx(), &thread.id, Some(at)); // ENCAIXE paridade-c: abre o diff deste turno
                                     self.t3.diff.picked = Some(linha.path.clone());
                                 }
                             }

@@ -75,3 +75,5 @@ mod diff_marca_arquivo_visto;
 mod cabecalho_do_arquivo_nao_empurra_o_diff;
 #[path = "diff_do_ramo_compara_com_a_base.rs"]
 mod diff_do_ramo_compara_com_a_base;
+#[path = "diff_de_um_turno_escolhido.rs"]
+mod diff_de_um_turno_escolhido;
