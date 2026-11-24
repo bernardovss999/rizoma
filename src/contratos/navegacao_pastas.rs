@@ -6,7 +6,6 @@
 //! filtro ordena por igual > começo > fronteira > contém > subsequência e só mostra pastas com ponto
 //! quando a busca começa com ponto. Nomes decompostos (NFD, como o Finder grava) casam a busca composta.
 
-use crate::contratos::caminhos::{is_unc_path, is_windows_absolute_path, is_windows_drive_path, };
 
 const COMPOSICAO: &[(char, char, char)] = &[
     // (base, marca, composto) — os acentos latinos mais comuns.

@@ -5,7 +5,6 @@
 //! projectGrouping.ts` (`isRepositoryRootProject`, `selectGroupDefaultProject`, `deriveLogicalProjectKeyFromSettings`,
 //! `resolveGroupDefaultProject`) e `packages/shared/src/path.ts` (`normalizeProjectPathForComparison`).
 
-use std::collections::HashMap;
 
 /// `resolveScopedNewThreadProjectRef` (T3 #35185): com a barra lateral filtrada a um projeto, o botão Nova começa a
 /// conversa nele, sem perguntar. Shift+clique, nenhum escopo ou mais de um projeto no escopo devolvem `None` (vale a

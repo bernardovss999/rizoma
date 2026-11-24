@@ -29,7 +29,6 @@ pub mod caminhos;
 pub mod execucao;
 pub mod largura_redimensionavel;
 pub mod aviso_desfazer;
-pub use base::{CommandId, EventId, MessageId, ProjectId, ProviderInstanceId, ThreadId};
 
 // v0.1.8 (worker contratos)
 pub mod data_iso;

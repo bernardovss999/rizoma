@@ -1,4 +1,3 @@
-use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 pub fn is_supported_image_mime_type(mime_type: &str) -> bool {
     matches!(
