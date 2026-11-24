@@ -101,7 +101,7 @@ const SEMANA: [&str; 7] = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-f
 const PROXIMA: [&str; 7] = ["Próximo domingo", "Próxima segunda-feira", "Próxima terça-feira", "Próxima quarta-feira", "Próxima quinta-feira", "Próxima sexta-feira", "Próximo sábado"];
 const SEMANA_CURTA: [&str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
-/// "Daqui a 3 horas", "Daqui a 90 minutos", "Daqui a 2 dias": a maior unidade que divide sem resto.
+/// "Em 3 horas", "Em 90 minutos", "Em 2 dias" (texto do T3 atual, "In {count} hours", T3 #39494): a maior unidade que divide sem resto.
 pub fn rotulo_duracao(minutos: u32) -> String {
     let (n, um, varios) = if minutos % (24 * 60) == 0 {
         (minutos / (24 * 60), "dia", "dias")
@@ -110,7 +110,7 @@ pub fn rotulo_duracao(minutos: u32) -> String {
     } else {
         (minutos, "minuto", "minutos")
     };
-    format!("Daqui a {n} {}", if n == 1 { um } else { varios })
+    format!("Em {n} {}", if n == 1 { um } else { varios })
 }
 
 /// `snoozePresetLabel`: o rótulo segue a distância real em dias (uma opção de segunda, num domingo, diz "Amanhã").

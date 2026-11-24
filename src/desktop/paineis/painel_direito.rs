@@ -624,7 +624,8 @@ impl Desktop {
                     let total = contar_linhas(texto);
                     let (topo, clip) = (ui.cursor().top(), ui.clip_rect());
                     let (de, ate) = faixa_visivel(total, altura, topo, clip.top(), clip.bottom());
-                    if let Some(n) = linha_alvo.map(|n| n as usize).filter(|n| *n >= 1 && *n <= total && !(de < *n && *n <= ate)) {
+                    // ENCAIXE integração: a busca (T3 #39616) também rola até a linha achada fora da faixa desenhada (T3 #40631).
+                    if let Some(n) = (if rolar_ao_achado { achado } else { linha_alvo }).map(|n| n as usize).filter(|n| *n >= 1 && *n <= total && !(de < *n && *n <= ate)) {
                         ui.scroll_to_rect(Rect::from_min_size(pos2(clip.left(), topo + (n - 1) as f32 * altura), vec2(1.0, altura)), Some(Align::Center));
                     }
                     ui.add_space(de as f32 * altura);

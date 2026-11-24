@@ -82,6 +82,7 @@ mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
 #[cfg(test)]
 #[path = "../tests/regression/paridade_b_ui.rs"]
 mod paridade_b_ui; // ENCAIXE paridade-b: regressões com a interface (v0.1.9)
+#[cfg(test)]
 #[path = "../tests/regression/paridade_c_desktop.rs"]
 mod paridade_c_desktop; // ENCAIXE paridade-c: regressões da v0.1.9
 #[cfg(test)]
