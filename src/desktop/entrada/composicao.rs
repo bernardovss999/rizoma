@@ -96,18 +96,23 @@ pub fn compor(tela: Rect, m: Medidas) -> Composicao {
 
     // A oficina: largura da janela, presa à base; numa janela muito larga, no máximo 56 % da altura.
     let altura_oficina = (w / 3.0).min(0.56 * h);
-    let largura_oficina = 3.0 * altura_oficina;
     let topo_natural = tela.bottom() - altura_oficina;
     let base_subtitulo = tela.top() + 392.0 * s + m.subtitulo.y * s / 2.0;
     // Positivo: sobra espaço entre o subtítulo e as cabeças; negativo: eles se tocariam.
     let folga = topo_natural + CABECAS * altura_oficina - (base_subtitulo + VAO_SUBTITULO_CABECAS * s);
-    let (desce_texto, topo_oficina) = if folga >= 0.0 {
+    // v0.2.0 ("imagens meio cortadas"): a oficina fica sempre inteira na janela, presa à base. Antes, sem espaço, ela
+    // descia até 22 % para fora da base e a mesa aparecia cortada; agora ela encolhe (centrada, com as bordas
+    // esfumadas) até as cabeças passarem do subtítulo, no mínimo a 60 % do tamanho.
+    let (desce_texto, altura_oficina) = if folga >= 0.0 {
         // Janela alta: o texto desce um pouco para não deixar um vazio entre ele e a oficina.
-        (folga * 0.35, topo_natural)
+        (folga * 0.35, altura_oficina)
     } else {
-        (0.0, topo_natural + (-folga).min(0.22 * altura_oficina))
+        let limite = base_subtitulo + VAO_SUBTITULO_CABECAS * s;
+        let cabe = (tela.bottom() - limite) / (1.0 - CABECAS).max(0.05);
+        (0.0, cabe.clamp(0.6 * altura_oficina, altura_oficina))
     };
-    let oficina = Rect::from_min_size(pos2(cx - largura_oficina / 2.0, topo_oficina), vec2(largura_oficina, altura_oficina));
+    let largura_oficina = 3.0 * altura_oficina;
+    let oficina = Rect::from_min_size(pos2(cx - largura_oficina / 2.0, tela.bottom() - altura_oficina), vec2(largura_oficina, altura_oficina));
     let y = |valor: f32| tela.top() + valor * s + desce_texto;
     let titulo = pos2(cx, y(217.0));
 
@@ -115,8 +120,12 @@ pub fn compor(tela: Rect, m: Medidas) -> Composicao {
     let tamanho_nuvens = NUVENS * s;
     let linha2_esquerda = cx - m.titulo_linha2 * fonte_titulo / 100.0 / 2.0;
     let linha2_centro = titulo.y + ENTRELINHA_SERIFA * fonte_titulo / 2.0;
+    // v0.2.0: a nuvem não passa da borda esquerda (ficava cortada pela janela); encosta a 12 px da margem no máximo.
     let nuvens = Rect::from_min_size(
-        pos2(linha2_esquerda + 90.0 * s - 0.56 * tamanho_nuvens.x, linha2_centro - 5.0 * s - tamanho_nuvens.y / 2.0),
+        pos2(
+            (linha2_esquerda + 90.0 * s - 0.56 * tamanho_nuvens.x).max(tela.left() + 12.0 * s),
+            linha2_centro - 5.0 * s - tamanho_nuvens.y / 2.0,
+        ),
         tamanho_nuvens,
     );
     Composicao {
@@ -193,11 +202,13 @@ mod tests {
         let c = janela(1440.0, 900.0);
         assert!((c.s - 1.0).abs() < 1e-4);
         assert!((c.fonte_titulo - FONTE_TITULO).abs() < 0.5, "título de ~125 px: {}", c.fonte_titulo);
-        assert!((c.oficina.width() - 1440.0).abs() < 1.0, "oficina na largura toda");
+        // v0.2.0: a oficina encolhe um pouco para caber inteira (antes descia para fora da base e a mesa ficava cortada).
+        assert!(c.oficina.width() <= 1440.0 + 0.5 && c.oficina.width() >= 0.6 * 1440.0, "oficina larga e inteira: {}", c.oficina.width());
         assert!(c.oficina.bottom() >= 900.0 - 0.5, "presa à base");
         assert!((c.marca.y - 40.0).abs() < 1.0 && (c.marca.x - 720.0).abs() < 0.5, "marca no topo, ao centro");
         assert!(c.titulo.y < c.subtitulo.y && c.subtitulo.y < c.cabecas(), "título, subtítulo e oficina nessa ordem");
-        assert!(c.nuvens.left() < 0.05 * 1440.0 && c.nuvens.center().y > c.titulo.y, "nuvem à esquerda, atrás da 2ª linha");
+        // v0.2.0: a nuvem continua à esquerda, mas inteira dentro da janela (antes passava da borda e aparecia cortada).
+        assert!(c.nuvens.left() >= 0.0 && c.nuvens.left() < 0.08 * 1440.0 && c.nuvens.center().y > c.titulo.y, "nuvem à esquerda, atrás da 2ª linha, inteira");
     }
 
     #[test]
@@ -213,7 +224,10 @@ mod tests {
             let base_subtitulo = c.subtitulo.y + subtitulo.y / 2.0;
             assert!(base_subtitulo < c.cabecas(), "subtítulo encosta nas cabeças em {w}×{h}: {base_subtitulo} ≥ {}", c.cabecas());
             assert!(c.oficina.top() < h && c.oficina.bottom() >= h - 0.5, "oficina na base em {w}×{h}");
-            assert!(c.oficina.bottom() - h <= 0.22 * c.oficina.height() + 0.5, "a oficina não some pela base em {w}×{h}");
+            // v0.2.0: inteira, nunca cortada pela base nem pelos lados (antes podia sumir 22 % pela base).
+            assert!((c.oficina.bottom() - h).abs() < 0.5, "a oficina não passa da base em {w}×{h}");
+            assert!(c.oficina.width() <= w + 0.5, "a oficina não passa dos lados em {w}×{h}");
+            assert!(c.nuvens.left() >= -0.5, "a nuvem não passa da borda em {w}×{h}");
         }
     }
 

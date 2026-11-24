@@ -351,6 +351,9 @@ fn janela(width: f32, height: f32) -> egui::ViewportBuilder {
         .with_title(format!("Rizoma v{}", env!("CARGO_PKG_VERSION")))
         .with_inner_size([width, height])
         .with_min_inner_size([860.0, 620.0]);
+    // Prévia de capturas (`--features preview`): a janela abre fora da tela e sem tomar o foco de quem usa o PC.
+    #[cfg(feature = "preview")]
+    let viewport = if std::env::var_os("RIZOMA_PREVIEW").is_some() { viewport.with_position([-6000.0, -6000.0]).with_active(false) } else { viewport };
     match crate::marca::icone_janela() {
         Some(icone) => viewport.with_icon(icone),
         None => viewport,
@@ -372,6 +375,7 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
         .unwrap_or(1280.0);
     #[cfg(not(feature = "preview"))]
     let width = 1280.0;
+    entrada::tempos::marcar("launch");
     let options = eframe::NativeOptions {
         viewport: janela(width, height),
         renderer: eframe::Renderer::Glow,
@@ -382,7 +386,9 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
         "Rizoma",
         options,
         Box::new(move |cc| {
+            entrada::tempos::marcar("janela e GL prontos");
             let mut app = Desktop::new(cc, local, pass_note);
+            entrada::tempos::marcar("Desktop::new");
             match start.as_str() {
                 "graph" => app.page = Page::Graph,
                 "projects" => app.page = Page::Memory,

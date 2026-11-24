@@ -25,7 +25,7 @@
 //! | `Busto` | `entrada/busto.png` | 900×1200 (3:4) | segurança | — (fora da tabela) | cabeçalho de Configurações |
 //! | `Textura` | `entrada/textura.png` | 1024×1024 (1:1) | grão dos cartões | — (a folha) | todo `card` |
 
-use super::entrada::imagens::{e_monocromatica, para_mascara};
+use super::entrada::imagens::{e_monocromatica, esfumar_bordas, para_mascara};
 use crate::motion::mix;
 use crate::tema::{c_ink, c_paper};
 use eframe::egui::{
@@ -200,6 +200,10 @@ pub(in crate::desktop) fn decodificar(placa: Placa, bytes: Option<&[u8]>) -> Opt
     let mut pixels = rgba.into_raw();
     let tratamento = if e_monocromatica(&pixels) {
         para_mascara(&mut pixels);
+        // v0.2.0: a figura que encosta na borda do arquivo se desfaz no papel (não parece recortada). O grão é ladrilho.
+        if placa != Placa::Textura {
+            esfumar_bordas(&mut pixels, tamanho[0], tamanho[1]);
+        }
         Tratamento::Duotone
     } else {
         Tratamento::Original
@@ -406,11 +410,34 @@ pub(in crate::desktop) fn caixa_das_nuvens(area: Rect) -> Option<Rect> {
     Some(Rect::from_min_size(pos2(area.right() - w, area.bottom() - h), vec2(w, h)))
 }
 
-/// Nuvens bem claras na base da área visível de uma página larga. Chamada antes do conteúdo, fica embaixo dele; os
-/// cartões, opacos, cobrem a gravura.
-pub(in crate::desktop) fn base_larga(ui: &Ui) {
-    let Some(nuvens) = caixa_das_nuvens(ui.clip_rect()) else { return };
-    pintar(ui, Placa::Nuvens, nuvens, Lado::Base, 0.06);
+/// Força da gravura de fundo da página: presente, mas abaixo do texto (o texto mais claro do tema ainda lê por cima).
+pub(in crate::desktop) const FUNDO_ALFA: f32 = 0.10;
+
+/// A caixa da gravura de fundo de uma página: grande, assentada no canto de baixo à direita da área visível, na proporção
+/// da placa, até 52 % da largura e 80 % da altura. Com as bordas esfumadas, ela se desfaz no papel em vez de parecer um
+/// quadro recortado.
+pub(in crate::desktop) fn caixa_do_fundo(area: Rect, placa: Placa) -> Rect {
+    let largura_max = area.width() * if placa == Placa::Nuvens { 0.7 } else { 0.52 };
+    let tamanho = conter(vec2(largura_max, area.height() * 0.8), vec2(placa.proporcao(), 1.0));
+    Rect::from_min_size(pos2(area.right() - tamanho.x, area.bottom() - tamanho.y), tamanho)
+}
+
+/// v0.2.0 (pedido do Bernardo: as gravuras "de fundo do Rizoma", sem parecer cortadas): a gravura do capítulo da página
+/// vai para o fundo da área visível, grande e clara, e fica parada enquanto a página rola. Sem placa, ficam as nuvens
+/// da base, como antes, só em tela larga. Chamada antes do conteúdo: os cartões, opacos, ficam por cima.
+pub(in crate::desktop) fn base_larga(ui: &Ui, placa: Option<Placa>) {
+    match placa {
+        Some(placa) => {
+            let area = ui.clip_rect();
+            if area.width() >= 480.0 && area.height() >= 240.0 {
+                pintar(ui, placa, caixa_do_fundo(area, placa), Lado::Centro, FUNDO_ALFA);
+            }
+        }
+        None => {
+            let Some(nuvens) = caixa_das_nuvens(ui.clip_rect()) else { return };
+            pintar(ui, Placa::Nuvens, nuvens, Lado::Base, 0.06);
+        }
+    }
 }
 
 /// Altura da faixa de gravura no topo de um painel (`faixa`).
@@ -429,9 +456,10 @@ pub(in crate::desktop) fn faixa(ui: &mut Ui, placa: Placa) {
 }
 
 /// Largura reservada para a placa do cabeçalho numa coluna de `coluna` pontos (`None`: coluna estreita, sem placa).
-pub(in crate::desktop) fn lado_do_cabecalho(coluna: f32) -> Option<f32> {
-    // v0.1.7: maior (era 18 % entre 88 e 150 px).
-    (coluna >= 560.0).then(|| (coluna * 0.2).clamp(128.0, 200.0))
+/// v0.2.0: sempre `None`. A placa saiu da caixa ao lado do título (onde ficava recortada num retângulo) e virou o fundo
+/// da página (`base_larga`); o título volta a ocupar a coluna inteira.
+pub(in crate::desktop) fn lado_do_cabecalho(_coluna: f32) -> Option<f32> {
+    None
 }
 
 #[cfg(test)]
@@ -479,3 +507,6 @@ mod gravura_nuvens_vazio;
 #[cfg(test)]
 #[path = "../../tests/regression/gravura-capitulos-da-historia.rs"]
 mod gravura_capitulos;
+#[cfg(test)]
+#[path = "../../tests/regression/gravura-cortada-na-borda.rs"]
+mod gravura_cortada_na_borda;

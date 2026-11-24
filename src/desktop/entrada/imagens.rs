@@ -148,6 +148,11 @@ pub fn decodificar_ate(encaixe: Encaixe, bytes: Option<&[u8]>, lado_maximo: u32)
     let mut pixels = rgba.into_raw();
     let tratamento = if encaixe.aceita_duotone() && e_monocromatica(&pixels) {
         para_mascara(&mut pixels);
+        // v0.2.0: as duas gravuras da composição final (a oficina na base e a nuvem) se desfazem nas bordas em vez de
+        // terminar recortadas. As peças da colagem (quadro, busto, mão) são recortes de propósito e ficam como estão.
+        if matches!(encaixe, Encaixe::Oficina | Encaixe::Nuvens) {
+            esfumar_bordas(&mut pixels, tamanho[0], tamanho[1]);
+        }
         Tratamento::Duotone
     } else {
         para_cinza(&mut pixels);
@@ -190,6 +195,66 @@ pub fn para_mascara(rgba: &mut [u8]) {
         p[1] = 255;
         p[2] = 255;
         p[3] = (tinta * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Quanto da borda (fração do lado menor) a gravura leva para se desfazer no papel.
+pub const ESFUMADO: f32 = 0.2;
+
+/// v0.2.0 (pedido do Bernardo: "as imagens meio cortadas"): várias gravuras têm a figura encostada no limite do arquivo
+/// (a menina do portal, a cabeça da rede, a armadura, o braço, a mesa da oficina, a escada). Como o branco vira
+/// transparente, a tinta terminava numa linha reta e a figura parecia recortada. Aqui, em cada lado onde há tinta na
+/// borda, o alfa da máscara cai suave até zero; lado sem tinta fica como está. Só para máscara (alfa = tinta).
+pub fn esfumar_bordas(rgba: &mut [u8], largura: usize, altura: usize) {
+    if largura < 8 || altura < 8 || rgba.len() != largura * altura * 4 {
+        return;
+    }
+    let tinta_na_faixa = |px: &[u8], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
+        let (mut soma, mut n) = (0u64, 0u64);
+        for y in ys.clone() {
+            for x in xs.clone() {
+                soma += px[(y * largura + x) * 4 + 3] as u64;
+                n += 1;
+            }
+        }
+        soma as f32 / (n.max(1) as f32 * 255.0)
+    };
+    let fx = (largura / 50).max(1);
+    let fy = (altura / 50).max(1);
+    const LIMIAR: f32 = 0.02;
+    let esquerda = tinta_na_faixa(rgba, 0..fx, 0..altura) > LIMIAR;
+    let direita = tinta_na_faixa(rgba, largura - fx..largura, 0..altura) > LIMIAR;
+    let topo = tinta_na_faixa(rgba, 0..largura, 0..fy) > LIMIAR;
+    let base = tinta_na_faixa(rgba, 0..largura, altura - fy..altura) > LIMIAR;
+    if !(esquerda || direita || topo || base) {
+        return;
+    }
+    let faixa = (largura.min(altura) as f32 * ESFUMADO).max(1.0);
+    let suave = |d: f32| {
+        let t = (d / faixa).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for y in 0..altura {
+        let mut ky = 1.0;
+        if topo {
+            ky *= suave(y as f32 + 0.5);
+        }
+        if base {
+            ky *= suave((altura - y) as f32 - 0.5);
+        }
+        for x in 0..largura {
+            let mut k = ky;
+            if esquerda {
+                k *= suave(x as f32 + 0.5);
+            }
+            if direita {
+                k *= suave((largura - x) as f32 - 0.5);
+            }
+            if k < 1.0 {
+                let a = &mut rgba[(y * largura + x) * 4 + 3];
+                *a = (*a as f32 * k).round() as u8;
+            }
+        }
     }
 }
 
