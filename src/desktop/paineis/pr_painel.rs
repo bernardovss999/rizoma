@@ -609,6 +609,7 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                         tag(ui, "Mudou depois de visto", c_card(), c_muted());
                     }
                 });
+                crate::desktop::pr_diff_arquivo::diff_do_arquivo(ui, &e.cwd, d.numero, caminho); // ENCAIXE paridade-c: diff do arquivo do PR (T3 PullRequestCodeTab)
             }
         }
         Aba::Guia => {

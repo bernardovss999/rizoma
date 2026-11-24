@@ -20,6 +20,7 @@ mod tecla_altgr; // ENCAIXE paridade-c: AltGr digita texto, não dispara atalho 
 mod desfazer_aviso; // ENCAIXE paridade-c: textos e prazo do aviso de desfazer (showThreadUndoNotice do T3)
 mod relogio; // ENCAIXE paridade-c: useNowSecond/useNowMinute/useDeadline do T3
 pub(crate) mod diff_proativo; // ENCAIXE paridade-c: diff do turno concluído abre sozinho (useProactivePanels do T3)
+pub(crate) mod pr_diff_arquivo; // ENCAIXE paridade-c: diff por arquivo do PR e nota de linha cortada (T3 cutLineNotes)
 pub(crate) mod diff_turno; // ENCAIXE paridade-c: diff de um turno escolhido (T3 "Turn N")
 pub(crate) mod diff_ramo; // ENCAIXE paridade-c: escopo Ramo e seletor de base no diff (baseRefChoices do T3)
 pub(crate) mod visto_no_diff; // ENCAIXE paridade-c: "Visto" nos arquivos do diff (filesViewedStore do T3)
