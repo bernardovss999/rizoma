@@ -83,7 +83,8 @@ pub(super) fn desenhar(ui: &mut Ui, caminho: &Path, extra: &Extra) {
         Modo::Audio => audio(ui, extra),
         Modo::Fonte => fonte(ui, extra),
         Modo::Pdf => aviso(ui, "Documento PDF: abra no sistema para ler."),
-        Modo::Office if crate::desktop::previa_rtf::e_rtf(caminho) => crate::desktop::previa_rtf::desenhar(ui, &extra.bytes), // ENCAIXE paridade-b
+        // ENCAIXE integração: RTF pelo leitor do paridade (páginas, formatação, 866 e Mac Roman); ODT pelo do paridade-b.
+        Modo::Office if eh_rtf(caminho) => rtf(ui, extra),
         Modo::Office if crate::desktop::previa_rtf::e_odt(caminho) => crate::desktop::previa_rtf::desenhar_odt(ui, &extra.bytes), // ENCAIXE paridade-b
         Modo::Office => aviso(ui, "Documento do Office: abra no sistema para ler."),
         Modo::Binario if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) => arquivo_zip(ui, caminho, extra),

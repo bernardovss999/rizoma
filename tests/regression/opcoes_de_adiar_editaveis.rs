@@ -25,7 +25,7 @@ fn menu_texto(now: u64, opcoes: &[OpcaoAdiar]) -> Vec<String> {
 fn lista_a_mais_cedo_primeiro_e_diz_o_dia_quando_o_rotulo_nao_diz() {
     // Quarta-feira, 20:00.
     let opcoes = [em("monday", "18:00"), em("tomorrow", "21:00"), OpcaoAdiar::Depois { minutes: 360 }, OpcaoAdiar::Depois { minutes: 180 }];
-    assert_eq!(menu_texto(ms(2026, 4, 8, 20, 0), &opcoes), ["Daqui a 3 horas 23:00", "Daqui a 6 horas qui 02:00", "Amanhã 21:00", "Semana que vem seg 18:00"]);
+    assert_eq!(menu_texto(ms(2026, 4, 8, 20, 0), &opcoes), ["Em 3 horas 23:00", "Em 6 horas qui 02:00", "Amanhã 21:00", "Semana que vem seg 18:00"]);
 }
 
 #[test]
@@ -49,10 +49,10 @@ fn rotulo_segue_a_distancia_real_em_dias() {
 #[test]
 fn uma_linha_por_minuto_de_acordar() {
     // Domingo: Amanhã 09:00 e Semana que vem 09:00 são a mesma segunda.
-    assert_eq!(menu_texto(ms(2026, 8, 30, 7, 1), &padrao()), ["Daqui a 1 hora 08:01", "Daqui a 3 horas 10:01", "Hoje à noite 18:00", "Amanhã 09:00"]);
+    assert_eq!(menu_texto(ms(2026, 8, 30, 7, 1), &padrao()), ["Em 1 hora 08:01", "Em 3 horas 10:01", "Hoje à noite 18:00", "Amanhã 09:00"]);
     // Duração e hora marcada no mesmo minuto também viram uma linha (a primeira nos ajustes).
     let agora = ms(2026, 4, 8, 15, 0) + 25_000;
-    assert_eq!(menu_texto(agora, &[OpcaoAdiar::Depois { minutes: 180 }, em("today", "18:00")]), ["Daqui a 3 horas 18:00"]);
+    assert_eq!(menu_texto(agora, &[OpcaoAdiar::Depois { minutes: 180 }, em("today", "18:00")]), ["Em 3 horas 18:00"]);
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn configuracoes(opcoes: Vec<OpcaoAdiar>) -> Harness<'static, Desktop> {
 #[test]
 fn adicionar_a_ultima_fica_embaixo_ate_o_foco_sair() {
     let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
-    // Uma a menos que o limite; a próxima oferecida é "Daqui a 30 minutos", que ordena primeiro.
+    // Uma a menos que o limite; a próxima oferecida é "Em 30 minutos", que ordena primeiro.
     let mut sete = padrao();
     sete.extend([em("saturday", "09:00"), OpcaoAdiar::Depois { minutes: 24 * 60 }]);
     sete.truncate(MAX_OPCOES - 1);
@@ -186,9 +186,9 @@ fn menu_adiar_da_barra_usa_as_opcoes_salvas() {
     h.run_steps(3);
     h.get_by_label_contains("Adiar").click();
     h.run_steps(3);
-    assert!(h.query_by_label_contains("Daqui a 1 hora").is_none(), "o padrão antigo não aparece");
+    assert!(h.query_by_label_contains("Em 1 hora").is_none(), "o padrão antigo não aparece");
     let antes = crate::desktop::t3::stamp_ms(&crate::local::now_stamp());
-    h.get_by_label_contains("Daqui a 45 minutos").click();
+    h.get_by_label_contains("Em 45 minutos").click();
     h.run_steps(3);
     let ate = h.state().threads[0].snoozed_until;
     assert!(ate >= antes + 45 * 60_000 && ate <= antes + 46 * 60_000 + 5_000, "acorda daqui a 45 minutos: {ate} vs {antes}");

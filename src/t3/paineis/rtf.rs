@@ -25,12 +25,15 @@ pub enum Codificacao {
     Windows1252,
     Ibm866,
     Utf8,
+    /// `\mac` ou `nsicpg10000` (T3 #39846; tabela de `contratos::rtf_texto`).
+    MacRoman,
 }
 
 /// `\ansicpgN` → codificação (a tabela do T3, com 0 e 866 de T3 #41277).
 pub fn codificacao_da_pagina(n: i64) -> Codificacao {
     match n {
         866 => Codificacao::Ibm866,
+        10000 => Codificacao::MacRoman,
         65001 => Codificacao::Utf8,
         _ => Codificacao::Windows1252,
     }
@@ -46,6 +49,7 @@ const IBM866_F0: &str = "ЁёЄєЇїЎў°∙·√№¤■\u{a0}";
 fn decodificar(bytes: &[u8], cod: Codificacao) -> String {
     match cod {
         Codificacao::Utf8 => String::from_utf8_lossy(bytes).into_owned(),
+        Codificacao::MacRoman => bytes.iter().map(|&b| if b < 0x80 { b as char } else { crate::contratos::rtf_texto::MAC_ROMAN[(b - 0x80) as usize] }).collect(),
         Codificacao::Windows1252 => bytes.iter().map(|&b| if (0x80..0xa0).contains(&b) { W1252_80[(b - 0x80) as usize] } else { b as char }).collect(),
         Codificacao::Ibm866 => bytes
             .iter()
@@ -262,6 +266,7 @@ pub fn abrir_rtf(bytes: &[u8]) -> Result<Vec<Pagina>, &'static str> {
                     }
                     p if PULAR.contains(&p) => e.pular = true,
                     "ansicpg" => e.cod = codificacao_da_pagina(n),
+                    "mac" => e.cod = Codificacao::MacRoman,
                     "b" => e.negrito = n != 0,
                     "i" => e.italico = n != 0,
                     "ul" => e.sublinhado = n != 0,
