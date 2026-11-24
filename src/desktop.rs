@@ -353,8 +353,6 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
         "Rizoma",
         options,
         Box::new(move |cc| {
-            // A abertura só roda no início comum (sem página pedida, nota passada nem Agendador).
-            let abertura_normal = start.is_empty() && pass_note.is_none();
             let mut app = Desktop::new(cc, local, pass_note);
             match start.as_str() {
                 "graph" => app.page = Page::Graph,
@@ -363,9 +361,7 @@ pub fn launch(local: Result<Local>, pass_note: Option<String>, start: &str) -> e
                 "agendado" => cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
                 _ => {}
             }
-            if abertura_normal {
-                app.abrir_entrada(&cc.egui_ctx);
-            }
+            app.abrir_entrada(&cc.egui_ctx); // ENCAIXE abertura v0.1.9: sempre, em toda abertura do app.
             Ok(Box::new(app))
         }),
     )
@@ -787,7 +783,8 @@ impl Desktop {
         }
         // v0.1.6: cada tela é uma folha do ateliê (`atelier.rs`). O papel com grão vai uma vez para a janela inteira, no
         // fundo; cabeçalho, rodapé, faixa e página ficam sobre ele, sem fundo próprio.
-        atelier::folha(ctx);
+        if self.entrada.as_ref().is_some_and(|e| e.cobre_o_app()) { return; } // ENCAIXE abertura v0.1.9: nada do app por baixo.
+        if self.page == Page::Home { entrada::papel_do_inicio(ctx) } else { atelier::folha(ctx) } // ENCAIXE abertura v0.1.9: Início sem o grão da abertura.
         stage("cabecalho");
         egui::TopBottomPanel::top("header").show_separator_line(false).frame(atelier::sobre_o_papel()).show(ctx, |ui| self.header(ui));
         // A história (`../HISTORIA.md`): depois do cabeçalho, onde a aba pode ter mudado, o livro escolhe o capítulo da
@@ -825,7 +822,7 @@ impl Desktop {
             .resizable(false)
             .show_separator_line(false)
             .frame(atelier::sobre_o_papel())
-            .show(ctx, |ui| atelier::faixa(ui, respiro, conversas));
+            .show(ctx, |ui| if self.page != Page::Home { atelier::faixa(ui, respiro, conversas) }); // ENCAIXE abertura v0.1.9: sem a oficina da abertura no Início.
         stage("pagina");
         egui::CentralPanel::default().frame(atelier::sobre_o_papel()).show(ctx, |ui| {
             let scroll = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink([false, false]);

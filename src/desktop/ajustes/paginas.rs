@@ -202,8 +202,7 @@ fn aparencia(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[String
                 });
             }
         });
-        linha_chave(ui, l, "Abertura animada ao abrir o Rizoma", "Um clique ou tecla pula. Sem animação ou com menos movimento no Windows, ela não roda.", "Abertura animada ao abrir o Rizoma (um clique ou tecla pula)", &mut p.abertura);
-        linha_chave(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar. A abertura também não roda.", "Reduzir movimento", &mut p.reduzir_movimento);
+        linha_chave(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar.", "Reduzir movimento", &mut p.reduzir_movimento);
         linha_pilha(ui, l, "Largura da conversa", "Confortável, larga ou a tela toda. Não muda o tamanho da fonte.", |ui| {
             if let Some(v) = escolher(ui, &p.extras.largura_chat, &[("comfortable", "Confortável"), ("wide", "Larga"), ("full", "Tela toda")]) {
                 p.extras.largura_chat = v;
