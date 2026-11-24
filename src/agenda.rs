@@ -637,10 +637,40 @@ pub fn load(path: &Path) -> Vec<Agendado> {
     load_com_corrompidas(path).0
 }
 
+/// O arquivo da agenda como lista de JSON. BOM (Notepad, PowerShell) não conta. Um arquivo que não se lê como lista
+/// não vira "agenda vazia": é renomeado para `.corrompido` (a próxima gravação não pode apagá-lo) e a lista começa vazia.
+fn ler_linhas(path: &Path) -> Vec<serde_json::Value> {
+    let Ok(raw) = std::fs::read(path) else { return Vec::new() };
+    let util = raw.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(&raw);
+    if util.iter().all(u8::is_ascii_whitespace) {
+        return Vec::new();
+    }
+    match serde_json::from_slice(util) {
+        Ok(linhas) => linhas,
+        Err(_) => {
+            guardar_corrompido(path);
+            Vec::new()
+        }
+    }
+}
+
+fn guardar_corrompido(path: &Path) {
+    let nome = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "agenda".into());
+    let mut destino = path.with_file_name(format!("{nome}.corrompido"));
+    let mut n = 1;
+    while destino.exists() {
+        n += 1;
+        destino = path.with_file_name(format!("{nome}.corrompido-{n}"));
+    }
+    if std::fs::rename(path, &destino).is_err() {
+        let _ = std::fs::copy(path, &destino);
+    }
+}
+
 /// As tarefas que se leem e as linhas que não (guardadas como estão). Como o T3 (`listDueTasks`), uma linha ruim não
 /// derruba a lista nem some do arquivo.
 fn load_com_corrompidas(path: &Path) -> (Vec<Agendado>, Vec<serde_json::Value>) {
-    let linhas: Vec<serde_json::Value> = std::fs::read(path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+    let linhas = ler_linhas(path);
     let mut list = Vec::new();
     let mut ruins = Vec::new();
     for linha in linhas {
@@ -691,9 +721,7 @@ pub fn sort_for_list(list: &mut [Agendado]) {
 }
 
 pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(list).unwrap_or_default())?;
-    std::fs::rename(tmp, path)
+    crate::contratos::escrita_atomica::escrever_atomico(path, &serde_json::to_vec_pretty(list).unwrap_or_default())
 }
 
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -712,9 +740,7 @@ pub fn update<R>(path: &Path, change: impl FnOnce(&mut Vec<Agendado>) -> R) -> s
             // As linhas que não se leem voltam ao arquivo como estavam.
             let mut tudo: Vec<serde_json::Value> = list.iter().filter_map(|a| serde_json::to_value(a).ok()).collect();
             tudo.extend(ruins);
-            let tmp = path.with_extension("tmp");
-            std::fs::write(&tmp, serde_json::to_vec_pretty(&tudo).unwrap_or_default())?;
-            std::fs::rename(tmp, path)?;
+            crate::contratos::escrita_atomica::escrever_atomico(path, &serde_json::to_vec_pretty(&tudo).unwrap_or_default())?;
         }
     }
     Ok(out)
@@ -1164,11 +1190,18 @@ pub fn mark_pending(dir: &Path, id: &str) -> std::io::Result<()> {
     writeln!(f, "{id}")
 }
 
-/// Lê e esvazia a lista de pendentes (ids únicos, na ordem).
+/// Lê e esvazia a lista de pendentes (ids únicos, na ordem). O arquivo é renomeado para `.lendo` antes de ser lido:
+/// um disparo que o `--agendado` acrescenta durante a leitura cai num arquivo novo, nunca no que vai ser apagado. Um
+/// `.lendo` que sobrou de uma leitura interrompida é lido junto.
 pub fn take_pending(dir: &Path) -> Vec<String> {
     let path = dir.join(PENDING);
-    let Ok(raw) = std::fs::read_to_string(&path) else { return Vec::new() };
-    let _ = std::fs::remove_file(&path);
+    let lendo = dir.join(format!("{PENDING}.lendo"));
+    let mut raw = std::fs::read_to_string(&lendo).unwrap_or_default();
+    if std::fs::rename(&path, &lendo).is_ok() {
+        raw.push('\n');
+        raw.push_str(&std::fs::read_to_string(&lendo).unwrap_or_default());
+    }
+    let _ = std::fs::remove_file(&lendo);
     let mut out: Vec<String> = Vec::new();
     for id in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
         if !out.iter().any(|o| o == id) {
@@ -1337,6 +1370,10 @@ impl Modelo {
         a.fresh_session = false;
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/regression/agenda_apagada_por_bom_ou_json_corrompido.rs"]
+mod agenda_apagada_por_bom_ou_json_corrompido;
 
 #[cfg(test)]
 mod tests {

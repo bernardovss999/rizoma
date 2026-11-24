@@ -17,10 +17,8 @@ pub(crate) fn load_titles(path: &Path) -> Result<Titles, String> {
 }
 
 pub(crate) fn save_titles(path: &Path, titles: &Titles) -> Result<(), String> {
-    let staging = path.with_extension("tmp");
     let bytes = serde_json::to_vec_pretty(titles).map_err(|error| error.to_string())?;
-    fs::write(&staging, bytes).map_err(|error| error.to_string())?;
-    fs::rename(&staging, path).map_err(|error| error.to_string())
+    crate::contratos::escrita_atomica::escrever_atomico(path, &bytes).map_err(|error| error.to_string())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,9 +63,8 @@ pub fn load(path: &Path) -> Configs {
 
 pub fn save(path: &Path, configs: &Configs) -> Result<(), String> {
     let kept: Configs = configs.iter().filter(|(_, c)| !c.is_empty()).map(|(k, c)| (k.clone(), c.clone())).collect();
-    let staging = path.with_extension("tmp");
-    fs::write(&staging, serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    fs::rename(&staging, path).map_err(|e| e.to_string())
+    let bytes = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
+    crate::contratos::escrita_atomica::escrever_atomico(path, &bytes).map_err(|e| e.to_string())
 }
 
 /// Junta a instrução do agente do Rizoma com a do projeto (as duas valem; a do projeto vem por último).

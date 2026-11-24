@@ -638,9 +638,8 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let staging = path.with_extension("tmp");
-    fs::write(&staging, serde_json::to_vec(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    fs::rename(&staging, path).map_err(|e| e.to_string())
+    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    crate::contratos::escrita_atomica::escrever_atomico(path, &bytes).map_err(|e| e.to_string())
 }
 
 pub fn host_name() -> String {

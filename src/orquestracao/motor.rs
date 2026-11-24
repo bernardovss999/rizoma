@@ -216,9 +216,7 @@ impl Motor {
         };
         let mut linha = serde_json::to_string(&registro).map_err(|e| e.to_string())?;
         linha.push('\n');
-        let provisorio = caminho.with_extension("jsonl.tmp");
-        fs::write(&provisorio, &linha).map_err(|e| e.to_string())?;
-        fs::rename(&provisorio, &caminho).map_err(|e| e.to_string())?;
+        crate::contratos::escrita_atomica::escrever_atomico(&caminho, linha.as_bytes()).map_err(|e| e.to_string())?;
         self.bytes = linha.len() as u64;
         self.base_bytes = self.bytes;
         self.precisa_quebra = false;
