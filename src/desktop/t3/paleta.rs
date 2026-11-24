@@ -33,6 +33,7 @@ impl Desktop {
             ("Ações", "Abrir Memória".to_owned(), String::new(), Action::Go(1)),
             ("Ações", "Abrir Modelos".to_owned(), String::new(), Action::Go(2)),
             ("Ações", "Abrir Automações".to_owned(), String::new(), Action::Go(3)),
+            ("Ações", "Tarefas agendadas".to_owned(), "em Ajustes".to_owned(), Action::Go(9)), // ENCAIXE automacoes
             ("Ações", "Abrir Uso".to_owned(), String::new(), Action::Go(4)),
         ];
         for harness in self.harnesses.iter().filter(|h| provider_of(&h.label).is_some()) {

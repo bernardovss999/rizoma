@@ -40,12 +40,15 @@ pub enum Status {
     Rodando,
     Ok,
     Falhou,
-    /// A conversa estava ocupada com outro turno (o T3 também pula para não acumular cópias do pedido).
+    /// Uma ocorrência anterior desta tarefa ainda está na fila da conversa (o T3 pula para não acumular cópias).
     Pulada,
     /// O horário passou com o app fechado e não foi recuperado.
     Perdida,
     /// O app fechou no meio do turno.
     Interrompida,
+    /// A conversa estava ocupada: o pedido entrou na fila dela e sai quando o turno atual terminar (o `queue` do T3).
+    #[serde(rename = "na_fila")]
+    NaFila,
 }
 
 impl Status {
@@ -57,9 +60,95 @@ impl Status {
             Status::Pulada => "pulada",
             Status::Perdida => "perdida",
             Status::Interrompida => "interrompida",
+            Status::NaFila => "na fila",
         }
     }
 }
+
+/// O estado da última execução no T3 (`ScheduledTaskRunStatus`): nunca, rodando, concluída ou falhou. "Concluída"
+/// vale do envio aceito em diante; se o turno depois falhar, vira "falhou" com o motivo (o `recordRunOutcome`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Estado {
+    #[default]
+    Never,
+    Running,
+    Succeeded,
+    Failed,
+}
+
+impl Estado {
+    pub fn is_never(&self) -> bool {
+        *self == Estado::Never
+    }
+
+    /// Os rótulos do selo (`RUN_STATUS_LABELS`).
+    pub fn label(self) -> &'static str {
+        match self {
+            Estado::Never => "Nunca executada",
+            Estado::Running => "Em execução",
+            Estado::Succeeded => "Concluída",
+            Estado::Failed => "Falhou",
+        }
+    }
+}
+
+/// Onde as execuções vão (`ScheduledTaskThreadMode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModoConversa {
+    /// Uma conversa nova a cada execução.
+    NovaConversa,
+    /// Uma conversa só, continuando a conversa.
+    Continuar,
+    /// Uma conversa só, cada execução numa sessão nova do agente.
+    SessaoNova,
+}
+
+impl ModoConversa {
+    pub const TODOS: [ModoConversa; 3] = [ModoConversa::NovaConversa, ModoConversa::Continuar, ModoConversa::SessaoNova];
+
+    /// `THREAD_MODE_LABELS`.
+    pub fn label(self) -> &'static str {
+        match self {
+            ModoConversa::NovaConversa => "Conversa nova a cada execução",
+            ModoConversa::Continuar => "Uma conversa, continuando a conversa",
+            ModoConversa::SessaoNova => "Uma conversa, sessão nova a cada execução",
+        }
+    }
+}
+
+/// Onde uma conversa nova da tarefa trabalha (`OrchestrationV2ThreadLaunchWorkspaceStrategy`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Espaco {
+    /// O checkout do projeto.
+    Raiz,
+    /// Uma worktree nova a cada conversa nova.
+    Worktree,
+    /// Um checkout específico (caminho).
+    Checkout,
+}
+
+impl Espaco {
+    pub const TODOS: [Espaco; 3] = [Espaco::Worktree, Espaco::Raiz, Espaco::Checkout];
+
+    /// `WORKSPACE_MODE_LABELS`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Espaco::Worktree => "Criar uma worktree nova",
+            Espaco::Raiz => "Usar o checkout do projeto",
+            Espaco::Checkout => "Usar um checkout específico",
+        }
+    }
+}
+
+/// O erro gravado quando um horário fixo passou com o app fechado (no T3, com o servidor desligado).
+pub const MISSED_ERROR: &str = "Execução perdida porque o Rizoma não estava aberto nesse horário.";
+/// O erro de uma execução presa em "rodando" quando o app fechou (`Run was interrupted by a server restart.`).
+pub const INTERRUPTED_ERROR: &str = "A execução foi interrompida porque o Rizoma fechou.";
+/// Uma ocorrência anterior está retida na fila pausada da conversa (`HELD_OCCURRENCE_ERROR`).
+pub const HELD_ERROR: &str = "Uma ocorrência anterior está retida na fila da conversa. Retome ou remova para rodar esta tarefa de novo.";
+/// `requireFutureOnce`.
+pub const PAST_ONCE_ERROR: &str = "O horário já passou. Escolha um horário no futuro.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -157,6 +246,30 @@ pub struct Agendado {
     pub catch_up: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<Execucao>,
+    /// Estado da última execução (`lastRunStatus`), o erro dela (`lastRunError`) e quantas já rodaram (`runCount`).
+    #[serde(default, skip_serializing_if = "Estado::is_never")]
+    pub last_status: Estado,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_error: String,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub run_count: u32,
+    /// Início da última execução (`lastRunAt`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub last_run_ms: i64,
+    /// Criação (`createdAt`): a lista fica na ordem de criação, da mais nova para a mais velha.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub created_ms: i64,
+    /// Intervalo exato em ms quando não é um número inteiro de minutos. 0 = `every_minutes`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub every_ms: i64,
+    /// Worktree nova: branch base (vazio = automática) e se começa do remoto.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base_ref: String,
+    #[serde(default = "yes")]
+    pub from_origin: bool,
+    /// Checkout específico (o `existing_worktree` do T3). Preenchido = esse espaço de trabalho.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub checkout: String,
 }
 
 impl Default for Agendado {
@@ -184,12 +297,25 @@ impl Default for Agendado {
             fresh_session: false,
             catch_up: true,
             runs: Vec::new(),
+            last_status: Estado::Never,
+            last_error: String::new(),
+            run_count: 0,
+            last_run_ms: 0,
+            created_ms: 0,
+            every_ms: 0,
+            base_ref: String::new(),
+            from_origin: true,
+            checkout: String::new(),
         }
     }
 }
 
 fn yes() -> bool {
     true
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 fn is_zero(v: &i64) -> bool {
@@ -219,6 +345,110 @@ pub enum Vencimento {
 }
 
 impl Agendado {
+    /// O intervalo em ms (o `everyMs` do T3), nunca abaixo de 1 minuto.
+    pub fn interval_ms(&self) -> i64 {
+        let ms = if self.every_ms > 0 { self.every_ms } else { self.every_minutes as i64 * MIN_MS };
+        ms.max(MIN_MS)
+    }
+
+    /// Grava o intervalo: minutos inteiros em `every_minutes`; o resto também em `every_ms`.
+    pub fn set_interval_ms(&mut self, ms: i64) {
+        let ms = ms.max(MIN_MS);
+        self.every_minutes = ((ms + MIN_MS / 2) / MIN_MS).max(1) as u32;
+        self.every_ms = if ms % MIN_MS == 0 { 0 } else { ms };
+    }
+
+    /// O modo da conversa (`scheduledTaskThreadMode`).
+    pub fn modo(&self) -> ModoConversa {
+        if self.new_thread {
+            ModoConversa::NovaConversa
+        } else if self.fresh_session {
+            ModoConversa::SessaoNova
+        } else {
+            ModoConversa::Continuar
+        }
+    }
+
+    pub fn set_modo(&mut self, modo: ModoConversa) {
+        self.new_thread = modo == ModoConversa::NovaConversa;
+        self.fresh_session = modo == ModoConversa::SessaoNova;
+    }
+
+    /// A conversa ligada (o `threadId` do T3): vazia no modo conversa nova. Nas tarefas antigas de conversa nova,
+    /// `thread` guarda a conversa base de onde a conversa nova copia agente e pasta; ela não é a conversa da tarefa.
+    pub fn bound_thread(&self) -> Option<&str> {
+        (!self.new_thread && !self.thread.is_empty()).then_some(self.thread.as_str())
+    }
+
+    /// O espaço de trabalho de uma conversa nova da tarefa.
+    pub fn espaco(&self) -> Espaco {
+        // Um espaço só marca a escolha enquanto o caminho não foi digitado (a validação do envio recusa vazio).
+        if !self.checkout.is_empty() {
+            Espaco::Checkout
+        } else if self.worktree {
+            Espaco::Worktree
+        } else {
+            Espaco::Raiz
+        }
+    }
+
+    pub fn set_espaco(&mut self, espaco: Espaco, checkout: &str) {
+        self.worktree = espaco == Espaco::Worktree;
+        self.checkout = match (espaco, checkout.trim()) {
+            (Espaco::Checkout, "") => " ".into(),
+            (Espaco::Checkout, caminho) => caminho.to_owned(),
+            _ => String::new(),
+        };
+    }
+
+    /// `isSameSchedule`: mesma agenda (horário comparado como número, dias como conjunto, datas pelo instante).
+    pub fn same_schedule(&self, other: &Agendado) -> bool {
+        match (self.freq(), other.freq()) {
+            (Freq::Intervalo(_), Freq::Intervalo(_)) => self.interval_ms() == other.interval_ms(),
+            (Freq::Data(a), Freq::Data(b)) => a == b,
+            (Freq::Cron(a), Freq::Cron(b)) => Cron::parse(&a).ok().map(|c| c.canonical()) == Cron::parse(&b).ok().map(|c| c.canonical()),
+            (a @ (Freq::Diaria | Freq::Semanal(_)), b) => a == b && (self.hour, self.minute) == (other.hour, other.minute),
+            _ => false,
+        }
+    }
+
+    /// `requireFutureOnce`: uma data única ligada e já passada nunca rodaria, então salvar é um erro.
+    pub fn require_future_once(&self, now_ms: i64) -> Result<(), &'static str> {
+        match self.freq() {
+            Freq::Data(t) if self.enabled && t <= now_ms => Err(PAST_ONCE_ERROR),
+            _ => Ok(()),
+        }
+    }
+
+    /// `markRunning`: começou a execução (antes do envio).
+    pub fn mark_running(&mut self, now_ms: i64) {
+        self.last_status = Estado::Running;
+        self.last_run_ms = now_ms;
+        self.last_error.clear();
+    }
+
+    /// `markCompleted`: o envio foi aceito (concluída) ou recusado (falhou com o motivo). Conta mais uma execução.
+    pub fn mark_completed(&mut self, ok: bool, error: &str) {
+        self.last_status = if ok { Estado::Succeeded } else { Estado::Failed };
+        self.last_error = if ok { String::new() } else { error.to_owned() };
+        self.run_count = self.run_count.saturating_add(1);
+    }
+
+    /// `recordRunOutcome`: o turno aceito terminou sem sucesso. Só vale para a execução começada em `started_ms`.
+    pub fn record_outcome_failure(&mut self, started_ms: i64, error: &str) -> bool {
+        if self.last_run_ms != started_ms || !(self.last_status == Estado::Succeeded || (self.last_status == Estado::Failed && self.last_error == HELD_ERROR)) {
+            return false;
+        }
+        self.last_status = Estado::Failed;
+        self.last_error = error.to_owned();
+        true
+    }
+
+    /// Uma data única cujo turno concluiu a partir do horário dela foi gasta e some (a conversa fica).
+    pub fn spent_by(&self, started_ms: i64) -> bool {
+        matches!(self.freq(), Freq::Data(t) if started_ms >= t && self.last_run_ms == started_ms)
+    }
+
     pub fn freq(&self) -> Freq {
         if self.once_ms > 0 {
             Freq::Data(self.once_ms)
@@ -288,6 +518,22 @@ impl Agendado {
         }
     }
 
+    /// A próxima execução no fuso de cada instante (horário de verão incluído). Os horários fixos usam o calendário
+    /// local (`servico::agenda::proxima_no_fuso`); o resto, o fuso de agora.
+    pub fn next_run_no_fuso(&self, now_ms: i64, regra: &dyn Fn(i64) -> i64) -> Option<i64> {
+        let offset = regra(now_ms);
+        match self.freq() {
+            Freq::Diaria | Freq::Semanal(_) if self.enabled && !matches!(self.check(now_ms, offset), Vencimento::Rodar { .. }) => {
+                let dias = match self.freq() {
+                    Freq::Semanal(d) => d,
+                    _ => Vec::new(),
+                };
+                crate::servico::agenda::proxima_no_fuso(&crate::servico::agenda::Agenda::HoraFixa { hora: self.hour, minuto: self.minute, dias }, now_ms, regra)
+            }
+            _ => self.next_run(now_ms, offset),
+        }
+    }
+
     /// A próxima execução prevista (ms UTC). `None` pausada ou com a data única já tratada.
     pub fn next_run(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
         if !self.enabled {
@@ -296,7 +542,7 @@ impl Agendado {
         match self.freq() {
             Freq::Data(t) => (t > self.last_ms).then_some(t),
             // Atrasada (app fechado): fica no passado e a tela mostra "agora".
-            Freq::Intervalo(n) => Some(self.last_ms + n as i64 * MIN_MS),
+            Freq::Intervalo(_) => Some(self.last_ms + self.interval_ms()),
             Freq::Cron(expr) => Cron::parse(&expr).ok().and_then(|cron| cron.next_after(now_ms, offset_secs)),
             _ => {
                 if let Vencimento::Rodar { .. } = self.check(now_ms, offset_secs) {
@@ -312,8 +558,8 @@ impl Agendado {
         if !self.enabled || self.prompt.trim().is_empty() {
             return Vencimento::Nada;
         }
-        if let Freq::Intervalo(n) = self.freq() {
-            let every = n as i64 * MIN_MS;
+        if let Freq::Intervalo(_) = self.freq() {
+            let every = self.interval_ms();
             let late = now_ms - self.last_ms;
             return if late >= every { Vencimento::Rodar { recuperada: self.last_ms > 0 && late >= 2 * every } } else { Vencimento::Nada };
         }
@@ -322,6 +568,10 @@ impl Agendado {
             return Vencimento::Nada;
         }
         let late = now_ms - slot;
+        // Como no T3 (`isMissedFixedTimeRun` só vale para horário fixo): a data única roda mesmo atrasada.
+        if let Freq::Data(_) = self.freq() {
+            return Vencimento::Rodar { recuperada: late > GRACE_MS };
+        }
         let limit = if self.catch_up { LATE_LIMIT_MS } else { GRACE_MS };
         if late < limit { Vencimento::Rodar { recuperada: late > GRACE_MS } } else { Vencimento::Perdida(slot) }
     }
@@ -334,7 +584,7 @@ impl Agendado {
     /// O horário atual já foi tratado (rodado, pulado ou perdido)?
     pub fn handled(&self, now_ms: i64, offset_secs: i64) -> bool {
         match self.freq() {
-            Freq::Intervalo(n) => now_ms - self.last_ms < n as i64 * MIN_MS / 2,
+            Freq::Intervalo(_) => now_ms - self.last_ms < self.interval_ms() / 2,
             Freq::Data(t) => self.last_ms >= t,
             Freq::Cron(_) => self.last_slot(now_ms, offset_secs).is_none_or(|slot| slot <= self.last_ms),
             _ => self.last_slot(now_ms, offset_secs).is_some_and(|slot| slot <= self.last_ms),
@@ -368,7 +618,7 @@ impl Agendado {
 
     /// Uma cópia pausada, com outro id, sem histórico. Começa a contar da hora da cópia.
     pub fn duplicate(&self, id: String, now_ms: i64) -> Agendado {
-        Agendado { id, name: format!("{} (cópia)", self.title()), enabled: false, runs: Vec::new(), last_ms: now_ms, closed_too: false, ..self.clone() }
+        Agendado { id, name: format!("{} (cópia)", self.title()), enabled: false, runs: Vec::new(), last_ms: now_ms, closed_too: false, last_status: Estado::Never, last_error: String::new(), run_count: 0, last_run_ms: 0, created_ms: now_ms, ..self.clone() }
     }
 }
 
@@ -384,7 +634,60 @@ pub fn clip(text: &str) -> String {
 }
 
 pub fn load(path: &Path) -> Vec<Agendado> {
-    std::fs::read(path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
+    load_com_corrompidas(path).0
+}
+
+/// As tarefas que se leem e as linhas que não (guardadas como estão). Como o T3 (`listDueTasks`), uma linha ruim não
+/// derruba a lista nem some do arquivo.
+fn load_com_corrompidas(path: &Path) -> (Vec<Agendado>, Vec<serde_json::Value>) {
+    let linhas: Vec<serde_json::Value> = std::fs::read(path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+    let mut list = Vec::new();
+    let mut ruins = Vec::new();
+    for linha in linhas {
+        match serde_json::from_value::<Agendado>(linha.clone()) {
+            Ok(mut a) => {
+                normalize(&mut a);
+                list.push(a);
+            }
+            Err(_) => ruins.push(linha),
+        }
+    }
+    (list, ruins)
+}
+
+/// Tarefas gravadas antes dos campos do T3: estado, erro, contagem e início vêm do histórico; a criação, do id
+/// (`a<ms>`). Idempotente: uma tarefa já normalizada não muda.
+pub fn normalize(a: &mut Agendado) {
+    if a.created_ms == 0 {
+        a.created_ms = a.id.strip_prefix('a').and_then(|n| n.parse::<i64>().ok()).unwrap_or(0);
+    }
+    if a.last_status != Estado::Never || a.run_count > 0 {
+        return;
+    }
+    let real: Vec<&Execucao> = a.runs.iter().filter(|r| !matches!(r.status, Status::Pulada | Status::Perdida)).collect();
+    let Some(last) = real.last() else { return };
+    a.run_count = real.len() as u32;
+    a.last_run_ms = last.at_ms;
+    (a.last_status, a.last_error) = match last.status {
+        Status::Ok | Status::Rodando | Status::NaFila => (Estado::Succeeded, String::new()),
+        Status::Interrompida => (Estado::Failed, INTERRUPTED_ERROR.to_owned()),
+        _ => (Estado::Failed, failure_message(&last.output)),
+    };
+}
+
+/// O motivo curto de uma execução que falhou: a primeira linha da resposta, ou o texto genérico do T3.
+pub fn failure_message(output: &str) -> String {
+    let first = output.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    if first.is_empty() {
+        return "A execução falhou.".into();
+    }
+    let short: String = first.chars().take(200).collect();
+    if first.chars().count() > 200 { format!("{short}…") } else { short }
+}
+
+/// A ordem da lista do T3: criação mais nova primeiro, depois o id (não muda com ligar, rodar ou editar).
+pub fn sort_for_list(list: &mut [Agendado]) {
+    list.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| a.id.cmp(&b.id)));
 }
 
 pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
@@ -398,12 +701,21 @@ static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Lê, altera e grava o arquivo sob trava: quem grava parte sempre do que está no disco.
 pub fn update<R>(path: &Path, change: impl FnOnce(&mut Vec<Agendado>) -> R) -> std::io::Result<R> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = load(path);
+    let (mut list, ruins) = load_com_corrompidas(path);
     let before = list.clone();
     let out = change(&mut list);
     // A conferência roda a cada 20 s: sem mudança, o arquivo não é regravado.
     if list != before || !path.exists() {
-        save(path, &list)?;
+        if ruins.is_empty() {
+            save(path, &list)?;
+        } else {
+            // As linhas que não se leem voltam ao arquivo como estavam.
+            let mut tudo: Vec<serde_json::Value> = list.iter().filter_map(|a| serde_json::to_value(a).ok()).collect();
+            tudo.extend(ruins);
+            let tmp = path.with_extension("tmp");
+            std::fs::write(&tmp, serde_json::to_vec_pretty(&tudo).unwrap_or_default())?;
+            std::fs::rename(tmp, path)?;
+        }
     }
     Ok(out)
 }
@@ -903,6 +1215,10 @@ pub fn collect_runs(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<Disparo> {
     let mut out = Vec::new();
     let _ = update(&path, |list| {
         for a in list.iter_mut() {
+            // `listDueTasks`: uma tarefa ainda começando (rodando) não dispara de novo; o horário espera por ela.
+            if a.last_status == Estado::Running {
+                continue;
+            }
             let check = a.check(now_ms, offset_secs);
             // O pendente do Windows só vale para um horário que o app ainda não tratou (com o app aberto, o app já
             // disparou no horário e o pendente chega depois).
@@ -919,6 +1235,9 @@ pub fn collect_runs(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<Disparo> {
                 Vencimento::Perdida(slot) => {
                     a.last_ms = now_ms;
                     a.push_run(Execucao { at_ms: slot, end_ms: slot, status: Status::Perdida, output: "O app estava fechado no horário.".into(), ..Default::default() });
+                    // `rescheduleMissedRun`: a próxima é recalculada e a tarefa mostra o motivo.
+                    a.last_status = Estado::Failed;
+                    a.last_error = MISSED_ERROR.to_owned();
                 }
                 _ => {}
             }

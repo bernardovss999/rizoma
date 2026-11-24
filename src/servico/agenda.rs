@@ -147,3 +147,28 @@ pub fn analisar_instante(texto: &str) -> Option<i64> {
     }
     Some(ms)
 }
+
+/// `nextScheduledRunAt` no relógio local de verdade: o horário fixo fica no calendário local mesmo quando o horário
+/// de verão começa ou termina entre agora e a próxima execução. `regra`: `utc_ms -> deslocamento em segundos`.
+/// Um horário pulado pelo horário de verão naquele dia passa para o dia seguinte.
+pub fn proxima_no_fuso(agenda: &Agenda, de_ms: i64, regra: &dyn Fn(i64) -> i64) -> Option<i64> {
+    let Agenda::HoraFixa { hora, minuto, dias } = agenda else {
+        return proxima(agenda, de_ms, regra(de_ms));
+    };
+    let mut filtro: Vec<u8> = dias.iter().copied().filter(|d| *d <= 6).collect();
+    filtro.sort_unstable();
+    filtro.dedup();
+    let hoje = (de_ms + regra(de_ms) * 1000).div_euclid(86_400_000);
+    for desloca in 0..=8 {
+        let (a, m, d) = civil(hoje + desloca);
+        if !filtro.is_empty() && filtro.len() < 7 && !filtro.contains(&dia_da_semana(a, m, d)) {
+            continue;
+        }
+        let parede = unix_ms(a, m, d, *hora, *minuto);
+        let Some(utc) = crate::automacoes::fuso::local_to_utc(parede, None, regra) else { continue };
+        if utc > de_ms {
+            return Some(utc);
+        }
+    }
+    None
+}

@@ -58,6 +58,8 @@ pub struct Extras {
     pub worktree_automatico: bool,
     pub navegador_zoom: i32,
     pub tarefas_ligadas: bool,
+    /// O item "Automações" dos detalhes da conversa (`threadDetailsItems`, visível por padrão).
+    pub detalhes_automacoes: bool,
     pub laboratorio_barra_simples: bool,
     pub precos_cache: BTreeMap<String, [f64; 2]>,
     pub fonte_interface: String,
@@ -108,6 +110,7 @@ impl Default for Extras {
             worktree_automatico: false,
             navegador_zoom: 100,
             tarefas_ligadas: true,
+            detalhes_automacoes: true,
             laboratorio_barra_simples: false,
             precos_cache: BTreeMap::new(),
             fonte_interface: "DM Sans".into(),

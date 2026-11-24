@@ -850,6 +850,7 @@ impl Desktop {
         self.write_dialog(ctx);
         self.project_dialog(ctx);
         self.esteira_dialogs(ctx);
+        self.janelas_da_agenda(ctx); // ENCAIXE automacoes: editor e confirmação das tarefas agendadas.
         self.ditado_quadro(ctx); // ENCAIXE o-voz-ui: ditado a cada quadro (atalho, Esc, captura, indicador global).
         #[cfg(feature = "preview")]
         if let Some(captura) = &mut self.screenshot {
