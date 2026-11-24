@@ -226,6 +226,12 @@ pub fn project_card(title: &str, origins: &[String], description: &str, date: &s
 pub fn hidden(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
+    if Path::new(command.get_program()).file_stem().is_some_and(|nome| nome.eq_ignore_ascii_case("git")) {
+        let herdado: Vec<(String, String)> = env::vars().collect();
+        for (chave, valor) in crate::gitops::config_git_do_rizoma(&herdado) {
+            command.env(chave, valor);
+        }
+    }
     command
 }
 

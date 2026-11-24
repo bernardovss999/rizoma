@@ -11,7 +11,7 @@ pub(in crate::desktop) enum Visualizacao {
 pub(in crate::desktop) fn tipo_de_visualizacao(caminho: &Path) -> Visualizacao {
     let ext = caminho.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match ext.as_str() {
-        "png" => Visualizacao::Imagem,
+        "png" | "tif" | "tiff" => Visualizacao::Imagem,
         "md" | "markdown" | "mdx" => Visualizacao::Markdown,
         _ => Visualizacao::Texto,
     }
@@ -65,6 +65,12 @@ pub(in crate::desktop) fn ler_imagem(caminho: &Path) -> Result<(usize, usize, Ve
     let tamanho = std::fs::metadata(caminho).map_err(|e| e.to_string())?.len();
     if tamanho > 8 * 1024 * 1024 {
         return Err("Imagem grande demais para a prévia (limite 8 MiB).".into());
+    }
+    // TIFF: decodificador próprio (`src/t3/paineis/tiff.rs`), o crate `image` só tem PNG.
+    if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff")) {
+        let bytes = std::fs::read(caminho).map_err(|e| e.to_string())?;
+        let img = crate::t3::paineis::tiff::decodificar(&bytes).map_err(|c| crate::t3::paineis::tiff::mensagem_de_erro(c).to_string())?;
+        return Ok((img.largura, img.altura, img.rgba));
     }
     let img = image::open(caminho).map_err(|e| format!("Imagem ilegível: {e}"))?.to_rgba8();
     Ok((img.width() as usize, img.height() as usize, img.into_raw()))

@@ -21,7 +21,63 @@ pub struct MathRange {
 pub fn serialize_composer_file_link(path: &str) -> String {
     let base = basename(path);
     let label = escape_label(&base);
-    format!("[{label}]({})", encode_markdown_destination(path))
+    let destino = encode_markdown_destination(path);
+    if needs_dot_slash_prefix(path) { format!("[{label}](./{destino})") } else { format!("[{label}]({destino})") }
+}
+
+/// T3 #41270 (`needsDotSlashPrefix`): destino relativo que o leitor de links recusa (`icon@2x.png`) ganha `./`.
+fn needs_dot_slash_prefix(path: &str) -> bool {
+    !path.is_empty() && crate::t3::markdown_conversa::chip_de_link(&encode_markdown_destination(path)).is_none() && !uri_or_rooted(path)
+}
+
+/// `^(?:[a-z][a-z\d+.-]*:|[\\/])` (sem diferenciar maiúsculas).
+fn uri_or_rooted(path: &str) -> bool {
+    if path.starts_with(['/', '\\']) {
+        return true;
+    }
+    let mut chars = path.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    for c in chars {
+        if c == ':' {
+            return true;
+        }
+        if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')) {
+            return false;
+        }
+    }
+    false
+}
+
+/// `composerFileLinkPath`: tira só o `./` que `serialize_composer_file_link` pôs, não o que o autor escreveu.
+pub fn composer_file_link_path(encoded: &str, decoded: &str) -> String {
+    let Some(resto) = encoded.strip_prefix("./") else { return decoded.to_string() };
+    let nu = decoded.strip_prefix("./").unwrap_or(decoded);
+    if needs_dot_slash_prefix(nu) && encode_markdown_destination(nu) == resto { nu.to_string() } else { decoded.to_string() }
+}
+
+/// `decodeURIComponent` que devolve `None` onde o JavaScript lançaria erro.
+pub fn decodificar_percentual(value: &str) -> Option<String> {
+    decode_uri_component(value)
+}
+
+/// `composerFileLinksToPlainText` (T3 #40924): cada link `[nome](caminho)` de arquivo vira só o nome,
+/// como o chip do compositor, para prévias de uma linha (fila, título da conversa).
+pub fn composer_file_links_to_plain_text(text: &str) -> String {
+    let units = utf16(&format!("{text} "));
+    let mut result = String::new();
+    let mut cursor = 0;
+    for token in collect_mentions(&units) {
+        if !token.source.starts_with('[') {
+            continue;
+        }
+        result.push_str(&slice_units(&units, cursor, token.start));
+        result.push_str(&basename(&token.value));
+        cursor = token.end;
+    }
+    result.push_str(&slice_units(&units, cursor, units.len() - 1));
+    result
 }
 
 pub fn collect_composer_inline_tokens(text: &str, preserve: &[InlineToken]) -> Vec<InlineToken> {
@@ -143,7 +199,8 @@ fn file_link_at(units: &[u16], index: usize) -> Option<InlineToken> {
         return None;
     }
     let encoded = slice_units(units, path_start, cursor);
-    let path = decode_uri_component(&encoded).unwrap_or(encoded);
+    let decoded = decode_uri_component(&encoded).unwrap_or_else(|| encoded.clone());
+    let path = composer_file_link_path(&encoded, &decoded);
     let base = basename(&path);
     let external = has_scheme(&path) && !is_windows_drive(&path);
     if path.is_empty() || external || label != base {

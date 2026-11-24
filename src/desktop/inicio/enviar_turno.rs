@@ -44,7 +44,7 @@ impl Desktop {
                 let mode = self.work_mode();
                 let mut cwd = self.cwd_da_thread_nova(&request, &id);
                 let mut worktree_from = String::new();
-                if self.t3.new_worktree && !matches!(target, Target::Bot { .. }) {
+                if self.t3.new_worktree && self.oferece_worktree() && !matches!(target, Target::Bot { .. }) {
                     match ready {
                         Some((_, path)) => {
                             worktree_from = cwd;

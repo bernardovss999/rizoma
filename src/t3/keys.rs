@@ -131,8 +131,11 @@ pub fn parse_shortcut(value: &str) -> Option<Shortcut> {
         trailing += 1;
         tokens.pop();
     }
-    if trailing > 0 {
+    // `mod+` e `mod+a+++` são inválidos: só `++` no fim quer dizer a tecla `+` (T3 #41231).
+    if trailing == 2 {
         tokens.push("+");
+    } else if trailing != 0 {
+        return None;
     }
     if tokens.is_empty() || tokens.iter().any(|t| t.is_empty()) {
         return None;
@@ -292,6 +295,21 @@ pub fn key_label(key: &str) -> String {
 }
 
 /// `formatShortcutLabel`: `Ctrl+Shift+K` no Windows; `⇧⌘K` no Mac.
+/// `shortcutToKeybindingParts`: as partes do atalho em ordem; a tecla `+` é uma parte própria (T3 #40808).
+pub fn shortcut_parts(shortcut: &Shortcut) -> Vec<String> {
+    let mut parts = Vec::new();
+    for (on, name) in [(shortcut.modifier, "mod"), (shortcut.ctrl, "ctrl"), (shortcut.meta, "meta"), (shortcut.alt, "alt"), (shortcut.shift, "shift")] {
+        if on {
+            parts.push(name.to_owned());
+        }
+    }
+    parts.push(match shortcut.key.as_str() {
+        " " => "space".to_owned(),
+        other => other.to_owned(),
+    });
+    parts
+}
+
 pub fn shortcut_label(shortcut: &Shortcut, mac: bool) -> String {
     let key = key_label(&shortcut.key);
     let ctrl = shortcut.ctrl || (shortcut.modifier && !mac);

@@ -80,9 +80,13 @@ impl Desktop {
                         if is_bot && message.first_text_ms.is_none() && !text.trim().is_empty() {
                             message.first_text_ms = Some(((now - started).max(0.0) * 1000.0).round() as u64);
                         }
+                        if !text.trim().is_empty() {
+                            crate::t3::resposta_saindo::marcar(ctx, &id, true);
+                        }
                         message.text.push_str(&text);
                     }
                     Event::Tool { name, detail, output, truncated } => {
+                        crate::t3::resposta_saindo::marcar(ctx, &id, false);
                         if crate::t3::atividade_blocos::eh_plano(&name) {
                             let texto = if output.is_empty() { detail.clone() } else { output.clone() };
                             if !texto.trim().is_empty() {
@@ -102,6 +106,7 @@ impl Desktop {
                         }
                     }
                     event @ (Event::Subagent { .. } | Event::SubagentStep { .. } | Event::SubagentDone { .. }) => {
+                        crate::t3::resposta_saindo::marcar(ctx, &id, false);
                         crate::t3::subagentes::apply(&mut message.subagents, &event, threads::now_ms());
                     }
                     Event::FileChange { path } => {

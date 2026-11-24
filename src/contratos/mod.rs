@@ -158,6 +158,7 @@ pub mod estruturas_cliente;
 pub mod colar_e_refs;
 pub mod concorrencia;
 pub mod despacho_compositor;
+pub mod typeahead_esforco;
 pub mod progresso_uso;
 pub mod selecao_issue;
 pub mod politica_e_uso_estado;

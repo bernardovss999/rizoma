@@ -86,6 +86,16 @@ pub fn resolve_status(input: StatusInput) -> Status {
     }
 }
 
+/// T3 #41365: "Marcar como não lida" só com uma execução concluída e nada rodando.
+pub fn pode_marcar_nao_lida(thread: &Thread, running: bool) -> bool {
+    !running && thread.messages.iter().any(|m| m.role == Role::Agent && m.ok.is_some())
+}
+
+/// T3 #33057: "Adicionar projeto" no seletor de projetos abre a paleta já no primeiro item desse grupo.
+pub fn indice_adicionar_projeto<A>(itens: &[(&'static str, String, String, A)]) -> usize {
+    itens.iter().position(|item| item.0 == "Adicionar projeto").unwrap_or(0)
+}
+
 /// Monta as entradas a partir da thread. `seen_ms` é a data (ms) da última visita; `None` = nunca observada.
 pub fn status_of(thread: &Thread, running: bool, approval: bool, seen_ms: Option<u64>) -> Status {
     let unseen = seen_ms.is_some_and(|seen| stamp_to_ms(&thread.updated) > seen);

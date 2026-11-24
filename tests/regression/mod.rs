@@ -157,3 +157,23 @@ mod automacoes_historico_do_compositor;
 #[path = "paridade_b.rs"]
 mod paridade_b;
 pub(crate) mod paridade_d; // ENCAIXE paridade-d
+mod atalho_com_mais_sobrando_e_invalido;
+mod marcar_nao_lida_so_com_execucao_concluida;
+mod atalho_com_tecla_mais_vira_parte_propria;
+mod fila_quando_sessao_nao_conduz;
+mod seletor_esforco_letra_digitada;
+mod link_de_arquivo_com_pontuacao_abre_depois_de_enviar;
+mod seletor_de_arquivos_destaca_as_letras_digitadas;
+mod pensando_some_com_a_resposta_saindo;
+mod ferramentas_agrupadas_apos_pausa_de_limite;
+mod mencao_de_arquivo_aparece_pelo_nome_nas_previas;
+mod colar_mensagem_com_texto_e_figura_mantem_os_dois;
+mod git_do_rizoma_sem_manutencao_automatica;
+mod ramo_mantem_espaco_unicode_nas_pontas;
+mod pastas_do_zip_com_barras_mostram_o_nome;
+mod rtf_com_pagina_de_codigo_0_ou_866_abre;
+mod leitura_fica_no_lugar_quando_painel_abre;
+mod link_de_arquivo_em_projeto_ambiguo_nao_abre;
+mod remoto_com_insteadof_e_reconhecido_como_github;
+mod tiff_com_subifd_e_whiteiszero_com_alfa_abre;
+mod odt_imagem_leva_titulo_e_descricao;

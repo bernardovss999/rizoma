@@ -127,3 +127,34 @@ pub fn composer_runs_draft_locally(r: &RascunhoLocal) -> bool {
         || (r.feedback_codex && parse_codex_feedback_command(r.texto).is_some())
         || (r.sessao_nova && is_clear_composer_command(r.texto))
 }
+
+/// Capacidades de turno do provedor (`OrchestrationV2ProviderCapabilities["turns"]`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CapacidadesTurno {
+    pub conducao_ativa: bool,
+    pub interromper: bool,
+    pub conduzir_reiniciando: bool,
+    pub conduz_durante_compactacao: bool,
+}
+
+/// `supportsSteering` (T3 #40767): reiniciar só conduz se o provedor também interrompe.
+pub fn suporta_conducao(t: &CapacidadesTurno) -> bool {
+    t.conducao_ativa || (t.interromper && t.conduzir_reiniciando)
+}
+
+/// `threadCanSteer`: sem sessão ligada ainda, a condução espera pelo turno; sessão que não conduz mostra "Fila".
+pub fn thread_can_steer(
+    turnos: Option<&CapacidadesTurno>,
+    compact_ativo: bool,
+    compactacao_rodando: bool,
+    mensagem_da_rodada: Option<&str>,
+    mensagens: &[MensagemDoTurno],
+) -> bool {
+    if let Some(t) = turnos
+        && !suporta_conducao(t)
+    {
+        return false;
+    }
+    let durante = turnos.is_some_and(|t| t.conduz_durante_compactacao);
+    !compaction_blocks_steering(compact_ativo, compactacao_rodando, durante, mensagem_da_rodada, mensagens)
+}
