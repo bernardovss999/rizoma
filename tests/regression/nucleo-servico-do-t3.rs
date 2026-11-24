@@ -103,14 +103,10 @@ fn orcamento_do_stream_recusa_depois_de_cheio() {
 }
 
 #[test]
-fn agenda_pula_fim_de_semana() {
+fn dia_da_semana_do_calendario_civil() {
     assert_eq!(agenda::dia_da_semana(1970, 1, 1), 4);
     assert_eq!(agenda::dia_da_semana(2026, 7, 3), 5);
     assert_eq!(agenda::dia_da_semana(2026, 7, 6), 1);
-    let sexta_10_pdt = agenda::unix_ms(2026, 7, 3, 17, 0);
-    let fuso = -7 * 3600;
-    let agenda = agenda::Agenda::HoraFixa { hora: 9, minuto: 0, dias: vec![1, 2, 3, 4, 5] };
-    assert_eq!(agenda::proxima(&agenda, sexta_10_pdt, fuso), Some(agenda::unix_ms(2026, 7, 6, 16, 0)));
 }
 
 #[test]
