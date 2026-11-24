@@ -6,7 +6,6 @@ pub const UNDO_NOTICE_TTL_MS: u64 = 5_000;
 pub enum UndoAction {
     Settled,
     Snoozed,
-    Unpinned,
     Archived,
     Discarded,
 }
@@ -25,7 +24,6 @@ impl UndoAction {
         let verbo = match self {
             UndoAction::Settled => "Resolvida",
             UndoAction::Snoozed => "Adiada",
-            UndoAction::Unpinned => "Desafixada",
             UndoAction::Archived => "Arquivada",
             UndoAction::Discarded => "Descartado",
         };
@@ -42,7 +40,6 @@ impl UndoAction {
         let acao = match self {
             UndoAction::Settled => "resolução",
             UndoAction::Snoozed => "adiamento",
-            UndoAction::Unpinned => "desafixação",
             UndoAction::Archived => "arquivamento",
             UndoAction::Discarded => "descarte",
         };

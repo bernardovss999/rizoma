@@ -35,7 +35,6 @@ pub mod reacoes_pr;
 pub mod mensagem_usuario;
 pub mod navegacao_pastas;
 pub mod saida_terminal;
-pub mod registro_controle;
 pub mod paineis_proativos;
 pub mod sincronizar_ramo;
 pub mod tema_arquivo;

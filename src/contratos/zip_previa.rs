@@ -8,10 +8,8 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZipErrorCode {
-    FileTooLarge,
     ArchiveTooManyEntries,
     ArchivePathTooLong,
-    ArchiveExpandedTooLarge,
     ZipUnreadable,
     Zip64Unsupported,
     Zip64Damaged,
@@ -25,10 +23,8 @@ impl ZipErrorCode {
 /// Texto traduzido mostrado na prévia.
 pub fn zip_error_text(code: ZipErrorCode) -> &'static str {
     match code {
-        ZipErrorCode::FileTooLarge => "A prévia vale só para arquivos com menos de 50 MB.",
         ZipErrorCode::ArchiveTooManyEntries => "Este arquivo compactado tem mais de 2.048 entradas.",
         ZipErrorCode::ArchivePathTooLong => "Um caminho dentro do arquivo é longo demais para a prévia.",
-        ZipErrorCode::ArchiveExpandedTooLarge => "O arquivo expandido passa do limite de tamanho ou de taxa de compressão da prévia.",
         ZipErrorCode::ZipUnreadable => "Este não é um arquivo ZIP legível.",
         ZipErrorCode::Zip64Unsupported => "Diretório ZIP64 não suportado.",
         ZipErrorCode::Zip64Damaged => "Este diretório ZIP64 é grande demais ou está danificado.",

@@ -10,11 +10,8 @@
 use serde_json::Value;
 use std::collections::VecDeque;
 
-type Funcao = Box<dyn Fn(&Value) -> Value>;
-
 enum Op {
     Ajuste(Value),
-    Atualizacao(Funcao),
 }
 
 struct Registro {
@@ -58,11 +55,9 @@ impl FilaAjustes {
         FilaAjustes { padrao, base: None, leitura: Leitura::NaoLida, leituras: 0, ops: Vec::new(), pendentes: Vec::new(), fila: VecDeque::new(), em_voo: None, seq: 0 }
     }
 
-    fn aplicar(base: &Value, ops: &[Registro], so_visiveis: bool) -> Value {
+    fn aplicar(base: &Value, ops: &[Registro]) -> Value {
         ops.iter().fold(base.clone(), |acc, r| match &r.op {
             Op::Ajuste(p) => juntar(&acc, p),
-            Op::Atualizacao(f) if !so_visiveis || r.gravada => f(&acc),
-            Op::Atualizacao(_) => acc,
         })
     }
 
@@ -70,12 +65,12 @@ impl FilaAjustes {
     pub fn publicado(&self) -> Value {
         match &self.base {
             None => self.padrao.clone(),
-            Some(b) => Self::aplicar(b, &self.ops, true),
+            Some(b) => Self::aplicar(b, &self.ops),
         }
     }
 
     fn alvo(&self) -> Value {
-        Self::aplicar(self.base.as_ref().unwrap_or(&self.padrao), &self.ops, false)
+        Self::aplicar(self.base.as_ref().unwrap_or(&self.padrao), &self.ops)
     }
 
     fn registrar(&mut self, op: Op) -> u64 {
