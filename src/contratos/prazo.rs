@@ -17,3 +17,7 @@ pub fn tick_delay(period_ms: i64, now_ms: i64) -> i64 {
     period_ms - now_ms.rem_euclid(period_ms)
 }
 
+#[cfg(test)]
+pub fn second_tick(now_ms: i64) -> i64 {
+    now_ms.div_euclid(1000) * 1000
+}

@@ -153,3 +153,8 @@ pub fn apply_pending_pull_request_reactions(rs: &[ReacaoPr], pendentes: &HashMap
 // Suporte de um item da linha do tempo (`packages/client-runtime/src/state/itemSupport.ts`).
 // ---------------------------------------------------------------------------------------------------------
 
+#[cfg(test)]
+/// `canReactPullRequestComment`: precisa da capacidade; no GitCafe o resumo de revisão não aceita reação.
+pub fn can_react_pull_request_comment(provedor: &str, reacoes: bool, tipo_comentario: &str) -> bool {
+    reacoes && !(provedor == "gitcafe" && tipo_comentario == "review")
+}

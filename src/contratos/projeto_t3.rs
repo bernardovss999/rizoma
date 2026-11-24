@@ -241,3 +241,16 @@ pub fn scripts_da_pasta(cwd: Option<&Path>) -> Vec<Script> {
     estado_da_pasta(cwd).scripts().to_vec()
 }
 
+#[cfg(test)]
+/// Os scripts que rodam sozinhos depois de criar a worktree de uma conversa nova, na ordem do arquivo.
+pub fn scripts_ao_criar_worktree(scripts: &[Script]) -> Vec<&Script> {
+    scripts.iter().filter(|s| s.run_on_worktree_create == Some(true)).collect()
+}
+
+#[cfg(test)]
+impl Script {
+    /// Só scripts de criação de worktree esperam: `async` vale `true` quando não vem.
+    pub fn segura_o_agente(&self) -> bool {
+        self.run_on_worktree_create == Some(true) && self.r#async == Some(false)
+    }
+}

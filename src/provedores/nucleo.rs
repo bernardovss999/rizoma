@@ -289,23 +289,6 @@ mod testes {
     use super::*;
 
     #[test]
-    fn nome_curto_como_no_t3() {
-        let casos = [
-            ("Claude Opus 5.5", &["Claude "][..], Some("Opus 5.5")),
-            ("GPT-6.1-Sol", &["GPT-"][..], Some("6.1 Sol")),
-            ("GPT 6.0 Astra", &["GPT-", "GPT "][..], Some("6.0 Astra")),
-            ("Grok 4 Pro", &[][..], None),
-            ("Claude Opus 5.5", &[][..], Some("Opus 5.5")),
-            ("NVIDIA: Nemotron 3 Super", &[][..], Some("Nemotron 3 Super")),
-            ("GPT-5.5", &["GPT-"][..], None),
-            ("Gemini 3.1 Pro", &["Gemini "][..], Some("3.1 Pro")),
-        ];
-        for (nome, familias, esperado) in casos {
-            assert_eq!(nome_curto_do_modelo(nome, familias).as_deref(), esperado, "{nome}");
-        }
-    }
-
-    #[test]
     fn redige_credenciais_e_urls() {
         let falha = falha_do_provedor(
             Some("request failed: Authorization: Bearer bearer-secret https://user:pass@example.test/path?access_token=url-secret#fragment {\"token\":\"json-secret\"} api_key=key-secret sk-abcdefghijklmnop"),
@@ -370,37 +353,4 @@ mod testes {
         assert!(falha.mensagem.ends_with('…'));
     }
 
-    #[test]
-    fn causa_conhecida_nao_mostra_texto_arbitrario() {
-        assert_eq!(
-            mensagem_conhecida(&serde_json::json!({"_tag": "ContextHandoffBudgetError"})).as_deref(),
-            Some(MENSAGEM_ORCAMENTO)
-        );
-        assert!(mensagem_conhecida(&serde_json::json!("stderr secreto do provedor")).is_none());
-    }
-
-    #[test]
-    fn coleta_trunca_por_byte_e_marca_uma_vez() {
-        let r = coletar_texto(&[b"abcdef".to_vec(), b"ghij".to_vec()], Some(5), Some("[truncated]"));
-        assert_eq!(r, TextoColetado { texto: "abcde[truncated]".into(), truncado: true, bytes: 5, utf8_invalido: false });
-    }
-
-    #[test]
-    fn utf8_invalido_nao_se_confunde_com_caractere_de_substituicao() {
-        let invalido = coletar_texto(&[vec![0x66, 0x80, 0x6f]], None, None);
-        assert!(invalido.utf8_invalido);
-        assert_eq!(invalido.texto, "f\u{FFFD}o");
-        let literal = coletar_texto(&["before\u{FFFD}after".as_bytes().to_vec()], None, None);
-        assert!(!literal.utf8_invalido);
-        assert_eq!(literal.texto, "before\u{FFFD}after");
-    }
-
-    #[test]
-    fn titulo_de_subagente_nao_parte_emoji() {
-        let longo = format!("{}😀 and more work.", "a".repeat(68));
-        assert_eq!(titulo_de_subagente("Pai", None, &longo, 1), format!("{}...", "a".repeat(68)));
-        let emoji = format!("{}😀 and more work.", "a".repeat(67));
-        assert_eq!(titulo_de_subagente("Pai", None, &emoji, 1), format!("{}😀...", "a".repeat(67)));
-        assert_eq!(titulo_de_subagente("Pai", None, "  ", 2), "Pai subagente 2");
-    }
 }

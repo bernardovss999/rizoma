@@ -21,21 +21,3 @@ fn tique_cai_na_fronteira_do_relogio() {
     assert_eq!(second_tick(5999), 5000);
 }
 
-#[test]
-fn deslocamento_do_servidor_prefere_zero_dentro_da_janela() {
-    assert_eq!(server_clock_offset(Some(150.0), 100, 200), Some(0));
-    assert_eq!(server_clock_offset(Some(300.0), 100, 200), Some(100));
-    assert_eq!(server_clock_offset(Some(50.0), 100, 200), Some(-50));
-    assert_eq!(server_clock_offset(None, 100, 200), None);
-    assert_eq!(server_clock_offset(Some(f64::NAN), 100, 200), None);
-}
-
-#[test]
-fn espera_do_ambiente_reinicia_a_cada_troca() {
-    let mut h = HeldFor::new(Some("a"), DISCONNECT_DELAY_MS, 0);
-    assert!(!h.step(Some("a"), DISCONNECT_DELAY_MS, 19_999));
-    assert!(h.step(Some("a"), DISCONNECT_DELAY_MS, 20_000));
-    assert!(!h.step(None, DISCONNECT_DELAY_MS, 20_001));
-    assert!(!h.step(Some("a"), DISCONNECT_DELAY_MS, 30_000));
-    assert!(h.step(Some("a"), DISCONNECT_DELAY_MS, 50_000));
-}

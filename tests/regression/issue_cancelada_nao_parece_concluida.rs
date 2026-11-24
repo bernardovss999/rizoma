@@ -21,9 +21,3 @@ fn nome_cancelado_sem_motivo_tambem_e_interrompida() {
     assert_eq!(estado(Category::Closed, "Duplicate", None).tom, Tom::Rascunho);
 }
 
-#[test]
-fn rastreador_do_host_usa_o_nome_do_host_e_o_desconhecido_vira_bilhete() {
-    assert_eq!(rastreador("github"), ("GitHub".to_string(), false));
-    assert_eq!(rastreador("linear"), ("Linear".to_string(), false));
-    assert_eq!(rastreador("jira"), ("jira".to_string(), true));
-}

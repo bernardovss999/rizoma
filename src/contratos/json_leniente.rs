@@ -95,3 +95,46 @@ fn strip_trailing_commas(input: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+pub fn extract_json_object(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return trimmed.to_owned();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    let Some(start) = chars.iter().position(|ch| *ch == '{') else {
+        return trimmed.to_owned();
+    };
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaping = false;
+    for index in start..chars.len() {
+        let ch = chars[index];
+        if in_string {
+            if escaping {
+                escaping = false;
+            } else if ch == '\\' {
+                escaping = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            continue;
+        }
+        if ch == '{' {
+            depth += 1;
+            continue;
+        }
+        if ch == '}' {
+            depth -= 1;
+            if depth == 0 {
+                return chars[start..=index].iter().collect();
+            }
+        }
+    }
+    chars[start..].iter().collect()
+}
