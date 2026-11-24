@@ -8,6 +8,15 @@ mod codex_quebra_palavras_no_streaming;
 #[cfg(test)]
 #[path = "../tests/regression/controle_do_turno_perdido.rs"]
 mod controle_do_turno_perdido;
+#[cfg(test)]
+#[path = "../tests/regression/turno_ao_vivo_cortado_depois_de_mil_linhas.rs"]
+mod turno_ao_vivo_cortado_depois_de_mil_linhas;
+#[cfg(test)]
+#[path = "../tests/regression/stop_mata_o_processo_em_vez_de_interromper_o_turno.rs"]
+mod stop_mata_o_processo_em_vez_de_interromper_o_turno;
+#[cfg(test)]
+#[path = "../tests/regression/aprovacao_desconhecida_recebe_erro_de_protocolo.rs"]
+mod aprovacao_desconhecida_recebe_erro_de_protocolo;
 use std::{
     collections::{BTreeMap, HashSet},
     sync::{Mutex, mpsc::Sender},
@@ -29,7 +38,7 @@ struct State {
     pending: BTreeMap<String, (Approval, Value)>,
     steer: Option<(String, String)>,
     sequence: u64,
-    /// Teto do T3: 1000 eventos ou 8 MiB. Depois de estourar, o turno falha e não volta a aceitar.
+    /// Teto do T3: 1000 eventos ou 8 MiB retidos ao mesmo tempo (cada linha é solta ao ser despachada).
     orcamento: crate::servico::stream::Orcamento,
 }
 
@@ -108,6 +117,29 @@ impl Live {
         Ok(())
     }
 
+    /// Pede ao provedor que interrompa o turno em curso, como o botão Parar do T3 (`interrupt()` do SDK do Claude,
+    /// `turn/interrupt` do Codex). A sessão continua viva; o provedor fecha o turno com o próprio resultado. O canal
+    /// não é fechado aqui. `Err` quando não há como interromper (ainda sem turno, canal fechado): quem chama cai no
+    /// encerramento do processo.
+    pub fn interrupt(&self) -> Result<(), String> {
+        let state = self.state();
+        let frame = match self.provider {
+            Provider::ClaudeCode => json!({
+                "type": "control_request",
+                "request_id": format!("rizoma-interrupt-{}", claude_message_id(state.sequence)),
+                "request": {"subtype": "interrupt"}
+            }),
+            Provider::Codex => {
+                if state.thread.is_empty() || state.turn.is_empty() {
+                    return Err("O turno ainda não começou no provedor.".into());
+                }
+                rpc("rizoma-interrupt", "turn/interrupt", json!({"threadId": state.thread, "turnId": state.turn}))
+            }
+            _ => return Err("Este provedor não aceita interrupção.".into()),
+        };
+        state.send(frame)
+    }
+
     pub fn can_steer(&self) -> bool {
         self.state().can_steer()
     }
@@ -150,6 +182,16 @@ impl Live {
         state.send(frame)?;
         state.steer = Some((id, text.into()));
         Ok(())
+    }
+}
+
+/// A resposta "não" no formato de cada pedido do Codex que o Rizoma não mostra à pessoa.
+fn recusa_do_pedido(method: &str) -> Value {
+    match method {
+        "item/tool/requestUserInput" => json!({"answers": {}}),
+        "item/permissions/requestApproval" => json!({"permissions": {}, "scope": "turn"}),
+        "mcpServer/elicitation/request" => json!({"action": "cancel", "content": null}),
+        _ => json!({"decision": "decline"}),
     }
 }
 
@@ -273,6 +315,14 @@ impl Driver {
                 return state.end(vec![Event::Done { ok: false, summary: msg }]);
             }
         }
+        let events = self.processar(live, line);
+        // Semântica do `LiveStreamBudget.ts` do T3: retém ao enfileirar, solta ao entregar. Aqui o consumo é síncrono
+        // (a linha já foi despachada), então a retenção acaba com ela; só o que ainda está em fila conta no teto.
+        live.state().orcamento.soltar(1, line.len());
+        events
+    }
+
+    fn processar(&mut self, live: &Live, line: &str) -> Vec<Event> {
         let Ok(frame) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
         };
@@ -304,7 +354,7 @@ impl Driver {
                     let tool = str_of(request, "tool_name").unwrap_or("Ferramenta");
                     let input = &request["input"];
                     if self.req.effective_access() == Access::Approve
-                        && !matches!(tool, "AskUserQuestion" | "ExitPlanMode")
+                        && tool != "ExitPlanMode"
                         && input.is_object()
                     {
                         return Ok(state.ask(
@@ -478,7 +528,9 @@ impl Driver {
             && !state.turn.is_empty()
             && params["turnId"].as_str() == Some(state.turn.as_str());
         if let Some(id) = frame.get("id") {
-            if belongs
+            // Os pedidos de um subagente (a thread do filho) também chegam à pessoa: o agente pai espera por eles.
+            let da_conversa = belongs || params["threadId"].as_str().is_some_and(|t| self.children.contains_key(t));
+            if da_conversa
                 && self.req.effective_access() == Access::Approve
                 && matches!(
                     method,
@@ -497,7 +549,9 @@ impl Driver {
                     .join("\n");
                 return Ok(state.ask(id.to_string(), tool.into(), detail, frame));
             }
-            state.send(json!({"id":id,"error":{"code":-32601,"message":"Solicitação não aprovada pelo Rizoma."}}))?;
+            // O resto é recusado de forma limpa (resposta do próprio tipo do pedido), nunca com erro de protocolo:
+            // para o Codex, `-32601` faria o subagente ou a ferramenta falhar sem explicação.
+            state.send(json!({"id":id,"result":recusa_do_pedido(method)}))?;
             return Ok(Vec::new());
         }
         let mut events = Vec::new();
@@ -524,6 +578,10 @@ impl Driver {
         }
         // Passos de um subagente do Codex (a thread do filho): vão para o cartão dele, como no t3code.
         if let Some(parent) = params["threadId"].as_str().and_then(|t| self.children.get(t)).cloned() {
+            if method == "serverRequest/resolved" {
+                state.pending.remove(&params["requestId"].to_string());
+                events.push(Event::Wake);
+            }
             if method == "item/started"
                 && let Some(detail) = child_step_detail(kind, item)
             {

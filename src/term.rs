@@ -73,16 +73,47 @@ pub fn shell_args(command: &str) -> Vec<String> {
     ]
 }
 
+/// O maior tamanho de uma linha do terminal. Uma barra de progresso com `\r` e sem `\n` não pode virar um `Vec` sem fim.
+const LINHA_MAX: usize = 8 * 1024 * 1024;
+
+/// Lê linhas separadas por `\n` (o `\n` sai), cortando em `teto` bytes o que passar disso e descartando o resto da linha.
+pub(crate) fn linhas_com_teto(source: impl Read, teto: usize, mut on_line: impl FnMut(&[u8]) -> bool) {
+    let mut reader = BufReader::new(source);
+    let mut raw = Vec::new();
+    let mut descartando = false;
+    loop {
+        raw.clear();
+        match (&mut reader).take(teto as u64).read_until(b'\n', &mut raw) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                let completa = raw.last() == Some(&b'\n');
+                if descartando {
+                    descartando = !completa;
+                    continue;
+                }
+                descartando = !completa && raw.len() >= teto;
+                if completa {
+                    raw.pop();
+                }
+                if !on_line(&raw) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 fn pump(reader: impl Read + Send + 'static, sender: mpsc::Sender<Line>, wake: Arc<dyn Fn() + Send + Sync>, error: bool) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        for line in BufReader::new(reader).split(b'\n').map_while(Result::ok) {
-            let text = String::from_utf8_lossy(&line).trim_end_matches('\r').to_owned();
+        linhas_com_teto(reader, LINHA_MAX, |line| {
+            let text = String::from_utf8_lossy(line).trim_end_matches('\r').to_owned();
             let line = if error { Line::Err(text) } else { Line::Out(text) };
             if sender.send(line).is_err() {
-                break;
+                return false;
             }
             wake();
-        }
+            true
+        });
     })
 }
 
