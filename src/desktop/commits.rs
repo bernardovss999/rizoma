@@ -257,7 +257,8 @@ pub(in crate::desktop) fn pintar_contagem(ui: &Ui, direita: egui::Pos2, adicoes:
 pub(in crate::desktop) fn cabecalho_do_arquivo(ui: &mut Ui, file: &FileDiff) {
     Frame::new().inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Altura de uma linha: sem ela o `Align::Center` centrava o cabeçalho na altura livre e jogava o diff para o fim.
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), altura::CONTROLE), Layout::right_to_left(Align::Center), |ui| {
             if !(file.additions == 0 && file.deletions == 0) {
                 contagem_mais_menos(ui, file.additions, file.deletions, tipo::META);
             }
