@@ -155,6 +155,9 @@ pub struct Request {
     /// Laboratório "Sugerir o próximo pedido" (T3 #28047): o Claude ao vivo recebe `--prompt-suggestions` e, depois do
     /// `result`, a leitura espera a `prompt_suggestion` até o processo sair (ENCAIXE paridade-b).
     pub prompt_suggestions: bool,
+    /// Modo rápido do Claude (`--settings {"fastMode":true}`; T3 #33588). Só o Claude Code usa.
+    #[serde(default)]
+    pub fast_mode: bool,
 }
 
 /// Desliga a chamada auxiliar ao Haiku que o Claude Code faz em cada execução (917 tokens por turno, medido) e a
@@ -259,6 +262,7 @@ impl Request {
             verifier_guidance: true,
             lean: false,
             prompt_suggestions: false,
+            fast_mode: false,
         }
     }
 }
@@ -503,6 +507,9 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
             }
             if let Some(effort) = effort {
                 add(&["--effort", effort]);
+            }
+            if req.fast_mode {
+                add(&["--settings", crate::contratos::modo_rapido::CLAUDE_ARGUMENTO]);
             }
             if let Some(id) = &req.resume {
                 add(&["--resume", id]);

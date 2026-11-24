@@ -76,6 +76,11 @@ impl Desktop {
             Some(c) if edit.has_focus() => composer::detect_trigger(&self.composer, c),
             _ => None,
         };
+        // T3 #37122: só editar o texto abre sugestões; mover o cursor mantém aberto o mesmo gatilho e fecha o resto.
+        let id_texto = Id::new("compositor-texto-anterior");
+        let texto_mudou = ctx.data(|d| d.get_temp::<String>(id_texto)).as_deref() != Some(self.composer.as_str());
+        ctx.data_mut(|d| d.insert_temp(id_texto, self.composer.clone()));
+        let trigger = trigger.filter(|t| texto_mudou || composer::mesmo_gatilho(self.ag.menu_trigger.as_ref(), Some(t)));
         if self.ag.menu_hidden_for.as_deref() == Some(self.composer.as_str()) {
             self.ag.menu.clear();
             return;
@@ -102,7 +107,8 @@ impl Desktop {
                 let mut items = match self.files_for(&ctx, &cwd) {
                     Some(files) => composer::rank_files(&files, &trigger.query, 5)
                         .into_iter()
-                        .map(|p| MenuItem { label: p.rsplit('/').next().unwrap_or(p).to_string(), detail: p.to_string(), insert: format!("@{p}"), run: None, thread: None })
+                        // Nomes do macOS em NFD aparecem compostos no menu (T3 #39610); o que entra no texto é o caminho real.
+                        .map(|p| MenuItem { label: crate::contratos::navegacao_pastas::nfc(p.rsplit('/').next().unwrap_or(p)), detail: crate::contratos::navegacao_pastas::nfc(p), insert: format!("@{p}"), run: None, thread: None })
                         .collect(),
                     None => vec![MenuItem { label: "Lendo os arquivos da pasta…".into(), detail: String::new(), insert: String::new(), run: None, thread: None }],
                 };

@@ -205,6 +205,11 @@ pub(in crate::desktop) fn blocks_ui_com_espaco(ui: &mut Ui, blocks: &[Block], on
                     if small_btn(ui, "Copiar CSV").clicked() {
                         ui.ctx().copy_text(crate::t3::markdown_blocos::tabela_csv(header, rows));
                     }
+                    // T3 #33286: "Copiar como HTML" leva uma tabela de verdade para e-mail, documento e wiki.
+                    let chave = format!("{:?}", ui.id());
+                    if small_btn(ui, crate::desktop::copia_html::rotulo(ui.ctx(), &chave, "Copiar HTML")).clicked() {
+                        crate::desktop::copia_html::copiar(ui.ctx(), &chave, crate::t3::markdown_blocos::tabela_html(header, align, rows));
+                    }
                 });
             }
             Block::Math(tex) => {

@@ -209,6 +209,7 @@ impl Desktop {
                 }
             }
         }
+        self.notice(super::desfazer_aviso::desfeito(&notice), false); // ENCAIXE paridade-c: "Desfeito: …" (showThreadUndoNotice)
         self.save_threads();
         ctx.request_repaint();
     }
@@ -450,8 +451,10 @@ impl Desktop {
         if labeled(response, "Nova thread").on_hover_text(self.t3.keys.label_for("chat.new")).clicked() {
             // `shouldCreateNewThreadInCurrentProject`: Shift+clique começa no projeto da thread aberta.
             let here = self.current_index().map(|i| self.threads[i].project.clone()).filter(|p| !p.is_empty());
+            let escopo = self.t3.side.prefs.scope.clone(); // ENCAIXE paridade-c: Nova começa no projeto do escopo (T3 #35185)
+            let here = crate::contratos::grupo_projetos::projeto_do_escopo_para_nova(ui.input(|i| i.modifiers.shift), &[escopo.as_str()]).or(here.filter(|_| ui.input(|i| i.modifiers.shift)));
             match here {
-                Some(project) if ui.input(|i| i.modifiers.shift) => self.run_action(ui.ctx(), Action::Project(project)),
+                Some(project) => self.run_action(ui.ctx(), Action::Project(project)),
                 _ => self.new_thread(),
             }
         }
@@ -475,6 +478,7 @@ impl Desktop {
         let mut move_thread: Option<(String, String)> = None;
         let mut reordenar: Option<(String, String)> = None;
         let now_ms = stamp_ms(&crate::local::now_stamp());
+        let opcoes_adiar = crate::contratos::opcoes_adiar::normalizar(&self.padroes().extras.opcoes_adiar); // ENCAIXE paridade-c: opções de adiar editáveis (T3 #33279)
         let current_id = self.current.clone();
         self.t3.estado.fixar_marca(current_id.as_deref(), current_id.as_ref().and_then(|id| self.t3.side.seen.get(id).copied()));
         self.t3.side.observe(&self.threads, current_id.as_deref());
@@ -532,6 +536,12 @@ impl Desktop {
                     icon(ui.painter(), close.shrink(5.0), Icon::Close, if hit.hovered() { PAPER } else { PALE });
                     if labeled(hit, "Descartar rascunho").on_hover_text("Descartar rascunho").clicked() {
                         self.composer.clear();
+                    }
+                    // T3 #39968: com Ctrl apertado o rascunho mostra o salto 1 (as threads começam no 2).
+                    if ui.input(|i| i.modifiers.command) {
+                        let kbd = Rect::from_center_size(pos2(close.left() - 16.0, rect.center().y), vec2(20.0, altura::MICRO));
+                        ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.14));
+                        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "1", FontId::proportional(tipo::SELO), PAPER);
                     }
                     ui.add_space(espaco::XS);
                 }
@@ -688,7 +698,9 @@ impl Desktop {
                                 ui.label(RichText::new(preview).size(tipo::META).color(c_ink()));
                             }
                         });
-                        let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().filter(|n| *n < 9);
+                        // T3 #39968: com o rascunho no topo, ele é o 1 e as threads descem um número.
+                        let desloca = usize::from(self.current.is_none() && !self.composer.trim().is_empty());
+                        let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().map(|n| n + desloca).filter(|n| *n < 9);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
                         }
@@ -863,10 +875,9 @@ impl Desktop {
                                 }
                             } else {
                                 ui.menu_button("Adiar", |ui| {
-                                    // T3 #39494: rótulo e horário (dia abreviado e 24 h) em pt-BR, à direita.
-                                    for preset in crate::contratos::adiar_presets::resolver_todos(now_ms, &crate::contratos::adiar_presets::PADRAO) {
+                                    for preset in crate::contratos::opcoes_adiar::menu(&opcoes_adiar, now_ms) {
                                         if ui.add(egui::Button::new(&preset.rotulo).shortcut_text(&preset.quando)).clicked() {
-                                            snooze = Some((id.clone(), preset.id));
+                                            snooze = Some((id.clone(), preset.id.clone()));
                                             ui.close();
                                         }
                                     }
@@ -967,16 +978,18 @@ impl Desktop {
             });
         if let Some(notice) = self.t3.side.undo.clone() {
             let now = ui.input(|i| i.time);
-            if notice.expired(now) {
+            if super::desfazer_aviso::expirou(&notice, now) { // ENCAIXE paridade-c: showThreadUndoNotice
                 self.t3.side.undo = None;
             } else {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO), Sense::hover());
                 ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07));
-                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, notice.text(), FontId::proportional(tipo::SECUNDARIO), PAPER);
-                let button = Rect::from_center_size(pos2(rect.right() - 36.0, rect.center().y), vec2(60.0, altura::PEQUENO));
+                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, super::desfazer_aviso::resumo(&notice), FontId::proportional(tipo::SECUNDARIO), PAPER);
+                let rotulo_desfazer = super::desfazer_aviso::rotulo_botao(&self.t3.keys.label_for("thread.undo"));
+                let largura_desfazer = ui.painter().layout_no_wrap(rotulo_desfazer.clone(), font(tipo::SECUNDARIO, "dm-bold"), PAPER).size().x + 16.0;
+                let button = Rect::from_center_size(pos2(rect.right() - 6.0 - largura_desfazer / 2.0, rect.center().y), vec2(largura_desfazer, altura::PEQUENO));
                 let hit = ui.interact(button, ui.id().with("desfazer"), Sense::click());
-                ui.painter().text(button.center(), Align2::CENTER_CENTER, "Desfazer", font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { PAPER } else { PALE });
-                if labeled(hit, "Desfazer").clicked() {
+                ui.painter().text(button.center(), Align2::CENTER_CENTER, &rotulo_desfazer, font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { PAPER } else { PALE });
+                if labeled(hit, &rotulo_desfazer).clicked() {
                     self.undo_last(ui.ctx());
                 }
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
@@ -1038,8 +1051,8 @@ impl Desktop {
             self.apply_mark(&ctx, &ids, what);
         }
         if let Some((id, preset)) = snooze {
-            let shown = crate::contratos::adiar_presets::resolver_todos(now_ms, &crate::contratos::adiar_presets::PADRAO);
-            if let Some(picked) = crate::contratos::adiar_presets::escolher(&shown, &preset, now_ms, &crate::contratos::adiar_presets::PADRAO) {
+            let shown = crate::contratos::opcoes_adiar::menu(&opcoes_adiar, now_ms);
+            if let Some(picked) = crate::contratos::opcoes_adiar::escolher(&shown, &preset, now_ms, &opcoes_adiar) {
                 if let Some(thread) = self.threads.iter_mut().find(|t| t.id == id) {
                     thread.snoozed_until = picked.acorda_ms;
                 }

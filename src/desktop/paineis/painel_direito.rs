@@ -460,7 +460,9 @@ impl Desktop {
                 if ui.small_button("Voltar").clicked() {
                     fechar = true;
                 }
-                if estado.edicao.is_none() && estado.extra.is_none() && estado.imagem.is_none() && matches!(&conteudo, Ok(t) if t.len() < LIMITE_VISUALIZADOR) && ui.small_button("Editar").clicked() {
+                // O RTF aparece como texto convertido: editar gravaria o texto por cima do documento.
+                let rtf = caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf"));
+                if !rtf && estado.edicao.is_none() && estado.extra.is_none() && estado.imagem.is_none() && matches!(&conteudo, Ok(t) if t.len() < LIMITE_VISUALIZADOR) && ui.small_button("Editar").clicked() {
                     editar = true;
                 }
                 if matches!(&conteudo, Ok(t) if t.contains("(arquivo cortado em")) && estado.limite < LIMITE_VISUALIZADOR * 64 && ui.small_button("Carregar mais").clicked() {
@@ -469,6 +471,19 @@ impl Desktop {
                 }
                 if ui.small_button("Abrir no sistema").clicked() {
                     abrir_no_sistema(&caminho);
+                }
+                // T3 #34769: copiar o conteúdo do arquivo de texto aberto inteiro (nem mídia, nem documento, nem cortado).
+                if let Some(texto) = crate::t3::paineis::arquivos::conteudo_copiavel(estado.extra.is_some() || estado.imagem.is_some(), conteudo.as_ref().ok().map(String::as_str)) {
+                    let id_copiado = egui::Id::new(("arquivo-copiado", &caminho));
+                    let copiado = ui.data(|d| d.get_temp::<f64>(id_copiado)).is_some_and(|t| ui.input(|i| i.time) - t < 2.0);
+                    if ui.small_button(if copiado { "Copiado" } else { "Copiar conteúdo" }).clicked() {
+                        ui.ctx().copy_text(texto.to_owned());
+                        let agora = ui.input(|i| i.time);
+                        ui.data_mut(|d| d.insert_temp(id_copiado, agora));
+                    }
+                    if copiado {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                    }
                 }
                 let rel = caminho.strip_prefix(cwd).unwrap_or(&caminho).to_string_lossy().into_owned();
                 let migalhas = crate::t3::paineis::arquivos::migalhas(&rel);
@@ -521,6 +536,50 @@ impl Desktop {
             if aviso_grande {
                 ui.label(RichText::new(crate::contratos::texto_inteiro::AVISO_GRANDE).size(tipo::META).color(c_muted()));
             }
+            // T3 #39616: Ctrl+F busca no arquivo de texto aberto; Enter vai à próxima ocorrência e a rolagem a mostra.
+            let mut achado: Option<u32> = None;
+            let mut rolar_ao_achado = false;
+            if let Ok(texto) = &conteudo
+                && extra.is_none()
+                && textura.is_none()
+                && tipo_arq != super::arquivos_extra::Visualizacao::Markdown
+            {
+                let id_busca = egui::Id::new(("t3-arquivo-busca", &caminho));
+                let (mut consulta, mut indice): (String, usize) = ui.data(|d| d.get_temp(id_busca)).unwrap_or_default();
+                let antes = (consulta.clone(), indice);
+                let linhas = crate::t3::paineis::arquivos::linhas_que_casam(texto, &consulta);
+                ui.horizontal(|ui| {
+                    let campo = ui.add(egui::TextEdit::singleline(&mut consulta).hint_text("Buscar no arquivo").desired_width(200.0));
+                    // Com o ponteiro no painel, Ctrl+F é do arquivo (fora dele continua sendo a busca na conversa).
+                    let no_painel = ui.ctx().pointer_hover_pos().is_some_and(|p| ui.clip_rect().contains(p));
+                    if no_painel && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+                        campo.request_focus();
+                    }
+                    let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let voltar = ui.input(|i| i.modifiers.shift);
+                    let n = linhas.len();
+                    if !consulta.trim().is_empty() {
+                        ui.label(RichText::new(if n == 0 { "Nenhuma ocorrência".to_owned() } else { format!("{} de {n}", indice.min(n - 1) + 1) }).size(tipo::META).color(c_muted()));
+                    }
+                    let anterior = ui.add_enabled(n > 0, egui::Button::new("↑").small()).on_hover_text("Ocorrência anterior").clicked();
+                    let proxima = ui.add_enabled(n > 0, egui::Button::new("↓").small()).on_hover_text("Próxima ocorrência").clicked();
+                    if n > 0 && (proxima || (enter && !voltar)) {
+                        indice = (indice.min(n - 1) + 1) % n;
+                    } else if n > 0 && (anterior || (enter && voltar)) {
+                        indice = (indice.min(n - 1) + n - 1) % n;
+                    }
+                    if enter {
+                        campo.request_focus();
+                    }
+                });
+                if consulta != antes.0 {
+                    indice = 0;
+                }
+                let linhas = crate::t3::paineis::arquivos::linhas_que_casam(texto, &consulta);
+                achado = linhas.get(indice.min(linhas.len().saturating_sub(1))).copied();
+                rolar_ao_achado = (consulta.clone(), indice) != antes && achado.is_some();
+                ui.data_mut(|d| d.insert_temp(id_busca, (consulta, indice)));
+            }
             egui::ScrollArea::both().id_salt("t3-arquivo-visualizador").max_height((ui.available_height() - 52.0).max(120.0)).auto_shrink([false, false]).show(ui, |ui| match &conteudo {
                 _ if extra.is_some() => match &extra {
                     Some(Ok(e)) => super::arquivos_visualizador::desenhar(ui, &caminho, e),
@@ -571,9 +630,10 @@ impl Desktop {
                     ui.add_space(de as f32 * altura);
                     for (i, l) in texto.lines().enumerate().skip(de).take(ate - de) {
                         let n = i as u32 + 1;
-                        let alvo = linha_alvo == Some(n);
+                        let do_achado = achado == Some(n);
+                        let alvo = linha_alvo == Some(n) || do_achado;
                         let r = ui.add(egui::Label::new(RichText::new(format!("{n:>4}  {l}")).monospace().size(tipo::MONO).color(if alvo { c_ink() } else { c_muted() }).background_color(if alvo { c_muted().gamma_multiply(0.2) } else { Color32::TRANSPARENT })).extend());
-                        if alvo {
+                        if (linha_alvo == Some(n) && achado.is_none()) || (do_achado && rolar_ao_achado) {
                             r.scroll_to_me(Some(Align::Center));
                         }
                     }
@@ -687,7 +747,12 @@ impl Desktop {
                 })
             } else {
                 estado.limite = 0;
-                ler_texto_limitado(&caminho)
+                // T3 #39846: o RTF vira o texto do documento (Windows-1252, Mac Roman ou UTF-8), não o código cru.
+                if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf")) {
+                    std::fs::read(&caminho).map_err(|e| e.to_string()).and_then(|b| crate::contratos::rtf_texto::rtf_para_texto(&b))
+                } else {
+                    ler_texto_limitado(&caminho)
+                }
             };
             estado.visualizando = Some((caminho, conteudo));
         }

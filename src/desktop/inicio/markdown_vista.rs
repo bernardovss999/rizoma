@@ -131,7 +131,15 @@ fn tecla(ui: &mut Ui, nome: &str) {
     visto(ui, nome);
 }
 
+fn desenhar_chip_de_arquivo(ui: &mut Ui, nome: &str, caminho: &str) -> egui::Response {
+    dica_de_caminho(desenhar_chip_sem_dica(ui, nome, Icon::File), caminho)
+}
+
 fn desenhar_chip(ui: &mut Ui, nome: &str, dica: &str, qual: Icon) -> egui::Response {
+    desenhar_chip_sem_dica(ui, nome, qual).on_hover_text(dica)
+}
+
+fn desenhar_chip_sem_dica(ui: &mut Ui, nome: &str, qual: Icon) -> egui::Response {
     let fonte = FontId::proportional(tipo::SECUNDARIO);
     let galley = ui.painter().layout_no_wrap(nome.to_owned(), fonte, c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 26.0, 22.0), Sense::click());
@@ -139,7 +147,8 @@ fn desenhar_chip(ui: &mut Ui, nome: &str, dica: &str, qual: Icon) -> egui::Respo
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(12.0)), qual, c_muted());
     ui.painter().galley(pos2(rect.left() + 20.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     visto_rect(ui, nome, response.rect);
-    response.on_hover_text(dica)
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, nome));
+    response
 }
 
 fn favicon(ui: &mut Ui, host: &str) {
@@ -196,7 +205,7 @@ pub(super) fn empurrar(ui: &mut Ui, inlines: &[Inline], i: usize, size: f32, str
             if let Some(chip) = conv::chip_de_codigo(code) {
                 let (extra, consumir, resto) = pontuacao_seguinte(inlines.get(i + 1), &chip);
                 grupo(ui, |ui| {
-                    let resposta = desenhar_chip(ui, &chip.nome_curto, &chip.caminho, Icon::File);
+                    let resposta = desenhar_chip_de_arquivo(ui, &chip.nome_curto, &chip.caminho);
                     if resposta.clicked() {
                         on_link(&chip.href);
                     }
@@ -270,7 +279,7 @@ fn desenhar_link(ui: &mut Ui, inlines: &[Inline], i: usize, text: &str, url: &st
             consumir
         }
         LinkNaConversa::Thread { rotulo, id: thread } => {
-            let resposta = desenhar_chip(ui, &rotulo, &format!("Abrir a conversa {thread}"), Icon::Chat);
+            let resposta = crate::desktop::cartao_thread::no_chip(desenhar_chip_sem_dica(ui, &rotulo, Icon::Chat), &thread, &format!("Abrir a conversa {thread}"));
             if resposta.clicked() {
                 ui.data_mut(|d| d.insert_temp(id(ID_ABRIR_THREAD), thread));
             }
@@ -282,7 +291,7 @@ fn desenhar_link(ui: &mut Ui, inlines: &[Inline], i: usize, text: &str, url: &st
                 anotar(ui, &prefixo, size, strong, italic, strike);
                 ui.add_space(4.0);
             }
-            let resposta = desenhar_chip(ui, &chip.nome_curto, &chip.caminho, Icon::File);
+            let resposta = desenhar_chip_de_arquivo(ui, &chip.nome_curto, &chip.caminho);
             if resposta.clicked() {
                 on_link(&chip.href);
             }
@@ -446,29 +455,23 @@ pub(super) fn fechar_dialogos(ctx: &egui::Context) {
 
 pub(super) fn dialogos(ui: &mut Ui, origem: &str) {
     let passo = ui.ctx().cumulative_pass_nr();
+    // A cópia é tratada pela vista sob o ponteiro, uma vez por passada; o quadro aberto, pela primeira vista. Antes a
+    // mesma guarda valia para os dois, e a vista de cima (outra resposta) calava a de baixo: o Ctrl+C saía sem Markdown.
+    let rect = ui.min_rect();
+    let copia_ja = ui.data(|d| d.get_temp::<u64>(id("md-copia-passo"))) == Some(passo);
+    if !copia_ja && ui.rect_contains_pointer(rect) {
+        ui.data_mut(|d| d.insert_temp(id("md-copia-passo"), passo));
+        // A seleção de rótulos do egui copia no fim da passada (`LabelSelectionState`), depois desta vista: a troca
+        // pelo Markdown fica para o gancho de fim de passada, que roda depois dele.
+        ui.data_mut(|d| d.insert_temp(id("md-copia-origem"), (passo, origem.to_owned())));
+        garantir_troca_no_fim(ui.ctx());
+        trocar_copia_por_markdown(ui.ctx(), origem);
+    }
     let ja = ui.data(|d| d.get_temp::<u64>(id(ID_PASSO))).unwrap_or(0);
     if ja == passo {
         return;
     }
     ui.data_mut(|d| d.insert_temp(id(ID_PASSO), passo));
-    let rect = ui.min_rect();
-    if ui.rect_contains_pointer(rect) {
-        let copiado = ui.ctx().output(|o| {
-            o.commands.iter().rev().find_map(|c| match c {
-                egui::output::OutputCommand::CopyText(texto) => Some(texto.clone()),
-                _ => None,
-            }).unwrap_or_default()
-        });
-        if copiado.trim().len() >= 2 {
-            let troca = ui.data(|d| d.get_temp::<Vec<Troca>>(id(ID_TROCAS))).unwrap_or_default().into_iter().find(|t| t.mostrado == copiado.trim());
-            let markdown = troca.map(|t| t.markdown).or_else(|| conv::selecao_como_markdown(origem, &copiado));
-            if let Some(markdown) = markdown {
-                if markdown != copiado {
-                    ui.ctx().copy_text(markdown);
-                }
-            }
-        }
-    }
     if let Some(quadro) = ui.data(|d| d.get_temp::<QuadroAberto>(id(ID_HTML))) {
         let mut aberto = true;
         egui::Window::new(quadro.titulo.clone()).collapsible(false).resizable(true).default_width(520.0).open(&mut aberto).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
@@ -649,4 +652,41 @@ Aperte <kbd>Esc</kbd> e veja `src/main.rs:10:2`.\n\n\
         let (vistos, _) = clica(&ctx, 9, foto, md);
         assert!(vistos.iter().any(|v| v.starts_with("zoom:")), "zoom: {vistos:?}");
     }
+}
+
+/// Troca a última cópia deste quadro pelo Markdown de origem da seleção (o "copiar como Markdown" do T3).
+fn trocar_copia_por_markdown(ctx: &egui::Context, origem: &str) {
+    let copiado = ctx.output(|o| {
+        o.commands.iter().rev().find_map(|c| match c {
+            egui::output::OutputCommand::CopyText(texto) => Some(texto.clone()),
+            _ => None,
+        })
+    });
+    let Some(copiado) = copiado.filter(|c| c.trim().len() >= 2) else { return };
+    let troca = ctx.data(|d| d.get_temp::<Vec<Troca>>(id(ID_TROCAS))).unwrap_or_default().into_iter().find(|t| t.mostrado == copiado.trim());
+    if let Some(markdown) = troca.map(|t| t.markdown).or_else(|| conv::selecao_como_markdown(origem, &copiado))
+        && markdown != copiado
+    {
+        ctx.copy_text(markdown);
+    }
+}
+
+/// Registra uma vez o gancho de fim de passada que troca a cópia da seleção (registrado depois do
+/// `LabelSelectionState` do egui, roda depois dele).
+fn garantir_troca_no_fim(ctx: &egui::Context) {
+    if ctx.data(|d| d.get_temp::<bool>(id("md-copia-gancho"))).unwrap_or(false) {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(id("md-copia-gancho"), true));
+    ctx.on_end_pass(
+        "rizoma-copia-markdown",
+        std::sync::Arc::new(|ctx: &egui::Context| {
+            let passo = ctx.cumulative_pass_nr();
+            if let Some((p, origem)) = ctx.data(|d| d.get_temp::<(u64, String)>(id("md-copia-origem")))
+                && p == passo
+            {
+                trocar_copia_por_markdown(ctx, &origem);
+            }
+        }),
+    );
 }

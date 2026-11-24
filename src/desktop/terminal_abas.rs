@@ -5,6 +5,8 @@
 use super::icones::{Icon, icon};
 use super::*;
 use eframe::egui::{Id, Key};
+#[path = "terminal_powerline.rs"]
+pub(super) mod powerline; // ENCAIXE paridade-c: separadores Powerline (T3 #24888)
 
 const SIDE_MUTED: Color32 = Color32::from_rgb(150, 150, 150); // ENCAIXE o-voz-ui: cinza neutro.
 
@@ -448,7 +450,8 @@ fn draw_terminal(
             let mut bg = terminal_color(cell.bg, default_bg);
             if cell.inverse { std::mem::swap(&mut fg, &mut bg); }
             if bg != default_bg { painter.rect_filled(cell_rect, 0.0, bg); }
-            if !cell.continuation && !cell.text.is_empty() {
+            let separador = !cell.continuation && powerline::pintar(painter, cell_rect, &cell.text, if cell.dim { fg.gamma_multiply(0.65) } else { fg });
+            if !separador && !cell.continuation && !cell.text.is_empty() {
                 if cell.dim { fg = fg.gamma_multiply(0.65); }
                 painter.text(cell_rect.left_top(), Align2::LEFT_TOP, &cell.text, font_id.clone(), fg);
             }

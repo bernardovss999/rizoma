@@ -418,3 +418,84 @@ pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent
         }
     });
 }
+
+/// Dica com um caminho de arquivo que fica aberta enquanto o ponteiro está nela e deixa selecionar o texto (T3 #24603,
+/// `pointer-events-auto` no `TooltipPopup`): o egui mantém aberta a dica que tem algo interativo, como texto selecionável.
+pub(in crate::desktop) fn dica_de_caminho(response: egui::Response, caminho: &str) -> egui::Response {
+    response.on_hover_ui(|ui| {
+        ui.add(egui::Label::new(RichText::new(caminho).monospace().size(tipo::META)).selectable(true));
+    })
+}
+
+/// Quanto rolar por teclado (T3 #39319): setas andam 40 px, PageUp/PageDown uma tela menos uma linha, Home/End até a
+/// ponta. Positivo sobe o conteúdo para baixo (convenção do `scroll_with_delta` do egui).
+pub(in crate::desktop) fn delta_de_rolagem(baixo: bool, cima: bool, pagina_baixo: bool, pagina_cima: bool, inicio: bool, fim: bool, altura: f32) -> f32 {
+    let pagina = (altura - 40.0).max(40.0);
+    if fim {
+        -1.0e7
+    } else if inicio {
+        1.0e7
+    } else if pagina_baixo {
+        -pagina
+    } else if pagina_cima {
+        pagina
+    } else if baixo {
+        -40.0
+    } else if cima {
+        40.0
+    } else {
+        0.0
+    }
+}
+
+/// Rolagem por teclado de um painel (dentro do `ScrollArea`): vale depois de um clique no painel ou quando ele abre
+/// (`abriu`), até um clique fora; um campo de texto com foco fica com as teclas.
+pub(in crate::desktop) fn rolar_por_teclado(ui: &mut Ui, id: egui::Id, area: egui::Rect, abriu: bool) {
+    let id = id.with("foco-de-rolagem");
+    let mut ativo: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false) || abriu;
+    if let Some(p) = ui.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
+        ativo = area.contains(p);
+    }
+    ui.data_mut(|d| d.insert_temp(id, ativo));
+    if !ativo || ui.ctx().wants_keyboard_input() {
+        return;
+    }
+    let delta = ui.input(|i| {
+        let k = |t| i.key_pressed(t);
+        delta_de_rolagem(k(egui::Key::ArrowDown), k(egui::Key::ArrowUp), k(egui::Key::PageDown), k(egui::Key::PageUp), k(egui::Key::Home), k(egui::Key::End), area.height())
+    });
+    if delta != 0.0 {
+        ui.scroll_with_delta(egui::vec2(0.0, delta));
+    }
+}
+
+/// Linha de busca de um popup (T3 #33110, `<label>` em volta do campo): clicar em qualquer ponto da linha — lupa,
+/// margem — foca o campo. Chame antes de desenhar a linha; a área vem do quadro anterior (`guardar_linha_de_busca`),
+/// então o campo, desenhado depois e por cima, continua recebendo os próprios cliques.
+pub(in crate::desktop) fn clique_na_linha_de_busca(ui: &mut Ui, linha: egui::Id) -> bool {
+    let Some(area) = ui.data(|d| d.get_temp::<egui::Rect>(linha)) else { return false };
+    ui.interact(area, linha.with("clique"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::Text).clicked()
+}
+
+/// Guarda onde a linha de busca ficou, para o clique do quadro seguinte.
+pub(in crate::desktop) fn guardar_linha_de_busca(ui: &Ui, linha: egui::Id, area: egui::Rect) {
+    ui.data_mut(|d| d.insert_temp(linha, area));
+}
+
+/// Linha de autor de um comentário ou revisão como título para o leitor de tela (T3 #39648, `<h3>`): quem navega por
+/// títulos pula de comentário em comentário.
+pub(in crate::desktop) fn linha_de_autor(ui: &mut Ui, texto: RichText) -> egui::Response {
+    let nome = texto.text().to_owned();
+    let resposta = ui.label(texto);
+    // A árvore de acessibilidade só existe com o recurso `accesskit` do egui, que o app liga nos testes (kittest);
+    // sem ele o build normal não tem `accesskit_node_builder`.
+    #[cfg(test)]
+    ui.ctx().accesskit_node_builder(resposta.id, |no| {
+        no.set_role(egui::accesskit::Role::Heading);
+        no.set_label(nome);
+        no.set_level(3);
+    });
+    #[cfg(not(test))]
+    let _ = nome;
+    resposta
+}

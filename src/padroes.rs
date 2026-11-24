@@ -67,6 +67,14 @@ pub struct Extras {
     pub fonte_interface: String,
     pub fonte_codigo: String,
     pub mcp_extra: Vec<String>,
+    /// Modo rápido do Claude (`fastMode` do T3), nos modelos que oferecem (`contratos::modo_rapido`).
+    pub modo_rapido: bool,
+    /// As opções do menu Adiar (`snoozePresets` do T3; `contratos::opcoes_adiar`).
+    #[serde(deserialize_with = "crate::contratos::opcoes_adiar::ler_tolerante")]
+    pub opcoes_adiar: Vec<crate::contratos::opcoes_adiar::OpcaoAdiar>,
+    /// Painéis proativos (`proactivePanelsEnabled` do T3): o PR ligado e o diff do turno abrem sozinhos. Ligado por
+    /// padrão no Rizoma (o T3 vem desligado) porque a v0.1.8 já abria o PR sozinho.
+    pub paineis_proativos: bool,
 }
 
 impl Default for Extras {
@@ -119,6 +127,9 @@ impl Default for Extras {
             fonte_interface: "DM Sans".into(),
             fonte_codigo: "DM Sans".into(),
             mcp_extra: Vec::new(),
+            modo_rapido: false,
+            opcoes_adiar: crate::contratos::opcoes_adiar::padrao(),
+            paineis_proativos: true,
         }
     }
 }

@@ -29,6 +29,11 @@ pub struct Trigger {
     pub end: usize,
 }
 
+/// `isSameTrigger` (T3 #37122): o mesmo tipo começando no mesmo lugar, mesmo com o cursor em outro ponto da palavra.
+pub fn mesmo_gatilho(a: Option<&Trigger>, b: Option<&Trigger>) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if a.kind == b.kind && a.start == b.start)
+}
+
 /// O gatilho na palavra antes do cursor (`cursor` em caracteres).
 pub fn detect_trigger(text: &str, cursor: usize) -> Option<Trigger> {
     let chars: Vec<char> = text.chars().collect();
@@ -165,6 +170,16 @@ pub fn index_files(root: &Path) -> Vec<String> {
     out
 }
 
+/// `threadLinkMatcher` (T3 #39557): o título casa a consulta em minúsculas ou sem acentos ("cafe" acha "Café").
+pub fn casa_titulo_de_conversa(consulta: &str, titulo: &str) -> bool {
+    let simples = consulta.trim().to_lowercase();
+    if titulo.to_lowercase().contains(&simples) {
+        return true;
+    }
+    let dobrar = |s: &str| super::keys::fold_query(&crate::contratos::navegacao_pastas::nfc(s));
+    dobrar(titulo).contains(&dobrar(consulta))
+}
+
 /// Conversas cujo título contém a consulta. Consulta vazia não lista nada; a conversa aberta e as arquivadas ficam de fora.
 pub fn conversas_para_mencao<'a>(atual: Option<&str>, itens: impl IntoIterator<Item = (&'a str, &'a str, bool)>, consulta: &str) -> Vec<&'a str> {
     let consulta = consulta.trim().to_lowercase();
@@ -176,7 +191,7 @@ pub fn conversas_para_mencao<'a>(atual: Option<&str>, itens: impl IntoIterator<I
         if arquivada || atual == Some(id) {
             continue;
         }
-        if titulo.to_lowercase().contains(&consulta) && !ids.contains(&id) {
+        if casa_titulo_de_conversa(&consulta, titulo) && !ids.contains(&id) {
             ids.push(id);
         }
         if ids.len() == 4 {

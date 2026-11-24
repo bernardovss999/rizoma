@@ -152,11 +152,33 @@ pub fn writable(registro: &Registro, issue: &Issue) -> bool {
 }
 
 /// Uma página: as fichas do estado pedido que casam com a busca, mais recentes primeiro, e o cursor da próxima.
+/// `ENG-12`, `#12` ou `12` pedem a issue pelo número; o número com equipe só vale para a própria equipe
+/// (`LinearIssueTracker.listIssues`, T3 #39809).
+pub fn consulta_casa_numero(consulta: &str, chave: &str) -> bool {
+    let q = consulta.trim();
+    let (equipe, digitos) = match q.strip_prefix('#') {
+        Some(resto) => (None, resto),
+        None => match q.rsplit_once('-') {
+            Some((e, n)) if e.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && e.chars().all(|c| c.is_ascii_alphanumeric()) => (Some(e), n),
+            Some(_) => return false,
+            None => (None, q),
+        },
+    };
+    if digitos.is_empty() || !digitos.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let Some(pos) = chave.rfind(['-', '#']) else { return false };
+    let (prefixo, numero) = (&chave[..pos], &chave[pos + 1..]);
+    let mesmo_numero = numero.trim_start_matches('0') == digitos.trim_start_matches('0') && !numero.is_empty();
+    let mesma_equipe = equipe.is_none_or(|e| prefixo.rsplit(['/', ' ']).next().unwrap_or(prefixo).eq_ignore_ascii_case(e));
+    mesmo_numero && mesma_equipe
+}
+
 pub fn pagina<'a>(list: &'a [Issue], state: ListState, busca: &str, cursor: usize, limit: usize) -> (Vec<&'a Issue>, Option<usize>) {
     let busca = busca.trim().to_lowercase();
     let mut todas: Vec<&Issue> = super::issues::list_filtered(list, state)
         .into_iter()
-        .filter(|i| busca.is_empty() || i.key.to_lowercase().contains(&busca) || i.title.to_lowercase().contains(&busca) || i.body.to_lowercase().contains(&busca))
+        .filter(|i| busca.is_empty() || consulta_casa_numero(&busca, &i.key) || i.key.to_lowercase().contains(&busca) || i.title.to_lowercase().contains(&busca) || i.body.to_lowercase().contains(&busca))
         .collect();
     todas.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms).then_with(|| a.key.cmp(&b.key)));
     let limit = limit.max(1);

@@ -257,7 +257,8 @@ pub(in crate::desktop) fn pintar_contagem(ui: &Ui, direita: egui::Pos2, adicoes:
 pub(in crate::desktop) fn cabecalho_do_arquivo(ui: &mut Ui, file: &FileDiff) {
     Frame::new().inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Altura de uma linha: sem ela o `Align::Center` centrava o cabeçalho na altura livre e jogava o diff para o fim.
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), altura::CONTROLE), Layout::right_to_left(Align::Center), |ui| {
             if !(file.additions == 0 && file.deletions == 0) {
                 contagem_mais_menos(ui, file.additions, file.deletions, tipo::META);
             }
@@ -278,6 +279,15 @@ pub(in crate::desktop) fn partes_do_cabecalho(cabecalho: &str) -> (&str, &str) {
             (cabecalho[..fim].trim_end(), cabecalho[fim..].trim())
         }
         None => (cabecalho.trim(), ""),
+    }
+}
+
+/// O que o leitor de tela diz de uma linha do diff: a cor sozinha não conta qual saiu e qual entrou (T3 #40152).
+pub(in crate::desktop) fn rotulo_para_leitor_de_tela(kind: LineKind, texto: &str) -> String {
+    match kind {
+        LineKind::Del => format!("Removida: {texto}"),
+        LineKind::Add => format!("Adicionada: {texto}"),
+        LineKind::Context => texto.to_owned(),
     }
 }
 
@@ -304,7 +314,7 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                 if shown > limite {
                     break;
                 }
-                let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
+                let galley = crate::desktop::pr_diff_arquivo::galeria_da_linha(ui, &line.text, &mono); // ENCAIXE paridade-c: nota de linha cortada (T3 cutLineNotes)
                 let (rect, resposta) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::click());
                 let numero_da_linha = line.new_no.or(line.old_no).map(|n| n as usize);
                 if resposta.clicked() && let Some(n) = numero_da_linha {
@@ -316,6 +326,8 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                     LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
                     LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                 };
+                let rotulo = rotulo_para_leitor_de_tela(line.kind, &line.text);
+                resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo));
                 if let (Some(n), Some((a, b))) = (numero_da_linha, linhas_escolhidas(ui.ctx(), &file.path()))
                     && (a..=b).contains(&n)
                 {

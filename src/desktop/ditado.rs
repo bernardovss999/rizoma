@@ -540,6 +540,7 @@ impl Desktop {
         let ordem = microfones::ordem(&self.prefs_voz().microfones, "");
         let redesenhar = ctx.clone();
         let c2 = ctx.clone();
+        let pedido = novo_pedido_de_microfones(ctx);
         self.background(
             ctx,
             move || {
@@ -554,7 +555,9 @@ impl Desktop {
                     p.microfones = ordem;
                     d.salvar_prefs_voz(p);
                 }
-                d.ag.ditado.dispositivos = Some(vistos);
+                if pedido_de_microfones_vale(&c2, pedido) {
+                    d.ag.ditado.dispositivos = Some(vistos);
+                }
                 let ctx = c2;
                 let dono = d.ag.ditado.controle.dono().map(str::to_owned);
                 let atual = dono.and_then(|x| d.rascunho_do(&ctx, &x));
@@ -591,7 +594,9 @@ impl Desktop {
     fn efeito_transcrever(&mut self, ctx: &egui::Context, op: u64, gravacao: Option<PathBuf>) {
         let opcoes = self.opcoes_da_gravacao();
         let prefs = self.prefs_voz();
-        let vocab = self.vocabulario_da_gravacao(&prefs);
+        // T3 #39884: as dicas (nome do projeto, frase de correção) só ajudam o reconhecimento; o corretor usa só os
+        // dicionários, para não trocar a caixa de palavras comuns iguais ao nome do projeto.
+        let vocab = limpeza::vocabulario_para_corrigir(&prefs.dicionario, &prefs.dicionarios_de_projeto.get(&self.project).cloned().unwrap_or_default());
         let idioma = self.padroes().voice_language;
         let motor = self.ag.ditado.motor.clone();
         // O microfone é liberado antes de transcrever.
@@ -996,8 +1001,13 @@ impl Desktop {
             return;
         }
         self.ag.ditado.listando = true;
-        self.background(ctx, captura::listar, |d, lista| {
+        let pedido = novo_pedido_de_microfones(ctx);
+        let c2 = ctx.clone();
+        self.background(ctx, captura::listar, move |d, lista| {
             d.ag.ditado.listando = false;
+            if !pedido_de_microfones_vale(&c2, pedido) {
+                return;
+            }
             let mut p = d.prefs_voz();
             let ordem = microfones::lembrar(&microfones::ordem(&p.microfones, ""), &lista);
             if ordem != p.microfones {
@@ -1845,3 +1855,18 @@ mod ditado_interface_do_t3;
 #[cfg(test)]
 #[path = "../../tests/regression/ditado_congelado_nao_recebe_tab_e_chip_sai.rs"]
 mod ditado_congelado_paridade_b; // ENCAIXE paridade-b
+/// Cada leitura da lista de microfones ganha um número; só a mais nova grava a lista (T3 #39552): uma leitura antiga
+/// que termina depois não troca o microfone recém-conectado pela lista velha.
+pub(super) fn novo_pedido_de_microfones(ctx: &egui::Context) -> u64 {
+    let id = egui::Id::new("ditado-microfones-pedido");
+    ctx.data_mut(|d| {
+        let n = d.get_temp::<u64>(id).unwrap_or(0) + 1;
+        d.insert_temp(id, n);
+        n
+    })
+}
+
+/// A leitura `pedido` ainda é a mais nova?
+pub(super) fn pedido_de_microfones_vale(ctx: &egui::Context, pedido: u64) -> bool {
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::new("ditado-microfones-pedido"))) == Some(pedido)
+}

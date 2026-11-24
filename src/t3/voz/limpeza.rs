@@ -484,3 +484,9 @@ mod tests {
         assert_eq!(dica_para_o_modelo(&v), "Projeto Faro, Rizoma, Sett");
     }
 }
+
+/// O vocabulário do corretor do texto (`speechCustomWords` do T3 #39884): os dicionários do projeto e o pessoal, sem
+/// as dicas (nome do projeto, frase de correção), que só ajudam o reconhecimento e trocariam a caixa de palavras comuns.
+pub fn vocabulario_para_corrigir(pessoal: &[Termo], projeto: &[Termo]) -> Vec<Termo> {
+    vocabulario(pessoal, projeto, &[])
+}

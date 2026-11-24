@@ -107,7 +107,14 @@ impl Desktop {
             // `ProjectComboboxRow.tsx`: campo de busca no alto da lista, com a inicial do projeto em cada linha.
             let key = ui.id().with("project-filter");
             let mut filter: String = ui.data(|d| d.get_temp(key)).unwrap_or_default();
-            ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Buscar projeto").desired_width(f32::INFINITY));
+            // T3 #33110: clicar na margem da linha de busca também foca o campo.
+            let linha = key.with("linha");
+            let focar = super::clique_na_linha_de_busca(ui, linha);
+            let campo = egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 3)).show(ui, |ui| ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Buscar projeto").desired_width(f32::INFINITY)));
+            super::guardar_linha_de_busca(ui, linha, campo.response.rect);
+            if focar {
+                campo.inner.request_focus();
+            }
             ui.data_mut(|d| d.insert_temp(key, filter.clone()));
             let wanted = crate::t3::keys::fold_query(&filter);
             for entry in &self.projects {

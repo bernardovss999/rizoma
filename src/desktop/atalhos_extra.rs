@@ -126,6 +126,11 @@ impl Desktop {
         if ctx.wants_keyboard_input() {
             c.insert("editableFocus");
         }
+        // T3 #30644: sem texto nem anexo, e sem editar mensagem da fila nem responder pergunta.
+        let editando = self.current.as_ref().is_some_and(|id| self.ag.queue_edits.contains_key(id) || self.ag.perguntas_ui.contains_key(id));
+        if self.composer.trim().is_empty() && self.ag.images.is_empty() && !editando {
+            c.insert("composerEmpty");
+        }
         if self.current.is_none() {
             c.insert("draftThreadRoute");
         }

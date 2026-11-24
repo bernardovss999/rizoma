@@ -298,12 +298,12 @@ impl Desktop {
         ui.painter().text(pos2(rect.left() + 58.0, rect.bottom() - 18.0), egui::Align2::LEFT_TOP, "Imagem", FontId::proportional(tipo::META), c_muted());
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(12.0)), Icon::Close, c_muted());
         let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 28.0);
-        resposta.on_hover_text(caminho);
+        crate::desktop::dica_de_caminho(resposta, caminho);
         clicou
     }
 
     fn ficha_mencao(&self, ui: &mut Ui, caminho: &str) -> bool {
-        let nome = caminho.rsplit(['/', '\\']).next().unwrap_or(caminho);
+        let nome = &crate::contratos::navegacao_pastas::nfc(caminho.rsplit(['/', '\\']).next().unwrap_or(caminho)); // T3 #39610
         let (rect, resposta) = ui.allocate_exact_size(vec2(148.0, 28.0), Sense::click());
         ui.painter().rect_filled(rect, raio::SELO, c_ink().gamma_multiply(0.06));
         ui.painter().rect_stroke(rect, raio::SELO, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);
@@ -312,7 +312,7 @@ impl Desktop {
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), Vec2::splat(10.0)), Icon::Close, c_muted());
         let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 24.0);
         let resposta = super::labeled(resposta, &format!("Menção {nome}"));
-        resposta.on_hover_text(caminho);
+        crate::desktop::dica_de_caminho(resposta, caminho);
         clicou
     }
 
