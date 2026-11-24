@@ -87,18 +87,3 @@ pub fn surface_shortcut_key(ev: &EventoTecla) -> Option<String> {
     Some(fisica.unwrap_or(digitado))
 }
 
-/// Guarda os arquivos da cópia mais recente, mesmo depois que a origem some; uma cópia nova solta a anterior.
-#[derive(Debug, Default)]
-pub struct AnexosCopiados<T> {
-    ultima: Option<HashMap<String, T>>,
-}
-
-impl<T: Clone> AnexosCopiados<T> {
-    pub fn lembrar(&mut self, arquivos: HashMap<String, T>) {
-        self.ultima = (!arquivos.is_empty()).then_some(arquivos);
-    }
-
-    pub fn arquivo(&self, id: &str) -> Option<T> {
-        self.ultima.as_ref().and_then(|m| m.get(id).cloned())
-    }
-}

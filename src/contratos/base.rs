@@ -7,28 +7,9 @@ macro_rules! string_id {
         pub struct $name(String);
 
         impl $name {
-            pub fn parse(value: &str) -> Result<Self, &'static str> {
-                let value = value.trim();
-                if value.is_empty() {
-                    return Err("o identificador não pode ficar vazio");
-                }
-                Ok(Self(value.to_owned()))
-            }
 
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
         }
 
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where
-                D: Deserializer<'de>,
-            {
-                let raw = String::deserialize(deserializer)?;
-                Self::parse(&raw).map_err(D::Error::custom)
-            }
-        }
     };
 }
 
@@ -44,135 +25,6 @@ string_id!(RuntimeRequestId);
 string_id!(ProviderSessionId);
 string_id!(CheckpointId);
 string_id!(CheckpointScopeId);
-
-/// Texto que o T3 decodifica com `TrimmedNonEmptyString`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct TrimmedNonEmptyString(String);
-
-impl TrimmedNonEmptyString {
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
-        let value = value.trim();
-        if value.is_empty() {
-            return Err("o texto não pode ficar vazio");
-        }
-        Ok(Self(value.to_owned()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for TrimmedNonEmptyString {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let raw = String::deserialize(deserializer)?;
-        Self::parse(&raw).map_err(D::Error::custom)
-    }
-}
-
-/// Atualização de campo: ausente preserva, `null` limpa e valor substitui.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Patch<T> {
-    #[default]
-    Absent,
-    Null,
-    Value(T),
-}
-
-impl<T> Patch<T> {
-    pub fn is_absent(&self) -> bool {
-        matches!(self, Self::Absent)
-    }
-}
-
-impl<T: Serialize> Serialize for Patch<T> {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            Self::Absent | Self::Null => serializer.serialize_none(),
-            Self::Value(value) => value.serialize(serializer),
-        }
-    }
-}
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Patch<T> {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        Ok(match Option::<T>::deserialize(deserializer)? {
-            Some(value) => Self::Value(value),
-            None => Self::Null,
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ForwardCompatibleUnion<T> {
-    Known(T),
-    Unknown { tag: String, value: String },
-}
-
-/// Decodifica união etiquetada: tags futuras são preservadas como desconhecidas; tags conhecidas
-/// com payload inválido continuam sendo erro.
-pub fn decode_forward_compatible_union<T: for<'de> Deserialize<'de>>(
-    value: serde_json::Value,
-    tag_key: &str,
-    known_tags: &[&str],
-) -> Result<ForwardCompatibleUnion<T>, serde_json::Error> {
-    let tag = value
-        .get(tag_key)
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| serde_json::Error::custom(format!("tag {tag_key} ausente ou inválida")))?;
-    if !known_tags.contains(&tag) {
-        return Ok(ForwardCompatibleUnion::Unknown {
-            tag: tag_key.to_owned(),
-            value: tag.to_owned(),
-        });
-    }
-    serde_json::from_value(value).map(ForwardCompatibleUnion::Known)
-}
-
-/// Equivalente a `ForwardCompatibleArray`: itens que este cliente não decodifica são descartados.
-pub fn decode_forward_compatible_array<T: for<'de> Deserialize<'de>>(
-    value: serde_json::Value,
-) -> Result<Vec<T>, serde_json::Error> {
-    let values = value
-        .as_array()
-        .ok_or_else(|| serde_json::Error::custom("esperada uma lista"))?;
-    Ok(values
-        .iter()
-        .filter_map(|value| serde_json::from_value(value.clone()).ok())
-        .collect())
-}
-
-/// Descarta tags futuras, mas falha se um membro conhecido estiver malformado.
-pub fn decode_forward_compatible_union_array<T: for<'de> Deserialize<'de>>(
-    value: serde_json::Value,
-    tag_key: &str,
-    known_tags: &[&str],
-) -> Result<Vec<T>, serde_json::Error> {
-    let values = value
-        .as_array()
-        .ok_or_else(|| serde_json::Error::custom("esperada uma lista"))?;
-    let mut decoded = Vec::new();
-    for value in values {
-        let tag = value
-            .get(tag_key)
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| serde_json::Error::custom(format!("tag {tag_key} ausente ou inválida")))?;
-        if known_tags.contains(&tag) {
-            decoded.push(serde_json::from_value(value.clone())?);
-        }
-    }
-    Ok(decoded)
-}
 
 #[cfg(test)]
 mod tests {

@@ -26,10 +26,6 @@ pub fn doc_issues() -> String {
     format!("query T3Issues($first:Int! $after:String $filter:IssueFilter! $orderBy:PaginationOrderBy!){{issues(first:$first after:$after filter:$filter orderBy:$orderBy){{nodes{{...LinearIssue}}pageInfo{{hasNextPage endCursor}}}}}} {ISSUE} {ESTADO} {USUARIO}")
 }
 
-pub fn doc_issue() -> String {
-    format!("query T3Issue($id:String! $comments:Int!){{issue(id:$id){{...LinearIssue description team{{states(first:100){{nodes{{...LinearWorkflowState}}}}}}comments(first:$comments orderBy:createdAt){{nodes{{id body createdAt url user{{...LinearUser}}}}pageInfo{{hasNextPage endCursor}}}}}}}} {ISSUE} {ESTADO} {USUARIO}")
-}
-
 pub fn doc_equipe() -> String {
     format!("query T3Team($key:String!){{teams(first:1 filter:{{key:{{eq:$key}}}}){{nodes{{id key name states(first:100){{nodes{{...LinearWorkflowState}}}}}}}}}} {ESTADO}")
 }

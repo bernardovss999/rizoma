@@ -29,10 +29,7 @@ pub mod caminhos;
 pub mod execucao;
 pub mod largura_redimensionavel;
 pub mod aviso_desfazer;
-pub use anexos::ChatAttachment;
 pub use base::{CommandId, EventId, MessageId, ProjectId, ProviderInstanceId, ThreadId};
-pub use comandos::OrchestrationCommand;
-
 
 // v0.1.8 (worker contratos)
 pub mod data_iso;

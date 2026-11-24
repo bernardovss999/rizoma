@@ -29,14 +29,6 @@ pub fn cut_line_note_start(line: &str) -> Option<usize> {
     None
 }
 
-pub fn has_cut_lines(patch: &str) -> bool {
-    patch.lines().any(|line| cut_line_note_start(line).is_some())
-        || patch.split('\n').any(|line| {
-            let line = line.strip_suffix('\r').unwrap_or(line);
-            cut_line_note_start(line).is_some()
-        })
-}
-
 fn en_us(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::new();

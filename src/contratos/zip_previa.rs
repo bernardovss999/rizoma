@@ -19,32 +19,7 @@ pub enum ZipErrorCode {
 }
 
 impl ZipErrorCode {
-    pub fn codigo(self) -> &'static str {
-        match self {
-            Self::FileTooLarge => "file-too-large",
-            Self::ArchiveTooManyEntries => "archive-too-many-entries",
-            Self::ArchivePathTooLong => "archive-path-too-long",
-            Self::ArchiveExpandedTooLarge => "archive-expanded-too-large",
-            Self::ZipUnreadable => "zip-unreadable",
-            Self::Zip64Unsupported => "zip64-unsupported",
-            Self::Zip64Damaged => "zip64-damaged",
-            Self::ZipDirectoryDamaged => "zip-directory-damaged",
-        }
-    }
 
-    /// Texto em inglês, que fica nos logs como no T3.
-    pub fn mensagem_log(self) -> &'static str {
-        match self {
-            Self::FileTooLarge => "Preview limited to files under 50 MB.",
-            Self::ArchiveTooManyEntries => "This archive contains more than 2,048 entries.",
-            Self::ArchivePathTooLong => "An archive path is too long to preview.",
-            Self::ArchiveExpandedTooLarge => "The expanded archive exceeds the preview size or compression ratio limit.",
-            Self::ZipUnreadable => "This is not a readable ZIP archive.",
-            Self::Zip64Unsupported => "Unsupported ZIP64 directory.",
-            Self::Zip64Damaged => "This ZIP64 directory is too large or damaged.",
-            Self::ZipDirectoryDamaged => "This ZIP directory is damaged.",
-        }
-    }
 }
 
 /// Texto traduzido mostrado na prévia.
@@ -61,10 +36,7 @@ pub fn zip_error_text(code: ZipErrorCode) -> &'static str {
     }
 }
 
-pub const ARCHIVE_MAX_BYTES: u64 = 50 * 1024 * 1024;
-pub const ARCHIVE_ENTRY_MAX_BYTES: u64 = 10 * 1024 * 1024;
 pub const ARCHIVE_MAX_ENTRIES: u64 = 2048;
-pub const ARCHIVE_MAX_RATIO: u64 = 200;
 pub const ARCHIVE_PATH_MAX: usize = 1024;
 
 fn u16le(b: &[u8], o: usize) -> u64 {
@@ -179,62 +151,3 @@ pub fn check_zip_directory(b: &[u8], limite: u64) -> Result<(), ZipErrorCode> {
     Ok(())
 }
 
-/// Limites opcionais de `boundedZip` (documentos do Office usam limites menores).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct LimitesZip {
-    pub total: Option<u64>,
-    pub xml: Option<u64>,
-    pub piso_razao: Option<u64>,
-    pub marcacao: Option<u64>,
-}
-
-/// Contador da expansão: o descompactador chama `pedaco` a cada bloco lido.
-#[derive(Debug)]
-pub struct ContadorExpansao {
-    tamanho_zip: u64,
-    limite_entrada: u64,
-    limites: LimitesZip,
-    total: u64,
-    marcacao: u64,
-    entrada: u64,
-    entrada_xml: bool,
-}
-
-impl ContadorExpansao {
-    /// Primeiras checagens de `boundedZip`: tamanho do arquivo e diretório central.
-    pub fn abrir(bytes: &[u8], limite_entrada: u64, limites: LimitesZip) -> Result<Self, ZipErrorCode> {
-        if bytes.len() as u64 > ARCHIVE_MAX_BYTES {
-            return Err(ZipErrorCode::FileTooLarge);
-        }
-        check_zip_directory(bytes, ARCHIVE_MAX_ENTRIES)?;
-        Ok(Self { tamanho_zip: bytes.len() as u64, limite_entrada, limites, total: 0, marcacao: 0, entrada: 0, entrada_xml: false })
-    }
-
-    pub fn nova_entrada(&mut self, nome: &str) -> Result<(), ZipErrorCode> {
-        if nome.encode_utf16().count() > ARCHIVE_PATH_MAX {
-            return Err(ZipErrorCode::ArchivePathTooLong);
-        }
-        self.entrada = 0;
-        self.entrada_xml = nome.ends_with(".xml");
-        Ok(())
-    }
-
-    pub fn pedaco(&mut self, dados: &[u8]) -> Result<(), ZipErrorCode> {
-        self.total += dados.len() as u64;
-        self.entrada += dados.len() as u64;
-        if self.limites.marcacao.is_some() {
-            // Alvos de relação do Word podem ter qualquer extensão; conta todo `<`.
-            self.marcacao += dados.iter().filter(|&&c| c == b'<').count() as u64;
-        }
-        let teto_razao = self.limites.piso_razao.unwrap_or(0).max(self.tamanho_zip.max(1) * ARCHIVE_MAX_RATIO);
-        if self.marcacao > self.limites.marcacao.unwrap_or(u64::MAX)
-            || self.total > self.limites.total.unwrap_or(ARCHIVE_MAX_BYTES)
-            || self.total > teto_razao
-            || self.entrada > self.limite_entrada
-            || (self.entrada_xml && self.entrada > self.limites.xml.unwrap_or(8 * 1024 * 1024))
-        {
-            return Err(ZipErrorCode::ArchiveExpandedTooLarge);
-        }
-        Ok(())
-    }
-}
