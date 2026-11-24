@@ -180,3 +180,4 @@ mod odt_imagem_leva_titulo_e_descricao;
 #[path = "paridade_c.rs"]
 mod paridade_c;
 mod integridade_da_suite;
+mod gravacao_json_com_tmp_fixo_falha_ou_corrompe;

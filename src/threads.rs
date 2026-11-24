@@ -663,9 +663,7 @@ pub fn save(path: &Path, threads: &[Thread]) -> crate::local::Result<()> {
 }
 
 fn write_snapshot(path: &Path, body: &str) -> crate::local::Result<()> {
-    let staging = path.with_extension("tmp");
-    fs::write(&staging, body)?;
-    fs::rename(&staging, path)?;
+    crate::contratos::escrita_atomica::escrever_atomico(path, body.as_bytes())?;
     Ok(())
 }
 

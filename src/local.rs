@@ -550,9 +550,7 @@ impl Local {
     }
 
     fn save_projects(&self, list: &[Project]) -> Result<()> {
-        let staging = self.root.join("projects.tmp");
-        fs::write(&staging, serde_json::to_string_pretty(list)?)?;
-        fs::rename(&staging, self.root.join("projects.json"))?;
+        crate::contratos::escrita_atomica::escrever_atomico(&self.root.join("projects.json"), serde_json::to_string_pretty(list)?.as_bytes())?;
         Ok(())
     }
 
