@@ -455,29 +455,23 @@ pub(super) fn fechar_dialogos(ctx: &egui::Context) {
 
 pub(super) fn dialogos(ui: &mut Ui, origem: &str) {
     let passo = ui.ctx().cumulative_pass_nr();
+    // A cópia é tratada pela vista sob o ponteiro, uma vez por passada; o quadro aberto, pela primeira vista. Antes a
+    // mesma guarda valia para os dois, e a vista de cima (outra resposta) calava a de baixo: o Ctrl+C saía sem Markdown.
+    let rect = ui.min_rect();
+    let copia_ja = ui.data(|d| d.get_temp::<u64>(id("md-copia-passo"))) == Some(passo);
+    if !copia_ja && ui.rect_contains_pointer(rect) {
+        ui.data_mut(|d| d.insert_temp(id("md-copia-passo"), passo));
+        // A seleção de rótulos do egui copia no fim da passada (`LabelSelectionState`), depois desta vista: a troca
+        // pelo Markdown fica para o gancho de fim de passada, que roda depois dele.
+        ui.data_mut(|d| d.insert_temp(id("md-copia-origem"), (passo, origem.to_owned())));
+        garantir_troca_no_fim(ui.ctx());
+        trocar_copia_por_markdown(ui.ctx(), origem);
+    }
     let ja = ui.data(|d| d.get_temp::<u64>(id(ID_PASSO))).unwrap_or(0);
     if ja == passo {
         return;
     }
     ui.data_mut(|d| d.insert_temp(id(ID_PASSO), passo));
-    let rect = ui.min_rect();
-    if ui.rect_contains_pointer(rect) {
-        let copiado = ui.ctx().output(|o| {
-            o.commands.iter().rev().find_map(|c| match c {
-                egui::output::OutputCommand::CopyText(texto) => Some(texto.clone()),
-                _ => None,
-            }).unwrap_or_default()
-        });
-        if copiado.trim().len() >= 2 {
-            let troca = ui.data(|d| d.get_temp::<Vec<Troca>>(id(ID_TROCAS))).unwrap_or_default().into_iter().find(|t| t.mostrado == copiado.trim());
-            let markdown = troca.map(|t| t.markdown).or_else(|| conv::selecao_como_markdown(origem, &copiado));
-            if let Some(markdown) = markdown {
-                if markdown != copiado {
-                    ui.ctx().copy_text(markdown);
-                }
-            }
-        }
-    }
     if let Some(quadro) = ui.data(|d| d.get_temp::<QuadroAberto>(id(ID_HTML))) {
         let mut aberto = true;
         egui::Window::new(quadro.titulo.clone()).collapsible(false).resizable(true).default_width(520.0).open(&mut aberto).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
@@ -658,4 +652,41 @@ Aperte <kbd>Esc</kbd> e veja `src/main.rs:10:2`.\n\n\
         let (vistos, _) = clica(&ctx, 9, foto, md);
         assert!(vistos.iter().any(|v| v.starts_with("zoom:")), "zoom: {vistos:?}");
     }
+}
+
+/// Troca a última cópia deste quadro pelo Markdown de origem da seleção (o "copiar como Markdown" do T3).
+fn trocar_copia_por_markdown(ctx: &egui::Context, origem: &str) {
+    let copiado = ctx.output(|o| {
+        o.commands.iter().rev().find_map(|c| match c {
+            egui::output::OutputCommand::CopyText(texto) => Some(texto.clone()),
+            _ => None,
+        })
+    });
+    let Some(copiado) = copiado.filter(|c| c.trim().len() >= 2) else { return };
+    let troca = ctx.data(|d| d.get_temp::<Vec<Troca>>(id(ID_TROCAS))).unwrap_or_default().into_iter().find(|t| t.mostrado == copiado.trim());
+    if let Some(markdown) = troca.map(|t| t.markdown).or_else(|| conv::selecao_como_markdown(origem, &copiado))
+        && markdown != copiado
+    {
+        ctx.copy_text(markdown);
+    }
+}
+
+/// Registra uma vez o gancho de fim de passada que troca a cópia da seleção (registrado depois do
+/// `LabelSelectionState` do egui, roda depois dele).
+fn garantir_troca_no_fim(ctx: &egui::Context) {
+    if ctx.data(|d| d.get_temp::<bool>(id("md-copia-gancho"))).unwrap_or(false) {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(id("md-copia-gancho"), true));
+    ctx.on_end_pass(
+        "rizoma-copia-markdown",
+        std::sync::Arc::new(|ctx: &egui::Context| {
+            let passo = ctx.cumulative_pass_nr();
+            if let Some((p, origem)) = ctx.data(|d| d.get_temp::<(u64, String)>(id("md-copia-origem")))
+                && p == passo
+            {
+                trocar_copia_por_markdown(ctx, &origem);
+            }
+        }),
+    );
 }

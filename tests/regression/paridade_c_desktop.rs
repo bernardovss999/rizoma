@@ -67,3 +67,5 @@ mod diff_do_turno_abre_sozinho;
 mod bolha_mantem_a_indentacao_digitada;
 #[path = "rolar_ate_o_fim_mostra_o_que_espera.rs"]
 mod rolar_ate_o_fim_mostra_o_que_espera;
+#[path = "copiar_selecao_da_resposta_vira_markdown.rs"]
+mod copiar_selecao_da_resposta_vira_markdown;
