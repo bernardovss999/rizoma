@@ -3,13 +3,7 @@
 //! Cada struct tipa os campos que o Rizoma lê e guarda o resto em `extra`, para que um servidor mais novo não perca
 //! campos ao passar por aqui (ida e volta sem perda).
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
-use super::base::{
-    
-    CheckpointScopeId, MessageId, NodeId, ProviderInstanceId, ProviderSessionId, RunId, RuntimeRequestId, ThreadId,
-};
 
 #[cfg(test)]
 mod tests {

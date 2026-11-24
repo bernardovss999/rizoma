@@ -4,5 +4,4 @@
 //! `Number.prototype.toString` (`1e+21`, `1e-7`, `0.1`), e chave repetida fica na primeira posição
 //! com o último valor. O `serde_json` do projeto ordena as chaves, então não serve para isso.
 
-use serde_json::Value;
 

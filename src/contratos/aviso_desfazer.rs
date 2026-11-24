@@ -1,6 +1,5 @@
 //! Aviso único de desfazer para ações de conversa. Espelha `showThreadUndoNotice.ts` (sem toast/anúncio).
 
-use std::collections::HashSet;
 
 pub const UNDO_NOTICE_TTL_MS: u64 = 5_000;
 

@@ -6,7 +6,6 @@
 //! de `apps/web/src/components/ChatView.logic.ts` e `checkpointFileTotals` de
 //! `packages/client-runtime/src/state/threadCheckpoints.ts`), Copyright (c) 2026 T3 Tools Inc., MIT.
 
-use std::collections::HashMap;
 
 /// Um arquivo mudado num checkpoint de turno.
 #[derive(Clone, Debug, PartialEq, Eq)]

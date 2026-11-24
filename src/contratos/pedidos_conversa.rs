@@ -8,8 +8,6 @@
 //! `packages/client-runtime/src/threadPullRequests.ts`, `threadPullRequestCompatibility.ts` e
 //! `apps/web/src/hooks/usePullRequestLinking.ts`), Copyright (c) 2026 T3 Tools Inc., MIT.
 
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 
 // ---------------------------------------------------------------------------------------------
 // Contrato

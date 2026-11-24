@@ -6,7 +6,6 @@
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT — `apps/web/src/hooks/useHandleNewThread.ts`
 //! (`resolveDefaultProjectRef`, `useNewThreadHandler`) e `components/Sidebar.logic.ts` (`orderItemsByPreferredIds`).
 
-use std::collections::{HashMap, HashSet};
 
 /// `offersWorkspaceModes` (T3 #41269): a conversa nova escolhe entre a pasta atual e uma worktree nova só
 /// com projeto de git. "Sem projeto" nunca tem git, mesmo enquanto o estado ainda carrega.

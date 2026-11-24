@@ -1,6 +1,5 @@
 //! Tradução do Cursor (`provider-cursor`): seleção de modelo e falha de transporte.
 
-use serde_json::Value;
 
 #[cfg(test)]
 mod testes {

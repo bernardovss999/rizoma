@@ -1,7 +1,6 @@
 //! A última mensagem que a pessoa deve ler, pulando o prefixo genérico do despacho.
 //! Origem: `apps/server/src/orchestration-v2/UserFacingErrors.ts`. Textos em português.
 
-use serde_json::Value;
 
 pub fn nome_do_provedor(instancia: &str) -> String {
     let conhecido = match instancia {

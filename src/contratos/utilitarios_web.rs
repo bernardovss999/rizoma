@@ -4,7 +4,7 @@
 //! - `surfaceShortcutKey.ts` (tecla do atalho: AltGr fica texto, letra não latina usa a tecla física);
 //! - `copiedComposerAttachments.ts` (anexos da última cópia continuam vivos para colar).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 fn com_escala(v: f64) -> String {
     let casas = if v >= 100.0 { 0 } else if v >= 10.0 { 1 } else { 2 };
