@@ -10,6 +10,8 @@ const ENTRE_MENSAGENS: f32 = espaco::L;
 const AVATAR: f32 = 28.0;
 /// A partir de quantas mensagens a conversa nunca medida usa altura estimada nas mais antigas.
 const ESTIMAR_A_PARTIR_DE: usize = 24;
+/// Quantas mensagens de fora da tela, ainda sem medida, são medidas em cada quadro.
+const MEDIDAS_POR_QUADRO: usize = 12;
 /// As últimas mensagens são sempre desenhadas (o fim da conversa, onde a pessoa está).
 const MENSAGENS_SEMPRE_DESENHADAS: usize = 12;
 
@@ -60,7 +62,8 @@ impl Desktop {
         let leitura_antes = leitura_antes.filter(|_| !self.t3.busca.0);
         let mut leitura_alvo: Option<f32> = None;
         let mut largura_da_coluna = 0.0_f32;
-        let mut ajuste_de_estimativa = 0.0_f32;
+        let mut medidas_do_quadro = MEDIDAS_POR_QUADRO;
+        let mut falta_medir = false;
         // No quadro depois de voltar à leitura, o fim não puxa: a coluna mais larga encolhe o conteúdo e o egui
         // marcaria "no fim" ao cortar o deslocamento antigo.
         let leitura_voltou = Id::new(("posicao-de-leitura-voltou", &thread.id));
@@ -102,19 +105,24 @@ impl Desktop {
                             let cached = guardada.filter(|(s, _)| *s == sig).map(|(_, h)| h);
                             // Conversa longa aberta pela primeira vez: sem altura medida, estima pelo tamanho do texto (como o
                             // `estimateSize` do `LegendList` do T3) em vez de desenhar todas as mensagens no primeiro quadro.
-                            let estimada = if cached.is_none() && count >= ESTIMAR_A_PARTIR_DE && at + MENSAGENS_SEMPRE_DESENHADAS < count && guardada.is_none_or(|(s, _)| s == 0) {
+                            let estimada = if guardada.is_none() && count >= ESTIMAR_A_PARTIR_DE && at + MENSAGENS_SEMPRE_DESENHADAS < count {
                                 Some(altura_estimada(&self.threads[index].messages[at], lane))
                             } else {
                                 None
                             };
                             let pular = self.t3.estado.pular == Some(at);
-                            if let Some(height) = cached.or(estimada)
-                                && at + 2 < count
-                                && (y + height < wanted.top() || y > wanted.bottom())
+                            let fora = at + 2 < count && cached.or(estimada).is_some_and(|h| y + h < wanted.top() || y > wanted.bottom());
+                            // As de fora da tela ainda sem medida são medidas aos poucos, algumas por quadro: em poucos
+                            // quadros as alturas são reais, sem desenhar tudo de uma vez.
+                            let medir_agora = fora && cached.is_none() && medidas_do_quadro > 0;
+                            if medir_agora {
+                                medidas_do_quadro -= 1;
+                            }
+                            if fora
+                                && !medir_agora
+                                && let Some(height) = cached.or(estimada)
                             {
-                                if cached.is_none() {
-                                    self.t3.heights.insert(key.clone(), (0, height));
-                                }
+                                falta_medir |= cached.is_none();
                                 let (r, _) = ui.allocate_exact_size(vec2(lane, height), Sense::hover());
                                 if (rolar_ao_achado && achado_atual == Some(at)) || pular {
                                     ui.scroll_to_rect(r, Some(Align::Center));
@@ -155,15 +163,7 @@ impl Desktop {
                                 self.t3.estado.pular = None;
                             }
                             if t >= 1.0 {
-                                let real = ui.cursor().top() - before;
-                                // A mensagem que estava estimada acima da tela e agora foi medida: a diferença empurraria
-                                // o que se lê; a rolagem compensa depois (`ajuste_de_estimativa`).
-                                if let Some((0, estimada)) = guardada
-                                    && y + estimada <= viewport.top()
-                                {
-                                    ajuste_de_estimativa += real - estimada;
-                                }
-                                self.t3.heights.insert(key, (sig, real));
+                                self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
                             let (y0, altura) = (before - top, ui.cursor().top() - before);
                             let blocos: Vec<(f32, f32)> = crate::t3::posicao_de_leitura::fechar_coleta(ui.ctx()).into_iter().map(|(a, b)| (a - top, b - top)).collect();
@@ -205,10 +205,7 @@ impl Desktop {
             estado.store(ui.ctx(), saida.id);
             ui.ctx().request_repaint();
         }
-        if ajuste_de_estimativa != 0.0 && leitura_alvo.is_none() {
-            let mut estado = saida.state;
-            estado.offset.y = (estado.offset.y + ajuste_de_estimativa).max(0.0);
-            estado.store(ui.ctx(), saida.id);
+        if falta_medir {
             ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(leitura_voltou, leitura_alvo.is_some()));
