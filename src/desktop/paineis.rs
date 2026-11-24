@@ -25,7 +25,8 @@ pub(in crate::desktop) use ajuda_largura::guardada as largura_guardada_do_painel
 #[cfg(test)]
 pub(in crate::desktop) use ajuda_scripts::AVISO_INVALIDO as AVISO_T3_INVALIDO;
 pub(in crate::desktop) use painel_direito::abrir_no_sistema;
-pub(in crate::desktop) use painel_direito::{invalidar_pasta, leituras_de_scripts};
+pub(in crate::desktop) use painel_direito::invalidar_pasta;
+pub(in crate::desktop) use arquivos_extra::{salvar_script, scripts_personalizados};
 #[cfg(test)]
 pub(in crate::desktop) use painel_direito::scripts_do_projeto;
 mod diff_lado;

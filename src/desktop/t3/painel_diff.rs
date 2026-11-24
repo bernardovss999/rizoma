@@ -303,3 +303,9 @@ fn botao_de_icone(ui: &mut Ui, qual: Icon, dica: &str) -> bool {
 #[cfg(test)]
 #[path = "../../../tests/regression/arvore_do_diff_ilegivel_no_escuro.rs"]
 mod arvore_do_diff_ilegivel_no_escuro;
+#[cfg(test)]
+#[path = "../../../tests/regression/diff_pasta_agora_fica_velho_no_fim_do_turno.rs"]
+mod diff_pasta_agora_fica_velho_no_fim_do_turno;
+#[cfg(test)]
+#[path = "../../../tests/regression/diff_escolhido_vaza_entre_conversas.rs"]
+mod diff_escolhido_vaza_entre_conversas;

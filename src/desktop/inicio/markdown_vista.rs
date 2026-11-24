@@ -708,3 +708,7 @@ fn garantir_troca_no_fim(ctx: &egui::Context) {
         }),
     );
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/markdown_ids_de_titulo_copiavam_a_lista.rs"]
+mod markdown_ids_de_titulo_copiavam_a_lista;
