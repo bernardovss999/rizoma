@@ -18,6 +18,7 @@ mod tamanho_anexo; // ENCAIXE paridade-c: extensão e tamanho do anexo (formatBy
 mod dobrar_diff; // ENCAIXE paridade-c: recolher/expandir tudo no diff (diffCollapse do T3)
 mod tecla_altgr; // ENCAIXE paridade-c: AltGr digita texto, não dispara atalho (surfaceShortcutKey do T3)
 mod desfazer_aviso; // ENCAIXE paridade-c: textos e prazo do aviso de desfazer (showThreadUndoNotice do T3)
+mod relogio; // ENCAIXE paridade-c: useNowSecond/useNowMinute/useDeadline do T3
 mod copia_html; // ENCAIXE paridade-c: copiar tabela como HTML (T3 #33286)
 pub(crate) mod barra_logica;
 mod agentico;

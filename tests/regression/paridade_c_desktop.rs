@@ -59,3 +59,5 @@ mod diff_recolhe_e_expande_tudo;
 mod altgr_digita_e_nao_dispara_atalho;
 #[path = "aviso_de_desfazer_com_textos_do_t3.rs"]
 mod aviso_de_desfazer_com_textos_do_t3;
+#[path = "relogios_redesenham_na_virada.rs"]
+mod relogios_redesenham_na_virada;
