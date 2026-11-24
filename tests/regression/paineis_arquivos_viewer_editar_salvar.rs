@@ -32,8 +32,15 @@ fn abrir_pasta_ver_migalhas_editar_e_salvar() {
     let mut h = app_com_pasta(&dir);
     h.get_by_label("sub").click();
     h.run_steps(3);
-    let lembradas = std::fs::read_to_string(dir.join(".rizoma").join("arquivos-abertas.json")).unwrap();
+    // v0.2.0: o estado do painel mora na pasta de dados do app (gravado em segundo plano), nunca em `<projeto>/.rizoma/`.
+    let guardado = crate::desktop::estado_da_interface::pasta_do_projeto(&dir).join("arquivos-abertas.json");
+    let fim = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !guardado.exists() && std::time::Instant::now() < fim {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let lembradas = std::fs::read_to_string(&guardado).unwrap();
     assert!(lembradas.contains("sub"), "a pasta aberta foi lembrada: {lembradas}");
+    assert!(!dir.join(".rizoma").exists(), "nada de `.rizoma` dentro do projeto do usuário");
     h.get_by_label("a.txt").click();
     h.run_steps(3);
     h.get_by_label_contains("linha um");

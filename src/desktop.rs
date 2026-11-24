@@ -59,6 +59,7 @@ mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
 mod carga_bg; // ENCAIXE interface: carga em segundo plano com cache
+mod estado_da_interface; // ENCAIXE interface: estado de interface fora da pasta do projeto
 mod previa_rtf; // ENCAIXE paridade-b: prévia de RTF
 mod linhagem_view; // ENCAIXE paridade-b: Linhagem
 /// v0.1.6: as placas de gravura da interface (cabeçalhos, estados vazios, grão dos cartões, base das telas largas).
@@ -95,6 +96,9 @@ mod paridade_desktop; // ENCAIXE paridade v0.1.9: regressões que leem o estado 
 #[cfg(test)]
 #[path = "../tests/regression/e2e_fluxos_criticos.rs"]
 mod e2e_fluxos_criticos;
+#[cfg(test)]
+#[path = "../tests/regression/interface_mod.rs"]
+mod interface_mod; // ENCAIXE interface: regressões da v0.2.0
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};
@@ -449,6 +453,7 @@ impl Desktop {
         let feedback = local.as_ref().err().map(ToString::to_string).unwrap_or_default();
         let failed = local.is_err();
         let local = local.ok();
+        if let Some(l) = &local { estado_da_interface::definir_base(l.data_path("")); } // ENCAIXE interface: estado de interface na pasta de dados
         // v0.1.0: se a janela travou ou caiu desde a última abertura, avisa onde (registro do vigia).
         let incident = local.as_ref().and_then(|l| crate::vigia::unseen_incident_parts(&l.data_path("")));
         let inventory = local.as_ref().and_then(|l| l.inventory().ok()).unwrap_or_default();

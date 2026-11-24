@@ -19,6 +19,9 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn t3_diff(&mut self, ui: &mut Ui, index: usize) {
+        // Cada conversa guarda o arquivo escolhido e as pastas dobradas do próprio diff.
+        let conversa_atual = self.threads[index].id.clone();
+        self.diff_por_conversa(ui.ctx(), &conversa_atual);
         let thread = &self.threads[index];
         let cwd = thread.cwd.clone();
         let latest = crate::desktop::diff_turno::resposta_do_diff(ui.ctx(), &thread.id, &thread.messages); // ENCAIXE paridade-c: diff por turno (T3 "Turn N")
@@ -238,6 +241,49 @@ impl Desktop {
         self.t3.diff.loading = true;
     }
 }
+
+impl Desktop {
+    /// O que a interface refaz quando um turno do agente termina: o diff "Pasta agora" e as listas de arquivos e de
+    /// scripts da pasta, que o agente pode ter mudado. As leituras acontecem em segundo plano, quando a tela pedir.
+    pub(in crate::desktop) fn ao_fim_do_turno(&mut self, id: &str) {
+        if self.t3.diff.live {
+            // Apagar a chave faz o painel de diff reler a pasta no próximo quadro em que ele estiver aberto.
+            self.t3.diff.key.clear();
+        }
+        if let Some(thread) = self.threads.iter().find(|t| t.id == id) {
+            let cwd = std::path::PathBuf::from(&thread.cwd);
+            crate::desktop::paineis::invalidar_pasta(&cwd);
+        }
+    }
+}
+
+// --- diff: arquivo escolhido e pastas dobradas por conversa (T3: `diffPanelStore` guarda por conversa) ---------------
+
+type EstadoDoDiff = (Option<String>, std::collections::HashSet<String>);
+
+impl Desktop {
+    /// Troca o arquivo escolhido e as pastas dobradas do diff quando a conversa mudou: cada conversa guarda os seus.
+    pub(in crate::desktop) fn diff_por_conversa(&mut self, ctx: &egui::Context, conversa: &str) {
+        let dono = egui::Id::new("t3-diff-dono-do-estado");
+        let guardados = egui::Id::new("t3-diff-estado-por-conversa");
+        let anterior: Option<String> = ctx.data(|d| d.get_temp(dono));
+        if anterior.as_deref() == Some(conversa) {
+            return;
+        }
+        let mut mapa: std::collections::HashMap<String, EstadoDoDiff> = ctx.data(|d| d.get_temp(guardados)).unwrap_or_default();
+        if let Some(antes) = anterior {
+            mapa.insert(antes, (self.t3.diff.picked.take(), std::mem::take(&mut self.t3.diff.collapsed)));
+        }
+        let (picked, collapsed) = mapa.get(conversa).cloned().unwrap_or_default();
+        self.t3.diff.picked = picked;
+        self.t3.diff.collapsed = collapsed;
+        ctx.data_mut(|d| {
+            d.insert_temp(guardados, mapa);
+            d.insert_temp(dono, conversa.to_owned());
+        });
+    }
+}
+
 
 /// Fundo do arquivo escolhido na árvore do diff: a camada neutra de selecionado (o `accent` do T3), que lê nos dois
 /// temas. Era menta a 45 %: no escuro a tinta clara ficava em 4,7:1, abaixo dos 7:1 do resto do texto principal.

@@ -193,6 +193,7 @@ impl Desktop {
             ctx.request_repaint();
         }
         for (id, succeeded) in finished {
+            self.ao_fim_do_turno(&id);
             let run = self.runs.remove(&id);
             let restart_queue = run.as_ref().is_some_and(|run| run.restart_queue);
             let pause_queue = run.is_some_and(|run| run.pause_queue);

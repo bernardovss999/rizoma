@@ -7,25 +7,7 @@ use super::*;
 /// `RECENT_THREAD_LIMIT` de `CommandPalette.logic.ts`.
 const RECENT_THREAD_LIMIT: usize = 12;
 
-pub(in crate::desktop) fn paleta_arquivos() -> &'static crate::desktop::carga_bg::CargaBg<String, Vec<String>> {
-    static C: std::sync::OnceLock<crate::desktop::carga_bg::CargaBg<String, Vec<String>>> = std::sync::OnceLock::new();
-    C.get_or_init(Default::default)
-}
-
-pub(in crate::desktop) fn paleta_conteudo() -> &'static crate::desktop::carga_bg::CargaBg<(String, String), Vec<crate::t3::navegacao::ContentHit>> {
-    static C: std::sync::OnceLock<crate::desktop::carga_bg::CargaBg<(String, String), Vec<crate::t3::navegacao::ContentHit>>> = std::sync::OnceLock::new();
-    C.get_or_init(Default::default)
-}
-
-/// Guarda em que thread a última busca de conteúdo rodou (os testes provam que não foi a da janela).
-static THREAD_DA_BUSCA: std::sync::Mutex<Option<std::thread::ThreadId>> = std::sync::Mutex::new(None);
-fn marcar_thread_da_busca() {
-    *THREAD_DA_BUSCA.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
-}
-#[cfg(test)]
-pub(in crate::desktop) fn thread_da_ultima_busca() -> Option<std::thread::ThreadId> {
-    *THREAD_DA_BUSCA.lock().unwrap_or_else(|e| e.into_inner())
-}
+use crate::desktop::carga_bg::{paleta_arquivos, paleta_conteudo};
 
 impl Desktop {
     pub(in crate::desktop) fn palette_items(&self, query: &str) -> Vec<(&'static str, String, String, Action)> {
@@ -161,10 +143,7 @@ impl Desktop {
                     Some(hits) => hits,
                     None if assentou => {
                         let (r, t) = (root.clone(), text.clone());
-                        let achados = paleta_conteudo().obter(ctx, (root, text), move || {
-                            marcar_thread_da_busca();
-                            crate::t3::navegacao::search_content(std::path::Path::new(&r), &t, 60)
-                        });
+                        let achados = paleta_conteudo().obter(ctx, (root, text), move || crate::t3::navegacao::search_content(std::path::Path::new(&r), &t, 60));
                         procurando = achados.is_none();
                         achados.unwrap_or_default()
                     }

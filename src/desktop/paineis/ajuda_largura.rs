@@ -43,11 +43,13 @@ pub(in crate::desktop) fn cuidar(ctx: &egui::Context, arquivo: Option<PathBuf>, 
         // O painel ainda não guardou o retângulo dele (primeiro quadro aberto), ou os ajustes ainda não foram lidos.
         let salva_na_memoria = guardada(ctx);
         let Some(mut estado) = PanelState::load(ctx, id_painel()) else {
-            ctx.request_repaint();
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
             return;
         };
-        if salva_na_memoria.is_none() && !ajuda_ajustes::lido(ctx) {
-            ctx.request_repaint();
+        // A leitura vem de uma thread que acorda a janela ao terminar: não precisa pedir quadro em laço. Arquivo
+        // estragado conta como lido (vale o padrão).
+        if salva_na_memoria.is_none() && !ajuda_ajustes::terminou_de_ler(ctx) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
             return;
         }
         ctx.data_mut(|d| d.insert_temp(id_lida(), true));
