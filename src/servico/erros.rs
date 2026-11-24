@@ -3,27 +3,6 @@
 
 use serde_json::Value;
 
-const PREFIXOS_GENERICOS: &[&str] = &[
-    "Failed to dispatch orchestration V2 command",
-    "Failed to dispatch orchestration command ",
-    "Provider adapter failed while dispatching orchestration command ",
-    "Falha ao despachar o comando de orquestração ",
-];
-
-pub fn mensagem_de_banco(codigo: i64) -> Option<&'static str> {
-    Some(match codigo & 0xff {
-        5 => "O banco do Rizoma está ocupado. Espere um instante e tente de novo. Se continuar, veja se outro Rizoma usa a mesma pasta de dados.",
-        6 => "O banco do Rizoma está travado. Espere um instante e tente de novo. Se continuar, veja o registro de quem segura o banco.",
-        8 => "O banco do Rizoma está só para leitura. Confira se a pasta de dados aceita escrita e se o disco não está montado só para leitura.",
-        10 => "O Rizoma não conseguiu ler ou gravar o banco. Confira espaço e saúde do disco e tente de novo.",
-        11 => "O banco do Rizoma parece danificado. Preserve a pasta de dados antes de restaurar uma cópia.",
-        13 => "O Rizoma não gravou porque o banco ou o disco está cheio. Libere espaço e tente de novo.",
-        14 => "O Rizoma não abriu um arquivo do banco. Confira espaço e se as pastas de dados e temporários existem e aceitam escrita.",
-        26 => "O Rizoma não reconheceu o arquivo do banco. Preserve a pasta de dados e confira o caminho antes de restaurar uma cópia.",
-        _ => return None,
-    })
-}
-
 pub fn nome_do_provedor(instancia: &str) -> String {
     let conhecido = match instancia {
         "claude" | "claudeAgent" => Some("Claude"),
@@ -66,75 +45,3 @@ pub fn mensagem_de_capacidade(capacidade: &str, provedor: &str) -> Option<String
     Some(texto)
 }
 
-fn generica(mensagem: &str) -> bool {
-    PREFIXOS_GENERICOS.iter().any(|p| mensagem.starts_with(p))
-}
-
-fn texto(valor: &Value) -> Option<String> {
-    match valor {
-        Value::String(s) => {
-            let s = s.trim();
-            (!s.is_empty()).then(|| s.to_owned())
-        }
-        Value::Object(mapa) => {
-            if mapa.get("_tag").and_then(|v| v.as_str()) == Some("CommandPolicyCapabilityUnsupportedError") {
-                let cap = mapa.get("capability").and_then(|v| v.as_str()).unwrap_or("");
-                let prov = mapa.get("providerInstanceId").and_then(|v| v.as_str()).unwrap_or("");
-                if let Some(msg) = mensagem_de_capacidade(cap, prov) {
-                    return Some(msg);
-                }
-            }
-            if let Some(codigo) = mapa.get("errcode").and_then(|v| v.as_i64())
-                && let Some(msg) = mensagem_de_banco(codigo)
-            {
-                return Some(msg.to_owned());
-            }
-            mapa.get("detail").and_then(texto).or_else(|| mapa.get("message").and_then(texto))
-        }
-        _ => None,
-    }
-}
-
-fn coletar(valor: &Value, saida: &mut Vec<String>, vistos: &mut Vec<String>) {
-    let marca = valor.to_string();
-    if vistos.iter().any(|v| v == &marca) {
-        return;
-    }
-    vistos.push(marca);
-    match valor {
-        Value::Array(itens) => {
-            for item in itens {
-                coletar(item, saida, vistos);
-            }
-        }
-        Value::Object(mapa) => {
-            if let Some(msg) = texto(valor) {
-                saida.push(msg);
-            }
-            for chave in ["cause", "error", "errors"] {
-                if let Some(filho) = mapa.get(chave) {
-                    coletar(filho, saida, vistos);
-                }
-            }
-        }
-        _ => {
-            if let Some(msg) = texto(valor) {
-                saida.push(msg);
-            }
-        }
-    }
-}
-
-/// A última mensagem específica. Prefere a causa interna ao prefixo genérico do despacho.
-pub fn mensagem_para_a_pessoa(causa: &Value) -> Option<String> {
-    let mut msgs = Vec::new();
-    coletar(causa, &mut msgs, &mut Vec::new());
-    let mut unicas = Vec::new();
-    for msg in msgs {
-        if generica(&msg) || unicas.iter().any(|u| u == &msg) {
-            continue;
-        }
-        unicas.push(msg);
-    }
-    unicas.pop()
-}

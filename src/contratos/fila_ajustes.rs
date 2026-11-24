@@ -100,11 +100,6 @@ impl FilaAjustes {
         self.registrar(Op::Ajuste(patch))
     }
 
-    /// `persistClientSettingsUpdate`: aparece só depois de gravada.
-    pub fn atualizacao(&mut self, f: impl Fn(&Value) -> Value + 'static) -> u64 {
-        self.registrar(Op::Atualizacao(Box::new(f)))
-    }
-
     /// `ensureClientSettingsHydrated` sem nada pendente.
     pub fn hidratar(&mut self) {
         if self.leitura == Leitura::NaoLida {
@@ -129,13 +124,6 @@ impl FilaAjustes {
     pub fn leitura_falhou(&mut self) -> Vec<u64> {
         self.leitura = Leitura::NaoLida;
         std::mem::take(&mut self.pendentes).into_iter().map(|r| r.seq).collect()
-    }
-
-    /// Outra janela gravou: o salvo dela vira a base; o que já foi gravado aqui está nela.
-    pub fn outra_janela(&mut self, salvo: Value) {
-        self.ops.retain(|r| !r.gravada);
-        self.base = Some(salvo);
-        self.leitura = Leitura::Lida;
     }
 
     /// A próxima gravação a fazer (uma por vez, na ordem pedida).

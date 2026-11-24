@@ -10,7 +10,6 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 pub const NOME_DO_ARQUIVO: &str = "t3.json";
-pub const URL_DO_ESQUEMA: &str = "https://t3.codes/schema/t3.json";
 const MAX_CAMINHO: usize = 512;
 const MAX_SCRIPTS: usize = 50;
 /// A leitura de arquivo do projeto no T3 corta arquivos grandes (`truncated`); cortado conta como ausente.
@@ -37,10 +36,6 @@ impl Script {
         self.icon.as_deref().unwrap_or("play")
     }
 
-    /// Só scripts de criação de worktree esperam: `async` vale `true` quando não vem.
-    pub fn segura_o_agente(&self) -> bool {
-        self.run_on_worktree_create == Some(true) && self.r#async == Some(false)
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -246,7 +241,3 @@ pub fn scripts_da_pasta(cwd: Option<&Path>) -> Vec<Script> {
     estado_da_pasta(cwd).scripts().to_vec()
 }
 
-/// Os scripts que rodam sozinhos depois de criar a worktree de uma conversa nova, na ordem do arquivo.
-pub fn scripts_ao_criar_worktree(scripts: &[Script]) -> Vec<&Script> {
-    scripts.iter().filter(|s| s.run_on_worktree_create == Some(true)).collect()
-}
