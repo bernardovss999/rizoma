@@ -86,22 +86,21 @@ fn pump(reader: impl Read + Send + 'static, sender: mpsc::Sender<Line>, wake: Ar
     })
 }
 
-/// Roda `command` em `cwd`. `wake` é chamado a cada linha nova.
-pub fn run(command: &str, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Run> {
+/// Roda `command` em `cwd` usando o shell informado (`None` = PowerShell padrão). `wake` é chamado a cada linha nova.
+pub(crate) fn run_with_shell(command: &str, cwd: &Path, chosen: Option<&str>, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Run> {
     if command.trim().is_empty() {
         return Err("Escreva um comando.".into());
     }
-    let chosen = std::env::var("RIZOMA_TERMINAL_SHELL").ok();
     let spawn = |program: &str, args: &[String]| {
         let mut process = Command::new(program);
         process.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         crate::local::hidden(&mut process).spawn()
     };
-    let (program, args) = shell_invocation(chosen.as_deref(), command);
+    let (program, args) = shell_invocation(chosen, command);
     // Se o shell escolhido não abre, cai no PowerShell, como o t3code cai nos shells de sempre.
     let mut child = match spawn(&program, &args) {
         Ok(child) => child,
-        Err(_) if chosen.as_deref().is_some_and(|s| !s.trim().is_empty()) => {
+        Err(_) if chosen.is_some_and(|s| !s.trim().is_empty()) => {
             let (program, args) = shell_invocation(None, command);
             spawn(&program, &args)?
         }
@@ -123,6 +122,12 @@ pub fn run(command: &str, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -
         wake();
     });
     Ok(Run { lines, child: slot })
+}
+
+/// Roda `command` em `cwd`. `wake` é chamado a cada linha nova.
+pub fn run(command: &str, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Run> {
+    let chosen = std::env::var("RIZOMA_TERMINAL_SHELL").ok();
+    run_with_shell(command, cwd, chosen.as_deref(), wake)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -696,7 +701,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn roda_um_comando_e_entrega_saida_erro_e_codigo() {
-        let run = run("Write-Output 'ação 1'; [Console]::Error.WriteLine('aviso'); exit 3", &std::env::temp_dir(), || {}).unwrap();
+        let run = run_with_shell("Write-Output 'ação 1'; [Console]::Error.WriteLine('aviso'); exit 3", &std::env::temp_dir(), None, || {}).unwrap();
         let lines = drain_until(&run);
         assert!(lines.contains(&Line::Out("ação 1".into())), "{lines:?}");
         assert!(lines.contains(&Line::Err("aviso".into())), "{lines:?}");
@@ -706,7 +711,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn parar_encerra_um_comando_demorado() {
-        let run = run("Start-Sleep -Seconds 60; Write-Output 'tarde'", &std::env::temp_dir(), || {}).unwrap();
+        let run = run_with_shell("Start-Sleep -Seconds 60; Write-Output 'tarde'", &std::env::temp_dir(), None, || {}).unwrap();
         std::thread::sleep(Duration::from_millis(700));
         let started = std::time::Instant::now();
         run.kill();

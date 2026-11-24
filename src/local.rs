@@ -839,7 +839,7 @@ mod tests {
     /// temporário (linha de comando com `rizoma-local-ai-memory`).
     /// `cargo test --release -- --ignored cria_projeto_real`
     #[test]
-    #[ignore]
+    #[ignore = "sobe um servidor ai-memory.exe real isolado"]
     fn cria_projeto_real_num_ai_memory_isolado() {
         let real = Local::load().unwrap();
         let root = scratch("ai-memory");
@@ -908,7 +908,7 @@ mod tests {
     /// Envio real, só manual, porque coloca uma mensagem na conversa de um bot:
     /// `RIZOMA_TESTE_BOT=Sett cargo test --release -- --ignored envio_real`
     #[test]
-    #[ignore]
+    #[ignore = "envio real para bot do OpenBot (requer RIZOMA_TESTE_BOT)"]
     fn envio_real_para_um_bot_do_openbot() {
         let bot = std::env::var("RIZOMA_TESTE_BOT").expect("defina RIZOMA_TESTE_BOT");
         let local = super::Local::load().unwrap();

@@ -174,6 +174,7 @@ mod tests {
     /// Roda o PowerShell de verdade: lista as janelas e captura uma que tenha título e área visível.
     #[cfg(windows)]
     #[test]
+    #[ignore = "captura janela real do Windows (depende da sessão gráfica)"]
     fn captura_real_de_uma_janela_do_windows() {
         let janelas = match listar() {
             Ok(j) => j,

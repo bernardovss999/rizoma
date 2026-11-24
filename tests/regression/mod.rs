@@ -179,3 +179,4 @@ mod tiff_com_subifd_e_whiteiszero_com_alfa_abre;
 mod odt_imagem_leva_titulo_e_descricao;
 #[path = "paridade_c.rs"]
 mod paridade_c;
+mod integridade_da_suite;

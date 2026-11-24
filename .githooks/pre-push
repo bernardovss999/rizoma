@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${RIZOMA_SKIP_HOOK:-0}" = "1" ]; then
+  echo "[pre-push] Pulando suíte completa (RIZOMA_SKIP_HOOK=1)."
+  exit 0
+fi
+
+RAIZ="$(git rev-parse --show-toplevel)"
+exec bash "$RAIZ/scripts/testar.sh" completo
