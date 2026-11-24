@@ -18,10 +18,12 @@
 //!   tabela completa está no topo de `imagens.rs`.
 //! - `pintura.rs`: o desenho, com os cinzas do tema.
 //!
-//! Regras: um clique ou uma tecla pula (0,3 s de saída) e nada chega ao Início enquanto a abertura está na tela; o
-//! carregamento do app segue por baixo. Não abre com `RIZOMA_SEM_ANIMACAO=1`, com "Efeitos de animação" desligado no
-//! Windows (reduzir movimento), com a chave de Configurações › Aparência desligada, nem quando o app abre numa página
-//! pedida, com uma nota passada ou pelo Agendador. Na prévia de capturas (`--features preview`),
+//! Regras (v0.1.9, pedido do Bernardo: "não tem como ter acesso sem antes ver a abertura"): a abertura sempre toca ao
+//! iniciar o app e não há como pular nem desligar: nenhum clique, tecla, atalho, chave de Configurações, variável de
+//! ambiente, "reduzir movimento" ou estado salvo a encurta. Nada chega ao Início enquanto ela está na tela, e o Início
+//! nem é desenhado por baixo (era o engasgo: o app inteiro pintado a cada quadro atrás da camada); só os dados
+//! carregam. As imagens abrem em threads e sobem à placa antes do relógio andar, então nenhum quadro da coreografia
+//! decodifica PNG; a linha do tempo anda pelo relógio (`input.time`), não por quadro. Na prévia de capturas (`--features preview`),
 //! `RIZOMA_PREVIEW_ENTRADA=<segundos>` congela a abertura nesse instante (de 0 a 10,5; e
 //! `RIZOMA_PREVIEW_ENTRADA_SEM_IMAGENS=1` usa só os substitutos); sem essa variável, as capturas de sempre saem sem
 //! abertura.
@@ -44,8 +46,8 @@ pub(super) mod textos {
     pub const TITULO_1: [(&str, bool); 3] = [("Uma ", false), ("raiz só", true), (" para", false)];
     pub const TITULO_2: &str = "os seus agentes";
     pub const SUBTITULO: &str = "Seus agentes de código, a memória do Obsidian e as automações dos bots, numa janela só.";
-    /// Rótulo de acessibilidade da camada inteira (invisível: não é botão na tela, é o pulo por clique).
-    pub const ROTULO: &str = "Abertura do Rizoma. Clique ou aperte uma tecla para pular";
+    /// Rótulo de acessibilidade da camada inteira (não é botão: a abertura não se pula).
+    pub const ROTULO: &str = "Abertura do Rizoma";
 }
 
 /// A Rizoma Serifa (subconjunto renomeado da Linux Libertine G, OFL 1.1: `assets/Rizoma-Serifa-OFL.txt`), regular e
@@ -66,24 +68,6 @@ pub(super) fn instalar_fontes(fonts: &mut FontDefinitions) {
         familia.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
         fonts.families.insert(FontFamily::Name(nome.into()), familia);
     }
-}
-
-/// O que decide se a abertura roda ao abrir o app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Condicoes {
-    /// Configurações › Aparência (`padroes.json`, `abertura`).
-    pub preferencia: bool,
-    /// Animações do app ligadas (`RIZOMA_SEM_ANIMACAO` ausente).
-    pub animacoes: bool,
-    /// O Windows pede menos movimento ("Efeitos de animação" desligado).
-    pub menos_movimento: bool,
-    /// Abertura comum do app (sem página pedida, nota passada nem Agendador).
-    pub abertura_normal: bool,
-}
-
-/// Sem animação ou com menos movimento, nada de abertura: o app vai direto ao estado final, o Início.
-pub(super) fn deve_abrir(c: Condicoes) -> bool {
-    c.preferencia && c.animacoes && !c.menos_movimento && c.abertura_normal
 }
 
 /// Windows › Acessibilidade › Efeitos visuais › "Efeitos de animação" (`SPI_GETCLIENTAREAANIMATION`), lido uma vez ao
@@ -108,18 +92,15 @@ pub(super) fn sistema_pede_menos_movimento() -> bool {
     false
 }
 
-/// Quanto o relógio espera as imagens abrirem antes de começar sem elas.
-const ESPERA_DAS_IMAGENS: f64 = 0.4;
-/// O pulo desfaz a abertura nesse tempo (não estica com o `RITMO`: pular continua rápido).
-const DURACAO_DO_PULO: f32 = 0.3;
+/// Quanto o relógio espera as imagens abrirem antes de começar sem elas (v0.1.9: 0,4 → 1,5 s; com 0,4 s a oficina e as
+/// nuvens chegavam no meio da coreografia e a subida da textura engasgava o quadro).
+pub(super) const ESPERA_DAS_IMAGENS: f64 = 1.5;
 
 /// O estado da abertura enquanto ela está na tela.
 pub(super) struct Entrada {
     criada: f64,
     /// Quando o relógio da linha do tempo começou (as imagens chegaram ou o prazo acabou).
     inicio: Option<f64>,
-    /// Quando um clique ou tecla pediu para pular.
-    saida: Option<f64>,
     /// Prévia de capturas: o instante fixo.
     congelada: Option<f32>,
     imagens: Imagens,
@@ -137,7 +118,6 @@ impl Entrada {
         Self {
             criada: agora,
             inicio: None,
-            saida: None,
             congelada: None,
             imagens,
             medidas: None,
@@ -161,27 +141,23 @@ impl Entrada {
         self.inicio.map_or(0.0, |inicio| (agora - inicio).max(0.0) as f32)
     }
 
-    fn pular(&mut self, agora: f64) {
-        if self.saida.is_none() {
-            self.saida = Some(agora);
-        }
-    }
-
-    /// Opacidade da camada: 1 até 9,8 s, some até 10,5 s; com o pulo, some em 0,3 s.
+    /// Opacidade da camada: 1 até 9,8 s, some até 10,5 s. Não há pulo.
     fn opacidade(&self, agora: f64) -> f32 {
-        let natural = 1.0 - curva(Curva::EntraSai, fracao(self.tempo(agora), INICIO_DA_SAIDA, DURACAO));
-        let pulo = self.saida.map_or(1.0, |saida| 1.0 - curva(Curva::Freia, ((agora - saida) as f32 / DURACAO_DO_PULO).clamp(0.0, 1.0)));
-        natural.min(pulo)
+        1.0 - curva(Curva::EntraSai, fracao(self.tempo(agora), INICIO_DA_SAIDA, DURACAO))
     }
 
-    /// Acabou sozinha (10,5 s de linha do tempo) ou pelo pulo: o quadro seguinte já é do Início.
+    /// Acabou sozinha (10,5 s de linha do tempo): o quadro seguinte já é do Início. É o único fim.
     fn terminou(&self, agora: f64) -> bool {
-        let fim_natural = self.congelada.is_none() && self.tempo(agora) >= DURACAO;
-        fim_natural || self.saida.is_some_and(|saida| agora - saida >= DURACAO_DO_PULO as f64)
+        self.congelada.is_none() && self.tempo(agora) >= DURACAO
     }
 
-    /// Desenha a camada por cima de tudo; `true` = um clique em qualquer ponto pediu para pular.
-    fn mostrar(&mut self, ctx: &egui::Context, agora: f64) -> bool {
+    /// A prévia de capturas congela a abertura e precisa do app desenhado; no uso real a camada cobre tudo.
+    pub(super) fn cobre_o_app(&self) -> bool {
+        self.congelada.is_none()
+    }
+
+    /// Desenha a camada por cima de tudo. A camada segura cliques (nada passa ao Início), mas não pula.
+    fn mostrar(&mut self, ctx: &egui::Context, agora: f64) {
         let tela = ctx.screen_rect();
         let opacidade = self.opacidade(agora);
         let relogio = self.inicio.is_some() || self.congelada.is_some();
@@ -189,11 +165,10 @@ impl Entrada {
         let comp = composicao::compor(tela, medidas);
         linha::cena_em(self.tempo(agora), &comp, &mut self.cena);
         let cores = pintura::cores();
-        let mut pular = false;
         egui::Area::new(Id::new("rizoma-entrada")).order(Order::Foreground).fixed_pos(tela.min).constrain(false).show(ctx, |ui| {
-            // A camada inteira é o único alvo: um clique em qualquer lugar pula. Não há botão nem link desenhado.
+            // A camada inteira segura o ponteiro (nada passa ao Início). Não há botão nem link, e clicar não pula.
             let fundo = ui.allocate_rect(tela, Sense::click());
-            fundo.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, textos::ROTULO));
+            fundo.widget_info(|| WidgetInfo::labeled(WidgetType::Image, true, textos::ROTULO));
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(opacidade);
             if !self.aquecida {
@@ -208,10 +183,14 @@ impl Entrada {
             } else {
                 pintura::desenhar(&painter, &comp, &self.cena, &self.imagens, &cores, &mut self.textos);
             }
-            pular = fundo.clicked() || fundo.secondary_clicked() || fundo.middle_clicked();
         });
-        pular
     }
+}
+
+/// O fundo do Início: só o papel do tema, liso. v0.1.9: o grão (`textura.png`, a mesma da abertura) saiu da tela
+/// inicial, que é a do T3 e não mostra nada da abertura.
+pub(super) fn papel_do_inicio(ctx: &egui::Context) {
+    ctx.layer_painter(egui::LayerId::background()).rect_filled(ctx.screen_rect(), 0.0, atelier::cores().papel);
 }
 
 impl Desktop {
@@ -229,27 +208,14 @@ impl Desktop {
             }
             return;
         }
-        let condicoes = Condicoes {
-            preferencia: self.padroes().abertura,
-            // v0.1.6: a chave "Reduzir movimento" também leva direto ao Início.
-            animacoes: self.motion_on && !self.padroes().reduzir_movimento,
-            menos_movimento: sistema_pede_menos_movimento(),
-            abertura_normal: true,
-        };
-        if deve_abrir(condicoes) {
-            self.entrada = Some(Entrada::nova(ctx.input(|i| i.time), Imagens::carregar(ctx)));
-        }
+        // v0.1.9: sempre. Nenhuma preferência, variável de ambiente ou estado salvo desliga a abertura.
+        self.entrada = Some(Entrada::nova(ctx.input(|i| i.time), Imagens::carregar(ctx)));
     }
 
     /// A cada quadro, antes dos painéis: segura o teclado, desenha a camada por cima de tudo e, no fim, entrega o Início
     /// sozinha, sem esperar clique.
     pub(super) fn quadro_entrada(&mut self, ctx: &egui::Context, agora: f64) {
         let Some(entrada) = self.entrada.as_mut() else { return };
-        if !self.motion_on {
-            // Sem animação: direto ao estado final, o Início.
-            self.terminar_entrada(agora);
-            return;
-        }
         entrada.imagens.receber();
         entrada.acertar_relogio(agora);
         if entrada.terminou(agora) {
@@ -257,26 +223,15 @@ impl Desktop {
             self.terminar_entrada(agora);
             return;
         }
-        // Qualquer tecla pula, e nenhuma tecla ou texto chega ao Início enquanto a abertura está na tela.
-        let tecla = ctx.input_mut(|i| {
-            let mut tecla = false;
-            i.events.retain(|evento| match evento {
-                egui::Event::Key { pressed, .. } => {
-                    tecla |= *pressed;
-                    false
-                }
-                egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Copy | egui::Event::Cut => false,
-                _ => true,
+        // Nenhuma tecla, atalho ou texto chega ao Início enquanto a abertura está na tela (e nenhuma a pula).
+        ctx.input_mut(|i| {
+            i.events.retain(|evento| {
+                !matches!(evento, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Copy | egui::Event::Cut)
             });
-            tecla
+            i.keys_down.clear();
         });
-        if tecla {
-            entrada.pular(agora);
-        }
-        if entrada.mostrar(ctx, agora) {
-            entrada.pular(agora);
-        }
-        // Repinta sempre: o fim chega sozinho mesmo sem mexer o mouse.
+        entrada.mostrar(ctx, agora);
+        // Repinta só enquanto ela está na tela: o fim chega sozinho mesmo sem mexer o mouse.
         ctx.request_repaint();
     }
 
@@ -300,16 +255,6 @@ mod tests {
     const NAO_MOSTRAR: &str = "Não mostrar de novo";
 
     #[test]
-    fn sem_animacao_ou_reduzir_movimento_vai_direto_ao_inicio() {
-        let comum = Condicoes { preferencia: true, animacoes: true, menos_movimento: false, abertura_normal: true };
-        assert!(deve_abrir(comum));
-        assert!(!deve_abrir(Condicoes { animacoes: false, ..comum }), "RIZOMA_SEM_ANIMACAO=1");
-        assert!(!deve_abrir(Condicoes { menos_movimento: true, ..comum }), "Windows pede menos movimento");
-        assert!(!deve_abrir(Condicoes { preferencia: false, ..comum }), "desligada nas Configurações");
-        assert!(!deve_abrir(Condicoes { abertura_normal: false, ..comum }), "página pedida, nota passada ou Agendador");
-    }
-
-    #[test]
     fn preferencia_antiga_sem_o_campo_mantem_a_abertura_ligada() {
         assert!(crate::padroes::Padroes::default().abertura);
         let antigo: crate::padroes::Padroes = serde_json::from_str(r#"{"theme":"dark","mode":"plan"}"#).unwrap();
@@ -318,28 +263,29 @@ mod tests {
         assert!(!desligada.normalized().abertura, "o desligar sobrevive a fechar e abrir");
     }
 
+    // v0.1.9: o prazo subiu de 0,4 para 1,5 s (as imagens chegavam no meio da coreografia e engasgavam o quadro).
     #[test]
-    fn relogio_espera_as_imagens_no_maximo_0_4_s() {
+    fn relogio_espera_as_imagens_no_maximo_1_5_s() {
         let mut e = Entrada::nova(10.0, Imagens::esperando(2));
         e.acertar_relogio(10.2);
         assert_eq!(e.tempo(10.2), 0.0, "ainda esperando as imagens");
-        e.acertar_relogio(10.45);
-        assert!((e.tempo(11.45) - 1.0).abs() < 1e-4, "o prazo acabou e o relógio andou");
+        e.acertar_relogio(11.45);
+        assert_eq!(e.tempo(11.45), 0.0, "aos 1,45 s ainda espera");
+        e.acertar_relogio(11.55);
+        assert!((e.tempo(12.55) - 1.0).abs() < 1e-4, "o prazo acabou e o relógio andou");
         let mut pronta = Entrada::nova(5.0, Imagens::vazias());
         pronta.acertar_relogio(5.0);
         assert!((pronta.tempo(5.5) - 0.5).abs() < 1e-4, "sem imagem para esperar, começa na hora");
     }
 
+    // v0.1.9: o pulo (clique ou tecla, 0,3 s) saiu de propósito: a abertura só termina sozinha.
     #[test]
-    fn pulo_por_clique_ou_tecla_desfaz_em_0_3_s() {
+    fn so_o_tempo_termina_a_abertura() {
         let mut e = Entrada::nova(0.0, Imagens::vazias());
         e.acertar_relogio(0.0);
         assert_eq!(e.opacidade(1.0), 1.0);
-        e.pular(1.0);
-        e.pular(1.2);
-        assert!(e.opacidade(1.15) > 0.0 && e.opacidade(1.15) < 1.0, "some aos poucos");
-        assert!(!e.terminou(1.2));
-        assert!(e.terminou(1.31), "o segundo pedido não adia a saída");
+        assert!(!e.terminou(1.31) && !e.terminou(10.0));
+        assert!(e.terminou(10.5));
     }
 
     // v0.1.5: a abertura ficou mais lenta (7,5 s → 10,5 s, o vídeo 1,4× mais devagar), então os instantes deste teste
@@ -370,23 +316,25 @@ mod tests {
         h
     }
 
+    // v0.1.9: antes um clique levava ao Início; agora a camada cobre a janela e o clique não pula.
     #[test]
-    fn abertura_cobre_a_janela_e_um_clique_leva_ao_inicio() {
+    fn abertura_cobre_a_janela_e_um_clique_nao_pula() {
         let mut h = app_com_abertura(true);
         assert!(h.state_mut().entrada.is_some(), "a abertura está na tela");
         h.get_by_label(textos::ROTULO).click();
         h.run_steps(3);
-        assert!(h.state_mut().entrada.is_none(), "o clique pulou");
-        assert!(h.state_mut().page == Page::Home, "chegou ao Início");
-        assert!(h.query_by_label(textos::ROTULO).is_none());
+        assert!(h.state_mut().entrada.is_some(), "o clique não pulou");
     }
 
+    // v0.1.9: antes uma tecla pulava; agora nenhuma tecla pula nem chega ao Início.
     #[test]
-    fn tecla_pula_a_abertura_e_nao_chega_ao_inicio() {
+    fn tecla_nao_pula_a_abertura_e_nao_chega_ao_inicio() {
         let mut h = app_com_abertura(true);
-        h.key_press(egui::Key::Escape);
-        h.run_steps(3);
-        assert!(h.state_mut().entrada.is_none());
+        for tecla in [egui::Key::Escape, egui::Key::Enter, egui::Key::Space] {
+            h.key_press(tecla);
+            h.run_steps(2);
+        }
+        assert!(h.state_mut().entrada.is_some());
     }
 
     /// Quando o relógio da abertura começou (no harness, sem imagens para esperar, é o primeiro quadro).
@@ -423,11 +371,12 @@ mod tests {
         assert!(h.query_by_label(textos::ROTULO).is_none(), "nem a camada transparente ficou");
     }
 
+    // v0.1.9: antes, sem animação ia direto ao Início; agora a abertura toca do mesmo jeito.
     #[test]
-    fn sem_animacao_pula_direto_ao_estado_final() {
+    fn sem_animacao_a_abertura_toca_do_mesmo_jeito() {
         let mut h = app_com_abertura(false);
         h.run_steps(1);
-        assert!(h.state_mut().entrada.is_none(), "RIZOMA_SEM_ANIMACAO: vai direto ao Início");
+        assert!(h.state_mut().entrada.is_some(), "RIZOMA_SEM_ANIMACAO não desliga a abertura");
     }
 
     // v0.1.5: substitui o teste do "Não mostrar de novo" (o link saiu). A preferência continua existindo e só muda
@@ -522,13 +471,12 @@ mod tests {
                     quadros += 1;
                     t += 0.05;
                 }
-                // Esperando as imagens (só o papel) e no meio do pulo (a camada some).
+                // Esperando as imagens (só o papel) e no meio da saída (a camada some).
                 let mut esperando = Entrada::nova(0.0, Imagens::esperando(1));
                 for forma in quadro(&ctx, &mut esperando, 0.1) {
                     juntar(&forma.shape, &mut cores, &mut escritos);
                 }
-                entrada.congelada = Some(3.0);
-                entrada.pular(0.0);
+                entrada.congelada = Some(10.2);
                 for forma in quadro(&ctx, &mut entrada, 0.15) {
                     juntar(&forma.shape, &mut cores, &mut escritos);
                 }
@@ -563,3 +511,15 @@ mod tests {
         crate::tema::definir_escuro(false);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/abertura-sempre-toca-e-nao-se-pula.rs"]
+mod abertura_sempre_toca_e_nao_se_pula;
+
+#[cfg(test)]
+#[path = "../../tests/regression/abertura-fluida-sem-decodificar-no-quadro.rs"]
+mod abertura_fluida_sem_decodificar_no_quadro;
+
+#[cfg(test)]
+#[path = "../../tests/regression/inicio-sem-elementos-da-abertura.rs"]
+mod inicio_sem_elementos_da_abertura;

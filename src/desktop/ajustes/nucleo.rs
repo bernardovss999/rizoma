@@ -83,7 +83,6 @@ const BUSCA: &[ItemBusca] = &[
     ItemBusca { id: "theme", pagina: "aparencia", titulo: "Tema", termos: "claro escuro sistema" },
     ItemBusca { id: "theme-import", pagina: "aparencia", titulo: "Importar tema do VS Code", termos: "vscode json paleta" },
     ItemBusca { id: "reduce-motion", pagina: "aparencia", titulo: "Reduzir movimento", termos: "animacao" },
-    ItemBusca { id: "abertura", pagina: "aparencia", titulo: "Abertura animada", termos: "splash" },
     ItemBusca { id: "chat-width", pagina: "aparencia", titulo: "Largura da conversa", termos: "comfortable wide" },
     ItemBusca { id: "effort-display", pagina: "aparencia", titulo: "Mostrar esforço", termos: "barras palavra" },
     ItemBusca { id: "send-shortcut", pagina: "conversas", titulo: "Atalho de enviar", termos: "enter" },
