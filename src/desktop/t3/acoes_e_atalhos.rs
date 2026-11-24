@@ -55,6 +55,7 @@ impl Desktop {
             Action::Go(7) => self.nav_step(true),
             Action::Go(8) => self.reopen_closed(),
             Action::Go(5) => self.page = Page::Settings,
+            Action::Go(9) => self.abrir_tarefas_agendadas(ctx, None), // ENCAIXE automacoes: a página Tarefas agendadas.
             Action::Go(page) => {
                 self.page = match page {
                     1 => Page::Memory,

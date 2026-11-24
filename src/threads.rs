@@ -46,6 +46,9 @@ pub struct Message {
     pub role: Role,
     #[serde(default)]
     pub text: String,
+    /// A tarefa agendada que mandou esta mensagem (o `scheduledTaskId` do T3).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scheduled_task: String,
     #[serde(default)]
     pub tools: Vec<String>,
     #[serde(default)]
@@ -515,6 +518,9 @@ pub struct Queued {
     pub automatic: bool,
     #[serde(default)]
     pub requested_at_ms: i64,
+    /// A tarefa agendada que pôs este pedido na fila (uma ocorrência por vez, como no T3).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scheduled_task: String,
     /// Ordem dentro do próprio grupo (mensagens ou conclusões). Zero nas filas antigas: a ordem do vetor vale.
     #[serde(default)]
     pub ordinal: u64,

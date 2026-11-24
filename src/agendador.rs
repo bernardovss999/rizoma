@@ -253,6 +253,17 @@ pub fn fonte_da_agenda(
     agora: impl Fn() -> i64 + Send + Sync + 'static,
     entregar: impl Fn(crate::agenda::Disparo) + Send + Sync + 'static,
 ) -> impl Fn(&Cancelado) + Send + Sync + 'static {
+    fonte_da_agenda_no_fuso(dir, move |_| offset_secs, agora, entregar)
+}
+
+/// Como [`fonte_da_agenda`], com o fuso de cada conferência (`fuso(agora) -> segundos`): o horário de verão que
+/// começa ou termina com o app aberto muda os horários fixos na hora certa, como o relógio local do T3.
+pub fn fonte_da_agenda_no_fuso(
+    dir: PathBuf,
+    fuso: impl Fn(i64) -> i64 + Send + Sync + 'static,
+    agora: impl Fn() -> i64 + Send + Sync + 'static,
+    entregar: impl Fn(crate::agenda::Disparo) + Send + Sync + 'static,
+) -> impl Fn(&Cancelado) + Send + Sync + 'static {
     let hint = DueHint::default();
     let visto = Mutex::new(None);
     move |_cancelado: &Cancelado| {
@@ -268,6 +279,7 @@ pub fn fonte_da_agenda(
         if hint.is_idle(now) {
             return;
         }
+        let offset_secs = fuso(now);
         let versao = hint.version();
         for disparo in crate::agenda::collect_runs(&dir, now, offset_secs) {
             entregar(disparo);
