@@ -73,3 +73,5 @@ mod copiar_selecao_da_resposta_vira_markdown;
 mod diff_marca_arquivo_visto;
 #[path = "cabecalho_do_arquivo_nao_empurra_o_diff.rs"]
 mod cabecalho_do_arquivo_nao_empurra_o_diff;
+#[path = "diff_do_ramo_compara_com_a_base.rs"]
+mod diff_do_ramo_compara_com_a_base;
