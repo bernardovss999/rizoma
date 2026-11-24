@@ -83,7 +83,9 @@ fn codex_usa_id_do_turno_e_contabiliza_apenas_o_incremento() {
     ));
     driver.line(&live, r#"{"id":5,"method":"item/commandExecution/requestApproval","params":{"threadId":"s","turnId":"old","command":"echo antigo"}}"#);
     assert!(live.approval().is_none());
-    assert_eq!(rx.try_recv().unwrap()["error"]["code"], -32601);
+    // v0.2.0: pedido fora do turno atual é recusado de forma limpa (`decline`), não com o erro de protocolo -32601,
+    // que fazia o Codex tratar a recusa como falha da ferramenta. Continua sem virar aprovação (linha acima).
+    assert_eq!(rx.try_recv().unwrap()["result"]["decision"], "decline");
     driver.line(&live, r#"{"id":6,"method":"item/commandExecution/requestApproval","params":{"threadId":"s","turnId":"active","command":"echo presente"}}"#);
     live.decide("6", true).unwrap();
     assert_eq!(rx.try_recv().unwrap()["result"]["decision"], "accept");

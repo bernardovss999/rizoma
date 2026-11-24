@@ -23,6 +23,19 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+#[cfg(test)]
+#[path = "../tests/regression/pasta_do_turno_reaproveitada_mostra_o_resultado_antigo.rs"]
+mod pasta_do_turno_reaproveitada_mostra_o_resultado_antigo;
+#[cfg(test)]
+#[path = "../tests/regression/aviso_do_windows_trava_o_executor.rs"]
+mod aviso_do_windows_trava_o_executor;
+#[cfg(test)]
+#[path = "../tests/regression/turno_termina_com_done_na_ferramenta_ou_texto.rs"]
+mod turno_termina_com_done_na_ferramenta_ou_texto;
+#[cfg(test)]
+#[path = "../tests/regression/executor_morto_deixa_o_cli_orfao.rs"]
+mod executor_morto_deixa_o_cli_orfao;
+
 const ALIVE: Duration = Duration::from_secs(15);
 
 #[derive(Serialize, Deserialize)]
@@ -96,12 +109,58 @@ pub fn finished(dir: &Path) -> bool {
     if file.read_to_end(&mut tail).is_err() {
         return false;
     }
-    String::from_utf8_lossy(&tail).lines().rev().take(3).any(|l| l.contains("\"Done\""))
+    // O último evento do arquivo tem de ser mesmo um `Done` (lido como `Event`): um valor "Done" em outro evento
+    // (texto, nome de ferramenta) não encerra o turno.
+    String::from_utf8_lossy(&tail)
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| matches!(serde_json::from_str::<Event>(l.trim()), Ok(Event::Done { .. })))
+}
+
+/// O nome da pasta de um turno: único a cada envio. Só `<thread>-<nº de mensagens>` repetia o nome quando a pessoa
+/// editava ou desfazia e reenviava a última mensagem, e o app voltava a ler o `Done` do turno antigo.
+pub fn nome_da_pasta(thread_id: &str, mensagens: usize, agora_ms: u64) -> String {
+    format!("{thread_id}-{mensagens}-{agora_ms}")
+}
+
+/// Deixa a pasta do turno vazia e pronta: tudo do turno anterior (eventos, estado, carimbos, controle, pid) sai.
+pub fn preparar_pasta(dir: &Path) -> std::io::Result<()> {
+    if dir.exists() {
+        // Um executor antigo ainda vivo nesta pasta não pode continuar escrevendo para um turno que já é outro.
+        matar_orfao(dir);
+        if fs::remove_dir_all(dir).is_err() {
+            for entry in fs::read_dir(dir)?.flatten() {
+                let path = entry.path();
+                let _ = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+            }
+        }
+    }
+    fs::create_dir_all(dir)
+}
+
+/// O CLI de um executor que sumiu (`cli.pid`): encerra a árvore dele se pid e horário de criação ainda batem
+/// (o Windows reaproveita pids). O Job Object já cobre a morte do executor; isto cobre o job que não pôde ser criado.
+pub(crate) fn matar_orfao(dir: &Path) -> bool {
+    let arquivo = dir.join("cli.pid");
+    let Ok(registro) = fs::read_to_string(&arquivo) else { return false };
+    let _ = fs::remove_file(&arquivo);
+    match sessions::job::ainda_e_o_mesmo(&registro) {
+        Some(pid) => {
+            sessions::kill_tree(pid);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Dá para reabrir o acompanhamento: o executor vive ou o turno já terminou com tudo gravado.
 pub fn recoverable(dir: &Path) -> bool {
-    dir.join("eventos.jsonl").exists() && (alive(dir) || finished(dir))
+    let sim = dir.join("eventos.jsonl").exists() && (alive(dir) || finished(dir));
+    if !sim && !alive(dir) {
+        matar_orfao(dir); // o executor sumiu: o CLI que ele abriu não fica trabalhando sozinho
+    }
+    sim
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -116,7 +175,7 @@ pub fn serve(dir: &Path) -> crate::local::Result<()> {
 pub(crate) fn serve_with(
     dir: &Path,
     spawn: impl FnOnce(Request) -> Result<Session, String>,
-    notify: impl Fn(&str),
+    notify: impl Fn(&str) + Send + Sync + 'static,
 ) -> crate::local::Result<()> {
     let job: Job = serde_json::from_slice(&fs::read(dir.join("pedido.json"))?)?;
     let events = dir.join("eventos.jsonl");
@@ -129,11 +188,39 @@ pub(crate) fn serve_with(
             return Ok(());
         }
     };
+    // O pid do CLI fica na pasta: se o executor morrer, o app encerra o CLI órfão (`matar_orfao`).
+    if let Some(pid) = session.pid() {
+        let _ = fs::write(dir.join("cli.pid"), sessions::job::registro(pid));
+    }
+    // O aviso do Windows (PowerShell, de 1 a 5 s) sai numa thread própria: o laço não pode parar de ler eventos e
+    // pedidos do app enquanto ele carrega.
+    let notify = Arc::new(notify);
+    let avisos = Arc::new(Mutex::new(Vec::<thread::JoinHandle<()>>::new()));
+    let aviso = {
+        let (notify, avisos) = (Arc::clone(&notify), Arc::clone(&avisos));
+        move |texto: &str| {
+            let texto = texto.to_owned();
+            let notify = Arc::clone(&notify);
+            let handle = thread::spawn(move || notify(&texto));
+            if let Ok(mut lista) = avisos.lock() {
+                lista.push(handle);
+            }
+        }
+    };
     // Falha ao gravar (disco cheio, arquivo preso) não pode deixar o CLI rodando sem ninguém para ler o resultado.
-    let result = acompanhar(dir, &job.title, &session, &notify);
+    let result = acompanhar(dir, &job.title, &session, &aviso);
     if result.is_err() {
         session.cancel();
     }
+    // Só espera um instante pelo aviso: o PowerShell já aberto continua sozinho depois que o executor sai.
+    let limite = Instant::now() + Duration::from_secs(1);
+    let pendentes = avisos.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+    for handle in pendentes {
+        while !handle.is_finished() && Instant::now() < limite {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let _ = fs::remove_file(dir.join("cli.pid"));
     result
 }
 
@@ -357,6 +444,7 @@ pub fn attach(dir: &Path, wake: impl Fn() + Send + 'static) -> Session {
             if got_any {
                 quiet_since = Instant::now();
             } else if !alive(&dir) && quiet_since.elapsed() > ALIVE {
+                matar_orfao(&dir);
                 let _ = tx.send(Event::Done { ok: false, summary: "O executor do turno parou sem terminar (o computador desligou ou o processo foi encerrado).".into() });
                 wake();
                 return;
@@ -369,7 +457,7 @@ pub fn attach(dir: &Path, wake: impl Fn() + Send + 'static) -> Session {
 
 /// Grava o pedido e abre o executor fora do processo do app. Devolve a sessão que acompanha a pasta.
 pub fn start(dir: &Path, request: &Request, title: &str, wake: impl Fn() + Send + 'static) -> crate::local::Result<Session> {
-    fs::create_dir_all(dir)?;
+    preparar_pasta(dir)?;
     fs::write(dir.join("pedido.json"), serde_json::to_vec(&Job { request: request.clone(), title: title.to_owned() })?)?;
     touch(&dir.join("app"));
     launch(dir)?;
@@ -410,6 +498,7 @@ pub fn cleanup(base: &Path) {
             .and_then(|t| SystemTime::now().duration_since(t).ok())
             .is_some_and(|age| age > Duration::from_secs(6 * 3600));
         if dir.is_dir() && old && (finished(&dir) || !alive(&dir)) {
+            matar_orfao(&dir);
             let _ = fs::remove_dir_all(&dir);
         }
     }
