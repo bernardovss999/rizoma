@@ -86,6 +86,7 @@ fn listagens() -> &'static super::super::carga_bg::CargaBg<PathBuf, Listagem> {
 fn listagem(ctx: &egui::Context, dir: &Path) -> Option<Listagem> {
     let d = dir.to_path_buf();
     listagens().obter_renovando(ctx, dir.to_path_buf(), std::time::Duration::from_secs(3), move || {
+        super::super::carga_bg::registrar_leitura("pasta", &d.to_string_lossy());
         let (ok, itens) = listar_com_estado(&d);
         Listagem { ok, itens: Arc::new(itens) }
     })
@@ -141,17 +142,13 @@ fn scripts_em_cache() -> &'static super::super::carga_bg::CargaBg<String, Arc<Da
 }
 
 fn ler_scripts(cwd: &str) -> DadosScripts {
+    super::super::carga_bg::registrar_leitura("scripts", cwd);
     let pasta = Path::new(cwd);
     let (_, aviso) = super::ajuda_scripts::scripts_do_t3(pasta);
     let mut scripts = scripts_do_projeto(pasta);
     let proprios = super::arquivos_extra::scripts_personalizados(pasta);
     scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
     DadosScripts { aviso, scripts, proprios }
-}
-
-/// Quantas vezes o disco foi lido para a aba Scripts (os testes provam que o quadro não relê).
-pub(in crate::desktop) fn leituras_de_scripts() -> usize {
-    scripts_em_cache().lancadas()
 }
 
 /// A aba "Scripts" e o painel "Arquivos" olham o disco só quando isto é chamado: o agente pode ter mexido na pasta

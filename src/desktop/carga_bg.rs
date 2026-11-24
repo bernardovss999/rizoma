@@ -231,6 +231,25 @@ impl Atraso {
     }
 }
 
+/// Só nos testes: anota que o disco foi lido para `tipo` e `chave` (os testes contam quantas leituras o quadro fez).
+#[cfg(test)]
+static LEITURAS: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub fn registrar_leitura(tipo: &'static str, chave: &str) {
+    travar(&LEITURAS).push((tipo, chave.to_owned()));
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+pub fn registrar_leitura(_tipo: &'static str, _chave: &str) {}
+
+/// Só nos testes: quantas leituras de `tipo` tiveram uma chave que contém `trecho`.
+#[cfg(test)]
+pub fn leituras_registradas(tipo: &str, trecho: &str) -> usize {
+    travar(&LEITURAS).iter().filter(|(t, k)| *t == tipo && k.contains(trecho)).count()
+}
+
 /// `lock()` que não derruba o app: se outra thread deu pânico segurando o cadeado, usa o valor que ficou.
 pub fn trava<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     travar(m)
