@@ -15,14 +15,10 @@ impl Desktop {
     /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     pub(in crate::desktop) fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
         crate::desktop::cartao_thread::atender(ui.ctx(), &self.threads); // ENCAIXE paridade-c (T3 #38895)
-        let messages = std::mem::take(&mut self.threads[index].messages);
-        let mut thread = self.threads[index].clone();
-        self.threads[index].messages = messages;
+        let thread = self.cabecalho_da_thread(index);
         let count = self.threads[index].messages.len();
-        // `mark_seen` só olha o id e quantas mensagens há: uma sonda sem conteúdo basta.
-        thread.messages = vec![crate::threads::Message::default(); count];
-        self.mark_seen(&thread);
-        thread.messages.clear();
+        // `mark_seen` só olha o id e quantas mensagens há: sem sonda nem cópia.
+        self.mark_seen(&thread.id, count);
         let run_started = self.runs.get(&thread.id).map(|r| r.started);
         let now = motion::get(ui.ctx()).now;
         let mut drawn = 0;

@@ -58,6 +58,7 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+mod carga_bg; // ENCAIXE interface: carga em segundo plano com cache
 mod previa_rtf; // ENCAIXE paridade-b: prévia de RTF
 mod linhagem_view; // ENCAIXE paridade-b: Linhagem
 /// v0.1.6: as placas de gravura da interface (cabeçalhos, estados vazios, grão dos cartões, base das telas largas).
