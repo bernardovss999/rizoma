@@ -91,6 +91,9 @@ mod cores_telas_pintavam_menta_e_coral_soltos;
 #[cfg(test)]
 #[path = "../tests/regression/paridade_desktop.rs"]
 mod paridade_desktop; // ENCAIXE paridade v0.1.9: regressões que leem o estado interno do app
+#[cfg(test)]
+#[path = "../tests/regression/e2e_fluxos_criticos.rs"]
+mod e2e_fluxos_criticos;
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};

@@ -1,0 +1,51 @@
+name: Regressao Rizoma
+
+on:
+  push:
+    branches: [main, master, "v*"]
+  pull_request:
+    branches: [main, master, "v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: "2"
+
+jobs:
+  testes-windows:
+    name: Testes unitários, integração e E2E (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Rust (x86_64-pc-windows-gnu)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+
+      - name: Configurar cache do Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Verificar compilação de testes
+        run: cargo check --tests --locked
+
+      - name: Rodar integridade da suíte
+        run: cargo test --locked integridade_da_suite
+
+      - name: Rodar testes E2E de interface (egui_kittest)
+        run: |
+          cargo test --locked desktop::ui_tests::
+          cargo test --locked desktop::e2e_fluxos_criticos::
+
+      - name: Rodar suíte completa de regressão
+        run: cargo test --locked -- --test-threads=4
