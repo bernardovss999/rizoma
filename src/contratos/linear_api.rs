@@ -353,8 +353,3 @@ pub fn escrever(chave: Option<&str>, chave_issue: &str, op: &super::issues_servi
     let ok = dados["issueUpdate"]["success"].as_bool().or(dados["commentCreate"]["success"].as_bool()).unwrap_or(false);
     if ok { Ok(String::new()) } else { Err(ErroLinear::Falhou("o Linear não aplicou a mudança.".into())) }
 }
-
-#[cfg(test)]
-pub fn doc_issue() -> String {
-    format!("query T3Issue($id:String! $comments:Int!){{issue(id:$id){{...LinearIssue description team{{states(first:100){{nodes{{...LinearWorkflowState}}}}}}comments(first:$comments orderBy:createdAt){{nodes{{id body createdAt url user{{...LinearUser}}}}pageInfo{{hasNextPage endCursor}}}}}}}} {ISSUE} {ESTADO} {USUARIO}")
-}
