@@ -20,6 +20,7 @@ fn arquivo_com_bom_carrega_a_lista() {
     let arquivo = dir.join("agenda.json");
     std::fs::write(&arquivo, format!("\u{feff}{}", exemplo())).unwrap();
     assert_eq!(load(&arquivo).len(), 1, "o BOM zerou a agenda");
+    assert!(!std::fs::read(&arquivo).unwrap().starts_with(&[0xEF, 0xBB, 0xBF]), "a tela lê o arquivo cru: o BOM sai");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -29,6 +30,8 @@ fn json_corrompido_e_guardado_como_corrompido_antes_de_gravar_por_cima() {
     let arquivo = dir.join("agenda.json");
     let ruim = "[{\"id\":\"a1\",\"name\":\"Bom dia\"";
     std::fs::write(&arquivo, ruim).unwrap();
+    assert!(load(&arquivo).is_empty());
+    assert!(arquivo.exists(), "só ler não move o arquivo: a tela precisa vê-lo para avisar");
     update(&arquivo, |lista| lista.push(Agendado::default())).unwrap();
     let guardado: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("corrompido")).collect();
     assert_eq!(guardado.len(), 1, "o arquivo ilegível foi sobrescrito sem cópia");
