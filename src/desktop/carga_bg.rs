@@ -193,11 +193,13 @@ impl<K: Hash + Eq + Clone + Send + 'static, V: Clone + Send + 'static> CargaBg<K
     }
 
     /// A thread do último trabalho que rodou.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn thread_do_trabalho(&self) -> Option<std::thread::ThreadId> {
         *travar(&self.trabalhador)
     }
 
     /// Quantos trabalhos foram lançados (para os testes provarem que o quadro não relê).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn lancadas(&self) -> usize {
         self.lancadas.load(Ordering::SeqCst)
     }

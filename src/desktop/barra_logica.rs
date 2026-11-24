@@ -196,6 +196,7 @@ pub fn section_of_thread(thread: &Thread, now_ms: u64) -> crate::t3::navegacao::
 
 /// `groups` com as preferências da pessoa: projeto do escopo, fixados e ordem manual dos projetos e, dentro de cada
 /// projeto, as seções fixadas, ativas, adiadas e concluídas (nessa ordem; estável).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn groups_with(threads: &[Thread], sort: Sort, query: &str, prefs: &crate::t3::navegacao::Prefs, now_ms: u64) -> Vec<(String, Vec<usize>)> {
     groups_with_found(threads, sort, search(threads, query).as_deref(), prefs, now_ms)
 }

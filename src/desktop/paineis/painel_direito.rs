@@ -5,7 +5,7 @@
 
 use crate::desktop::*;
 use std::path::{Path, PathBuf};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use egui::Id;
 
@@ -48,6 +48,7 @@ pub(in crate::desktop) fn ignorada(nome: &str) -> bool {
 }
 
 /// Conteúdo de uma pasta: pastas primeiro, depois arquivos, cada grupo em ordem alfabética sem diferenciar maiúsculas.
+#[cfg(test)]
 pub(in crate::desktop) fn listar(dir: &Path) -> Vec<Entrada> {
     listar_com_estado(dir).1
 }
