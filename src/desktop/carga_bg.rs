@@ -276,11 +276,15 @@ pub fn com_prazo<T: Send + 'static>(prazo: Duration, trabalho: impl FnOnce() -> 
     rx.recv_timeout(prazo).ok()
 }
 
-/// `caminho.is_file()` sem tocar o disco no quadro: a resposta vem do cache em segundo plano (renovada a cada 2 s).
+/// `caminho.is_file()` sem tocar o disco no quadro: a resposta vem do cache em segundo plano (renovada a cada segundo).
 pub(in crate::desktop) fn arquivo_existe(ctx: &egui::Context, caminho: &std::path::Path) -> bool {
+    #[cfg(test)]
+    if !assincrono_neste_teste() {
+        return caminho.is_file();
+    }
     static C: std::sync::OnceLock<CargaBg<std::path::PathBuf, bool>> = std::sync::OnceLock::new();
     let p = caminho.to_path_buf();
-    C.get_or_init(Default::default).obter_renovando(ctx, caminho.to_path_buf(), Duration::from_secs(2), move || p.is_file()).unwrap_or(false)
+    C.get_or_init(Default::default).obter_renovando(ctx, caminho.to_path_buf(), Duration::from_secs(1), move || p.is_file()).unwrap_or(false)
 }
 
 /// A lista de arquivos da paleta no modo `/` (por pasta), guardada enquanto a paleta está aberta.

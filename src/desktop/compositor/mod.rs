@@ -67,6 +67,10 @@ impl Desktop {
 
     /// Apaga o texto do rascunho guardado de uma conversa (a edição de pedido que ficou para trás).
     pub(in crate::desktop) fn compositor_esquecer_rascunho(&mut self, chave: &str) {
+        // A troca de conversa ainda vai guardar o "último texto" da conversa antiga: ele também é o do pedido editado.
+        if self.comp.chave == chave {
+            self.comp.ultimo_prompt.clear();
+        }
         if let Some((_, r)) = self.comp.rascunhos.iter_mut().find(|(k, _)| k == chave) {
             r.prompt.clear();
             self.comp.sujo_desde = Some(std::time::Instant::now());
@@ -111,6 +115,20 @@ impl Desktop {
             return Some(destino.clone());
         }
         self.local.as_ref().map(|l| l.data_path("rascunho-compositor.json"))
+    }
+
+    /// Ao sair do app: grava já o que ainda esperava a pausa (e deixa terminar a gravação em andamento).
+    pub(in crate::desktop) fn compositor_gravar_agora(&mut self) {
+        let fim = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while self.comp.gravando.load(std::sync::atomic::Ordering::SeqCst) && std::time::Instant::now() < fim {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if self.comp.sujo_desde.take().is_some()
+            && let Some(caminho) = self.caminho_dos_rascunhos()
+        {
+            let _ = anexos::gravar_rascunhos(&caminho, &self.comp.rascunhos);
+            self.comp.gravacoes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 
     /// Grava os rascunhos quando a digitação assentou: uma gravação por pausa, numa thread, nunca por tecla.

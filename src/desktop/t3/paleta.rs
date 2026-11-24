@@ -94,10 +94,12 @@ impl Desktop {
         // item escolhido (`movimento`).
         let aberta = Id::new("t3-paleta-aberta");
         let Some(mut palette) = self.t3.palette.take() else {
+            // Acabou de fechar: a próxima abertura lê a pasta de novo (a lista não fica velha até fechar o app).
+            if ctx.data(|d| d.get_temp::<bool>(aberta)).unwrap_or(false) {
+                paleta_arquivos().limpar();
+                paleta_conteudo().limpar();
+            }
             ctx.data_mut(|d| d.insert_temp(aberta, false));
-            // Fechada: a próxima abertura lê a pasta de novo (a lista não fica velha até fechar o app).
-            paleta_arquivos().limpar();
-            paleta_conteudo().limpar();
             return;
         };
         let abrindo = !ctx.data(|d| d.get_temp::<bool>(aberta)).unwrap_or(false);

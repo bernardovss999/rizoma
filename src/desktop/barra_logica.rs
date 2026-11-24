@@ -257,13 +257,13 @@ impl CacheBusca {
 }
 
 /// Assinatura barata (sem olhar o texto): muda quando entra ou sai thread ou mensagem, ou muda o título. O texto que
-/// cresce na mesma mensagem (streaming) só conta a cada 256 bytes.
+/// cresce na mesma mensagem (streaming) só conta a cada 256 bytes e quando o turno termina.
 pub fn assinatura(threads: &[Thread]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     threads.len().hash(&mut h);
     for t in threads {
-        (&t.id, &t.title, &t.project, t.archived, t.messages.len(), t.messages.last().map_or(0, |m| m.text.len() >> 8)).hash(&mut h);
+        (&t.id, &t.title, &t.project, t.archived, t.messages.len(), t.messages.last().map_or((0, None), |m| (m.text.len() >> 8, m.ok))).hash(&mut h);
     }
     h.finish()
 }
