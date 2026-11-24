@@ -150,8 +150,6 @@ struct HttpUrl {
     scheme: String,
     host: String,
     hostname: String,
-    port: String,
-    path: String,
     origin: String,
 }
 
@@ -264,9 +262,9 @@ fn parse_http_url(raw: &str) -> Option<HttpUrl> {
     }
     let (antes, query) = rest.split_once(['?', '#']).map(|(a, _)| (a, true)).unwrap_or((rest, false));
     let _ = query;
-    let (autoridade, path) = match antes.find('/') {
-        Some(i) => (&antes[..i], antes[i..].to_owned()),
-        None => (antes, String::new()),
+    let autoridade = match antes.find('/') {
+        Some(i) => &antes[..i],
+        None => antes,
     };
     let hostport = autoridade.rsplit('@').next()?.to_owned();
     if hostport.is_empty() {
@@ -277,7 +275,7 @@ fn parse_http_url(raw: &str) -> Option<HttpUrl> {
     let host = host.to_ascii_lowercase();
     let hostname = hostname.to_ascii_lowercase();
     let origin = format!("{scheme}://{host}");
-    Some(HttpUrl { scheme, host, hostname, port, path, origin })
+    Some(HttpUrl { scheme, host, hostname, origin })
 }
 
 fn partir_porta(hostport: &str) -> (String, String) {

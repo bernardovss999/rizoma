@@ -1,21 +1,13 @@
 //! Próxima execução de uma tarefa agendada. Origem: `apps/server/src/scheduledTasks/Schedule.ts`.
-//! O relógio é civil, com o fuso que o chamador passa em segundos. Webhook não tem horário.
-
-pub const INTERVALO_MINIMO_MS: i64 = 60_000;
+//! O relógio é civil, com o fuso que o chamador passa em segundos.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Agenda {
-    UmaVez { em_ms: i64 },
-    Intervalo { cada_ms: i64 },
     HoraFixa { hora: u8, minuto: u8, dias: Vec<u8> },
-    Webhook,
 }
 
 pub fn proxima(agenda: &Agenda, de_ms: i64, fuso_segs: i64) -> Option<i64> {
     match agenda {
-        Agenda::Webhook => None,
-        Agenda::UmaVez { em_ms } => (*em_ms > de_ms).then_some(*em_ms),
-        Agenda::Intervalo { cada_ms } => Some(de_ms + (*cada_ms).max(INTERVALO_MINIMO_MS)),
         Agenda::HoraFixa { hora, minuto, dias } => proxima_hora_fixa(*hora, *minuto, dias, de_ms, fuso_segs),
     }
 }
@@ -87,9 +79,7 @@ fn soma_dias(ano: i32, mes: u32, dia: u32, n: i32) -> (i32, u32, u32) {
 /// de verão começa ou termina entre agora e a próxima execução. `regra`: `utc_ms -> deslocamento em segundos`.
 /// Um horário pulado pelo horário de verão naquele dia passa para o dia seguinte.
 pub fn proxima_no_fuso(agenda: &Agenda, de_ms: i64, regra: &dyn Fn(i64) -> i64) -> Option<i64> {
-    let Agenda::HoraFixa { hora, minuto, dias } = agenda else {
-        return proxima(agenda, de_ms, regra(de_ms));
-    };
+    let Agenda::HoraFixa { hora, minuto, dias } = agenda;
     let mut filtro: Vec<u8> = dias.iter().copied().filter(|d| *d <= 6).collect();
     filtro.sort_unstable();
     filtro.dedup();

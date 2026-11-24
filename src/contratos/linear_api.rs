@@ -41,8 +41,6 @@ pub fn corpo(doc: &str, variaveis: Value) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EstadoLista {
     Abertas,
-    Fechadas,
-    Todas,
 }
 
 /// O filtro da lista de uma equipe. "Atribuídas a mim" e um responsável escolhido valem os dois (o segundo vai no
@@ -52,8 +50,6 @@ pub fn filtro_lista(equipe: &str, estado: EstadoLista, eu: Option<&str>, etiquet
     let fechados = json!(["completed", "canceled", "duplicate"]);
     match estado {
         EstadoLista::Abertas => f["state"] = json!({ "type": { "nin": fechados } }),
-        EstadoLista::Fechadas => f["state"] = json!({ "type": { "in": fechados } }),
-        EstadoLista::Todas => {}
     }
     if let Some(eu) = eu {
         f["assignee"] = json!({ "displayName": { "eq": eu } });
