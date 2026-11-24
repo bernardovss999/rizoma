@@ -6,6 +6,16 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.1.9 — 24/11/2026
+
+Paridade com o T3 Code mais atual (`main` 1bc44f2732, nightly 0.1.12), por área, com denominador e exclusões em cada `PARIDADE.md` (percentuais declarados pelos workers).
+
+Automações iguais às do T3 (103 itens): tarefas agendadas por intervalo, agenda e cron, estado e histórico das execuções, fila de uma ocorrência, seção Automações nos detalhes da conversa, linhas compactas na linha do tempo, editor e lista do T3, paleta de comandos, e a seta para cima do compositor pulando mensagens de automação. Automações por webhook ficam fora (exigem servidor).
+
+Abertura: fluida, sempre exibida ao iniciar e sem atalho para pular; o Início não mostra nada da abertura; a logo é o ícone fixo da janela, da barra de tarefas e do executável, sem configuração que a troque.
+
+Mudanças do T3 entre a v0.1.11 e o `main` portadas em quatro faixas (paridade, paridade-b, paridade-c e paridade-d), mais pendências da v0.1.8.
+
 ### v0.1.8 — 23/11/2026
 
 Paridade com o T3 Code v0.1.11 medida por área, com denominador e exclusões em cada `PARIDADE.md`: conversa 94,4% (89 itens), contratos 90,1% (429 itens) e painéis 90,6% (376 itens).
