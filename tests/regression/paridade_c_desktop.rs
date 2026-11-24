@@ -77,3 +77,5 @@ mod cabecalho_do_arquivo_nao_empurra_o_diff;
 mod diff_do_ramo_compara_com_a_base;
 #[path = "diff_de_um_turno_escolhido.rs"]
 mod diff_de_um_turno_escolhido;
+#[path = "pr_diff_do_arquivo_corta_linhas_longas.rs"]
+mod pr_diff_do_arquivo_corta_linhas_longas;

@@ -314,7 +314,7 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                 if shown > limite {
                     break;
                 }
-                let galley = ui.painter().layout_no_wrap(line.text.clone(), mono.clone(), c_ink());
+                let galley = crate::desktop::pr_diff_arquivo::galeria_da_linha(ui, &line.text, &mono); // ENCAIXE paridade-c: nota de linha cortada (T3 cutLineNotes)
                 let (rect, resposta) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::click());
                 let numero_da_linha = line.new_no.or(line.old_no).map(|n| n as usize);
                 if resposta.clicked() && let Some(n) = numero_da_linha {
