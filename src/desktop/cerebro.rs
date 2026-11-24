@@ -177,7 +177,7 @@ pub(super) fn capture_due(thread: &Thread, dismissed: &HashSet<(String, usize)>)
 
 impl Desktop {
     pub(super) fn poll_cerebro(&mut self, ctx: &egui::Context, now: f64) {
-        self.poll_segundo_plano();
+        self.poll_segundo_plano(ctx);
         self.watch_reading(ctx, now);
         while let Ok(msg) = self.cb.rx.try_recv() {
             match msg {

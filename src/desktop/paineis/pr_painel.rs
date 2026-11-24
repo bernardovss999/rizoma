@@ -530,7 +530,16 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                 ui.label(RichText::new(format!("{}: +{a} −{r}", det::rotulo_categoria(c))).size(tipo::SECUNDARIO).color(c_ink()));
             }
             ui.separator();
-            ui.add(egui::Label::new(RichText::new(if d.corpo.trim().is_empty() { "Sem descrição." } else { d.corpo.as_str() }).size(tipo::SECUNDARIO).color(c_ink())).wrap());
+            if d.corpo.trim().is_empty() {
+                ui.label(RichText::new("Sem descrição.").size(tipo::SECUNDARIO).color(c_muted()));
+            } else {
+                // T3 #41073: a descrição é Markdown, e o link de arquivo abre na aba Arquivos pela raiz do repositório do PR.
+                let mut link: Option<String> = None;
+                crate::desktop::inicio::markdown(ui, &d.corpo, &mut |href: &str| link = Some(href.to_owned()));
+                if let Some(href) = link {
+                    abrir_link_da_descricao(ui.ctx(), &e.cwd, &href);
+                }
+            }
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 if d.rascunho {
@@ -662,6 +671,26 @@ fn menu_do_link(ui: &mut Ui, numero: u64, url: &str) {
 fn copiar(ctx: &egui::Context, texto: String) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("t3-ultimo-copiado"), texto.clone()));
     ctx.copy_text(texto);
+}
+
+/// Link da descrição do PR: endereço da web vai ao navegador; arquivo abre na aba Arquivos, resolvido na raiz do
+/// repositório do PR (`git rev-parse --show-toplevel`, fora da janela) quando ela não é a pasta da conversa.
+pub(in crate::desktop) fn abrir_link_da_descricao(ctx: &egui::Context, cwd: &str, href: &str) {
+    use crate::contratos::link_descricao_pr as ldp;
+    if ldp::e_endereco_web(href) {
+        abrir_no_sistema_url(href.trim());
+        return;
+    }
+    let (ctx, cwd, href) = (ctx.clone(), cwd.to_owned(), href.to_owned());
+    std::thread::spawn(move || {
+        let raiz = crate::gitops::git_output(std::path::Path::new(&cwd), &["rev-parse", "--show-toplevel"]).unwrap_or_default();
+        let destino = ldp::caminho_no_painel(&href, raiz.trim(), &cwd);
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::new("t3-arquivos-abrir"), destino);
+            d.insert_temp(egui::Id::new("t3-aba-direita"), super::painel_direito::AbaDireita::Arquivos);
+        });
+        ctx.request_repaint();
+    });
 }
 
 fn abrir_no_sistema_url(url: &str) {
