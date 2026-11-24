@@ -332,3 +332,22 @@ fn nth(units: &[u16], index: usize) -> Option<u16> {
     units.get(index).copied()
 }
 
+#[cfg(test)]
+pub fn serialize_composer_file_link(path: &str) -> String {
+    let base = basename(path);
+    let label = escape_label(&base);
+    let destino = encode_markdown_destination(path);
+    if needs_dot_slash_prefix(path) { format!("[{label}](./{destino})") } else { format!("[{label}]({destino})") }
+}
+
+#[cfg(test)]
+fn escape_label(label: &str) -> String {
+    let mut out = String::new();
+    for char in label.chars() {
+        if matches!(char, '\\' | '[' | ']' | '*' | '_') {
+            out.push('\\');
+        }
+        out.push(char);
+    }
+    out
+}

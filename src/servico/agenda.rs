@@ -97,3 +97,34 @@ pub fn proxima_no_fuso(agenda: &Agenda, de_ms: i64, regra: &dyn Fn(i64) -> i64) 
     }
     None
 }
+
+#[cfg(test)]
+/// `2026-11-01T03:00:00-05:00` e `2026-11-01T08:00:00.000Z` caem no mesmo instante.
+pub fn analisar_instante(texto: &str) -> Option<i64> {
+    let texto = texto.trim();
+    let (data, hora) = texto.split_once('T')?;
+    let mut partes = data.split('-');
+    let ano: i32 = partes.next()?.parse().ok()?;
+    let mes: u32 = partes.next()?.parse().ok()?;
+    let dia: u32 = partes.next()?.parse().ok()?;
+    let hora = hora.trim_end_matches('Z');
+    let (relogio, fuso) = if let Some(p) = hora.rfind(['+', '-']) {
+        if p > 0 { (&hora[..p], Some(&hora[p..])) } else { (hora, None) }
+    } else {
+        (hora, None)
+    };
+    let mut pedacos = relogio.split(':');
+    let h: u8 = pedacos.next()?.parse().ok()?;
+    let m: u8 = pedacos.next()?.parse().ok()?;
+    let s: f64 = pedacos.next().unwrap_or("0").parse().ok()?;
+    let mut ms = unix_ms(ano, mes, dia, h, m) + (s * 1000.0) as i64;
+    if let Some(fuso) = fuso {
+        let sinal = if fuso.starts_with('-') { 1 } else { -1 };
+        let corpo = &fuso[1..];
+        let (fh, fm) = corpo.split_once(':').unwrap_or((corpo, "0"));
+        let fh: i64 = fh.parse().ok()?;
+        let fm: i64 = fm.parse().ok()?;
+        ms += sinal * (fh * 3_600_000 + fm * 60_000);
+    }
+    Some(ms)
+}

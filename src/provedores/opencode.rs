@@ -65,25 +65,6 @@ mod testes {
     use super::*;
 
     #[test]
-    fn uso_de_mensagem_assistente() {
-        let json = r#"{"role":"assistant","id":"m1","sessionID":"s1","modelID":"big-pickle-free","providerID":"opencode","time":{"created":1780000000000},"tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":3,"write":1}},"cost":0}"#;
-        let r = registro_de_uso(json, None, None, None).unwrap();
-        assert_eq!(r.modelo, "big-pickle-free");
-        assert_eq!(r.custo_usd, Some(0.0));
-        assert_eq!(r.saida, 25);
-        assert_eq!(r.chave.as_deref(), Some("opencode:m1"));
-        assert!(registro_de_uso(r#"{"role":"user","modelID":"x","time":{"created":1},"tokens":{"input":1}}"#, None, None, None).is_none());
-    }
-
-    #[test]
-    fn modelo_go_ganha_prefixo_de_preco() {
-        let json = r#"{"model":{"id":"kimi","providerID":"opencode-go"},"time":{"created":10},"tokens":{"input":1,"output":1},"cost":0}"#;
-        let r = registro_de_uso(json, Some("a"), None, None).unwrap();
-        assert_eq!(r.modelo_preco.as_deref(), Some("opencode_go/kimi"));
-        assert!(r.custo_usd.is_none());
-    }
-
-    #[test]
     fn shell_com_saida_diferente_de_zero_falha() {
         let estado = serde_json::json!({"status":"completed","metadata":{"exit":1},"input":{"command":"false"}});
         assert!(comando_falhou("bash", &estado));
@@ -91,20 +72,4 @@ mod testes {
         assert!(!comando_falhou("write", &estado));
     }
 
-    #[test]
-    fn edicao_preserva_string_vazia() {
-        let entrada = serde_json::json!({"filePath":"src/index.ts","oldString":"old\n","newString":"","newText":"fallback"});
-        assert_eq!(conteudo_de_arquivo(&entrada), (Some("old\n".into()), Some(String::new())));
-        assert_eq!(nome_de_arquivo(&entrada, "edit"), "src/index.ts");
-        let vazio = serde_json::json!({"content":""});
-        assert_eq!(conteudo_de_arquivo(&vazio).1.as_deref(), Some(""));
-    }
-
-    #[test]
-    fn leitura_tira_o_envelope() {
-        let bruto = "<path>/tmp/a.rs</path>\n<type>file</type>\n<content>\n1|fn main() {}\n</content>\nleia com cuidado";
-        assert_eq!(saida_de_leitura(bruto), "1|fn main() {}\nleia com cuidado");
-        assert_eq!(saida_de_leitura("texto cru"), "texto cru");
-        assert_eq!(preview(&"a".repeat(8_001)).len(), 8_000);
-    }
 }

@@ -484,3 +484,23 @@ pub fn aplicar_gh(list: &mut [Issue], registro: &Registro, key: &str, op: &Opera
         OperacaoGh::Etiqueta { .. } | OperacaoGh::Responsavel { .. } => Ok(()),
     }
 }
+
+#[cfg(test)]
+impl Registro {
+    pub fn kinds(&self) -> Vec<&'static str> {
+        self.trackers.iter().map(|t| t.kind).collect()
+    }
+}
+
+#[cfg(test)]
+impl Registro {
+    pub fn standalone(&self) -> Vec<&Rastreador> {
+        self.trackers.iter().filter(|t| t.standalone).collect()
+    }
+}
+
+#[cfg(test)]
+/// Em caixa baixa, para o escopo manter o cursor seja qual for a grafia do projeto.
+pub fn list_cursor_key(host: &str, scope: &str) -> String {
+    format!("{host} {}", scope.to_lowercase())
+}

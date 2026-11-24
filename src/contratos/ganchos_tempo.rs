@@ -125,3 +125,10 @@ impl RascunhoAoSair {
         (proximo != self.valor_no_foco && proximo != valor).then_some(proximo)
     }
 }
+
+#[cfg(test)]
+impl ReleituraViva {
+    pub fn desabilitar(&mut self, tela: &str) {
+        self.temporizadores.remove(tela);
+    }
+}

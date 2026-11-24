@@ -118,6 +118,11 @@ fn mistura(a: Cor, b: Cor, t: f32) -> Cor {
 }
 
 #[cfg(test)]
+pub fn hex(cor: Cor) -> String {
+    format!("#{:02X}{:02X}{:02X}", cor.r, cor.g, cor.b)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -72,3 +72,15 @@ impl ArmazemLocal {
     }
 
 }
+
+#[cfg(test)]
+impl ArmazemLocal {
+    /// `removeLocalStorageItem`.
+    pub fn apagar(&self, chave: &str) -> Result<(), ErroArmazem> {
+        let mut mapa = self.tudo(chave, "remove")?;
+        if mapa.remove(chave).is_some() {
+            self.gravar_tudo(chave, "remove", &mapa)?;
+        }
+        Ok(())
+    }
+}
