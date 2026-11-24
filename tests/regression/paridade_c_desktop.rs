@@ -65,3 +65,5 @@ mod relogios_redesenham_na_virada;
 mod diff_do_turno_abre_sozinho;
 #[path = "bolha_mantem_a_indentacao_digitada.rs"]
 mod bolha_mantem_a_indentacao_digitada;
+#[path = "rolar_ate_o_fim_mostra_o_que_espera.rs"]
+mod rolar_ate_o_fim_mostra_o_que_espera;
