@@ -270,10 +270,13 @@ impl Desktop {
         if anterior.as_deref() == Some(conversa) {
             return;
         }
+        // Na primeira vez o estado que já existe é desta conversa: nada a trocar.
+        let Some(antes) = anterior else {
+            ctx.data_mut(|d| d.insert_temp(dono, conversa.to_owned()));
+            return;
+        };
         let mut mapa: std::collections::HashMap<String, EstadoDoDiff> = ctx.data(|d| d.get_temp(guardados)).unwrap_or_default();
-        if let Some(antes) = anterior {
-            mapa.insert(antes, (self.t3.diff.picked.take(), std::mem::take(&mut self.t3.diff.collapsed)));
-        }
+        mapa.insert(antes, (self.t3.diff.picked.take(), std::mem::take(&mut self.t3.diff.collapsed)));
         let (picked, collapsed) = mapa.get(conversa).cloned().unwrap_or_default();
         self.t3.diff.picked = picked;
         self.t3.diff.collapsed = collapsed;

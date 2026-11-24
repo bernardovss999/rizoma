@@ -705,6 +705,7 @@ impl eframe::App for Desktop {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.compositor_gravar_agora(); // ENCAIXE interface: o rascunho pendente sai antes de fechar
         if self.threads_dirty_at.is_some() {
             self.save_threads();
         }
@@ -773,6 +774,7 @@ impl Desktop {
         self.poll_live(ctx, now);
         stage("poll_runs");
         self.poll_runs(ctx, now);
+        self.soltar_gravacao(ctx); // ENCAIXE interface: o rascunho pendente grava mesmo com o compositor fora da tela
         stage("poll_agentic");
         self.poll_agentic(ctx, now);
         stage("poll_extras");

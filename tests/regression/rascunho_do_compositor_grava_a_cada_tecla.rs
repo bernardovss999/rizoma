@@ -35,5 +35,10 @@ fn trinta_teclas_gravam_uma_vez_depois_da_pausa_e_fora_do_quadro() {
     assert_eq!(gravacoes.load(Ordering::SeqCst), 1, "uma gravação depois da pausa");
     let salvo = std::fs::read_to_string(&destino).unwrap();
     assert!(salvo.contains("texto digitado até aqui 29"), "o último texto foi o gravado: {salvo}");
+    // Fechar o app antes da pausa não perde o que foi digitado.
+    h.state_mut().composer = "última frase antes de fechar".into();
+    h.run_steps(1);
+    h.state_mut().compositor_gravar_agora();
+    assert!(std::fs::read_to_string(&destino).unwrap().contains("última frase antes de fechar"));
     std::fs::remove_file(&destino).ok();
 }

@@ -66,7 +66,7 @@ pub(super) fn lista_de_vistos(ui: &Ui) -> Vec<String> {
 
 #[cfg(test)]
 pub(super) fn lista_de_rects(ui: &Ui) -> Vec<(String, Rect)> {
-    travar(&lista::<Vec<(String, Rect)>>(ui, ID_RECTS)).clone()
+    ui.data(|d| d.get_temp::<Vec<(String, Rect)>>(id(ID_RECTS))).unwrap_or_default()
 }
 
 pub(super) fn preparar(ui: &mut Ui, blocks: &[crate::t3::markdown::Block]) {
@@ -74,8 +74,8 @@ pub(super) fn preparar(ui: &mut Ui, blocks: &[crate::t3::markdown::Block]) {
     coletar_imagens(blocks, &mut imagens);
     travar(&lista::<std::collections::HashSet<String>>(ui, ID_IDS)).clear();
     travar(&lista::<Vec<String>>(ui, ID_CHIPS)).clear();
-    travar(&lista::<Vec<(String, Rect)>>(ui, ID_RECTS)).clear();
     ui.data_mut(|d| {
+        d.insert_temp(id(ID_RECTS), Vec::<(String, Rect)>::new());
         d.insert_temp(id(ID_IMAGENS), imagens);
         d.insert_temp(id(ID_TROCAS), Vec::<Troca>::new());
     });
@@ -126,7 +126,8 @@ pub(super) fn visto(ui: &mut Ui, texto: &str) {
 
 pub(super) fn visto_rect(ui: &mut Ui, texto: &str, rect: Rect) {
     visto(ui, texto);
-    travar(&lista::<Vec<(String, Rect)>>(ui, ID_RECTS)).push((texto.to_string(), rect));
+    // Só os chips guardam posição (poucos por resposta); a lista de vistos, que cresce com o texto, é compartilhada.
+    ui.data_mut(|d| d.get_temp_mut_or_default::<Vec<(String, Rect)>>(id(ID_RECTS)).push((texto.to_string(), rect)));
 }
 
 fn anotar(ui: &mut Ui, texto: &str, size: f32, strong: bool, italic: bool, strike: bool) {
