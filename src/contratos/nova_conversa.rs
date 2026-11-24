@@ -97,3 +97,9 @@ pub fn decidir(espera: &DepoisDaEspera, tem_pedido: bool) -> Abertura {
         None => Abertura::Criar { semear: tem_pedido },
     }
 }
+
+/// `offersWorkspaceModes` (T3 #41269): a conversa nova escolhe entre a pasta atual e uma worktree nova só
+/// com projeto de git. "Sem projeto" nunca tem git, mesmo enquanto o estado ainda carrega.
+pub fn offers_workspace_modes(is_scratch_project: bool, is_git_repo: bool, tracks_git_repositories: bool) -> bool {
+    !is_scratch_project && (is_git_repo || tracks_git_repositories)
+}

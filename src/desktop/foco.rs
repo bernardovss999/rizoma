@@ -29,6 +29,13 @@ impl Desktop {
         self.t3.foco.sem_projeto.as_deref() == Some(self.cwd.as_str())
     }
 
+    /// T3 #41269: "Usar worktree" só aparece (e só vale) na conversa nova de um projeto com git.
+    pub(super) fn oferece_worktree(&self) -> bool {
+        let sem_pasta = self.cwd.trim().is_empty();
+        let git = !sem_pasta && std::path::Path::new(&self.cwd).join(".git").exists();
+        crate::contratos::nova_conversa::offers_workspace_modes(sem_pasta || self.sem_projeto_ativo(), git, false)
+    }
+
     pub(super) fn escolher_sem_projeto(&mut self) {
         self.t3.foco.sem_projeto = Some(self.cwd.clone());
     }

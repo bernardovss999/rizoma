@@ -31,6 +31,7 @@ fn ler_windows() -> ConteudoArea {
         fn IsClipboardFormatAvailable(format: u32) -> i32;
         fn EnumClipboardFormats(format: u32) -> u32;
         fn GetClipboardFormatNameW(format: u32, nome: *mut u16, tam: i32) -> i32;
+        fn RegisterClipboardFormatW(nome: *const u16) -> u32;
     }
     #[link(name = "shell32")]
     unsafe extern "system" {
@@ -91,6 +92,23 @@ fn ler_windows() -> ConteudoArea {
         }
     }
 
+    // T3 #40909: o HTML diz se a imagem veio junto do texto de uma mensagem (ou só como imagem).
+    let nome_html: Vec<u16> = "HTML Format".encode_utf16().chain(std::iter::once(0)).collect();
+    let cf_html = RegisterClipboardFormatW(nome_html.as_ptr());
+    if cf_html != 0 && IsClipboardFormatAvailable(cf_html) != 0 {
+        let handle = GetClipboardData(cf_html);
+        if !handle.is_null() {
+            let ptr = GlobalLock(handle) as *const u8;
+            let tam = GlobalSize(handle);
+            if !ptr.is_null() && tam < 8 * 1024 * 1024 {
+                let bytes = std::slice::from_raw_parts(ptr, tam);
+                let fim = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+                conteudo.html = String::from_utf8_lossy(&bytes[..fim]).into_owned();
+            }
+            GlobalUnlock(handle);
+        }
+    }
+
     if conteudo.caminhos.is_empty() {
         let mut formato = 0u32;
         let mut png: Option<Vec<u8>> = None;
@@ -105,7 +123,7 @@ fn ler_windows() -> ConteudoArea {
                 continue;
             }
             let nome = String::from_utf16_lossy(&nome[..lido as usize]);
-            if nome.eq_ignore_ascii_case("HTML Format") && conteudo.html.is_none() {
+            if nome.eq_ignore_ascii_case("HTML Format") && conteudo.html.is_empty() {
                 // T3 #40686: o HTML diz se o texto veio de um editor (Word) ou se é só uma imagem copiada.
                 let handle = GetClipboardData(formato);
                 if !handle.is_null() {
@@ -114,7 +132,7 @@ fn ler_windows() -> ConteudoArea {
                     if !ptr.is_null() && tam < 8 * 1024 * 1024 {
                         let bytes = std::slice::from_raw_parts(ptr, tam);
                         let fim = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-                        conteudo.html = Some(String::from_utf8_lossy(&bytes[..fim]).into_owned());
+                        conteudo.html = String::from_utf8_lossy(&bytes[..fim]).into_owned();
                     }
                     GlobalUnlock(handle);
                 }

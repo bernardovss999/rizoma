@@ -371,6 +371,12 @@ impl Desktop {
             ui.separator();
             ui.label(RichText::new("Projeto").size(tipo::SECUNDARIO).color(c_muted()));
             let mut scope: Option<String> = None;
+            // T3 #33057: o seletor de projetos também adiciona um (abre a paleta em "Adicionar projeto").
+            if ui.button("Adicionar projeto").clicked() {
+                let index = super::barra_logica::indice_adicionar_projeto(&self.palette_items(""));
+                self.t3.palette = Some(Palette { query: String::new(), index, focus: true });
+                ui.close();
+            }
             if ui.selectable_label(self.t3.side.prefs.scope.is_empty(), "Todos os projetos").clicked() {
                 scope = Some(String::new());
             }
@@ -846,7 +852,7 @@ impl Desktop {
                                 mark = Some((id.clone(), if pinned { "desafixar" } else { "fixar" }));
                                 ui.close();
                             }
-                            if ui.button(if unread { "Marcar como lida" } else { "Marcar como não lida" }).clicked() {
+                            if (unread || logica::pode_marcar_nao_lida(thread, busy)) && ui.button(if unread { "Marcar como lida" } else { "Marcar como não lida" }).clicked() {
                                 mark = Some((id.clone(), if unread { "lida" } else { "naolida" }));
                                 ui.close();
                             }

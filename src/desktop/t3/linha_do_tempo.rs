@@ -39,9 +39,22 @@ impl Desktop {
         let achado_atual = achados.get(self.t3.busca.2.min(achados.len().saturating_sub(1))).copied();
         let rolar_ao_achado = std::mem::take(&mut self.t3.busca.3);
         self.estado_preparar_timeline(ui, index);
+        // T3 #41184: a leitura fica no mesmo ponto quando a coluna muda de largura (painel lateral).
+        let leitura_id = Id::new(("posicao-de-leitura", &thread.id));
+        let leitura_antes: Option<crate::t3::posicao_de_leitura::Ancora> = ui.data(|d| d.get_temp(leitura_id));
+        let mut leitura_nova: Option<crate::t3::posicao_de_leitura::Ancora> = None;
+        let mut leitura_reserva: Option<crate::t3::posicao_de_leitura::Ancora> = None;
+        // Como o T3 (`shouldPreserveReadingPosition`): com a busca aberta, a busca decide onde a conversa fica.
+        let leitura_antes = leitura_antes.filter(|_| !self.t3.busca.0);
+        let mut leitura_alvo: Option<f32> = None;
+        let mut largura_da_coluna = 0.0_f32;
+        // No quadro depois de voltar à leitura, o fim não puxa: a coluna mais larga encolhe o conteúdo e o egui
+        // marcaria "no fim" ao cortar o deslocamento antigo.
+        let leitura_voltou = Id::new(("posicao-de-leitura-voltou", &thread.id));
+        let segura_o_fim = !ui.data(|d| d.get_temp::<bool>(leitura_voltou)).unwrap_or(false);
         let saida = egui::ScrollArea::vertical()
             .id_salt(("t3-conversa", &thread.id))
-            .stick_to_bottom(true)
+            .stick_to_bottom(segura_o_fim)
             .auto_shrink([false, false])
             // v0.1.6: rolagem inercial; grudada no fim, cada linha nova da resposta desliza em vez de saltar.
             .suave(ui, ("t3-conversa", &thread.id))
@@ -52,6 +65,7 @@ impl Desktop {
                 let wanted = viewport.expand2(vec2(0.0, 600.0));
                 let full = ui.available_width();
                 let lane = (full - 40.0).min(LANE);
+                largura_da_coluna = lane;
                 ui.horizontal_top(|ui| {
                     ui.add_space(((full - lane) / 2.0).max(0.0));
                     ui.vertical(|ui| {
@@ -90,6 +104,7 @@ impl Desktop {
                             let before = ui.cursor().top();
                             // Cada mensagem nova sobe e aparece (as que já estavam na tela não animam).
                             let t = self.appear(ui, &thread.id, &key);
+                            crate::t3::posicao_de_leitura::abrir_coleta(ui.ctx());
                             ui.scope(|ui| {
                                 ui.multiply_opacity(t);
                                 ui.add_space(10.0 * (1.0 - t));
@@ -116,6 +131,24 @@ impl Desktop {
                             if t >= 1.0 {
                                 self.t3.heights.insert(key, (sig, ui.cursor().top() - before));
                             }
+                            let (y0, altura) = (before - top, ui.cursor().top() - before);
+                            let blocos: Vec<(f32, f32)> = crate::t3::posicao_de_leitura::fechar_coleta(ui.ctx()).into_iter().map(|(a, b)| (a - top, b - top)).collect();
+                            if let Some(antes) = &leitura_antes
+                                && leitura_alvo.is_none()
+                                && let Some(alvo) = match antes.bloco {
+                                    Some(_) => crate::t3::posicao_de_leitura::restaurar_no_bloco(antes, lane, at, &blocos),
+                                    None => crate::t3::posicao_de_leitura::restaurar(antes, lane, at, y0, altura),
+                                }
+                            {
+                                leitura_alvo = Some(alvo);
+                                leitura_nova = Some(crate::t3::posicao_de_leitura::Ancora { largura: lane, ..*antes });
+                            }
+                            if leitura_nova.is_none() {
+                                leitura_nova = crate::t3::posicao_de_leitura::capturar_no_bloco(lane, at, &blocos, viewport.top(), viewport.height());
+                            }
+                            if leitura_reserva.is_none() {
+                                leitura_reserva = crate::t3::posicao_de_leitura::capturar(lane, at, y0, altura, viewport.top(), false);
+                            }
                             ui.add_space(ENTRE_MENSAGENS);
                         }
                         self.estado_fim_da_timeline(ui, index);
@@ -132,6 +165,21 @@ impl Desktop {
             });
         self.estado_minimapa(ui, index, saida.inner_rect);
         let longe = saida.content_size.y - (saida.state.offset.y + saida.inner_rect.height());
+        if let Some(alvo) = leitura_alvo {
+            let mut estado = saida.state;
+            estado.offset.y = alvo;
+            estado.store(ui.ctx(), saida.id);
+            ui.ctx().request_repaint();
+        }
+        ui.data_mut(|d| d.insert_temp(leitura_voltou, leitura_alvo.is_some()));
+        match leitura_nova.or(leitura_reserva) {
+            Some(mut ancora) => {
+                ancora.no_fim = leitura_alvo.is_none() && longe < 4.0;
+                ui.data_mut(|d| d.insert_temp(leitura_id, ancora));
+            }
+            None if largura_da_coluna > 0.0 => ui.data_mut(|d| d.remove::<crate::t3::posicao_de_leitura::Ancora>(leitura_id)),
+            None => {}
+        }
         if longe > 240.0 {
             let pos = pos2(saida.inner_rect.center().x, saida.inner_rect.bottom() - 14.0);
             egui::Area::new(Id::new(("rolar-ao-fim-botao", &thread.id))).order(egui::Order::Foreground).fixed_pos(pos).pivot(Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {
@@ -261,11 +309,12 @@ impl Desktop {
                 self.thinking_ui(ui, &key, message, live);
                 // Grupo de trabalho: recolhido depois de pronto, aberto enquanto trabalha.
                 let steps = message.tools.len();
-                if self.t3.rec.tools.shows_thinking_label(live) {
+                if crate::t3::resposta_saindo::mostra_pensando(self.t3.rec.tools, live, crate::t3::resposta_saindo::saindo(ui.ctx(), &thread.id)) {
                     // v0.1.6: o orbe vivo do agente pensando (respira e dá um pulo quando chega passo ou texto).
                     pensando(ui, &key, "Pensando…", (message.tools.len() + message.text.len() + message.thinking.len()) as u64);
                 }
-                if self.t3.rec.tools.shows_group(steps, live, message.ok) {
+                let ok_do_grupo = crate::t3::atividade::ToolCalls::resultado_para_grupo(message.ok, crate::t3::timeline::is_usage_limit(&message.text));
+                if self.t3.rec.tools.shows_group(steps, live, ok_do_grupo) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
                     let label = if live {
                         let secs = running.unwrap_or(0.0) as u64;

@@ -138,11 +138,18 @@ pub fn pick_project_link_match(rel: &str, buscas: &[(String, Vec<EntradaWorkspac
         }
     };
     let mut raizes = 0;
+    let dobrado_alvo = alvo.to_lowercase();
+    let casa = |e: &EntradaWorkspace| e.arquivo && basename(&e.path).to_lowercase() == dobrado_alvo;
     for (raiz, es) in buscas {
         if nome {
-            let Some(m) = pick_workspace_basename_match(alvo, es) else { continue };
+            // T3 #40986: a raiz que tem o nome conta, mesmo quando dentro dela ele é ambíguo (só muda a caixa).
+            if !es.iter().any(casa) {
+                continue;
+            }
             raizes += 1;
-            add(resolve_workspace_file_path(&m, raiz));
+            if let Some(m) = pick_workspace_basename_match(alvo, es) {
+                add(resolve_workspace_file_path(&m, raiz));
+            }
         } else {
             for m in qualified_matches(alvo, raiz, es) {
                 add(resolve_workspace_file_path(&m, raiz));
@@ -150,9 +157,8 @@ pub fn pick_project_link_match(rel: &str, buscas: &[(String, Vec<EntradaWorkspac
         }
     }
     if nome && raizes > 1 {
-        let dobrado = alvo.to_lowercase();
         for (raiz, es) in buscas {
-            for e in es.iter().filter(|e| e.arquivo && basename(&e.path).to_lowercase() == dobrado) {
+            for e in es.iter().filter(|e| casa(e)) {
                 add(resolve_workspace_file_path(&e.path, raiz));
             }
         }

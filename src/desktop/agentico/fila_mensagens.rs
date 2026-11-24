@@ -54,6 +54,15 @@ impl Desktop {
                 ui.set_min_width(ui.available_width());
                 if let Some((_, draft)) = edit {
                     ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
+                    // T3 #40945: editando, os anexos da mensagem continuam à vista (e continuam nela ao salvar).
+                    let anexos = rotulos_dos_anexos(queued);
+                    if !anexos.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for rotulo in &anexos {
+                                ui.label(RichText::new(rotulo).size(tipo::META).color(c_muted())).on_hover_text("Anexo da mensagem na fila");
+                            }
+                        });
+                    }
                     let valid = !draft.trim().is_empty() || !queued.contexts.is_empty() || !queued.images.is_empty();
                     ui.horizontal(|ui| {
                         if ui.add_enabled(valid, egui::Button::new("Salvar edição")).clicked() {
@@ -68,7 +77,13 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("Na fila {}", i + 1)).size(tipo::META).color(c_muted()));
                     ui.label(RichText::new(crate::t3::selecao::ROTULO_PENDENTE).size(tipo::META).color(c_muted()));
-                    let text = super::agenda_view::rotulo_da_fila(&self.agenda, queued); // ENCAIXE automacoes: pedido de tarefa dobrado.
+                    // ENCAIXE integração: automação usa o rótulo da tarefa; o resto, a prévia com links de arquivo em texto.
+                    let text = if queued.scheduled_task.is_empty() {
+                        let previa = crate::contratos::tokens_compositor::composer_file_links_to_plain_text(&queued.text);
+                        previa.lines().next().unwrap_or_default().to_owned()
+                    } else {
+                        super::agenda_view::rotulo_da_fila(&self.agenda, queued)
+                    };
                     ui.add(egui::Label::new(RichText::new(text).size(tipo::CORPO).color(c_muted())).truncate()).on_hover_text(&queued.text);
                 });
             });
@@ -151,4 +166,11 @@ impl Desktop {
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
         self.marcar_mensagem_da_tarefa(index, &tarefa);
     }
+}
+
+/// Rótulos dos anexos de uma mensagem na fila: contextos pelo título e imagens pelo nome do arquivo.
+pub(crate) fn rotulos_dos_anexos(queued: &crate::threads::Queued) -> Vec<String> {
+    let contextos = queued.contexts.iter().map(|c| c.title.clone());
+    let imagens = queued.images.iter().map(|i| std::path::Path::new(i).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| i.clone()));
+    contextos.chain(imagens).collect()
 }

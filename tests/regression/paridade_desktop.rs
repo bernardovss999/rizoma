@@ -1,0 +1,17 @@
+//! Regressões da paridade v0.1.9 que precisam ler o estado interno do app (incluídas em `crate::desktop`).
+#[path = "cliques_rapidos_em_conversas_diferentes_abrem_cada_uma.rs"]
+mod cliques_rapidos_em_conversas_diferentes_abrem_cada_uma;
+#[path = "clicar_no_arquivo_ja_escolhido_abre_de_novo.rs"]
+mod clicar_no_arquivo_ja_escolhido_abre_de_novo;
+#[path = "seletor_de_projetos_adiciona_projeto.rs"]
+mod seletor_de_projetos_adiciona_projeto;
+#[path = "editar_mensagem_na_fila_mantem_os_anexos.rs"]
+mod editar_mensagem_na_fila_mantem_os_anexos;
+#[path = "zip_na_aba_arquivos_lista_e_navega.rs"]
+mod zip_na_aba_arquivos_lista_e_navega;
+#[path = "rtf_na_aba_arquivos_mostra_o_documento.rs"]
+mod rtf_na_aba_arquivos_mostra_o_documento;
+#[path = "sem_projeto_nao_oferece_nova_worktree.rs"]
+mod sem_projeto_nao_oferece_nova_worktree;
+#[path = "leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda.rs"]
+mod leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda;
