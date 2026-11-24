@@ -84,6 +84,8 @@ pub struct ConteudoArea {
     pub texto: String,
     pub caminhos: Vec<PathBuf>,
     pub imagem_png: Option<Vec<u8>>,
+    /// "HTML Format" da área de transferência, quando houver (T3 #40686: distingue o Word do "Copiar imagem").
+    pub html: Option<String>,
 }
 
 pub fn ler_area() -> ConteudoArea {
@@ -414,6 +416,13 @@ pub fn decidir_colar(texto: &str, caminhos: &[String], tem_imagem: bool, existe:
         return DecisaoColar::Imagem;
     }
     DecisaoColar::Texto
+}
+
+/// `decidir_colar` sabendo o HTML da área de transferência (T3 #40686): texto do Word/Pages com a figura do texto
+/// cola o texto; o "Copiar imagem" do navegador (HTML só com `<img>`) continua colando a imagem.
+pub fn decidir_colar_com_html(texto: &str, caminhos: &[String], tem_imagem: bool, html: Option<&str>, existe: impl Fn(&str) -> bool) -> DecisaoColar {
+    let tem_imagem = tem_imagem && !crate::t3::paridade_b::colar_word::texto_ganha_da_imagem(texto, tem_imagem, html);
+    decidir_colar(texto, caminhos, tem_imagem, existe)
 }
 
 /// Linha que o campo de automação ou da esteira guarda quando o anexo não é o compositor do chat.

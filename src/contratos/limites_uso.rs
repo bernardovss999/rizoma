@@ -954,9 +954,50 @@ pub fn collect_provider_usage_limits(instance_id: &str, providers: &[Value], sou
 // usageLimitsCopy
 // ---------------------------------------------------------------------------------------------
 
+/// `unshownFailedHubAccounts` (T3 #36939): contas do hub cuja leitura falhou e que nenhum outro relatório mostra como
+/// linha, com o nome (e-mail ou id do arquivo). Chave: (apresentação, fonte, conta).
+fn contas_hub_falhas_sem_linha(apresentacoes: &[Apresentacao]) -> HashMap<(usize, usize, usize), String> {
+    let todos: Vec<Relatorio> = apresentacoes
+        .iter()
+        .flat_map(|a| provedores(a).iter().filter(|p| bool_de(p, "enabled")).map(relatorio_nativo).chain(fontes(a).iter().flat_map(|f| arr(f, "accounts").iter().map(relatorio_hub))).collect::<Vec<_>>())
+        .collect();
+    let resolve = resolvedor(&todos);
+    let chave_hub = |a: &Apresentacao, f: &Value, conta: &Value| -> String {
+        resolve(&relatorio_hub(conta)).unwrap_or_else(|| format!("{}:{}{}", hub_identity(&a.environment_id, f), s(conta, "id").unwrap_or(""), s(conta, "workspaceId").map(|w| format!(":{w}")).unwrap_or_default()))
+    };
+    let mut mostradas: HashSet<String> = HashSet::new();
+    for a in apresentacoes {
+        for p in providers_with_limits(provedores(a)) {
+            if limits_notice(&p["usageLimits"]).is_none() {
+                mostradas.insert(resolve(&relatorio_nativo(p)).unwrap_or_else(|| format!("{}:{}", a.environment_id, s(p, "instanceId").unwrap_or(""))));
+            }
+        }
+        for f in fontes(a) {
+            for conta in arr(f, "accounts") {
+                if limits_notice(&conta["usageLimits"]).is_none() {
+                    mostradas.insert(chave_hub(a, f, conta));
+                }
+            }
+        }
+    }
+    let mut falhas = HashMap::new();
+    for (ai, a) in apresentacoes.iter().enumerate() {
+        for (fi, f) in fontes(a).iter().enumerate() {
+            for (ci, conta) in arr(f, "accounts").iter().enumerate() {
+                if conta["usageLimits"].get("unavailable").and_then(|u| s(u, "reason")) != Some("probeFailed") || mostradas.contains(&chave_hub(a, f, conta)) {
+                    continue;
+                }
+                falhas.insert((ai, fi, ci), s(conta, "email").map(str::to_string).unwrap_or_else(|| nome_conta_hub(conta)));
+            }
+        }
+    }
+    falhas
+}
+
 /// `collectLimitNotices`: um aviso por provedor ou fonte com problema, rotulado pelo ambiente
 /// quando há mais de um.
 pub fn collect_limit_notices(apresentacoes: &[Apresentacao]) -> Vec<String> {
+    let falhas_hub = contas_hub_falhas_sem_linha(apresentacoes);
     let mut avisos: Vec<String> = vec![];
     let mut add = |a: String| {
         if !avisos.contains(&a) {
@@ -964,11 +1005,15 @@ pub fn collect_limit_notices(apresentacoes: &[Apresentacao]) -> Vec<String> {
         }
     };
     let varios = apresentacoes.len() > 1;
-    for a in apresentacoes {
+    for (ai, a) in apresentacoes.iter().enumerate() {
         let rotulo = |sujeito: &str| if varios { format!("{} · {sujeito}", a.label) } else { sujeito.to_string() };
         for p in providers_with_limits(provedores(a)) {
             let l = &p["usageLimits"];
-            if l.get("unavailable").and_then(|u| s(u, "reason")) == Some("unsupported") {
+            // T3 #40481: "unsupported" sem mensagem é conta sem limites (some); com mensagem mostra o motivo, a não ser
+            // que haja link de uso externo.
+            if l.get("unavailable").and_then(|u| s(u, "reason")) == Some("unsupported")
+                && (l["unavailable"].get("message").and_then(Value::as_str).is_none_or(str::is_empty) || l.get("externalUsage").is_some_and(|x| !x.is_null()))
+            {
                 continue;
             }
             let nome = s(p, "displayName").map(str::trim).filter(|d| !d.is_empty()).unwrap_or(s(p, "driver").unwrap_or(""));
@@ -976,12 +1021,18 @@ pub fn collect_limit_notices(apresentacoes: &[Apresentacao]) -> Vec<String> {
                 add(format!("{}: {n}", rotulo(nome)));
             }
         }
-        for f in fontes(a) {
+        for (fi, f) in fontes(a).iter().enumerate() {
             let rot = rotulo(s(f, "label").unwrap_or(""));
             if let Some(e) = s(f, "error") {
                 add(format!("{rot}: {e}"));
             } else if arr(f, "accounts").is_empty() {
                 add(format!("{rot}: No accounts reported."));
+            }
+            // T3 #36939: a conta do hub cuja leitura falhou não some calada.
+            for (ci, conta) in arr(f, "accounts").iter().enumerate() {
+                if let (Some(nome), Some(aviso)) = (falhas_hub.get(&(ai, fi, ci)), limits_notice(&conta["usageLimits"])) {
+                    add(format!("{rot} · {nome}: {aviso}"));
+                }
             }
         }
     }

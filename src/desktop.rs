@@ -43,6 +43,8 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+mod previa_rtf; // ENCAIXE paridade-b: prévia de RTF
+mod linhagem_view; // ENCAIXE paridade-b: Linhagem
 /// v0.1.6: as placas de gravura da interface (cabeçalhos, estados vazios, grão dos cartões, base das telas largas).
 mod gravuras;
 /// A abertura animada, do app abrindo até o Início (`desktop/entrada/`).
@@ -62,6 +64,9 @@ mod ui_tests;
 #[cfg(test)]
 #[path = "../tests/regression/paineis_mod.rs"]
 mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
+#[cfg(test)]
+#[path = "../tests/regression/paridade_b_ui.rs"]
+mod paridade_b_ui; // ENCAIXE paridade-b: regressões com a interface (v0.1.9)
 #[cfg(test)]
 #[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
 mod cores_telas_pintavam_menta_e_coral_soltos;

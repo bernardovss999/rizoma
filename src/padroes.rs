@@ -61,6 +61,8 @@ pub struct Extras {
     /// O item "Automações" dos detalhes da conversa (`threadDetailsItems`, visível por padrão).
     pub detalhes_automacoes: bool,
     pub laboratorio_barra_simples: bool,
+    /// Laboratório: sugerir o próximo pedido depois de um turno do Claude (T3 `promptSuggestionsEnabled`).
+    pub laboratorio_sugestao_pedido: bool,
     pub precos_cache: BTreeMap<String, [f64; 2]>,
     pub fonte_interface: String,
     pub fonte_codigo: String,
@@ -112,6 +114,7 @@ impl Default for Extras {
             tarefas_ligadas: true,
             detalhes_automacoes: true,
             laboratorio_barra_simples: false,
+            laboratorio_sugestao_pedido: false,
             precos_cache: BTreeMap::new(),
             fonte_interface: "DM Sans".into(),
             fonte_codigo: "DM Sans".into(),
