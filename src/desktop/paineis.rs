@@ -37,6 +37,8 @@ pub(in crate::desktop) use painel_direito::AbaDireita;
 pub(in crate::desktop) use pr_painel::abrir_pr_no_painel;
 #[cfg(test)]
 pub(in crate::desktop) use pr_painel::url_no_painel as url_do_pr_no_painel;
+#[cfg(test)] // ENCAIXE paridade-d: teste do link da descrição do PR (T3 #41073)
+pub(in crate::desktop) use pr_painel::{EstadoPr, desenhar as desenhar_prs};
 /// Só para os testes: o PR selecionado no painel de PRs.
 #[cfg(test)]
 pub(in crate::desktop) fn estado_pr_para_teste(ctx: &egui::Context) -> Option<u64> {

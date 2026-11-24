@@ -38,6 +38,43 @@ impl Desktop {
         self.comp.avisos.clear();
         self.t3.focus_composer = true;
         self.apply_project_defaults();
+        self.ler_t3_json_do_rascunho();
+    }
+
+    /// T3 #41070 (`useHandleNewThread`): o rascunho já está na tela; o `defaultThreadEnvMode` do `t3.json` chega depois
+    /// e só vale se ninguém mexeu em "Usar worktree" nem trocou de conversa. "Worktree automático" ligado é a escolha
+    /// configurada e dispensa o arquivo.
+    pub(in crate::desktop) fn ler_t3_json_do_rascunho(&mut self) {
+        if self.t3.padroes.as_ref().is_some_and(|p| p.extras.worktree_automatico) {
+            self.t3.new_worktree = true;
+            self.cb.bg.t3_json.cancelar();
+            return;
+        }
+        if self.cwd.trim().is_empty() {
+            self.cb.bg.t3_json.cancelar();
+            return;
+        }
+        let cwd = self.cwd.clone();
+        let geracao = self.cb.bg.t3_json.abrir(&cwd, self.t3.new_worktree);
+        let pasta = cwd.clone();
+        self.cb.bg.spawn_sem_contexto(
+            move || crate::contratos::rascunho_t3_json::modo_do_t3_json(std::path::Path::new(&pasta)),
+            move |d, modo| {
+                let enviar = d.cb.bg.t3_json.enviar_ao_concluir;
+                let rascunho = d.current.is_none() && d.cwd == cwd;
+                if let Some(worktree) = d.cb.bg.t3_json.concluir(geracao, &d.cwd, d.t3.new_worktree, modo.as_deref())
+                    && rascunho
+                {
+                    d.t3.new_worktree = worktree;
+                }
+                if enviar && rascunho
+                    && let Some(ctx) = d.cb.bg.janela()
+                {
+                    d.cb.bg.t3_json.enviar_ao_concluir = false;
+                    d.send(&ctx);
+                }
+            },
+        );
     }
 
     pub(in crate::desktop) fn run_action(&mut self, ctx: &egui::Context, action: Action) {

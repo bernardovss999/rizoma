@@ -29,6 +29,12 @@ impl Desktop {
                     self.notice("Escolha para quem vai o pedido.", true);
                     return;
                 };
+                // T3 #41070 (`readPendingWorkspaceDefault`): o envio espera o modo do `t3.json` ainda em leitura.
+                if self.cb.bg.t3_json.aguardando(&self.cwd, self.t3.new_worktree) {
+                    self.cb.bg.t3_json.enviar_ao_concluir = true;
+                    self.notice("Lendo o t3.json do projeto…", false);
+                    return;
+                }
                 let stamp = crate::local::now_stamp();
                 let ready = self.cb.bg.wt_ready.take();
                 let id = match &ready {

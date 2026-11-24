@@ -229,6 +229,18 @@ fn tema_vscode(ui: &mut Ui, p: &mut Padroes) {
     grupo(ui, |ui, l| {
         let id = egui::Id::new("tema-vscode-rascunho");
         let mut rascunho: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| p.extras.tema_importado_json.clone());
+        // T3 #40965: arquivo de tema lido fora da janela; a escolha mais nova vence (tema_arquivo::Leituras).
+        type Leituras = std::sync::Arc<std::sync::Mutex<crate::contratos::tema_arquivo::Leituras>>;
+        let leituras: Leituras = ui.data_mut(|d| d.get_temp_mut_or_default::<Leituras>(egui::Id::new("tema-vscode-leituras")).clone());
+        match leituras.lock().unwrap_or_else(|e| e.into_inner()).tomar() {
+            Some(crate::contratos::tema_arquivo::Resultado::Texto { json, .. }) => {
+                rascunho = json;
+                ui.data_mut(|d| d.insert_temp(egui::Id::new("tema-vscode-erro"), String::new()));
+            }
+            Some(crate::contratos::tema_arquivo::Resultado::Erro(erro)) => ui.data_mut(|d| d.insert_temp(egui::Id::new("tema-vscode-erro"), erro)),
+            None => {}
+        }
+        let lendo = leituras.lock().unwrap_or_else(|e| e.into_inner()).lendo();
         linha_pilha(ui, l, "JSON do tema", "Precisa de editor.background.", |ui| {
             ui.add(egui::TextEdit::multiline(&mut rascunho).hint_text(dica("{ \"type\": \"dark\", \"colors\": { … } }")).desired_width(f32::INFINITY).desired_rows(4));
             ui.horizontal_wrapped(|ui| {
@@ -245,6 +257,16 @@ fn tema_vscode(ui: &mut Ui, p: &mut Padroes) {
                             ui.data_mut(|d| d.insert_temp(egui::Id::new("tema-vscode-erro"), erro));
                         }
                     }
+                }
+                let rotulo = if lendo { crate::contratos::tema_arquivo::ROTULO_LENDO } else { crate::contratos::tema_arquivo::ROTULO_ESCOLHER };
+                if ui.add_enabled_ui(!lendo, |ui| secondary(ui, rotulo)).inner.clicked() {
+                    let (leituras, ctx) = (leituras.clone(), ui.ctx().clone());
+                    std::thread::spawn(move || {
+                        if let Some(caminho) = crate::pick::pick_file() {
+                            crate::contratos::tema_arquivo::ler(&leituras, std::path::Path::new(&caminho));
+                        }
+                        ctx.request_repaint();
+                    });
                 }
                 if p.extras.usar_tema_importado && secondary(ui, "Guardar sem usar").clicked() {
                     p.extras.usar_tema_importado = false;

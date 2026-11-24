@@ -156,3 +156,4 @@ mod automacoes_editor_e_rotulos_do_t3;
 mod automacoes_historico_do_compositor;
 #[path = "paridade_b.rs"]
 mod paridade_b;
+pub(crate) mod paridade_d; // ENCAIXE paridade-d
