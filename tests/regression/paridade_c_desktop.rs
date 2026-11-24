@@ -63,3 +63,5 @@ mod aviso_de_desfazer_com_textos_do_t3;
 mod relogios_redesenham_na_virada;
 #[path = "diff_do_turno_abre_sozinho.rs"]
 mod diff_do_turno_abre_sozinho;
+#[path = "bolha_mantem_a_indentacao_digitada.rs"]
+mod bolha_mantem_a_indentacao_digitada;
