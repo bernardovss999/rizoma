@@ -4,6 +4,7 @@
 use super::nucleo::{self, nome_pagina};
 use super::super::paineis::section_title;
 use super::{EFFORTS, dica, grupo, linha_chave, linha_controle, linha_pilha};
+use super::redefinir::linha_chave_padrao; // ENCAIXE paridade-c: botão de redefinir por ajuste (T3 #30925)
 use super::super::*;
 use crate::padroes::Padroes;
 
@@ -160,7 +161,7 @@ fn geral(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[String]) {
     section_title(ui, "Barra lateral", "Como os projetos se agrupam e se ordenam.");
     grupo(ui, |ui, l| {
         let mut ligado = p.extras.agrupar_projetos != "separate";
-        linha_chave(ui, l, "Agrupar projetos", "Junta repositórios iguais.", "Agrupar projetos", &mut ligado);
+        linha_chave_padrao(ui, l, "Agrupar projetos", "Junta repositórios iguais.", "Agrupar projetos", &mut ligado, Padroes::default().extras.agrupar_projetos != "separate");
         if ligado != (p.extras.agrupar_projetos != "separate") && nucleo::pode_alterar(travadas, "agrupar_projetos") {
             if !ligado && p.extras.agrupar_projetos != "separate" {
                 p.extras.ultimo_agrupamento = p.extras.agrupar_projetos.clone();
@@ -172,21 +173,22 @@ fn geral(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[String]) {
                 p.extras.ordem_projetos = v;
             }
         });
-        linha_chave(ui, l, "Seção Trabalhando", "Conversas em andamento saem da caixa de entrada até precisarem de você.", "Seção Trabalhando", &mut p.extras.prateleira);
+        linha_chave_padrao(ui, l, "Seção Trabalhando", "Conversas em andamento saem da caixa de entrada até precisarem de você.", "Seção Trabalhando", &mut p.extras.prateleira, Padroes::default().extras.prateleira);
     });
 
     section_title(ui, "Confirmações", "Um segundo passo antes de soltar, arquivar, apagar ou fechar.");
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Confirmar ao desafixar", "Pergunta antes de tirar a conversa dos fixados.", "Confirmar ao desafixar", &mut p.extras.confirmar_desafixar);
-        linha_chave(ui, l, "Confirmar ao arquivar", "O arquivar da linha pede um segundo clique.", "Confirmar ao arquivar", &mut p.extras.confirmar_arquivar);
-        linha_chave(ui, l, "Confirmar ao apagar", "Pergunta antes de apagar a conversa e o histórico.", "Confirmar ao apagar", &mut p.extras.confirmar_apagar);
-        linha_chave(ui, l, "Confirmar ao fechar o terminal", "Pergunta antes de encerrar o processo.", "Confirmar ao fechar o terminal", &mut p.extras.confirmar_terminal);
+        linha_chave_padrao(ui, l, "Confirmar ao desafixar", "Pergunta antes de tirar a conversa dos fixados.", "Confirmar ao desafixar", &mut p.extras.confirmar_desafixar, Padroes::default().extras.confirmar_desafixar);
+        linha_chave_padrao(ui, l, "Confirmar ao arquivar", "O arquivar da linha pede um segundo clique.", "Confirmar ao arquivar", &mut p.extras.confirmar_arquivar, Padroes::default().extras.confirmar_arquivar);
+        linha_chave_padrao(ui, l, "Confirmar ao apagar", "Pergunta antes de apagar a conversa e o histórico.", "Confirmar ao apagar", &mut p.extras.confirmar_apagar, Padroes::default().extras.confirmar_apagar);
+        linha_chave_padrao(ui, l, "Confirmar ao fechar o terminal", "Pergunta antes de encerrar o processo.", "Confirmar ao fechar o terminal", &mut p.extras.confirmar_terminal, Padroes::default().extras.confirmar_terminal);
         linha_pilha(ui, l, "Sair do Rizoma", "Segurar também sai com dois toques rápidos.", |ui| {
             if let Some(v) = escolher(ui, &p.extras.confirmar_sair, &[("direct", "Direto"), ("hold", "Segurar"), ("double-click", "Dois cliques")]) {
                 p.extras.confirmar_sair = v;
             }
         });
     });
+    super::adiar::secao_adiar(ui, p, crate::desktop::t3::stamp_ms(&crate::local::now_stamp())); // ENCAIXE paridade-c: opções de adiar (T3 #33279)
     // A página inicial continua mostrando o ditado: os testes de voz abrem Configurações sem clicar em Voz.
     app.secao_voz(ui, p);
 }
@@ -205,7 +207,7 @@ fn aparencia(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[String
                 });
             }
         });
-        linha_chave(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar.", "Reduzir movimento", &mut p.reduzir_movimento);
+        linha_chave_padrao(ui, l, "Reduzir movimento", "Painéis, páginas, botões e rolagem vão direto ao lugar, sem animar.", "Reduzir movimento", &mut p.reduzir_movimento, Padroes::default().reduzir_movimento);
         linha_pilha(ui, l, "Largura da conversa", "Confortável, larga ou a tela toda. Não muda o tamanho da fonte.", |ui| {
             if let Some(v) = escolher(ui, &p.extras.largura_chat, &[("comfortable", "Confortável"), ("wide", "Larga"), ("full", "Tela toda")]) {
                 p.extras.largura_chat = v;
@@ -332,8 +334,13 @@ fn conversas(ui: &mut Ui, p: &mut Padroes, _travadas: &[String]) {
 fn diffs(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Diffs", "Como o painel de mudanças se apresenta.");
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Lado a lado", "O antes e o depois na mesma linha, quando couber.", "Diff lado a lado", &mut p.extras.diff_lado_a_lado);
-        linha_chave(ui, l, "Quebrar linhas longas", "O diff quebra em vez de cortar na borda.", "Quebrar linhas do diff", &mut p.extras.diff_quebrar);
+        linha_chave_padrao(ui, l, "Lado a lado", "O antes e o depois na mesma linha, quando couber.", "Diff lado a lado", &mut p.extras.diff_lado_a_lado, Padroes::default().extras.diff_lado_a_lado);
+        linha_chave_padrao(ui, l, "Quebrar linhas longas", "O diff quebra em vez de cortar na borda.", "Quebrar linhas do diff", &mut p.extras.diff_quebrar, Padroes::default().extras.diff_quebrar);
+    });
+    // ENCAIXE paridade-c: painéis proativos (proactivePanelsEnabled do T3, seção Pull requests).
+    section_title(ui, "Pull requests", "");
+    grupo(ui, |ui, l| {
+        linha_chave_padrao(ui, l, "Painéis proativos", "Abre primeiro o pull request ligado. Senão, abre Alterações quando a resposta mexe em 3 arquivos ou 50 linhas.", "Abrir os painéis de pull request e de alterações sozinho", &mut p.extras.paineis_proativos, Padroes::default().extras.paineis_proativos);
     });
 }
 
@@ -590,8 +597,8 @@ fn modelos(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes) {
 fn threads(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Threads", "Título e arquivo das conversas.");
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Título automático", "O Rizoma sugere um título quando a conversa ainda não tem o seu.", "Título automático", &mut p.extras.titulo_automatico);
-        linha_chave(ui, l, "Arquivar ao fechar", "Fechar a conversa também arquiva.", "Arquivar ao fechar", &mut p.extras.arquivar_ao_fechar);
+        linha_chave_padrao(ui, l, "Título automático", "O Rizoma sugere um título quando a conversa ainda não tem o seu.", "Título automático", &mut p.extras.titulo_automatico, Padroes::default().extras.titulo_automatico);
+        linha_chave_padrao(ui, l, "Arquivar ao fechar", "Fechar a conversa também arquiva.", "Arquivar ao fechar", &mut p.extras.arquivar_ao_fechar, Padroes::default().extras.arquivar_ao_fechar);
     });
 }
 
@@ -607,7 +614,7 @@ fn navegador(ui: &mut Ui, p: &mut Padroes) {
 fn tarefas(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Tarefas agendadas", "Rode um prompt automaticamente num intervalo, num horário fixo ou uma vez numa data.");
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Rodar tarefas", "Desligar pausa o que esta máquina dispararia.", "Rodar tarefas agendadas", &mut p.extras.tarefas_ligadas);
+        linha_chave_padrao(ui, l, "Rodar tarefas", "Desligar pausa o que esta máquina dispararia.", "Rodar tarefas agendadas", &mut p.extras.tarefas_ligadas, Padroes::default().extras.tarefas_ligadas);
         linha_chave(ui, l, "Automações na conversa", "Mostra as automações ligadas à conversa no cabeçalho dela.", "Automações nos detalhes da conversa", &mut p.extras.detalhes_automacoes);
     });
 }
@@ -620,7 +627,7 @@ fn mcp(ui: &mut Ui, p: &mut Padroes) {
     };
     section_title(ui, "MCP", nota);
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Servidores MCP do usuário", "Entram em cada turno do Claude, também nas contas extras.", "Servidores MCP", &mut p.mcp);
+        linha_chave_padrao(ui, l, "Servidores MCP do usuário", "Entram em cada turno do Claude, também nas contas extras.", "Servidores MCP", &mut p.mcp, Padroes::default().mcp);
         let id = egui::Id::new("mcp-extra");
         let mut draft: String = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
         linha_pilha(ui, l, "Servidor a mais", "O nome de um servidor local que você quer lembrar aqui.", |ui| {
@@ -679,8 +686,8 @@ fn fonte(ui: &mut Ui, p: &mut Padroes) {
         linha_pilha(ui, l, "Buscar o remoto", "Intervalo em segundos. Zero desliga.", |ui| {
             ui.add(egui::DragValue::new(&mut p.extras.git_busca_seg).range(0..=86_400).suffix(" s"));
         });
-        linha_chave(ui, l, "Assinar commits", "Pede assinatura quando o git deste computador assina.", "Assinar commits", &mut p.extras.git_assinar);
-        linha_chave(ui, l, "Seguir o modelo de pull request", "Usa o modelo do repositório quando ele existe.", "Seguir o modelo de pull request", &mut p.extras.git_seguir_modelo_pr);
+        linha_chave_padrao(ui, l, "Assinar commits", "Pede assinatura quando o git deste computador assina.", "Assinar commits", &mut p.extras.git_assinar, Padroes::default().extras.git_assinar);
+        linha_chave_padrao(ui, l, "Seguir o modelo de pull request", "Usa o modelo do repositório quando ele existe.", "Seguir o modelo de pull request", &mut p.extras.git_seguir_modelo_pr, Padroes::default().extras.git_seguir_modelo_pr);
         linha_pilha(ui, l, "Instruções", "Texto que a escrita de commit e de pull request deve obedecer.", |ui| {
             ui.add(egui::TextEdit::multiline(&mut p.extras.git_instrucoes).hint_text(dica("ex.: frases curtas, em português")).desired_width(f32::INFINITY).desired_rows(3));
         });
@@ -690,7 +697,7 @@ fn fonte(ui: &mut Ui, p: &mut Padroes) {
 fn worktrees(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Worktrees", "Pasta de trabalho separada para a conversa.");
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Criar worktree ao começar", "A conversa nova pode ganhar uma pasta própria.", "Worktree automático", &mut p.extras.worktree_automatico);
+        linha_chave_padrao(ui, l, "Criar worktree ao começar", "A conversa nova pode ganhar uma pasta própria.", "Worktree automático", &mut p.extras.worktree_automatico, Padroes::default().extras.worktree_automatico);
     });
 }
 
@@ -706,7 +713,7 @@ fn editor(ui: &mut Ui, p: &mut Padroes) {
             let efetivo = nucleo::editor_efetivo(&p.extras.editor, &["vscode", "cursor", "zed", "notepad"]);
             ui.label(RichText::new(format!("Nesta máquina: {}", efetivo.as_deref().map(nucleo::rotulo_editor).unwrap_or("nenhum"))).size(tipo::SECUNDARIO).color(c_muted()));
         });
-        linha_chave(ui, l, "Quebrar linha", "O editor visual quebra a linha longa.", "Quebrar linha no editor", &mut p.extras.quebra_linha);
+        linha_chave_padrao(ui, l, "Quebrar linha", "O editor visual quebra a linha longa.", "Quebrar linha no editor", &mut p.extras.quebra_linha, Padroes::default().extras.quebra_linha);
         linha_pilha(ui, l, "Tabulação", "Largura do tab em espaços.", |ui| {
             let atual = p.extras.tabulacao.to_string();
             if let Some(v) = escolher(ui, &atual, &[("2", "2"), ("4", "4"), ("8", "8")]) {
@@ -787,11 +794,11 @@ fn notificacoes(ui: &mut Ui, p: &mut Padroes) {
             };
             ui.label(RichText::new(format!("{modo}. {extra}")).size(tipo::SECUNDARIO).color(c_muted()));
         });
-        linha_chave(ui, l, "Aviso dentro do app", "Um aviso na própria janela quando outra conversa precisa de você.", "Aviso dentro do app", &mut p.extras.avisos_no_app);
-        linha_chave(ui, l, "Quando um turno terminar", "", "Quando um turno terminar", &mut p.notify.terminou);
-        linha_chave(ui, l, "Quando uma conversa pedir aprovação", "", "Quando uma conversa pedir aprovação", &mut p.notify.aprovacao);
-        linha_chave(ui, l, "Quando um turno falhar", "", "Quando um turno falhar", &mut p.notify.falhou);
-        linha_chave(ui, l, "Só com o app em segundo plano", "", "Só com o app em segundo plano", &mut p.notify.so_em_segundo_plano);
+        linha_chave_padrao(ui, l, "Aviso dentro do app", "Um aviso na própria janela quando outra conversa precisa de você.", "Aviso dentro do app", &mut p.extras.avisos_no_app, Padroes::default().extras.avisos_no_app);
+        linha_chave_padrao(ui, l, "Quando um turno terminar", "", "Quando um turno terminar", &mut p.notify.terminou, Padroes::default().notify.terminou);
+        linha_chave_padrao(ui, l, "Quando uma conversa pedir aprovação", "", "Quando uma conversa pedir aprovação", &mut p.notify.aprovacao, Padroes::default().notify.aprovacao);
+        linha_chave_padrao(ui, l, "Quando um turno falhar", "", "Quando um turno falhar", &mut p.notify.falhou, Padroes::default().notify.falhou);
+        linha_chave_padrao(ui, l, "Só com o app em segundo plano", "", "Só com o app em segundo plano", &mut p.notify.so_em_segundo_plano, Padroes::default().notify.so_em_segundo_plano);
     });
 }
 
@@ -807,7 +814,7 @@ fn manutencao(app: &Desktop, ui: &mut Ui) {
 fn laboratorio(ui: &mut Ui, p: &mut Padroes) {
     section_title(ui, "Laboratório", "Experiências locais. A barra simples esconde a seção Trabalhando.");
     grupo(ui, |ui, l| {
-        linha_chave(ui, l, "Barra simples", "Sem a seção Trabalhando, mesmo com ela ligada em Geral.", "Barra simples", &mut p.extras.laboratorio_barra_simples);
+        linha_chave_padrao(ui, l, "Barra simples", "Sem a seção Trabalhando, mesmo com ela ligada em Geral.", "Barra simples", &mut p.extras.laboratorio_barra_simples, Padroes::default().extras.laboratorio_barra_simples);
         { use crate::t3::paridade_b::sugestao_pedido as s; linha_chave(ui, l, s::TITULO, s::DESCRICAO, s::TITULO, &mut p.extras.laboratorio_sugestao_pedido); } // ENCAIXE paridade-b
     });
 }

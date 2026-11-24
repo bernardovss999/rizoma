@@ -242,3 +242,8 @@ pub mod rascunho_t3_json;
 pub mod saida_notebook;
 pub mod link_descricao_pr;
 pub mod texto_inteiro;
+pub mod grupo_projetos;
+pub mod continuacao_manual;
+pub mod rtf_texto;
+pub mod modo_rapido; // ENCAIXE paridade-c: Modo rápido do Claude (T3 #33588)
+pub mod opcoes_adiar; // ENCAIXE paridade-c: opções de adiar editáveis (T3 #33279)

@@ -246,6 +246,16 @@ pub fn snippet(thread: &Thread, query: &str) -> Option<String> {
 }
 
 /// As ids na ordem em que a barra lateral as mostra, para os atalhos de thread anterior e seguinte.
+/// O destino de Ctrl+1 a Ctrl+9 (T3 #39968): com a conversa ainda não enviada no topo da lista, ela é a 1 e as threads
+/// descem um número. `Some(None)` é o rascunho; `Some(Some(id))`, a thread; `None`, nada nesse número.
+pub fn alvo_do_salto(order: &[String], indice: usize, rascunho_no_topo: bool) -> Option<Option<String>> {
+    match (rascunho_no_topo, indice) {
+        (true, 0) => Some(None),
+        (true, i) => order.get(i - 1).cloned().map(Some),
+        (false, i) => order.get(i).cloned().map(Some),
+    }
+}
+
 pub fn visible_order(threads: &[Thread], sort: Sort) -> Vec<String> {
     groups(threads, sort, "").into_iter().flat_map(|(_, list)| list).map(|i| threads[i].id.clone()).collect()
 }

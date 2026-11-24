@@ -160,6 +160,7 @@ impl Desktop {
         self.foco_keys(ctx);
         self.atalhos_extra(ctx);
         self.painel_proativo(ctx); // ENCAIXE paineis: useProactivePanels
+        self.diff_proativo(ctx); // ENCAIXE paridade-c: diff do turno concluído abre sozinho (useProactivePanels)
         let contexto = self.contexto_de_atalhos(ctx);
         let mut action = None;
         let mut palette = false;

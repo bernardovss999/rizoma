@@ -119,6 +119,8 @@ pub fn analisar_notebook(json: &str) -> Result<Vec<CelulaNb>, String> {
                                 .collect::<Vec<_>>()
                                 .join("")
                         })
+                        // T3 #39643: a saída gravada no notebook pode ter cores de terminal; a prévia mostra o texto.
+                        .map(|s| crate::contratos::saida_terminal::terminal_output_plain_text(&s))
                         .unwrap_or_default();
                     CelulaNb::Codigo { fonte, saida }
                 }
@@ -493,4 +495,23 @@ mod tests {
         assert_eq!(mensagem_de_falha("too-large"), "O arquivo é grande demais para a prévia.");
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// O que "Copiar conteúdo" copia (`FilePreviewPanel`, T3 #34769): o texto inteiro do arquivo aberto. Mídia, documento
+/// e arquivo cortado (lido só em parte) não oferecem a cópia; texto vazio também não.
+pub fn conteudo_copiavel(midia_ou_documento: bool, conteudo: Option<&str>) -> Option<&str> {
+    let texto = conteudo?;
+    if midia_ou_documento || texto.is_empty() || texto.contains("(arquivo cortado em") {
+        return None;
+    }
+    Some(texto)
+}
+
+/// As linhas (a partir de 1) em que a busca no arquivo casa, sem diferenciar maiúsculas (T3 #39616).
+pub fn linhas_que_casam(texto: &str, consulta: &str) -> Vec<u32> {
+    let q = consulta.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    texto.lines().enumerate().filter(|(_, l)| l.to_lowercase().contains(&q)).map(|(i, _)| i as u32 + 1).collect()
 }

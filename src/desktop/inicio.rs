@@ -223,6 +223,8 @@ impl Desktop {
                 .and_then(|c| c.models.iter().find(|m| m.id == model).and_then(|m| m.model_provider.clone()));
             request.model = Some(model);
         }
+        let modelo = request.model.clone().or_else(|| self.t3.catalog(label).and_then(|c| c.default_model.clone())).unwrap_or_default(); // T3 #33588
+        request.fast_mode = provider == Provider::ClaudeCode && crate::contratos::modo_rapido::vale(self.t3.padroes.as_ref().is_some_and(|p| p.extras.modo_rapido), &modelo);
         Some(request)
     }
 }

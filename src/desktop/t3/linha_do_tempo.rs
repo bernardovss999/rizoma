@@ -14,6 +14,7 @@ impl Desktop {
     /// desenhadas; as outras ocupam a altura medida da última vez. A thread não é mais copiada inteira a cada quadro:
     /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     pub(in crate::desktop) fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
+        crate::desktop::cartao_thread::atender(ui.ctx(), &self.threads); // ENCAIXE paridade-c (T3 #38895)
         let messages = std::mem::take(&mut self.threads[index].messages);
         let mut thread = self.threads[index].clone();
         self.threads[index].messages = messages;
@@ -318,6 +319,7 @@ impl Desktop {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
                     let label = if live {
                         let secs = running.unwrap_or(0.0) as u64;
+                        super::super::relogio::a_cada(ui.ctx(), super::super::relogio::SEGUNDO, stamp_ms(&crate::local::now_stamp()) as i64); // ENCAIXE paridade-c: useNowSecond
                         if steps > 0 {
                             format!("Trabalhando há {} · {}", elapsed_label(secs), passos(steps))
                         } else {
@@ -445,6 +447,7 @@ impl Desktop {
                                 if !files.is_empty() && ghost_button(ui, Icon::Branch, "Abrir diff").clicked() {
                                     self.t3.diff_open = true;
                                     self.t3.diff.live = false;
+                                    crate::desktop::diff_turno::escolher(ui.ctx(), &thread.id, Some(at)); // ENCAIXE paridade-c: abre o diff deste turno
                                 }
                             });
                         });
@@ -496,6 +499,7 @@ impl Desktop {
                                 } else if linha.stat.is_some() {
                                     self.t3.diff_open = true;
                                     self.t3.diff.live = false;
+                                    crate::desktop::diff_turno::escolher(ui.ctx(), &thread.id, Some(at)); // ENCAIXE paridade-c: abre o diff deste turno
                                     self.t3.diff.picked = Some(linha.path.clone());
                                 }
                             }
@@ -601,7 +605,14 @@ impl Desktop {
         if ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
             return;
         }
-        let pedido = thread.messages[..at].iter().rev().find(|m| m.role == Role::User).map(|m| m.text.clone());
+        // `thread` chega só com o cabeçalho (mensagens esvaziadas): o pedido anterior vem da thread guardada.
+        let pedido = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread.id)
+            .and_then(|t| t.messages.get(..at.min(t.messages.len())))
+            .and_then(|anteriores| anteriores.iter().rev().find(|m| m.role == Role::User))
+            .map(|m| m.text.clone());
         Frame::new().fill(c_perigo().gamma_multiply(0.12)).stroke(Stroke::new(1.0_f32, c_perigo().gamma_multiply(0.5))).corner_radius(CONTROL_RADIUS).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.add(egui::Label::new(RichText::new(erro).size(tipo::CORPO).color(c_ink())).wrap().selectable(true));

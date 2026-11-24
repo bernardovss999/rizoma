@@ -414,7 +414,12 @@ pub fn texto_da_bolha(texto: &str) -> String {
         cursor = achado.fim;
     }
     saida.push_str(&prosa[cursor..]);
-    saida.trim().to_owned()
+    // Só as linhas em branco do começo e o fim saem: a indentação da primeira linha fica (markdownLeadingWhitespace do T3).
+    let saida = saida.trim_end();
+    match saida.find(|c: char| !c.is_whitespace()) {
+        Some(i) => saida[saida[..i].rfind('\n').map_or(0, |n| n + 1)..].to_owned(),
+        None => String::new(),
+    }
 }
 
 /// "Responder a esta resposta": com trecho, só o trecho; sem trecho, a resposta inteira.

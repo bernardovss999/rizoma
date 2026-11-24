@@ -377,6 +377,7 @@ impl Desktop {
         let pendente = self.linha_de_pergunta(index).is_some();
         let rec = self.t3.estado.recuperacao.get(&id).cloned();
         let Some(banner) = logica::banner_limite(true, reset, parado, agora, pendente, rec.as_ref(), false) else { return };
+        super::super::relogio::no_prazo(ui.ctx(), reset.map(|r| r as i64), agora as i64); // ENCAIXE paridade-c: useDeadline (o texto vira na hora do reinício)
         let mut acao = None;
         faixa(ui, |ui| {
             ui.label(bold(banner.titulo, tipo::CORPO, c_ink()));

@@ -36,20 +36,23 @@ impl Desktop {
         });
         ui.add_space(8.0);
         if self.ag.attach_tab != 3 {
-            // Campo de busca com a lupa, em moldura própria.
+            // Campo de busca com a lupa, em moldura própria; clicar na lupa ou na margem foca o campo (T3 #33110).
+            let linha_busca = Id::new("anexo-linha-de-busca");
+            let focar = crate::desktop::clique_na_linha_de_busca(ui, linha_busca);
             let enter = Frame::new().fill(c_bright()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(10).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
                     icon(ui.painter(), r, Icon::Search, c_muted());
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.ag.attach_query).frame(false).hint_text("Buscar arquivo, nota ou memória… (@)").desired_width(f32::INFINITY));
-                    if self.ag.overlay_at > ctx.input(|i| i.time) - 0.05 {
+                    if focar || self.ag.overlay_at > ctx.input(|i| i.time) - 0.05 {
                         edit.request_focus();
                     }
                     edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
                 })
                 .inner
             });
+            crate::desktop::guardar_linha_de_busca(ui, linha_busca, enter.response.rect);
             if enter.inner && self.ag.attach_tab != 0 {
                 self.search_scoped(&ctx, self.ag.attach_query.clone(), self.ag.attach_tab);
             }

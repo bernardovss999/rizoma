@@ -5,7 +5,7 @@
 use super::*;
 use super::t3::Action;
 use eframe::egui::{Key, Modifiers};
-use crate::t3::atalhos::{CONFIGURABLE, key_string};
+use crate::t3::atalhos::key_string;
 
 /// A tecla do egui como o texto do atalho (`k`, `[`, `enter`, `f6`). `None` para as que não servem de atalho.
 fn key_name(key: Key) -> Option<String> {
@@ -42,8 +42,9 @@ pub(super) fn abrir_menu_pedido(ctx: &egui::Context, response: &egui::Response, 
 /// `mod+]` engolia `mod+shift+]` (e `mod+d` engolia `mod+shift+d`).
 pub(super) fn consumir_exato(i: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
     let mut achou = false;
+    let altgr = super::tecla_altgr::digitou_com_altgr(&i.events); // ENCAIXE paridade-c: surfaceShortcutKey do T3
     i.events.retain(|e| match e {
-        egui::Event::Key { key: k, pressed: true, modifiers: m, .. } if !achou && *k == key && m.matches_exact(modifiers) => {
+        egui::Event::Key { key: k, pressed: true, modifiers: m, .. } if !achou && *k == key && m.matches_exact(modifiers) && !(altgr && m.ctrl && m.alt) => {
             achou = true;
             false
         }
@@ -236,8 +237,12 @@ impl Desktop {
             jump => {
                 if let Some(index) = crate::t3::navegacao::jump_index(jump) {
                     let order = super::barra_logica::visible_order(&self.threads, self.t3.side.sort);
-                    if let Some(id) = order.get(index).cloned() {
-                        self.open_thread(&id);
+                    // T3 #39968: o rascunho no topo da lista conta como a 1.
+                    let rascunho = self.current.is_none() && !self.composer.trim().is_empty();
+                    match super::barra_logica::alvo_do_salto(&order, index, rascunho) {
+                        Some(Some(id)) => self.open_thread(&id),
+                        Some(None) => self.t3.focus_composer = true,
+                        None => {}
                     }
                 }
             }
@@ -310,7 +315,17 @@ impl Desktop {
         egui::Window::new("Atalhos de teclado").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.label(RichText::new("Clique em Mudar e aperte a nova combinação. Use Ctrl ou Alt junto com a tecla; Esc cancela.").size(13.0).color(c_muted()));
             ui.add_space(6.0);
-            for (command, label) in CONFIGURABLE {
+            // T3 #28612: a busca acha a ação pelo nome ou pelo id do comando.
+            let id_busca = egui::Id::new("atalhos-busca-acao");
+            let mut busca: String = ui.data(|d| d.get_temp(id_busca)).unwrap_or_default();
+            ui.add(egui::TextEdit::singleline(&mut busca).hint_text("Buscar ação").desired_width(f32::INFINITY));
+            ui.data_mut(|d| d.insert_temp(id_busca, busca.clone()));
+            let acoes = crate::t3::atalhos::buscar_acoes(&busca);
+            if acoes.is_empty() {
+                ui.label(RichText::new("Nenhum resultado.").size(13.0).color(c_muted()));
+            }
+            ui.add_space(4.0);
+            for (command, label) in &acoes {
                 ui.horizontal(|ui| {
                     ui.add_sized([280.0, 24.0], egui::Label::new(RichText::new(*label).size(14.0).color(c_ink())).halign(Align::LEFT));
                     let waiting = self.t3.keys_capture.as_deref() == Some(*command);

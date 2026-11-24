@@ -11,6 +11,21 @@ mod paineis;
 mod t3;
 mod selecao;
 mod barra_lateral;
+mod cartao_thread; // ENCAIXE paridade-c: cartão da conversa no hover dos chips (T3 #38895)
+mod modo_rapido_ui; // ENCAIXE paridade-c: interruptor Modo rápido no seletor de modelo (T3 #33588)
+mod listras_recarga; // ENCAIXE paridade-c: listras de recarga na barra de limite (T3 #30407)
+mod tamanho_anexo; // ENCAIXE paridade-c: extensão e tamanho do anexo (formatBytes do T3)
+mod dobrar_diff; // ENCAIXE paridade-c: recolher/expandir tudo no diff (diffCollapse do T3)
+mod tecla_altgr; // ENCAIXE paridade-c: AltGr digita texto, não dispara atalho (surfaceShortcutKey do T3)
+mod desfazer_aviso; // ENCAIXE paridade-c: textos e prazo do aviso de desfazer (showThreadUndoNotice do T3)
+mod relogio; // ENCAIXE paridade-c: useNowSecond/useNowMinute/useDeadline do T3
+pub(crate) mod diff_proativo; // ENCAIXE paridade-c: diff do turno concluído abre sozinho (useProactivePanels do T3)
+pub(crate) mod pr_graphql; // ENCAIXE paridade-c: reações e conversas de revisão do PR (T3 PullRequestReactions/ResolveThread)
+pub(crate) mod pr_diff_arquivo; // ENCAIXE paridade-c: diff por arquivo do PR e nota de linha cortada (T3 cutLineNotes)
+pub(crate) mod diff_turno; // ENCAIXE paridade-c: diff de um turno escolhido (T3 "Turn N")
+pub(crate) mod diff_ramo; // ENCAIXE paridade-c: escopo Ramo e seletor de base no diff (baseRefChoices do T3)
+pub(crate) mod visto_no_diff; // ENCAIXE paridade-c: "Visto" nos arquivos do diff (filesViewedStore do T3)
+mod copia_html; // ENCAIXE paridade-c: copiar tabela como HTML (T3 #33286)
 pub(crate) mod barra_logica;
 mod agentico;
 mod extras;
@@ -67,6 +82,8 @@ mod paineis_mod; // ENCAIXE paineis: regressões da v0.1.8
 #[cfg(test)]
 #[path = "../tests/regression/paridade_b_ui.rs"]
 mod paridade_b_ui; // ENCAIXE paridade-b: regressões com a interface (v0.1.9)
+#[path = "../tests/regression/paridade_c_desktop.rs"]
+mod paridade_c_desktop; // ENCAIXE paridade-c: regressões da v0.1.9
 #[cfg(test)]
 #[path = "../tests/regression/cores-telas-pintavam-menta-e-coral-soltos.rs"]
 mod cores_telas_pintavam_menta_e_coral_soltos;

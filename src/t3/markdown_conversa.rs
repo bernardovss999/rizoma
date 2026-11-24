@@ -225,7 +225,8 @@ pub fn chip_de_codigo(code: &str) -> Option<ChipArquivo> {
         return None;
     }
     Some(ChipArquivo {
-        nome_curto: format!("{base}{sufixo}"),
+        // Caminhos do macOS podem vir em NFD; o chip mostra o nome composto (T3 #39610).
+        nome_curto: crate::contratos::navegacao_pastas::nfc(&format!("{base}{sufixo}")),
         href: candidato,
         caminho,
         linha,
