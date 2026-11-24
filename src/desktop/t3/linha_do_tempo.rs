@@ -267,6 +267,7 @@ impl Desktop {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
                     let label = if live {
                         let secs = running.unwrap_or(0.0) as u64;
+                        super::super::relogio::a_cada(ui.ctx(), super::super::relogio::SEGUNDO, stamp_ms(&crate::local::now_stamp()) as i64); // ENCAIXE paridade-c: useNowSecond
                         if steps > 0 {
                             format!("Trabalhando há {} · {}", elapsed_label(secs), passos(steps))
                         } else {

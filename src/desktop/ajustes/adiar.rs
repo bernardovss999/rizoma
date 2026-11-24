@@ -27,6 +27,7 @@ fn id_lista() -> egui::Id {
 /// A seção inteira. `now_ms` é o relógio local do Rizoma (o mesmo do menu da barra lateral).
 pub(super) fn secao_adiar(ui: &mut Ui, p: &mut Padroes, now_ms: u64) {
     super::super::paineis::section_title(ui, "Adiar", "As opções de todo menu Adiar, da mais cedo para a mais tarde. Dia da semana é o próximo depois de hoje.");
+    crate::desktop::relogio::a_cada(ui.ctx(), crate::desktop::relogio::MINUTO, now_ms as i64); // useNowMinute: as prévias viram no minuto
     let mut opcoes = adiar::normalizar(&p.extras.opcoes_adiar);
     let antes = opcoes.clone();
     grupo(ui, |ui, l| {
