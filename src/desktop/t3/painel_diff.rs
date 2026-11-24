@@ -21,7 +21,7 @@ impl Desktop {
     pub(in crate::desktop) fn t3_diff(&mut self, ui: &mut Ui, index: usize) {
         let thread = &self.threads[index];
         let cwd = thread.cwd.clone();
-        let latest = thread.messages.iter().enumerate().rev().find(|(_, message)| message.ok.is_some() && (!message.checkpoint.is_empty() || !message.diff.is_empty()));
+        let latest = crate::desktop::diff_turno::resposta_do_diff(ui.ctx(), &thread.id, &thread.messages); // ENCAIXE paridade-c: diff por turno (T3 "Turn N")
         let (position, saved) = latest.map_or((0, ""), |(i, message)| (i + 1, message.diff.as_str()));
         let key = if self.t3.diff.live { format!("{}|pasta{}", thread.id, crate::desktop::diff_ramo::sufixo_chave(ui.ctx(), &thread.id)) } else { format!("{}|turno|{position}|{}", thread.id, saved.len()) };
         if self.t3.diff.key != key {
@@ -75,10 +75,7 @@ impl Desktop {
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = espaco::LINHA;
-            if chip(ui, "Última resposta", !self.t3.diff.live && !self.t3.commits.open).clicked() {
-                self.t3.diff.live = false;
-                self.t3.commits.open = false;
-            }
+            crate::desktop::diff_turno::chip_turno(ui, &self.threads[index].id, &self.threads[index].messages, &mut self.t3.diff.live, &mut self.t3.commits.open); // ENCAIXE paridade-c
             if chip(ui, "Pasta agora", self.t3.diff.live && !self.t3.commits.open && !crate::desktop::diff_ramo::ativo(ui.ctx())).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
                 self.t3.diff.live = true;
                 self.t3.commits.open = false;
