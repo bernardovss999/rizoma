@@ -165,10 +165,14 @@ pub fn order_threads(threads: &[Thread], mut list: Vec<usize>, sort: Sort) -> Ve
 /// Grupos por projeto da barra lateral: o projeto com a atividade mais recente primeiro, depois as threads de cada um
 /// em `order_threads`. Arquivadas ficam de fora; `query` vazio mostra tudo.
 pub fn groups(threads: &[Thread], sort: Sort, query: &str) -> Vec<(String, Vec<usize>)> {
-    let matches = search(threads, query);
+    groups_found(threads, sort, search(threads, query).as_deref())
+}
+
+/// `groups` com o resultado da busca já calculado (`None` = sem filtro): a barra lateral calcula a busca uma vez.
+pub fn groups_found(threads: &[Thread], sort: Sort, matches: Option<&[usize]>) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     for (index, thread) in threads.iter().enumerate() {
-        if thread.archived || !matches.as_ref().is_none_or(|found| found.contains(&index)) {
+        if thread.archived || !matches.is_none_or(|found| found.contains(&index)) {
             continue;
         }
         match out.iter_mut().find(|(project, _)| *project == thread.project) {
@@ -193,7 +197,12 @@ pub fn section_of_thread(thread: &Thread, now_ms: u64) -> crate::t3::navegacao::
 /// `groups` com as preferências da pessoa: projeto do escopo, fixados e ordem manual dos projetos e, dentro de cada
 /// projeto, as seções fixadas, ativas, adiadas e concluídas (nessa ordem; estável).
 pub fn groups_with(threads: &[Thread], sort: Sort, query: &str, prefs: &crate::t3::navegacao::Prefs, now_ms: u64) -> Vec<(String, Vec<usize>)> {
-    let mut out = groups(threads, sort, query);
+    groups_with_found(threads, sort, search(threads, query).as_deref(), prefs, now_ms)
+}
+
+/// `groups_with` com a busca já calculada.
+pub fn groups_with_found(threads: &[Thread], sort: Sort, found: Option<&[usize]>, prefs: &crate::t3::navegacao::Prefs, now_ms: u64) -> Vec<(String, Vec<usize>)> {
+    let mut out = groups_found(threads, sort, found);
     if !prefs.scope.is_empty() {
         out.retain(|(project, _)| *project == prefs.scope);
     }
@@ -222,6 +231,60 @@ pub fn search(threads: &[Thread], query: &str) -> Option<Vec<usize>> {
         }
     }
     Some(found)
+}
+
+/// Quantas buscas de verdade (varrendo o texto das mensagens) já rodaram: os testes provam que o quadro não refaz.
+pub static BUSCAS_FEITAS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// O resultado da busca da barra lateral guardado enquanto a consulta e as threads não mudam, mais os trechos
+/// (`snippet`) de cada thread, calculados sob demanda uma vez.
+pub struct CacheBusca {
+    query: String,
+    assinatura: u64,
+    pub found: Option<Vec<usize>>,
+    trechos: std::sync::Mutex<std::collections::HashMap<String, Option<String>>>,
+}
+
+impl CacheBusca {
+    /// O trecho da thread para a consulta deste cache (uma vez por thread, não por quadro).
+    pub fn trecho(&self, thread: &Thread) -> Option<String> {
+        if self.query.trim().is_empty() {
+            return None;
+        }
+        let mut mapa = self.trechos.lock().unwrap_or_else(|e| e.into_inner());
+        mapa.entry(thread.id.clone()).or_insert_with(|| snippet(thread, &self.query)).clone()
+    }
+}
+
+/// Assinatura barata (sem olhar o texto): muda quando entra ou sai thread ou mensagem, ou muda o título. O texto que
+/// cresce na mesma mensagem (streaming) só conta a cada 256 bytes.
+pub fn assinatura(threads: &[Thread]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    threads.len().hash(&mut h);
+    for t in threads {
+        (&t.id, &t.title, &t.project, t.archived, t.messages.len(), t.messages.last().map_or(0, |m| m.text.len() >> 8)).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// A busca da barra lateral e da paleta, calculada só quando a consulta ou as threads mudam (guarda as últimas 4).
+pub fn busca_em_cache(threads: &[Thread], query: &str) -> std::sync::Arc<CacheBusca> {
+    static CACHE: std::sync::Mutex<Vec<std::sync::Arc<CacheBusca>>> = std::sync::Mutex::new(Vec::new());
+    let sig = assinatura(threads);
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(pos) = c.iter().position(|e| e.query == query && e.assinatura == sig) {
+        let e = c.remove(pos);
+        c.push(e.clone());
+        return e;
+    }
+    BUSCAS_FEITAS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let novo = std::sync::Arc::new(CacheBusca { query: query.to_owned(), assinatura: sig, found: search(threads, query), trechos: Default::default() });
+    c.push(novo.clone());
+    if c.len() > 4 {
+        c.remove(0);
+    }
+    novo
 }
 
 /// `ThreadSearchMatch.tsx`: o trecho da mensagem que casou com a busca (só quando o título e o projeto não casam),

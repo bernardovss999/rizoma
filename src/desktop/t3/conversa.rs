@@ -5,8 +5,17 @@
 use super::*;
 
 impl Desktop {
+    /// A thread sem as mensagens: o que o quadro precisa (título, alvo, pasta, contadores) sem copiar a conversa
+    /// inteira (textos, diffs e ferramentas) a cada quadro.
+    pub(in crate::desktop) fn cabecalho_da_thread(&mut self, index: usize) -> Thread {
+        let mensagens = std::mem::take(&mut self.threads[index].messages);
+        let cabecalho = self.threads[index].clone();
+        self.threads[index].messages = mensagens;
+        cabecalho
+    }
+
     pub(in crate::desktop) fn t3_chat(&mut self, ui: &mut Ui, index: usize) {
-        let thread = self.threads[index].clone();
+        let thread = self.cabecalho_da_thread(index);
         let git = self.t3.git.get(&thread.cwd).cloned().flatten();
         // Cabeçalho do t3code (`ChatHeader`): título de 15 px, linha de contexto cinza e borda fina embaixo.
         egui::TopBottomPanel::top("t3-cabecalho")

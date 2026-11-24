@@ -483,14 +483,16 @@ impl Desktop {
         self.t3.estado.fixar_marca(current_id.as_deref(), current_id.as_ref().and_then(|id| self.t3.side.seen.get(id).copied()));
         self.t3.side.observe(&self.threads, current_id.as_deref());
         let (sort, query) = (self.t3.side.sort, self.t3.side.filter.clone().unwrap_or_default());
-        let found = logica::search(&self.threads, &query);
-        let groups = logica::groups_with(&self.threads, sort, &query, &self.t3.side.prefs, now_ms);
+        let busca = logica::busca_em_cache(&self.threads, &query);
+        let found = busca.found.clone();
+        let groups = logica::groups_with_found(&self.threads, sort, found.as_deref(), &self.t3.side.prefs, now_ms);
         let groups: Vec<(String, Vec<usize>)> = groups
             .into_iter()
             .map(|(p, list)| (p, super::barra_ordem::aplicar_por_secao(&self.threads, list, &self.t3.side.ordem, now_ms)))
             .collect();
         let grupos_para_soltar = groups.clone();
         let ordered: Vec<String> = groups.iter().flat_map(|(_, list)| list.iter().map(|i| self.threads[*i].id.clone())).collect();
+        let posicao_do_salto: std::collections::HashMap<&str, usize> = if ui.input(|i| i.modifiers.command) { ordered.iter().enumerate().map(|(n, id)| (id.as_str(), n)).collect() } else { Default::default() };
         let project_order: Vec<String> = groups.iter().map(|(p, _)| p.clone()).collect();
         egui::ScrollArea::vertical()
             .id_salt("t3-threads")
@@ -700,7 +702,7 @@ impl Desktop {
                         });
                         // T3 #39968: com o rascunho no topo, ele é o 1 e as threads descem um número.
                         let desloca = usize::from(self.current.is_none() && !self.composer.trim().is_empty());
-                        let jump_hint = ui.input(|i| i.modifiers.command).then(|| ordered.iter().position(|id| *id == thread.id)).flatten().map(|n| n + desloca).filter(|n| *n < 9);
+                        let jump_hint = posicao_do_salto.get(thread.id.as_str()).copied().map(|n| n + desloca).filter(|n| *n < 9);
                         if selected || hover > 0.0 {
                             ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, if selected { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.06 * hover) });
                         }
@@ -719,12 +721,9 @@ impl Desktop {
                         let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
                             &mut self.t3.rename, &mut accepted_name);
                         if !editing {
-                            let mut name = thread.title.clone();
-                            while name.chars().count() > 4 && ui.painter().layout_no_wrap(name.clone(), FontId::proportional(tipo::CORPO), PAPER).size().x > max {
-                                name = format!("{}…", name.chars().take(name.chars().count().saturating_sub(3)).collect::<String>().trim_end());
-                            }
                             let font = if status == Status::Unread { font(tipo::CORPO, "dm-bold") } else { FontId::proportional(tipo::CORPO) };
-                            ui.painter().text(pos2(text_x, rect.top() + 16.0), Align2::LEFT_CENTER, name, font, PAPER);
+                            let galley = ui.painter().layout_job(truncado_em_uma_linha(&thread.title, font, PAPER, max));
+                            ui.painter().galley(pos2(text_x, rect.top() + 16.0 - galley.size().y / 2.0), galley, PAPER);
                         }
                         // Segunda linha: estado (colorido), "Fixada", idade (só com data) e o +/- ou o destino.
                         let small = FontId::proportional(tipo::META);
@@ -737,13 +736,10 @@ impl Desktop {
                             }
                             *x = ui.painter().text(pos2(*x, y), Align2::LEFT_CENTER, text, small.clone(), color).right();
                         };
-                        let snip = logica::snippet(thread, &query);
+                        let snip = busca.trecho(thread);
                         if let Some(snip) = &snip {
-                            let mut shown = snip.clone();
-                            while shown.chars().count() > 4 && ui.painter().layout_no_wrap(shown.clone(), small.clone(), PAPER).size().x > max {
-                                shown = format!("{}…", shown.chars().take(shown.chars().count() - 2).collect::<String>().trim_end());
-                            }
-                            ui.painter().text(pos2(text_x, y), Align2::LEFT_CENTER, shown, small.clone(), SIDE_MUTED);
+                            let galley = ui.painter().layout_job(truncado_em_uma_linha(snip, small.clone(), SIDE_MUTED, max));
+                            ui.painter().galley(pos2(text_x, y - galley.size().y / 2.0), galley, SIDE_MUTED);
                         }
                         if snip.is_none()
                             && let Some(label) = status.label()
@@ -1145,4 +1141,13 @@ impl Desktop {
         ctx.request_repaint();
         None
     }
+}
+
+
+/// Um texto numa linha só, cortado com "…" quando passa de `max`: uma única medida (o egui guarda a galeria pronta),
+/// em vez de refazer o layout a cada 2 ou 3 caracteres tirados.
+pub(super) fn truncado_em_uma_linha(texto: &str, fonte: FontId, cor: Color32, max: f32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::simple_singleline(texto.to_owned(), fonte, cor);
+    job.wrap = egui::text::TextWrapping { max_width: max.max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    job
 }

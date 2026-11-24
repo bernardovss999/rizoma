@@ -7,6 +7,26 @@ use super::*;
 /// `RECENT_THREAD_LIMIT` de `CommandPalette.logic.ts`.
 const RECENT_THREAD_LIMIT: usize = 12;
 
+pub(in crate::desktop) fn paleta_arquivos() -> &'static crate::desktop::carga_bg::CargaBg<String, Vec<String>> {
+    static C: std::sync::OnceLock<crate::desktop::carga_bg::CargaBg<String, Vec<String>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+pub(in crate::desktop) fn paleta_conteudo() -> &'static crate::desktop::carga_bg::CargaBg<(String, String), Vec<crate::t3::navegacao::ContentHit>> {
+    static C: std::sync::OnceLock<crate::desktop::carga_bg::CargaBg<(String, String), Vec<crate::t3::navegacao::ContentHit>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Guarda em que thread a última busca de conteúdo rodou (os testes provam que não foi a da janela).
+static THREAD_DA_BUSCA: std::sync::Mutex<Option<std::thread::ThreadId>> = std::sync::Mutex::new(None);
+fn marcar_thread_da_busca() {
+    *THREAD_DA_BUSCA.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
+}
+#[cfg(test)]
+pub(in crate::desktop) fn thread_da_ultima_busca() -> Option<std::thread::ThreadId> {
+    *THREAD_DA_BUSCA.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Desktop {
     pub(in crate::desktop) fn palette_items(&self, query: &str) -> Vec<(&'static str, String, String, Action)> {
         let mut items = vec![
@@ -59,7 +79,7 @@ impl Desktop {
             items.push((group, thread.title.clone(), thread.target.label().to_owned(), Action::OpenThread(thread.id.clone())));
         }
         if searching {
-            for index in super::super::barra_logica::search(&self.threads, query).unwrap_or_default() {
+            for index in super::super::barra_logica::busca_em_cache(&self.threads, query).found.clone().unwrap_or_default() {
                 let thread = &self.threads[index];
                 if !thread.archived && !items.iter().any(|item| matches!(&item.3, Action::OpenThread(id) if *id == thread.id)) {
                     items.push(("Threads", thread.title.clone(), "na conversa".to_owned(), Action::OpenThread(thread.id.clone())));
@@ -93,6 +113,9 @@ impl Desktop {
         let aberta = Id::new("t3-paleta-aberta");
         let Some(mut palette) = self.t3.palette.take() else {
             ctx.data_mut(|d| d.insert_temp(aberta, false));
+            // Fechada: a próxima abertura lê a pasta de novo (a lista não fica velha até fechar o app).
+            paleta_arquivos().limpar();
+            paleta_conteudo().limpar();
             return;
         };
         let abrindo = !ctx.data(|d| d.get_temp::<bool>(aberta)).unwrap_or(false);
@@ -103,30 +126,52 @@ impl Desktop {
         let foco = movimento::animar(ctx, aberta.with("t"), 1.0, 0.22, movimento::Curva::Sai);
         let files_mode = palette.query.starts_with('/');
         let content_mode = palette.query.starts_with('?');
+        let mut procurando = false;
         let all = if files_mode {
-            // `filePicker.toggle`: a paleta vira lista de arquivos da pasta da thread (lida uma vez e guardada).
+            // `filePicker.toggle`: a paleta vira lista de arquivos da pasta da thread. A pasta é lida numa thread
+            // (nada de `read_dir` no quadro) e a lista fica guardada enquanto a paleta estiver aberta.
             let root = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).map(|t| t.cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_default();
-            let key = Id::new(("arquivos-da-paleta", root.clone()));
-            let files: Vec<String> = match ctx.data(|d| d.get_temp::<Vec<String>>(key)) {
-                Some(files) => files,
-                None => {
-                    let files = if root.is_empty() { Vec::new() } else { crate::t3::navegacao::list_files(std::path::Path::new(&root), 5000) };
-                    ctx.data_mut(|d| d.insert_temp(key, files.clone()));
-                    files
+            let files: Vec<String> = if root.is_empty() {
+                Vec::new()
+            } else {
+                let r = root.clone();
+                match paleta_arquivos().obter(ctx, root, move || crate::t3::navegacao::list_files(std::path::Path::new(&r), 5000)) {
+                    Some(files) => files,
+                    None => {
+                        procurando = true;
+                        Vec::new()
+                    }
                 }
             };
             files.into_iter().map(|path| ("Arquivos", path.clone(), String::new(), Action::File(path))).collect()
         } else if content_mode {
-            // `ProjectContentSearchDialog`: as linhas dos arquivos da pasta da thread que contêm o texto (guardadas por busca).
+            // `ProjectContentSearchDialog`: as linhas dos arquivos da pasta da thread que contêm o texto. A varredura roda
+            // numa thread, só depois de a digitação assentar (250 ms), e o resultado chega por `CargaBg`.
             let root = self.current.as_deref().and_then(|id| self.threads.iter().find(|t| t.id == id)).map(|t| t.cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_default();
             let text = palette.query.trim_start_matches('?').trim().to_owned();
-            let key = Id::new(("conteudo-da-paleta", root.clone(), text.clone()));
-            let hits: Vec<crate::t3::navegacao::ContentHit> = match ctx.data(|d| d.get_temp(key)) {
-                Some(hits) => hits,
-                None => {
-                    let hits = if root.is_empty() || text.chars().count() < 2 { Vec::new() } else { crate::t3::navegacao::search_content(std::path::Path::new(&root), &text, 60) };
-                    ctx.data_mut(|d| d.insert_temp(key, hits.clone()));
-                    hits
+            let hits: Vec<crate::t3::navegacao::ContentHit> = if root.is_empty() || text.chars().count() < 2 {
+                Vec::new()
+            } else {
+                let atraso_id = Id::new("paleta-atraso-da-busca");
+                let mut atraso = ctx.data(|d| d.get_temp::<crate::desktop::carga_bg::Atraso>(atraso_id)).unwrap_or_default();
+                let assentou = atraso.assentou(ctx, &text, std::time::Duration::from_millis(250));
+                ctx.data_mut(|d| d.insert_temp(atraso_id, atraso));
+                let ja_lida = paleta_conteudo().pronto(&(root.clone(), text.clone()));
+                match ja_lida {
+                    Some(hits) => hits,
+                    None if assentou => {
+                        let (r, t) = (root.clone(), text.clone());
+                        let achados = paleta_conteudo().obter(ctx, (root, text), move || {
+                            marcar_thread_da_busca();
+                            crate::t3::navegacao::search_content(std::path::Path::new(&r), &t, 60)
+                        });
+                        procurando = achados.is_none();
+                        achados.unwrap_or_default()
+                    }
+                    None => {
+                        procurando = true;
+                        Vec::new()
+                    }
                 }
             };
             hits.into_iter().map(|hit| ("Conteúdo", format!("{}:{}  {}", hit.path, hit.line, hit.text), String::new(), Action::File(hit.path))).collect()
@@ -199,7 +244,7 @@ impl Desktop {
                             let lugar_do_destaque = ui.painter().add(egui::Shape::Noop);
                             let mut destaque: Option<Rect> = None;
                             if matches.is_empty() {
-                                ui.label(RichText::new(if content_mode { "Digite ao menos 2 letras (com uma thread de pasta aberta)." } else if files_mode { "Nenhum arquivo com esse nome (abra uma thread com pasta)." } else { "Nenhum comando, projeto ou thread com esse nome." }).size(13.5).color(c_muted()));
+                                ui.label(RichText::new(if procurando { "Procurando…" } else if content_mode { "Digite ao menos 2 letras (com uma thread de pasta aberta)." } else if files_mode { "Nenhum arquivo com esse nome (abra uma thread com pasta)." } else { "Nenhum comando, projeto ou thread com esse nome." }).size(13.5).color(c_muted()));
                             }
                             let mut group = "";
                             for (position, (_, index)) in matches.iter().enumerate() {
