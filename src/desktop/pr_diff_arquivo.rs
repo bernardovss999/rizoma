@@ -121,6 +121,9 @@ fn carga(ctx: &egui::Context, cwd: &str, numero: u64) -> Carga {
     if let Some(atual) = c.lock().unwrap().get(&chave).cloned() {
         return atual;
     }
+    if cfg!(test) {
+        return Carga::Erro("sem gh nos testes".to_owned()); // os testes semeiam o diff
+    }
     c.lock().unwrap().insert(chave.clone(), Carga::Carregando);
     let wake = ctx.clone();
     std::thread::spawn(move || {
