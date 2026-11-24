@@ -201,6 +201,8 @@ impl Desktop {
         let Some(file) = files.iter().find(|f| f.path() == picked) else {
             return;
         };
+        let conversa_id = self.threads[index].id.clone();
+        self.linha_visto_no_diff(ui, &conversa_id, file, &files); // ENCAIXE paridade-c: marcar arquivo visto no diff (T3 filesViewedStore)
         Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             cabecalho_do_arquivo(ui, file);

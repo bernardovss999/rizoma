@@ -69,3 +69,7 @@ mod bolha_mantem_a_indentacao_digitada;
 mod rolar_ate_o_fim_mostra_o_que_espera;
 #[path = "copiar_selecao_da_resposta_vira_markdown.rs"]
 mod copiar_selecao_da_resposta_vira_markdown;
+#[path = "diff_marca_arquivo_visto.rs"]
+mod diff_marca_arquivo_visto;
+#[path = "cabecalho_do_arquivo_nao_empurra_o_diff.rs"]
+mod cabecalho_do_arquivo_nao_empurra_o_diff;
