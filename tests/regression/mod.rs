@@ -154,3 +154,5 @@ mod contratos_v018;
 mod automacoes_agenda_e_servico_do_t3;
 mod automacoes_editor_e_rotulos_do_t3;
 mod automacoes_historico_do_compositor;
+#[path = "paridade_b.rs"]
+mod paridade_b;

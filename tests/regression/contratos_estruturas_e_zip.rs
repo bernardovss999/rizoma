@@ -284,11 +284,15 @@ fn trabalhador_coalescente_mescla_por_chave() {
     let lotes = Arc::new(Mutex::new(Vec::new()));
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let rx = Mutex::new(rx);
+    // ENCAIXE paridade-b: o processador avisa que pegou "a"=[1]; os 20 ms de espera perdiam a corrida sob carga.
+    let (iniciou_tx, iniciou_rx) = std::sync::mpsc::channel::<()>();
+    let iniciou_tx = Mutex::new(iniciou_tx);
     let l = lotes.clone();
     let w = KeyedCoalescingWorker::new(
         |a: Vec<u32>, b: Vec<u32>| [a, b].concat(),
         move |k: &'static str, v: Vec<u32>| {
             if k == "a" && v == vec![1] {
+                iniciou_tx.lock().unwrap().send(()).unwrap();
                 rx.lock().unwrap().recv().unwrap();
             }
             if v.contains(&99) {
@@ -298,7 +302,7 @@ fn trabalhador_coalescente_mescla_por_chave() {
         },
     );
     w.enqueue("a", vec![1]);
-    std::thread::sleep(Duration::from_millis(20));
+    iniciou_rx.recv_timeout(Duration::from_secs(30)).expect("o processador pegou \"a\"=[1]");
     // Enquanto "a" processa, as novas atualizações de "a" se juntam.
     w.enqueue("a", vec![2]);
     w.enqueue("a", vec![3]);

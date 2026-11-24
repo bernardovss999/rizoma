@@ -152,6 +152,9 @@ pub struct Request {
     /// Modo enxuto: o Claude não carrega os servidores MCP do usuário (`--strict-mcp-config`). Medido em 18/11/2026
     /// numa tarefa curta com Sonnet 5.5: US$ 0,043 e 4,4 s contra US$ 0,072–0,081 e 6,5–16 s com os MCP do usuário.
     pub lean: bool,
+    /// Laboratório "Sugerir o próximo pedido" (T3 #28047): o Claude ao vivo recebe `--prompt-suggestions` e, depois do
+    /// `result`, a leitura espera a `prompt_suggestion` até o processo sair (ENCAIXE paridade-b).
+    pub prompt_suggestions: bool,
 }
 
 /// Desliga a chamada auxiliar ao Haiku que o Claude Code faz em cada execução (917 tokens por turno, medido) e a
@@ -255,6 +258,7 @@ impl Request {
             stable_instructions: String::new(),
             verifier_guidance: true,
             lean: false,
+            prompt_suggestions: false,
         }
     }
 }
@@ -313,6 +317,8 @@ pub enum Event {
     SteerRejected(String),
     Notice(String),
     Wake,
+    /// O próximo pedido previsto pelo provedor (Claude `prompt_suggestion`), chega antes do `Done` do turno concluído.
+    PromptSuggestion(String),
 }
 
 /// Componentes fornecidos pelo harness. Ausência significa que o provedor não informou o valor.
@@ -505,6 +511,9 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
                 add(&["--setting-sources", "project,local", "--strict-mcp-config"]);
             } else if req.lean {
                 add(&["--strict-mcp-config"]);
+            }
+            if req.prompt_suggestions && live.is_some() {
+                add(&["--prompt-suggestions", "true"]); // ENCAIXE paridade-b (T3 #28047)
             }
         }
         Provider::Codex => {
@@ -975,6 +984,8 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
     *control.pid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id());
     let (tx, rx) = mpsc::channel();
 
+    // ENCAIXE paridade-b (T3 #28047): com a sugestão ligada, o turno concluído segue lendo até o processo sair.
+    let espera_sugestao = crate::t3::paridade_b::sugestao_pedido::espera_no_plano(plan.live.as_ref().map(|(p, r)| (*p, r)));
     let driver = match (plan.live, input) {
         (Some((provider, req)), Some(input)) => {
             let mut driver = live::Driver::new(req);
@@ -1003,6 +1014,7 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
             live.close();
         }
         let mut terminal = None;
+        let vigia = Arc::new(AtomicBool::new(false));
         if let Some(stdout) = stdout {
             read_lines(stdout, |line| {
                 let events = match &mut driver {
@@ -1010,6 +1022,16 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
                     None => (plan.parse)(line),
                 };
                 for event in events {
+                    if terminal.is_some() {
+                        if let Event::PromptSuggestion(_) = event { stream.push(event); return false; }
+                        continue;
+                    }
+                    if espera_sugestao && matches!(event, Event::Done { ok: true, .. }) && !thread_control.cancelled.load(Ordering::Acquire) {
+                        terminal = Some(event);
+                        if let Some((live, _)) = &driver { live.close(); }
+                        crate::t3::paridade_b::sugestao_pedido::vigiar(child.id(), Arc::clone(&vigia));
+                        continue;
+                    }
                     let fim = matches!(event, Event::Done { .. });
                     // O `Done` só sai depois que o processo foi recolhido (abaixo): quem recebe o fim do turno já pode
                     // contar com o processo encerrado. O Grok e os outros headless mandam `end` e às vezes não saem.
@@ -1025,6 +1047,7 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
                 true
             });
         }
+        vigia.store(true, Ordering::Release);
         if let Some((live, _)) = &driver { live.close(); }
         if let Some(terminal) = terminal {
             if driver.is_none() {
@@ -1385,6 +1408,8 @@ pub fn parse_claude_line(line: &str) -> Vec<Event> {
                 }
             }
         }
+        // ENCAIXE paridade-b (T3 #28047): chega depois do `result`, com `--prompt-suggestions`.
+        Some("prompt_suggestion") => events.extend(str_of(&v, "suggestion").map(str::trim).filter(|s| !s.is_empty()).map(|s| Event::PromptSuggestion(s.into()))),
         Some("result") => {
             let usage = v.get("usage").cloned().unwrap_or(Value::Null);
             // os três campos cobrados da entrada (cache lido e escrito incluídos); a saída já tem o pensamento

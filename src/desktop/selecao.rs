@@ -260,6 +260,11 @@ impl Desktop {
             let indice = indice_no_galley(galley, ponteiro - rect.min);
             let inicio = if response.drag_started() { indice } else { ui.data(|d| d.get_temp::<TrechoGuardado>(id)).map(|t| t.inicio).unwrap_or(indice) };
             guardar_trecho(ui, id, thread, at, corpo, inicio, indice);
+        } else if let Some(ponteiro) = ui.input(|i| i.pointer.interact_pos()).filter(|_| response.double_clicked() || response.triple_clicked()) {
+            // ENCAIXE paridade-b (T3 #33221): duplo clique pega a palavra, triplo a linha; a barra Citar vem na hora.
+            let indice = indice_no_galley(galley, ponteiro - rect.min);
+            let (inicio, fim) = if response.triple_clicked() { crate::t3::paridade_b::selecao_clique::linha_em(corpo, indice) } else { crate::t3::paridade_b::selecao_clique::palavra_em(corpo, indice) };
+            guardar_trecho(ui, id, thread, at, corpo, inicio, fim);
         } else if response.clicked() {
             ui.data_mut(|d| d.remove::<TrechoGuardado>(id));
         }

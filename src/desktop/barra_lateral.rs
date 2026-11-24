@@ -675,6 +675,7 @@ impl Desktop {
                             ui.set_max_width(280.0);
                             ui.label(bold(&thread.title, 13.5, c_ink()));
                             ui.label(RichText::new(format!("{}  ·  {}", thread.project, thread.target.label())).size(tipo::META).color(c_muted()));
+                            if let Some(pasta) = crate::t3::paridade_b::worktree_rotulo::linha_do_cartao(&thread.cwd, &thread.worktree_from) { ui.label(RichText::new(format!("Worktree · {pasta}")).size(tipo::META).color(c_muted())).on_hover_text(&thread.cwd); } // ENCAIXE paridade-b: T3 #40736
                             if let Some(last) = thread.messages.iter().rev().find(|m| !m.text.trim().is_empty()) {
                                 let preview: String = last.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
                                 ui.add_space(4.0);

@@ -46,6 +46,7 @@ pub mod timeline;
 pub mod voz;
 pub mod ordem_manual; // ENCAIXE paineis: ordem manual das threads
 pub mod migracao;
+pub mod paridade_b; // ENCAIXE paridade-b
 
 #[cfg(test)]
 mod regressao_chat {

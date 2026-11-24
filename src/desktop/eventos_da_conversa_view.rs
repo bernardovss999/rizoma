@@ -43,6 +43,7 @@ impl Desktop {
             self.divisor(ui, &mut linha);
         }
         self.anuncios_de_fundo(ui, &id);
+        self.linhagem_ui(ui, index); // ENCAIXE paridade-b: Linhagem (T3 #31295)
     }
 
     /// Nascimento, troca de modelo e falha, acima dos cartões do subagente.
@@ -227,7 +228,12 @@ impl Desktop {
     }
 
     fn anuncios_de_fundo(&mut self, ui: &mut Ui, aberta: &str) {
-        let fotos: Vec<ev::FotoFundo> = self.threads.iter().filter(|t| !t.archived).map(foto_da_conversa).collect();
+        let mut fotos: Vec<ev::FotoFundo> = self.threads.iter().filter(|t| !t.archived).map(foto_da_conversa).collect();
+        // ENCAIXE paridade-b (T3 #40585): "Concluída" fica quieta com parada pedida ou subagente ainda rodando.
+        for (foto, t) in fotos.iter_mut().zip(self.threads.iter().filter(|t| !t.archived)) {
+            let subs = t.messages.iter().rev().find(|m| m.role == Role::Agent).map(|m| m.subagents.as_slice()).unwrap_or(&[]);
+            foto.run_status = crate::t3::paridade_b::anuncio_quieto::status_para_anuncio(foto.run_status, self.t3.estado.parada_pedida(&t.id), crate::t3::paridade_b::anuncio_quieto::fundo_pendente(subs));
+        }
         let id = egui::Id::new(("anuncio-fundo", aberta));
         let mut memoria = ui.data(|d| d.get_temp::<MemoriaAnuncio>(id)).unwrap_or_default();
         let (mapa, fala) = ev::proximo_anuncio(&memoria.mapa, &fotos, Some(aberta));

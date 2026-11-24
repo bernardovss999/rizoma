@@ -210,6 +210,7 @@ impl Desktop {
         request.create = thread.work_mode() == "create";
         request.interactive = true;
         request.lean = !thread.mcp;
+        request.prompt_suggestions = self.t3.padroes.as_ref().is_some_and(|p| p.extras.laboratorio_sugestao_pedido); // ENCAIXE paridade-b
         request.stable_instructions = crate::projetos::merge_instructions(&instructions, &self.project_config(&thread.project).instructions);
         request.effort = (!effort.is_empty()).then_some(effort);
         if provider == Provider::ClaudeCode {
