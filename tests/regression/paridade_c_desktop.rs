@@ -79,3 +79,5 @@ mod diff_do_ramo_compara_com_a_base;
 mod diff_de_um_turno_escolhido;
 #[path = "pr_diff_do_arquivo_corta_linhas_longas.rs"]
 mod pr_diff_do_arquivo_corta_linhas_longas;
+#[path = "pr_reacoes_e_conversas_de_revisao.rs"]
+mod pr_reacoes_e_conversas_de_revisao;

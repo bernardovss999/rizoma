@@ -521,9 +521,7 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                     ui.label(RichText::new(format!("   {} {nome}", match r.as_str() { "sucesso" => "✓", "falha" => "✗", _ => "…" })).size(tipo::SECUNDARIO).color(c_ink()));
                 }
             }
-            if !d.reacoes.is_empty() {
-                ui.label(d.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("   "));
-            }
+            crate::desktop::pr_graphql::barra_do_pr(ui, &e.cwd, d.numero, &d.reacoes); // ENCAIXE paridade-c: reagir ao PR (T3 PullRequestReactions)
             ui.label(RichText::new("Detalhamento das mudanças").size(tipo::META).color(c_muted()));
             for (c, a, r) in det::detalhamento(&d.arquivos) {
                 ui.label(RichText::new(format!("{}: +{a} −{r}", det::rotulo_categoria(c))).size(tipo::SECUNDARIO).color(c_ink()));
@@ -566,11 +564,14 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                 if !ev.texto.trim().is_empty() {
                     ui.add(egui::Label::new(RichText::new(&ev.texto).size(tipo::SECUNDARIO).color(c_ink())).wrap());
                 }
-                if !ev.reacoes.is_empty() {
+                if ev.tipo == TipoEvento::Comentario {
+                    crate::desktop::pr_graphql::barra_do_comentario(ui, &e.cwd, d.numero, &ev.autor, &ev.data, &ev.reacoes); // ENCAIXE paridade-c
+                } else if !ev.reacoes.is_empty() {
                     ui.label(ev.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("  "));
                 }
                 ui.add_space(espaco::XS);
             }
+            crate::desktop::pr_graphql::conversas_de_revisao(ui, &e.cwd, d.numero); // ENCAIXE paridade-c: resolver conversa (T3 PullRequestResolveThreadButton)
             ui.separator();
             ui.add(egui::TextEdit::multiline(&mut e.rascunho_comentario).hint_text("Comentar neste pull request").desired_rows(3).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
