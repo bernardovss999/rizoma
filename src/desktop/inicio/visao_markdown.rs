@@ -4,59 +4,6 @@
 
 use super::*;
 
-#[cfg(test)]
-pub(in crate::desktop) fn text_format(size: f32, strong: bool, italic: bool, strike: bool) -> egui::text::TextFormat {
-    egui::text::TextFormat {
-        font_id: if strong { font(size, "dm-bold") } else { FontId::proportional(size) },
-        color: c_ink(),
-        italics: italic,
-        strikethrough: if strike { Stroke::new(1.0_f32, c_ink()) } else { Stroke::NONE },
-        ..Default::default()
-    }
-}
-
-#[cfg(test)]
-pub(in crate::desktop) fn push_inline(job: &mut egui::text::LayoutJob, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool) {
-    for inline in inlines {
-        match inline {
-            Inline::Text(text) => job.append(text, 0.0, text_format(size, strong, italic, strike)),
-            Inline::Bold(inner) => push_inline(job, inner, size, true, italic, strike),
-            Inline::Italic(inner) => push_inline(job, inner, size, strong, true, strike),
-            Inline::Strike(inner) => push_inline(job, inner, size, strong, italic, true),
-            Inline::Code(code) => job.append(
-                code,
-                0.0,
-                egui::text::TextFormat {
-                    font_id: FontId::monospace(size - 1.5),
-                    color: crate::tema::c_md().codigo_fg,
-                    background: crate::tema::c_md().codigo_bg,
-                    ..Default::default()
-                },
-            ),
-            Inline::Math { tex, .. } => job.append(&crate::t3::formulas::to_unicode(tex), 0.0, text_format(size, strong, italic, strike)),
-            Inline::Link { text, .. } => job.append(
-                text,
-                0.0,
-                egui::text::TextFormat {
-                    font_id: FontId::proportional(size),
-                    color: crate::tema::c_link(),
-                    underline: Stroke::new(1.0_f32, crate::tema::c_link()),
-                    ..Default::default()
-                },
-            ),
-            Inline::LineBreak => job.append("\n", 0.0, text_format(size, strong, italic, strike)),
-        }
-    }
-}
-
-/// Uma linha de texto com negrito, itálico, riscado, código e links já formatados.
-#[cfg(test)]
-pub(in crate::desktop) fn inline_job(inlines: &[Inline], size: f32, strong: bool) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
-    push_inline(&mut job, inlines, size, strong, false, false);
-    job
-}
-
 pub(in crate::desktop) fn push_inline_widgets(ui: &mut Ui, inlines: &[Inline], size: f32, strong: bool, italic: bool, strike: bool, on_link: &mut dyn FnMut(&str)) {
     // ENCAIXE: o desenho de chip, host, thread, <br> e <kbd> está em markdown_vista.
     let mut i = 0;

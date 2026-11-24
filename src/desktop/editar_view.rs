@@ -24,7 +24,10 @@ impl Desktop {
     pub(super) fn edit_banner(&mut self, ui: &mut Ui) {
         let Some((id, at)) = self.t3.editing.clone() else { return };
         if self.current.as_deref() != Some(id.as_str()) {
+            // Trocou de conversa no meio da edição: o texto do pedido antigo não fica como rascunho fantasma da conversa
+            // de onde saiu (o compositor já mostra o rascunho da conversa nova, que não é tocado).
             self.t3.editing = None;
+            self.compositor_esquecer_rascunho(&id);
             return;
         }
         let mut cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
@@ -42,21 +45,35 @@ impl Desktop {
         ui.add_space(4.0);
     }
 
-    /// Antes do envio: se está editando, volta a conversa (e a pasta) para antes do pedido.
-    pub(super) fn apply_edit(&mut self, ctx: &egui::Context) {
-        let Some((id, at)) = self.t3.editing.take() else { return };
-        let Some(index) = self.thread_index(&id) else { return };
+    /// Antes do envio: se está editando, volta a conversa (e a pasta) para antes do pedido. Devolve `false` quando o
+    /// envio não deve seguir: a edição não pôde ser feita (turno rodando, pasta compartilhada), e nada foi truncado nem
+    /// salvo. Tudo se valida ANTES de cortar a conversa.
+    pub(super) fn apply_edit(&mut self, ctx: &egui::Context) -> bool {
+        let Some((id, at)) = self.t3.editing.clone() else { return true };
+        let Some(index) = self.thread_index(&id) else {
+            self.t3.editing = None;
+            return true;
+        };
         if self.runs.contains_key(&id) {
             self.notice("Espere o turno terminar para editar um pedido.", true);
-            return;
+            return false;
         }
-        let Some(rewind) = editar::rewind(&mut self.threads[index], at, &crate::local::now_stamp()) else { return };
+        if !editar::can_edit(&self.threads[index], at, self.threads[index].running()) {
+            self.t3.editing = None;
+            self.notice("Esse pedido não pode mais ser editado.", true);
+            return false;
+        }
+        let tem_ponto_de_restauracao = self.threads[index].messages.get(at + 1..).is_some_and(|resto| resto.iter().any(|m| m.role == crate::threads::Role::Agent && !m.checkpoint.is_empty()));
+        if tem_ponto_de_restauracao
+            && let Err(msg) = self.threads[index].pode_restaurar_arquivos(&self.threads)
+        {
+            self.notice(msg, true);
+            return false;
+        }
+        self.t3.editing = None;
+        let Some(rewind) = editar::rewind(&mut self.threads[index], at, &crate::local::now_stamp()) else { return false };
         self.save_threads();
         if let Some(point) = rewind.checkpoint {
-            if let Err(msg) = self.threads[index].pode_restaurar_arquivos(&self.threads) {
-                self.notice(msg, true);
-                return;
-            }
             let cwd = self.threads[index].cwd.clone();
             // O git da pasta (pode estar no Drive) fica fora da thread da janela.
             self.background(ctx, move || crate::t3::checkpoint::restore(std::path::Path::new(&cwd), &point), |d, result| match result {
@@ -64,5 +81,6 @@ impl Desktop {
                 Err(error) => d.notice(format!("Pedido editado, mas não desfiz os arquivos: {error}"), true),
             });
         }
+        true
     }
 }

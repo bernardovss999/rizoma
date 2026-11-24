@@ -29,6 +29,8 @@ struct Ajustes {
     gravando: bool,
     /// A leitura inicial já foi pedida (depois de uma falha, só um ajuste novo tenta ler de novo).
     pediu: bool,
+    /// A última leitura falhou (arquivo estragado): quem espera a leitura desiste e usa o padrão, sem laço de repaint.
+    falhou: bool,
     caixa: Caixa,
 }
 
@@ -53,7 +55,7 @@ fn com<R>(ctx: &egui::Context, arquivo: Option<PathBuf>, f: impl FnOnce(&mut Aju
     let k = chave(ctx);
     AJUSTES.with(|m| {
         let mut m = m.borrow_mut();
-        let a = m.entry(k).or_insert_with(|| Ajustes { fila: FilaAjustes::new(serde_json::json!({})), arquivo, gravando: false, pediu: false, caixa: Caixa::default() });
+        let a = m.entry(k).or_insert_with(|| Ajustes { fila: FilaAjustes::new(serde_json::json!({})), arquivo, gravando: false, pediu: false, falhou: false, caixa: Caixa::default() });
         f(a)
     })
 }
@@ -82,8 +84,12 @@ fn bombear_em(a: &mut Ajustes, ctx: &egui::Context) {
     let eventos: Vec<Evento> = std::mem::take(&mut *a.caixa.lock().unwrap_or_else(|e| e.into_inner()));
     for evento in eventos {
         match evento {
-            Evento::Lido(Ok(salvo)) => a.fila.leitura_ok(salvo),
+            Evento::Lido(Ok(salvo)) => {
+                a.falhou = false;
+                a.fila.leitura_ok(salvo);
+            }
             Evento::Lido(Err(_)) => {
+                a.falhou = true;
                 let _ = a.fila.leitura_falhou();
             }
             Evento::Gravado => {
@@ -143,6 +149,12 @@ pub(in crate::desktop) fn publicado(ctx: &egui::Context) -> Value {
 /// A leitura do salvo já chegou?
 pub(in crate::desktop) fn lido(ctx: &egui::Context) -> bool {
     com(ctx, None, |a| a.fila.leitura == Leitura::Lida)
+}
+
+/// A leitura já terminou, bem ou mal? Com o arquivo estragado ela "terminou": a tela usa o padrão e para de esperar
+/// (antes o painel direito redesenhava sem parar esperando um `lido` que nunca chegava).
+pub(in crate::desktop) fn terminou_de_ler(ctx: &egui::Context) -> bool {
+    com(ctx, None, |a| a.fila.leitura == Leitura::Lida || a.falhou)
 }
 
 /// A aba ativa salva, aplicada uma vez por contexto quando a leitura chega e a aba ainda é a padrão.

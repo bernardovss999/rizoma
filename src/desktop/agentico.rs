@@ -103,7 +103,7 @@ pub(super) struct Agentic {
     new_account: String,
     /// O formulário de conta nova está aberto.
     adding: bool,
-    seen: HashMap<String, f64>,
+    pub(in crate::desktop) seen: HashMap<String, f64>,
     seen_threads: HashSet<String>,
     revert_confirm: Option<String>,
     pub clip_rect: Option<Rect>,

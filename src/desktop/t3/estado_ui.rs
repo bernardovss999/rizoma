@@ -116,10 +116,21 @@ impl Desktop {
     /// Prepara dobra, marca de visita e atalhos de turno. Uma chamada por quadro, antes das mensagens.
     pub(in crate::desktop) fn estado_preparar_timeline(&mut self, ui: &mut Ui, index: usize) {
         let id = self.threads[index].id.clone();
-        let papeis: Vec<Role> = self.threads[index].messages.iter().map(|m| m.role).collect();
-        let dobra = logica::dobra_de_turnos(&papeis, logica::TURNOS_ABERTOS);
+        // Papéis e carimbos de cada mensagem só mudam quando entra ou sai mensagem: ficam guardados por (conversa,
+        // quantidade) em vez de realocar listas e reanalisar datas de todas as mensagens a cada quadro.
+        let chave_papeis = Id::new(("t3-papeis-e-carimbos", &id));
+        let quantas = self.threads[index].messages.len();
+        let dados = match ui.ctx().data(|d| d.get_temp::<(usize, Arc<(Vec<Role>, Vec<u64>)>)>(chave_papeis)) {
+            Some((n, dados)) if n == quantas => dados,
+            _ => {
+                let dados = Arc::new((self.threads[index].messages.iter().map(|m| m.role).collect::<Vec<Role>>(), self.threads[index].messages.iter().map(|m| stamp_ms(&m.at)).collect::<Vec<u64>>()));
+                ui.ctx().data_mut(|d| d.insert_temp(chave_papeis, (quantas, dados.clone())));
+                dados
+            }
+        };
+        let (papeis, carimbos) = (&dados.0, &dados.1);
+        let dobra = logica::dobra_de_turnos(papeis, logica::TURNOS_ABERTOS);
         let aberta = self.t3.estado.dobras_abertas.contains(&id);
-        let carimbos: Vec<u64> = self.threads[index].messages.iter().map(|m| stamp_ms(&m.at)).collect();
         let nova = logica::primeira_nova(&carimbos, self.t3.estado.marcas.get(&id).copied());
         if let Some(pular) = self.t3.estado.pular
             && dobra.as_ref().is_some_and(|d| !aberta && pular < d.ate)

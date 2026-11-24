@@ -777,8 +777,7 @@ impl Desktop {
                             let clicked = round_button(ui, Icon::Send, ENVIAR, c_destaque(), c_sobre_destaque(), ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready && !self.ditado_enviar_depois(ui.ctx()) {
                                 let fundo = matches!(intencao, Some(crate::t3::editor_rico::IntencaoEnvio::Fundo));
-                                self.apply_edit(ui.ctx());
-                                if !self.send_many(ui.ctx()) {
+                                if self.apply_edit(ui.ctx()) && !self.send_many(ui.ctx()) { // ENCAIXE interface: a edição inválida não envia
                                     self.send(ui.ctx());
                                 }
                                 if fundo && current.is_none() && self.current.is_some() {

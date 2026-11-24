@@ -82,8 +82,10 @@ pub(in crate::desktop) struct ScriptPersonalizado {
     pub comando: String,
 }
 
+/// `scripts.json` do projeto: na pasta de dados do app (por hash do projeto), não em `<projeto>/.rizoma/`. O que já
+/// existia no projeto é movido para lá na primeira leitura.
 fn arquivo_scripts(cwd: &Path) -> PathBuf {
-    cwd.join(".rizoma").join("scripts.json")
+    super::super::estado_da_interface::arquivo_migrando(cwd, "scripts.json")
 }
 
 pub(in crate::desktop) fn scripts_personalizados(cwd: &Path) -> Vec<ScriptPersonalizado> {
