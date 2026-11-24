@@ -313,6 +313,11 @@ fn diffs(ui: &mut Ui, p: &mut Padroes) {
         linha_chave_padrao(ui, l, "Lado a lado", "O antes e o depois na mesma linha, quando couber.", "Diff lado a lado", &mut p.extras.diff_lado_a_lado, Padroes::default().extras.diff_lado_a_lado);
         linha_chave_padrao(ui, l, "Quebrar linhas longas", "O diff quebra em vez de cortar na borda.", "Quebrar linhas do diff", &mut p.extras.diff_quebrar, Padroes::default().extras.diff_quebrar);
     });
+    // ENCAIXE paridade-c: painéis proativos (proactivePanelsEnabled do T3, seção Pull requests).
+    section_title(ui, "Pull requests", "");
+    grupo(ui, |ui, l| {
+        linha_chave_padrao(ui, l, "Painéis proativos", "Abre primeiro o pull request ligado. Senão, abre Alterações quando a resposta mexe em 3 arquivos ou 50 linhas.", "Abrir os painéis de pull request e de alterações sozinho", &mut p.extras.paineis_proativos, Padroes::default().extras.paineis_proativos);
+    });
 }
 
 fn atalhos(app: &mut Desktop, ui: &mut Ui) {

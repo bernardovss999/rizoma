@@ -68,6 +68,9 @@ pub struct Extras {
     /// As opções do menu Adiar (`snoozePresets` do T3; `contratos::opcoes_adiar`).
     #[serde(deserialize_with = "crate::contratos::opcoes_adiar::ler_tolerante")]
     pub opcoes_adiar: Vec<crate::contratos::opcoes_adiar::OpcaoAdiar>,
+    /// Painéis proativos (`proactivePanelsEnabled` do T3): o PR ligado e o diff do turno abrem sozinhos. Ligado por
+    /// padrão no Rizoma (o T3 vem desligado) porque a v0.1.8 já abria o PR sozinho.
+    pub paineis_proativos: bool,
 }
 
 impl Default for Extras {
@@ -120,6 +123,7 @@ impl Default for Extras {
             mcp_extra: Vec::new(),
             modo_rapido: false,
             opcoes_adiar: crate::contratos::opcoes_adiar::padrao(),
+            paineis_proativos: true,
         }
     }
 }
