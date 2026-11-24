@@ -6,35 +6,6 @@ pub enum Agenda {
     HoraFixa { hora: u8, minuto: u8, dias: Vec<u8> },
 }
 
-pub fn proxima(agenda: &Agenda, de_ms: i64, fuso_segs: i64) -> Option<i64> {
-    match agenda {
-        Agenda::HoraFixa { hora, minuto, dias } => proxima_hora_fixa(*hora, *minuto, dias, de_ms, fuso_segs),
-    }
-}
-
-fn proxima_hora_fixa(hora: u8, minuto: u8, dias: &[u8], de_ms: i64, fuso_segs: i64) -> Option<i64> {
-    let local = de_ms + fuso_segs * 1000;
-    let (ano, mes, dia) = civil(local.div_euclid(86_400_000));
-    let filtro: Vec<u8> = {
-        let mut d: Vec<u8> = dias.iter().copied().filter(|d| *d <= 6).collect();
-        d.sort_unstable();
-        d.dedup();
-        d
-    };
-    for desloca in 0..=7 {
-        let (a, m, d) = soma_dias(ano, mes, dia, desloca);
-        let candidato = unix_ms(a, m, d, hora, minuto) - fuso_segs * 1000;
-        if candidato <= de_ms {
-            continue;
-        }
-        if !filtro.is_empty() && filtro.len() < 7 && !filtro.contains(&dia_da_semana(a, m, d)) {
-            continue;
-        }
-        return Some(candidato);
-    }
-    None
-}
-
 /// Instante UTC em milissegundos de uma data civil. O dia da semana usa 0 = domingo.
 pub fn unix_ms(ano: i32, mes: u32, dia: u32, hora: u8, minuto: u8) -> i64 {
     (dias_desde_era(ano, mes, dia) as i64) * 86_400_000 + (hora as i64) * 3_600_000 + (minuto as i64) * 60_000
@@ -69,10 +40,6 @@ fn civil(dias: i64) -> (i32, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let ano = if m <= 2 { y + 1 } else { y };
     (ano, m as u32, d as u32)
-}
-
-fn soma_dias(ano: i32, mes: u32, dia: u32, n: i32) -> (i32, u32, u32) {
-    civil(dias_desde_era(ano, mes, dia) as i64 + n as i64)
 }
 
 /// `nextScheduledRunAt` no relógio local de verdade: o horário fixo fica no calendário local mesmo quando o horário
