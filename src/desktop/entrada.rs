@@ -31,6 +31,7 @@
 mod composicao;
 pub(super) mod imagens;
 mod linha;
+pub(super) mod tempos;
 pub(super) mod pintura;
 
 use super::*;
@@ -216,6 +217,14 @@ impl Desktop {
     /// sozinha, sem esperar clique.
     pub(super) fn quadro_entrada(&mut self, ctx: &egui::Context, agora: f64) {
         let Some(entrada) = self.entrada.as_mut() else { return };
+        static QUADROS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = QUADROS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 6 {
+            tempos::marcar(&format!("começo do quadro {n} da abertura"));
+        }
+        if n == 6 {
+            tempos::gravar(self.local.as_ref().map(|l| l.data_path("")).as_deref());
+        }
         entrada.imagens.receber();
         entrada.acertar_relogio(agora);
         if entrada.terminou(agora) {
@@ -231,6 +240,9 @@ impl Desktop {
             i.keys_down.clear();
         });
         entrada.mostrar(ctx, agora);
+        if n < 6 {
+            tempos::marcar(&format!("fim do quadro {n} (relógio: {})", entrada.inicio.is_some()));
+        }
         // Repinta só enquanto ela está na tela: o fim chega sozinho mesmo sem mexer o mouse.
         ctx.request_repaint();
     }

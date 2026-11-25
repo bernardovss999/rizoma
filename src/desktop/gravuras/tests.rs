@@ -115,10 +115,9 @@ fn encaixe_nao_deforma_e_fica_na_caixa() {
 
 #[test]
 fn cabecalho_e_base_so_em_tela_que_cabe() {
+    // v0.2.0: mudou de propósito. A placa saiu da caixa ao lado do título e virou o fundo da página (`base_larga`).
     assert_eq!(lado_do_cabecalho(420.0), None, "coluna estreita não leva placa");
-    let lado = lado_do_cabecalho(1152.0).unwrap();
-    // v0.1.7: a placa do cabeçalho cresceu (era de 88 a 150 px; "as gravuras estão minúsculas").
-    assert!((128.0..=200.0).contains(&lado));
+    assert_eq!(lado_do_cabecalho(1152.0), None, "nem a larga: a gravura está no fundo");
     assert!(caixa_das_nuvens(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))).is_none());
     let area = Rect::from_min_size(pos2(256.0, 40.0), vec2(1400.0, 860.0));
     let nuvens = caixa_das_nuvens(area).unwrap();
@@ -151,26 +150,22 @@ fn imagens_de(shapes: &[egui::epaint::ClippedShape], textura: TextureId) -> Vec<
     out
 }
 
+// v0.2.0: mudou de propósito ("as imagens meio cortadas" e "de fundo do Rizoma"). A placa não fica mais numa caixa à
+// direita do título: vira o fundo grande da página, pintada ANTES do texto (embaixo dele), e o título usa a coluna toda.
 #[test]
-fn cabecalho_leva_a_placa_a_direita_sem_cobrir_o_texto() {
+fn cabecalho_leva_a_placa_para_o_fundo_por_baixo_do_texto() {
     let ctx = egui::Context::default();
-    // v0.1.6: o título do cabeçalho é em Rizoma Serifa (atelier); o contexto de teste precisa das fontes do app (DM Sans e Rizoma Serifa).
     crate::desktop::install_fonts(&ctx);
     let Visual::Imagem { textura, .. } = esperar(&ctx, Placa::Moldura) else { panic!("a moldura está em assets/entrada") };
     let shapes = formas(&ctx, 1300.0, |ui| super::super::masthead_placa(ui, "Memória", "Obsidian + AI Memory", "Procure uma nota.", Placa::Moldura));
     let placas = imagens_de(&shapes, textura);
-    assert_eq!(placas.len(), 1, "uma placa no cabeçalho");
-    let textos: Vec<Rect> = shapes
-        .iter()
-        .filter_map(|c| match &c.shape {
-            Shape::Text(t) => Some(t.visual_bounding_rect()),
-            _ => None,
-        })
-        .collect();
-    assert!(!textos.is_empty());
-    assert!(textos.iter().all(|t| !t.intersects(placas[0])), "o título e o subtítulo não passam por baixo da placa");
-    // Estreito: sem placa, o texto usa a coluna toda.
-    let shapes = formas(&ctx, 480.0, |ui| super::super::masthead_placa(ui, "Memória", "", "Procure uma nota.", Placa::Moldura));
+    assert_eq!(placas.len(), 1, "uma placa, no fundo");
+    assert!(placas[0].height() >= 300.0, "grande: {:?}", placas[0]);
+    let primeira_imagem = shapes.iter().position(|c| !imagens_de(std::slice::from_ref(c), textura).is_empty()).unwrap();
+    let primeiro_texto = shapes.iter().position(|c| matches!(&c.shape, Shape::Text(_))).unwrap();
+    assert!(primeira_imagem < primeiro_texto, "a placa é pintada antes (por baixo) do texto");
+    // Área pequena demais: sem placa.
+    let shapes = formas(&ctx, 400.0, |ui| super::super::masthead_placa(ui, "Memória", "", "Procure uma nota.", Placa::Moldura));
     assert!(imagens_de(&shapes, textura).is_empty());
 }
 

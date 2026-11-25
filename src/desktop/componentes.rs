@@ -384,7 +384,7 @@ pub(in crate::desktop) fn masthead_placa(ui: &mut Ui, title: &str, accent: &str,
 /// `masthead` alinhado a uma coluna de outra largura (a mesma passada a `content_em`), com ou sem placa.
 pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent: &str, subtitle: &str, placa: Option<gravuras::Placa>) {
     let (title, accent) = masthead_title(title, accent);
-    gravuras::base_larga(ui);
+    gravuras::base_larga(ui, placa); // ENCAIXE visual v0.2.0: a placa da página vira o fundo.
     let respiro = espaco::M + espaco::XXS;
     ui.add_space(respiro);
     em_coluna(ui, max, |ui| {
