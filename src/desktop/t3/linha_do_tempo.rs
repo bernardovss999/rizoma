@@ -32,6 +32,7 @@ impl Desktop {
     /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     pub(in crate::desktop) fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
         crate::desktop::cartao_thread::atender(ui.ctx(), &self.threads); // ENCAIXE paridade-c (T3 #38895)
+        let Some(index) = self.indice_aberto(index) else { return };
         let thread = self.cabecalho_da_thread(index);
         let count = self.threads[index].messages.len();
         // `mark_seen` só olha o id e quantas mensagens há: sem sonda nem cópia.

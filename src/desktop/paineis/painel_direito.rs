@@ -366,6 +366,7 @@ fn coletar(ctx: &egui::Context, dir: &Path, nivel: usize, abertas: &HashSet<Path
 
 impl Desktop {
     pub(in crate::desktop) fn t3_painel_direito(&mut self, ui: &mut Ui, index: usize) {
+        let Some(index) = self.indice_aberto(index) else { return };
         let id = Id::new("t3-aba-direita");
         let mut aba: AbaDireita = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
         // `useResizableWidth`: a largura arrastada é guardada ao soltar e volta (com os limites de agora) ao reabrir.

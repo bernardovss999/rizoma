@@ -14,7 +14,18 @@ impl Desktop {
         cabecalho
     }
 
+    /// O índice da conversa aberta, conferido agora. O índice que chega foi calculado no começo do quadro; se a lista
+    /// mudou no meio dele (barra lateral, painel, carga em segundo plano), ele pode apontar para fora da lista ou para
+    /// outra conversa. Bug da v0.1.4 à v0.2.0: "index out of bounds: the len is 8 but the index is 8" ao abrir o Início.
+    pub(in crate::desktop) fn indice_aberto(&self, index: usize) -> Option<usize> {
+        match (self.threads.get(index), self.current.as_deref()) {
+            (Some(t), Some(id)) if t.id == id => Some(index),
+            _ => self.current_index(),
+        }
+    }
+
     pub(in crate::desktop) fn t3_chat(&mut self, ui: &mut Ui, index: usize) {
+        let Some(index) = self.indice_aberto(index) else { return self.t3_draft(ui) };
         let thread = self.cabecalho_da_thread(index);
         let git = self.t3.git.get(&thread.cwd).cloned().flatten();
         // Cabeçalho do t3code (`ChatHeader`): título de 15 px, linha de contexto cinza e borda fina embaixo.
@@ -181,3 +192,7 @@ impl Desktop {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/conversa-com-indice-velho-derruba-o-app.rs"]
+mod conversa_com_indice_velho_derruba_o_app;
