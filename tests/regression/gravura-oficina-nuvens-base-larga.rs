@@ -16,17 +16,18 @@ fn encaixe_nuvens_base_larga() {
     assert!(include_str!("../../src/desktop/gravuras.rs").contains("pintar(ui, Placa::Nuvens, nuvens, Lado::Base"));
 }
 
+// v0.2.0: `base_larga` recebe a placa da página. Sem placa, continua só com as nuvens, só em tela larga.
 #[test]
 fn encaixe_base_so_aparece_em_tela_larga_e_sem_a_oficina() {
     let ctx = egui::Context::default();
     let Visual::Imagem { textura, .. } = super::tests::esperar(&ctx, Placa::Nuvens) else { panic!("as nuvens estão em assets/interface") };
-    let larga = super::tests::imagens_pintadas(&ctx, 1400.0, textura, |ui| base_larga(ui));
+    let larga = super::tests::imagens_pintadas(&ctx, 1400.0, textura, |ui| base_larga(ui, None));
     assert_eq!(larga.len(), 1, "as nuvens na base da tela larga");
     assert!(larga[0].bottom() <= 800.5);
-    let estreita = super::tests::imagens_pintadas(&ctx, 900.0, textura, |ui| base_larga(ui));
+    let estreita = super::tests::imagens_pintadas(&ctx, 900.0, textura, |ui| base_larga(ui, None));
     assert!(estreita.is_empty(), "tela estreita fica sem a base");
     let Visual::Imagem { textura: oficina, .. } = super::tests::esperar(&ctx, Placa::Oficina) else { panic!("a oficina está em assets/interface") };
-    assert!(super::tests::imagens_pintadas(&ctx, 1400.0, oficina, |ui| base_larga(ui)).is_empty(), "a oficina é do capítulo VIII, não da base");
+    assert!(super::tests::imagens_pintadas(&ctx, 1400.0, oficina, |ui| base_larga(ui, None)).is_empty(), "a oficina é do capítulo VIII, não da base");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 // Bug original (Bernardo, 22/11): "as imagens geradas estão minúsculas e cortadas" — placa de estado vazio de 72 px e do
 // cabeçalho espremida na altura do título. Agora: mínimo de 128 px, cresce com a janela, inteira e sem deformar.
 use super::*;
+use eframe::egui::{Rect, pos2, vec2};
 
 #[test]
 fn placa_do_estado_vazio_tem_tamanho_decente_e_cresce_com_a_janela() {
@@ -32,12 +33,16 @@ fn estado_vazio_pinta_a_placa_grande_e_inteira() {
     assert!((placas[0].aspect_ratio() - Placa::Mao.proporcao()).abs() < 0.02, "sem corte nem deformação");
 }
 
+// v0.2.0: mudou de propósito. A placa do cabeçalho virou o fundo grande da página; o que se confere agora é que a
+// gravura de fundo é grande (não minúscula) e inteira (na proporção, dentro da área).
 #[test]
-fn cabecalho_reserva_a_altura_natural_da_placa() {
-    let lado = lado_do_cabecalho(1152.0).unwrap();
-    assert!(lado >= 128.0);
-    let alto = altura_da_placa_no_cabecalho(Placa::Moldura, lado);
-    assert!((alto - lado / Placa::Moldura.proporcao()).abs() < 0.01, "a moldura (4:3) ganha a altura dela");
-    assert!(altura_da_placa_no_cabecalho(Placa::Escada, lado) <= lado * 1.1 + 0.01, "a escada (2:3) não estica o cabeçalho demais");
+fn gravura_de_fundo_e_grande_e_inteira() {
+    let area = Rect::from_min_size(pos2(256.0, 40.0), vec2(1152.0, 760.0));
+    for placa in [Placa::Moldura, Placa::Escada, Placa::Portal, Placa::Maos, Placa::Busto, Placa::Rede] {
+        let r = caixa_do_fundo(area, placa);
+        assert!(r.height() >= 300.0 || r.width() >= area.width() * 0.5 - 0.5, "{placa:?} pequena: {r:?}");
+        assert!((r.aspect_ratio() - placa.proporcao()).abs() < 0.01, "{placa:?} deformou");
+        assert!(area.expand(0.5).contains_rect(r), "{placa:?} saiu da área");
+    }
     assert!(FAIXA_ALTURA >= 120.0, "a faixa do projeto mostra a oficina num tamanho que se vê");
 }
