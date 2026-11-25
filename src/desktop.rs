@@ -311,8 +311,6 @@ struct Desktop {
     /// O estado da interface do Início (barra lateral, diff, terminal, paleta).
     t3: t3::T3State,
     sent_at: Option<f64>,
-    // Edição das esteiras.
-    /// O bot escolhido no mapa de esteiras e o que está sendo editado nele.
     // Movimento e estado geral.
     motion_on: bool,
     shown_page: Page,
@@ -971,7 +969,7 @@ mod tests {
         assert!(widths.iter().all(|s| s.y <= 120.0), "altura só do conteúdo {widths:?}");
     }
 
-    /// Bug visto nas capturas: a seta “→” das esteiras virava um quadrado, porque a fonte não tem o caractere.
+    /// Bug visto nas capturas: a seta “→” virava um quadrado, porque a fonte não tem o caractere.
     /// Todo símbolo usado na interface precisa existir nas fontes do app.
     #[test]
     fn simbolos_da_interface_existem_nas_fontes() {
