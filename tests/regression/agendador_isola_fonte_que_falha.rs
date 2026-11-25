@@ -162,28 +162,23 @@ fn conferencia_ociosa_da_agenda_nao_rele_o_arquivo() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(agenda::FILE);
     let hora = 3_600_000_i64;
-    let agora = Arc::new(Mutex::new(10 * hora));
     // A cada 60 minutos, rodou agora: a próxima é daqui a uma hora.
     let item = Agendado { id: "a1".into(), thread: "t".into(), prompt: "resumo".into(), every_minutes: 60, last_ms: 10 * hora, enabled: true, ..Default::default() };
     agenda::save(&path, &[item.clone()]).unwrap();
-    let disparos = Arc::new(Mutex::new(Vec::new()));
-    let (relogio, recebidos) = (agora.clone(), disparos.clone());
-    let fonte = crate::agendador::fonte_da_agenda(dir.clone(), 0, move || *relogio.lock().unwrap(), move |d| recebidos.lock().unwrap().push(d.item.id));
-    let cancelado = crate::agendador::Cancelado::default();
-    fonte(&cancelado);
-    assert!(disparos.lock().unwrap().is_empty());
+    // A conferência agora é a do motor de rotinas.
+    let mut motor = crate::rotinas::Motor::abrir_com(&dir, Box::new(|_| 0), 10 * hora);
+    assert!(motor.tick(10 * hora).is_empty());
+    let lidas = motor.leituras;
+    for segundo in 1..=120 {
+        assert!(motor.tick(10 * hora + segundo * 1_000).is_empty());
+    }
+    assert_eq!(motor.leituras, lidas, "conferência ociosa releu o arquivo");
 
-    // Alguém regrava a lista com a mesma data de arquivo: a conferência confia no aviso e não lê.
+    // A escrita que muda o arquivo é vista na conferência seguinte e a automação atrasada dispara.
     let antes = std::fs::metadata(&path).unwrap().modified().unwrap();
-    agenda::save(&path, &[Agendado { last_ms: 0, ..item.clone() }]).unwrap();
-    std::fs::File::options().write(true).open(&path).unwrap().set_modified(antes).unwrap();
-    *agora.lock().unwrap() = 10 * hora + 60_000;
-    fonte(&cancelado);
-    assert!(disparos.lock().unwrap().is_empty());
-
-    // A escrita que muda a data invalida o aviso e a automação atrasada dispara.
+    agenda::save(&path, &[Agendado { last_ms: 0, ..item }]).unwrap();
     std::fs::File::options().write(true).open(&path).unwrap().set_modified(antes + Duration::from_secs(2)).unwrap();
-    fonte(&cancelado);
-    assert_eq!(*disparos.lock().unwrap(), ["a1"]);
+    assert_eq!(motor.tick(10 * hora + 121_000).len(), 1);
+    assert_eq!(motor.pedidos().iter().map(|p| p.rotina_id.as_str()).collect::<Vec<_>>(), ["a1"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

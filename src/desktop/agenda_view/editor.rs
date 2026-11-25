@@ -392,6 +392,10 @@ impl Desktop {
                     ui.label(RichText::new("minutos").size(tipo::META).color(c_muted()));
                 });
             }
+            Kind::Proprio => {
+                let texto = if form.item.on_open { "Roda ao abrir o Rizoma." } else { "Roda só quando você pedir." };
+                ui.label(RichText::new(texto).size(12.0).color(c_muted()));
+            }
             Kind::Cron => {
                 ui.add(egui::TextEdit::singleline(&mut form.cron).hint_text("0 9 * * 1-5").desired_width(180.0));
                 ui.label(RichText::new("minuto, hora, dia, mês e dia da semana. 0 = domingo. Ex.: 0 9 * * 1-5").size(12.0).color(c_muted()));

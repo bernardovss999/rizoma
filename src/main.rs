@@ -30,6 +30,7 @@ mod orquestracao;
 mod pick;
 mod previa;
 mod provedores;
+mod rotinas;
 mod padroes;
 mod tema;
 mod tema_importado;

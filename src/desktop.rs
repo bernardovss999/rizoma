@@ -301,6 +301,8 @@ struct Desktop {
     of: oficina::Oficina,
     /// v0.1.0: pedidos agendados nas conversas (`agenda_view.rs`).
     agenda: agenda_view::AgendaUi,
+    /// O motor de rotinas (bots e automações), na pasta de dados.
+    pub(in crate::desktop) rotinas: Option<crate::rotinas::Motor>,
     target: Option<Target>,
     edit: bool,
     /// `read`, `edit` ou `full`.
@@ -550,6 +552,7 @@ impl Desktop {
             cb: Default::default(),
             of: Default::default(),
             agenda: Default::default(),
+            rotinas: None,
             sent_at: None,
             auto_filter: 0,
             editor: None,
@@ -586,6 +589,7 @@ impl Desktop {
                 .ok()
                 .map(|text| (text, std::env::var("RIZOMA_PREVIEW_CWD").unwrap_or_default())),
         };
+        app.motor_de_rotinas();
         app.start_watch(context);
         app.refresh_cli_models(context);
         app.reattach_runs(context);

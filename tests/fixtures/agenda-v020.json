@@ -1,0 +1,74 @@
+[
+  {
+    "id": "a1763000000000",
+    "thread": "t1",
+    "prompt": "Rode os testes e resuma as falhas.",
+    "hour": 7,
+    "minute": 30,
+    "weekdays_only": true,
+    "closed_too": false,
+    "last_ms": 1795080000000,
+    "enabled": true
+  },
+  {
+    "id": "a1763100000000",
+    "thread": "",
+    "prompt": "Revise os commits da semana.",
+    "hour": 9,
+    "minute": 0,
+    "every_minutes": 0,
+    "enabled": true,
+    "name": "Revisão semanal",
+    "weekdays": [1],
+    "new_thread": true,
+    "worktree": true,
+    "model": "gpt-5.5",
+    "cli": "Codex CLI",
+    "project": "rizoma",
+    "catch_up": false,
+    "last_status": "succeeded",
+    "run_count": 3,
+    "last_run_ms": 1794649200000,
+    "created_ms": 1763100000000,
+    "base_ref": "main",
+    "from_origin": true,
+    "runs": [
+      { "at_ms": 1794044400000, "end_ms": 1794044500000, "status": "ok", "trigger": "agenda", "thread": "t2", "output": "Tudo certo." },
+      { "at_ms": 1794649200000, "end_ms": 1794649210000, "status": "falhou", "trigger": "manual", "thread": "t3", "output": "Sem rede.\ndetalhes" }
+    ]
+  },
+  {
+    "id": "a1763200000000",
+    "thread": "t4",
+    "prompt": "Olhe a fila.",
+    "hour": 0,
+    "minute": 0,
+    "every_minutes": 120,
+    "enabled": false,
+    "fresh_session": true,
+    "project": "site"
+  },
+  {
+    "id": "a1763300000000",
+    "thread": "",
+    "prompt": "Lembre de publicar.",
+    "hour": 15,
+    "minute": 0,
+    "enabled": true,
+    "new_thread": true,
+    "project": "site",
+    "once_ms": 1796000000000
+  },
+  {
+    "id": "a1763400000000",
+    "thread": "t5",
+    "prompt": "Cron de dias úteis.",
+    "hour": 8,
+    "minute": 0,
+    "enabled": true,
+    "cron": "0 8 * * 1-5",
+    "checkout": "C:\\projetos\\site",
+    "closed_too": true
+  },
+  { "id": "ruim", "hour": "sete" }
+]

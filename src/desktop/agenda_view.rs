@@ -1,8 +1,8 @@
 //! Tarefas agendadas do Rizoma (as automações do T3): a página "Tarefas agendadas" (Ajustes, aba "Bots e automações"
-//! e janela Automações), o editor em janela, a seção Automações da conversa e o motor que dispara pelo caminho normal
-//! (`dispatch_turn`). A conferência roda no relógio único (`crate::agendador`); a janela só recebe o que venceu.
+//! e janela Automações), o editor em janela e a seção Automações da conversa. O motor é `crate::rotinas`: ele
+//! guarda, confere o que venceu e entrega os pedidos; a janela roda cada um pelo caminho normal (`dispatch_turn`).
 //!
-//! - `motor.rs`: disparo, fila de uma ocorrência por vez, conversa nova do projeto, desfecho do turno.
+//! - `motor.rs`: a ligação com o motor, disparo, fila de uma ocorrência por vez, thread nova, desfecho do turno.
 //! - `lista.rs`: a lista (linha, interruptor, menu, apagar com confirmação), histórico e modelos (extras do Rizoma).
 //! - `editor.rs`: o editor (nome, destino, projeto, espaço de trabalho, branch base, prompt, modelo, agenda).
 //! - `conversa.rs`: a seção Automações dos detalhes da conversa e a mensagem de automação dobrada.
@@ -18,7 +18,6 @@ use crate::automacoes::rascunho;
 use crate::threads::Role;
 
 pub(super) enum Msg {
-    Fire(Disparo),
     Synced(std::result::Result<(), String>),
     /// As branches de uma pasta (ou o erro de quem não é repositório Git).
     Branches(String, std::result::Result<Vec<(String, bool)>, String>),
@@ -32,6 +31,8 @@ pub(super) enum Kind {
     Intervalo,
     Data,
     Cron,
+    /// Gatilho que esta tela não edita (manual, ao abrir o Rizoma): salvar mantém o que está.
+    Proprio,
 }
 
 impl Kind {
@@ -98,6 +99,7 @@ impl Form {
             Freq::Intervalo(_) => Kind::Intervalo,
             Freq::Data(_) => Kind::Data,
             Freq::Cron(_) => Kind::Cron,
+            Freq::Manual | Freq::AoAbrir => Kind::Proprio,
         };
         let (date, time) = if item.once_ms > 0 {
             rascunho::campos_da_data(item.once_ms, &crate::automacoes::fuso::offset_at)
@@ -135,6 +137,11 @@ impl Form {
             return Err("Escolha o projeto ou a conversa.".into());
         }
         let (every_minutes, every_ms) = (a.every_minutes, a.every_ms);
+        let (manual, on_open) = (std::mem::take(&mut a.manual), std::mem::take(&mut a.on_open));
+        // Trocar de projeto leva a pasta de trabalho junto.
+        if self.original.as_ref().is_some_and(|o| o.project != a.project) {
+            a.folder.clear();
+        }
         a.weekdays_only = false;
         a.every_minutes = 0;
         a.every_ms = 0;
@@ -145,6 +152,7 @@ impl Form {
             (a.hour, a.minute) = (h, m);
         }
         match self.kind {
+            Kind::Proprio => (a.manual, a.on_open) = (manual, on_open),
             Kind::Diaria => a.weekdays.clear(),
             Kind::Semanal => {
                 a.weekdays.retain(|d| *d < 7);
@@ -212,6 +220,8 @@ pub(super) struct AgendaUi {
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
     started: bool,
+    /// Os testes sem pasta local ligam a conferência do motor aqui.
+    pub conferir_sem_local: bool,
     pub form: Option<Form>,
     note: String,
     /// A lista lida e a data do arquivo: o painel aberto não relê o arquivo a cada quadro.
@@ -259,7 +269,7 @@ impl AgendaUi {
         }
         let list = agenda::load(path);
         // O erro de leitura fica junto, para a lista e o painel avisarem sem reler o arquivo a cada quadro.
-        self.erro_leitura = std::fs::read(path).ok().and_then(|raw| serde_json::from_slice::<Vec<Agendado>>(&raw).err()).map(|e| e.to_string());
+        self.erro_leitura = crate::rotinas::armazem::erro_de_leitura(path);
         self.loads += 1;
         self.cache = Some((stamp, list.clone()));
         list
@@ -273,6 +283,7 @@ impl Default for AgendaUi {
             tx,
             rx,
             started: false,
+            conferir_sem_local: false,
             form: None,
             note: String::new(),
             cache: None,
@@ -329,7 +340,7 @@ fn status_color(status: Status) -> Color32 {
         Status::Ok => crate::tema::c_add_fg(),
         Status::Falhou | Status::Perdida | Status::Interrompida => crate::tema::c_del_fg(),
         Status::Rodando | Status::NaFila => crate::tema::c_link(),
-        Status::Pulada => c_muted(),
+        Status::Pulada | Status::Cancelada => c_muted(),
     }
 }
 

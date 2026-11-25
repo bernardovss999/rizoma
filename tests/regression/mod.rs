@@ -84,3 +84,4 @@ mod linha_cortada_nao_some_no_meio;
 mod t3_json_com_comentario_nao_quebra;
 mod lista_aberta_segura_a_ordem_ao_fixar_item;
 mod gravacao_json_com_tmp_fixo_falha_ou_corrompe;
+mod execucao_na_fila_nunca_fecha;
