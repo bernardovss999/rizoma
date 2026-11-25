@@ -200,9 +200,8 @@ impl Desktop {
                             }
                         }
                     });
-                    ui.add_space(espaco::XL);
-                    self.t3_pulse(ui);
-                    ui.add_space(espaco::XL);
+                    // v0.2.1: sem os três cartões embaixo do compositor (assinaturas, rotinas e esteiras do OpenBot): a
+                    // conversa nova do T3 é só o pedido. Uso e rotinas têm as páginas deles.
                     // v0.1.9 (abertura): a oficina inteira saiu do Início vazio; era a gravura da abertura vazando na tela inicial.
                 });
             });
@@ -219,70 +218,6 @@ impl Desktop {
         let found = home.map(|h| crate::t3::boas_vindas::scan_git_projects(&crate::t3::boas_vindas::usual_project_roots(&h), 3, 40)).unwrap_or_default();
         ctx.data_mut(|d| d.insert_temp(key, found.clone()));
         found
-    }
-
-    /// Agora no ecossistema: assinaturas, próximas rotinas e esteiras recentes.
-    pub(in crate::desktop) fn t3_pulse(&mut self, ui: &mut Ui) {
-        let Some(fontes) = self.fontes.clone() else {
-            return;
-        };
-        ui.columns(3, |columns| {
-            card_equal(&mut columns[0], "pulso-inicio", |ui| {
-                ui.label(bold("Assinaturas", tipo::CORPO, c_ink()));
-                // Vazio como os outros dois cartões: uma frase, e não só o título com um botão solto.
-                if fontes.subs.claude.is_none() && fontes.subs.desktop.is_none() && fontes.subs.codex.is_none() {
-                    ui.label(RichText::new("Nenhuma assinatura lida neste computador.").size(tipo::CONTROLE).color(c_muted()));
-                }
-                if let Some(claude) = &fontes.subs.claude {
-                    ui.label(RichText::new(format!("Claude Code · {}", fontes::claude_plan(claude))).size(tipo::CONTROLE));
-                    if let Some(week) = &claude.week {
-                        usage_bar(ui, week.pct, ui.available_width());
-                        ui.label(RichText::new(crate::t3::limits::used_in(week.pct, "semana")).size(tipo::META).color(c_muted()));
-                    }
-                }
-                if let Some(desktop) = &fontes.subs.desktop {
-                    ui.label(RichText::new("Claude Desktop").size(tipo::CONTROLE));
-                    if let Some(five) = &desktop.five {
-                        ui.label(RichText::new(format!("{} · {}", crate::t3::limits::used_in(five.pct, "5 h"), crate::t3::limits::used_in(desktop.week.as_ref().map(|w| w.pct).unwrap_or(0.0), "semana"))).size(tipo::META).color(c_muted()));
-                    }
-                }
-                if let Some(codex) = &fontes.subs.codex {
-                    ui.label(RichText::new(format!("ChatGPT · {}", plan_name(&codex.plan))).size(tipo::CONTROLE));
-                    if let Some(window) = &codex.primary {
-                        usage_bar(ui, window.pct, ui.available_width());
-                        ui.label(RichText::new(crate::t3::limits::used_in(window.pct, &fontes::window_name(window, "uso"))).size(tipo::META).color(c_muted()));
-                    }
-                }
-                if small_btn(ui, "Abrir Uso").clicked() {
-                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Uso);
-                }
-            });
-            card_equal(&mut columns[1], "pulso-inicio", |ui| {
-                ui.label(bold("Próximas rotinas", tipo::CORPO, c_ink()));
-                let mut next: Vec<_> = fontes.routines.iter().filter(|r| r.active && !r.next_run.is_empty()).collect();
-                next.sort_by_key(|r| fontes::stamp_key(&r.next_run));
-                if next.is_empty() {
-                    ui.label(RichText::new("Nenhuma rotina ativa com horário.").size(tipo::CONTROLE).color(c_muted()));
-                }
-                for routine in next.into_iter().take(3) {
-                    ui.add(egui::Label::new(RichText::new(&routine.name).size(tipo::CONTROLE)).truncate());
-                    ui.label(RichText::new(format!("{} · {}", fontes.bot_name(&routine.agent_id), routine.next_run)).size(tipo::META).color(c_muted()));
-                }
-                if small_btn(ui, "Abrir Automações").clicked() {
-                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
-                }
-            });
-            card_equal(&mut columns[2], "pulso-inicio", |ui| {
-                ui.label(bold("Esteiras · 30 dias", tipo::CORPO, c_ink()));
-                if fontes.chains.is_empty() {
-                    ui.label(RichText::new("Nenhuma mensagem entre bots.").size(tipo::CONTROLE).color(c_muted()));
-                }
-                for chain in fontes.chains.iter().take(4) {
-                    ui.label(RichText::new(format!("{}{ARROW}{}", fontes.bot_label(&chain.from), fontes.bot_label(&chain.to))).size(tipo::CONTROLE));
-                    ui.label(RichText::new(format!("{} mensagens", chain.count)).size(tipo::META).color(c_muted()));
-                }
-            });
-        });
     }
 }
 

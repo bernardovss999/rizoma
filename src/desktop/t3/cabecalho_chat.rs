@@ -13,10 +13,12 @@ impl Desktop {
                 self.t3.side_open = true;
             }
         }
-        self.nav_buttons(ui);
+        // v0.2.1: sem as setas de voltar/avançar no cabeçalho (o Bernardo: "barrinha sem sentido"). Alt+← e Alt+→
+        // continuam andando no histórico de visões.
     }
 
     /// Voltar e avançar do cabeçalho (`WorkspacePageHeader.tsx`, `navigationHistory.ts`): setas de 30 px, apagadas sem destino.
+    #[allow(dead_code)]
     fn nav_buttons(&mut self, ui: &mut Ui) {
         for forward in [false, true] {
             let enabled = if forward { self.t3.side.nav.can_forward() } else { self.t3.side.nav.can_back() };

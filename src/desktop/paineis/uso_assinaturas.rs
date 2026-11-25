@@ -4,6 +4,7 @@ use super::*;
 
 impl Desktop {
     /// Plano e uso da conta ligada a um harness, só com dados lidos de fontes locais.
+    #[allow(dead_code)]
     pub(in crate::desktop) fn subscription_block(&mut self, ui: &mut Ui, fontes: &Fontes, label: &str, runtime: Option<&str>) {
         let mut shown = false;
         match runtime {
@@ -131,185 +132,11 @@ impl Desktop {
         }
     }
 
+    /// A aba Uso. v0.2.1: o desenho do `UsagePage` do T3 (`uso_pagina.rs`); a casca da página guarda a placa.
     pub(in crate::desktop) fn apps(&mut self, ui: &mut Ui) {
         self.atalhos_do_uso(ui.ctx()); // ENCAIXE paineis: usage.period.*
-        let subtitle = format!(
-            "Assinaturas e uso lidos ao vivo, sem credenciais · {} bots · {} ferramentas de texto instaladas",
-            self.fontes.as_ref().map(|f| f.bots.len()).unwrap_or(0),
-            self.harnesses.len()
-        );
-        masthead_placa(ui, "Uso", "contas, bots e ferramentas", &subtitle, gravuras::Placa::Portal);
-        content(ui, |ui| {
-            if !self.atividade_pronta {
-                self.atividade_cache = self
-                    .local
-                    .as_ref()
-                    .map(|l| crate::atividades::texto(&l.data_path("atividades.jsonl")))
-                    .unwrap_or_default();
-                self.atividade_pronta = true;
-            }
-            if !self.atividade_cache.is_empty() {
-                ui.label(display("O que o Rizoma fez", tipo::TITULO_SECAO, c_ink()));
-                ui.label(RichText::new(&self.atividade_cache).size(tipo::CORPO).color(c_ink()));
-                ui.add_space(espaco::L);
-            }
-            ui.horizontal_wrapped(|ui| live_badge(ui, self));
-            let fontes = self.fontes.clone().unwrap_or_default();
-            let cli = self.cli_models.clone();
-            ui.add_space(espaco::LINHA);
-            // Conta do Claude, modelo da thread e limites ao vivo: o mesmo painel que abre dentro do Início.
-            ui.label(display("Conta, modelo e limites ao vivo", tipo::TITULO_SECAO, c_ink()));
-            ui.label(RichText::new("A conta e o modelo valem para a thread aberta no Início (ou para a próxima thread nova). Os limites do Claude vêm do próprio CLI (/usage, sem gastar cota) e de cada turno.").size(tipo::CONTROLE).color(c_muted()));
-            ui.add_space(espaco::XS);
-            let width = ui.available_width().min(760.0);
-            ui.allocate_ui(vec2(width, 0.0), |ui| card(ui, |ui| self.usage_body(ui, false)));
-            ui.add_space(espaco::L);
-            self.history_ui(ui);
-            ui.add_space(espaco::L);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(display("Assinaturas e uso", tipo::TITULO_SECAO, c_ink()));
-                if secondary(ui, "Atualizar agora").on_hover_text("Relê agora as contas, os limites e o uso.").clicked() {
-                    self.fontes_wanted = true;
-                    self.fontes_last = -100.0;
-                    self.usage_force = true;
-                    let account = self.account_of("");
-                    self.refresh_claude(ui.ctx(), &account);
-                }
-                if self.fontes_rx.is_some() || self.codex_rx.is_some() {
-                    ui.spinner();
-                }
-            });
-            ui.label(
-                RichText::new(format!(
-                    "Só as contas com dado real neste computador, lidas às {}. Cada cartão diz de onde veio e quando a fonte foi atualizada.",
-                    fontes.read_at.rsplit(' ').next().unwrap_or("")
-                ))
-                .size(tipo::CONTROLE)
-                .color(c_muted()),
-            );
-            ui.add_space(espaco::XS);
-            let subs = real_accounts(&fontes);
-            for (n, row) in subs.chunks(2).enumerate() {
-                let group = format!("assinaturas-{n}");
-                ui.columns(2, |cols| {
-                    for (col, (title, runtime, logo)) in cols.iter_mut().zip(row) {
-                        card_equal(col, &group, |ui| {
-                            ui.horizontal(|ui| {
-                                let (tile, _) = ui.allocate_exact_size(Vec2::splat(altura::PADRAO + espaco::XXS), Sense::hover());
-                                crate::ecosystem::draw_logo(ui.painter(), &self.logos, *logo, tile, 1.0);
-                                ui.label(bold(*title, tipo::CORPO, c_ink()));
-                            });
-                            let label = if runtime.is_none() { "OpenBot" } else { title };
-                            self.subscription_block(ui, &fontes, label, *runtime);
-                        });
-                    }
-                });
-                ui.add_space(espaco::LINHA);
-            }
-            section_title(ui, "Seus bots", "Os bots do OpenBot, com modelo, esforço, runtime, rotinas e uso de 30 dias. Para configurar, abra em Automações.");
-            let columns = if ui.available_width() > 1100.0 { 3 } else { 2 };
-            let bots = fontes.bots.clone();
-            for (n, row) in bots.chunks(columns).enumerate() {
-                let group = format!("seus-bots-{n}");
-                ui.columns(columns, |cols| {
-                    for (col, bot) in cols.iter_mut().zip(row) {
-                        self.bot_row(col, &fontes, bot, Some(&group));
-                    }
-                });
-                ui.add_space(espaco::LINHA);
-            }
-            if bots.is_empty() {
-                ui.label(RichText::new("Não li os bots do OpenBot agora.").color(c_muted()));
-            }
-            let runtimes: Vec<_> = self.inventory.apps.iter().filter(|a| a.kind == "Runtime OpenBot").cloned().collect();
-            if !runtimes.is_empty() {
-                section_title(ui, "Runtimes do OpenBot", "Os motores que os bots usam. O OpenBot gerencia a versão de cada um.");
-                ui.horizontal_wrapped(|ui| {
-                    for runtime in &runtimes {
-                        let bots = fontes.bots.iter().filter(|b| b.provider == runtime.name).count();
-                        let version = runtime.detail.split(": ").nth(1).and_then(|v| v.split(". ").next()).unwrap_or("sem dado").trim_end_matches('.');
-                        // Largura fixa: dentro de uma linha que quebra, o cartão ocuparia a linha toda.
-                        fixed_card(ui, 196.0, |ui| {
-                            ui.horizontal(|ui| {
-                                let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                                crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&runtime.name), tile, 1.0);
-                                ui.label(bold(&runtime.name, tipo::CORPO, c_ink()));
-                            });
-                            ui.label(RichText::new(format!("versão {version}")).size(tipo::SECUNDARIO).color(c_muted()));
-                            ui.label(RichText::new(format!("{bots} bot(s)")).size(tipo::SECUNDARIO).color(c_muted()));
-                        });
-                    }
-                });
-                if secondary(ui, "Abrir o OpenBot").clicked() {
-                    self.open_harness(&ui.ctx().clone(), "OpenBot");
-                }
-            }
-            section_title(ui, "Ferramentas instaladas", "Só IAs de texto: CLIs de agente e apps de conversa. Os bots ficam logo acima e em Automações.");
-            let harnesses = self.harnesses.clone();
-            let columns = if ui.available_width() > 1100.0 { 3 } else { 2 };
-            for (n, row) in harnesses.chunks(columns).enumerate() {
-                let group = format!("ferramentas-{n}");
-                ui.columns(columns, |cols| {
-                    for (col, harness) in cols.iter_mut().zip(row) {
-                        card_equal(col, &group, |ui| {
-                            ui.horizontal(|ui| {
-                                let (tile, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                                crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&harness.label), tile, 1.0);
-                                ui.vertical(|ui| {
-                                    ui.label(bold(&harness.label, tipo::CORPO, c_ink()));
-                                    let kind = match &harness.delivery {
-                                        harness::Delivery::OpenBot => "App · times de bots",
-                                        harness::Delivery::Cli { .. } => "CLI de agente",
-                                        harness::Delivery::App(_) => "App de desktop",
-                                    };
-                                    ui.label(RichText::new(kind).size(tipo::SECUNDARIO).color(c_muted()));
-                                });
-                            });
-                            let version = self
-                                .inventory
-                                .apps
-                                .iter()
-                                .find(|a| a.name == harness.label || a.name.starts_with(&harness.label))
-                                .map(|a| a.detail.clone());
-                            if let Some(version) = version {
-                                ui.label(RichText::new(version).size(tipo::SECUNDARIO).color(c_muted()));
-                            }
-                            let model = match (&harness.delivery, cli.get(&harness.label)) {
-                                (harness::Delivery::Cli { .. }, Some(model)) => format!("Modelo fixado: {}", crate::ecosystem::pretty(model)),
-                                (harness::Delivery::Cli { .. }, None) => "Modelo padrão da conta".into(),
-                                (harness::Delivery::OpenBot, _) => format!("{} bots · cada um com o seu modelo", fontes.bots.len()),
-                                (harness::Delivery::App(_), _) => "Modelo escolhido dentro do app".into(),
-                            };
-                            ui.label(RichText::new(model).size(tipo::CONTROLE));
-                            ui.horizontal_wrapped(|ui| {
-                                if primary(ui, "Abrir").clicked() {
-                                    self.open_harness(&ui.ctx().clone(), &harness.label);
-                                }
-                                if inicio::provider_of(&harness.label).is_some() && secondary(ui, "Conversar").clicked() {
-                                    self.talk_to(Target::Cli { label: harness.label.clone() });
-                                }
-                                if secondary(ui, "Detalhes").clicked() {
-                                    self.eco_pick = Some(Pick::Harness(harness.label.clone()));
-                                    self.page = Page::Graph;
-                                }
-                            });
-                        });
-                    }
-                });
-                ui.add_space(espaco::LINHA);
-            }
-            if !fontes.errors.is_empty() || !self.fontes_error.is_empty() {
-                section_title(ui, "Fontes que não li agora", "");
-                if !self.fontes_error.is_empty() {
-                    ui.label(RichText::new(&self.fontes_error).size(tipo::SECUNDARIO).color(c_perigo()));
-                }
-                for error in &fontes.errors {
-                    // A frase em português na tela; a exceção crua fica na dica, para diagnóstico.
-                    ui.label(RichText::new(erro_de_fonte(error)).size(tipo::SECUNDARIO).color(c_muted()))
-                        .on_hover_text(format!("Detalhe técnico: {error}"));
-                }
-            }
-        });
+        masthead_placa(ui, "Uso", "", "", gravuras::Placa::Portal);
+        self.uso_corpo(ui);
     }
 }
 

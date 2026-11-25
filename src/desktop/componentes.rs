@@ -382,41 +382,12 @@ pub(in crate::desktop) fn masthead_placa(ui: &mut Ui, title: &str, accent: &str,
 }
 
 /// `masthead` alinhado a uma coluna de outra largura (a mesma passada a `content_em`), com ou sem placa.
-pub(in crate::desktop) fn masthead_em(ui: &mut Ui, max: f32, title: &str, accent: &str, subtitle: &str, placa: Option<gravuras::Placa>) {
-    let (title, accent) = masthead_title(title, accent);
-    gravuras::base_larga(ui, placa); // ENCAIXE visual v0.2.0: a placa da página vira o fundo.
-    let respiro = espaco::M + espaco::XXS;
-    ui.add_space(respiro);
-    em_coluna(ui, max, |ui| {
-        let coluna = ui.available_width();
-        let (esquerda, topo) = (ui.cursor().left(), ui.cursor().top());
-        let lado = placa.and_then(|_| gravuras::lado_do_cabecalho(coluna));
-        ui.scope(|ui| {
-            if let Some(lado) = lado {
-                ui.set_max_width(coluna - lado - espaco::L);
-            }
-            ui.spacing_mut().item_spacing.y = espaco::XXS;
-            // Sem a altura mínima de controle: a linha do título mede só o texto.
-            ui.spacing_mut().interact_size.y = 0.0;
-            atelier::cabecalho(ui, &title, &accent);
-            if !subtitle.is_empty() {
-                ui.label(RichText::new(subtitle).size(tipo::SECUNDARIO).color(c_muted()));
-            }
-        });
-        if let (Some(placa), Some(lado)) = (placa, lado) {
-            // A placa ocupa o respiro de cima e a altura do texto, encostada na margem direita da coluna. v0.1.7: o
-            // cabeçalho cresce até a altura natural da placa (largura `lado`, proporção da imagem), para a gravura não
-            // encolher à altura de uma linha de título ("as gravuras estão minúsculas").
-            let alvo = gravuras::altura_da_placa_no_cabecalho(placa, lado);
-            let feito = ui.min_rect().bottom() - (topo - respiro + espaco::XS);
-            if alvo > feito {
-                ui.add_space(alvo - feito);
-            }
-            let fundo = ui.min_rect().bottom();
-            let caixa = Rect::from_min_max(pos2(esquerda + coluna - lado, topo - respiro + espaco::XS), pos2(esquerda + coluna, fundo + espaco::XS));
-            gravuras::pintar(ui, placa, caixa, gravuras::Lado::Direita, 0.75);
-        }
-    });
+pub(in crate::desktop) fn masthead_em(ui: &mut Ui, _max: f32, _title: &str, _accent: &str, _subtitle: &str, placa: Option<gravuras::Placa>) {
+    // v0.2.1: o título da página saiu daqui para a barra presa no alto (`pagina::cabecalho_da_pagina`, a migalha do
+    // T3), e a frase de apoio sumiu. Aqui ficam só o respiro de cima do `WorkspacePageContainer` (`pt-6`) e a placa
+    // da página, que vai para o espaço livre do fim (`gravuras::no_vazio`), nunca mais atrás do texto.
+    super::pagina::guardar_placa(ui.ctx(), placa);
+    ui.add_space(espaco::XL);
 }
 
 /// Dica com um caminho de arquivo que fica aberta enquanto o ponteiro está nela e deixa selecionar o texto (T3 #24603,

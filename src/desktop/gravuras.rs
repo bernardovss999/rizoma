@@ -27,6 +27,7 @@
 
 use super::entrada::imagens::{e_monocromatica, esfumar_bordas, para_mascara};
 use crate::motion::mix;
+use super::espaco;
 use crate::tema::{c_ink, c_paper};
 use eframe::egui::{
     self, Color32, ColorImage, Pos2, Rect, RichText, Shape, TextureFilter, TextureHandle, TextureId, TextureOptions,
@@ -438,6 +439,78 @@ pub(in crate::desktop) fn base_larga(ui: &Ui, placa: Option<Placa>) {
             pintar(ui, Placa::Nuvens, nuvens, Lado::Base, 0.06);
         }
     }
+}
+
+/// v0.2.1: a gravura da página não fica mais atrás do texto. Ela mora no espaço livre que sobra embaixo do conteúdo,
+/// assentada no canto de baixo à direita da área visível, e se desfaz para cima e para a esquerda (nunca encosta num
+/// título, num cartão ou numa tabela). Quando o conteúdo ocupa a tela inteira, ela só aparece ao rolar até o fim.
+/// `fim` é onde o conteúdo termina (coordenada de tela); sobra menos de [`VAZIO_MIN`] px, nada é pintado.
+pub(in crate::desktop) fn no_vazio(ui: &Ui, placa: Placa, fim: f32) {
+    let area = ui.clip_rect();
+    let caixa = caixa_no_vazio(area, fim, placa.proporcao());
+    let Some((caixa, topo_livre)) = caixa else { return };
+    match visual(ui.ctx(), placa) {
+        Visual::Abrindo => {}
+        Visual::Substituto => {}
+        Visual::Imagem { textura, tratamento, .. } => {
+            let base = tinta(tratamento, VAZIO_ALFA);
+            ui.painter().add(egui::Shape::mesh(malha_esfumada(textura, caixa, topo_livre, base)));
+        }
+    }
+}
+
+/// Espaço livre mínimo (px) embaixo do conteúdo para a gravura aparecer.
+pub(in crate::desktop) const VAZIO_MIN: f32 = 140.0;
+/// Força da gravura no espaço livre: mais presente que o fundo antigo, porque não disputa com texto.
+pub(in crate::desktop) const VAZIO_ALFA: f32 = 0.16;
+/// Quanto (px) a gravura leva para surgir, a partir do fim do conteúdo.
+const VAZIO_ESFUMAR: f32 = 96.0;
+
+/// A caixa da gravura no espaço livre e a linha de onde ela pode começar (fim do conteúdo + respiro). Puro, para os
+/// testes: `None` quando o espaço livre é pequeno ou a área é estreita.
+pub(in crate::desktop) fn caixa_no_vazio(area: Rect, fim: f32, proporcao: f32) -> Option<(Rect, f32)> {
+    let topo_livre = fim.max(area.top()) + espaco::L;
+    let livre = area.bottom() - topo_livre;
+    if livre < VAZIO_MIN || area.width() < 560.0 {
+        return None;
+    }
+    let alto = (area.height() * 0.62).min(livre + VAZIO_ESFUMAR).max(VAZIO_MIN);
+    let largo = (alto * proporcao).min(area.width() * 0.46);
+    let alto = largo / proporcao;
+    let caixa = Rect::from_min_size(pos2(area.right() - largo - espaco::XL, area.bottom() - alto), vec2(largo, alto));
+    Some((caixa, topo_livre))
+}
+
+/// A malha da placa com alfa por vértice: zero acima de `topo_livre`, sobe em `VAZIO_ESFUMAR` px e também nasce do
+/// nada na borda esquerda (um terço da largura).
+fn malha_esfumada(textura: TextureId, caixa: Rect, topo_livre: f32, base: Color32) -> egui::Mesh {
+    let mut malha = egui::Mesh::with_texture(textura);
+    const LINHAS: usize = 16;
+    const COLUNAS: usize = 6;
+    let alfa_em = |x: f32, y: f32| -> f32 {
+        let v = ((y - topo_livre) / VAZIO_ESFUMAR).clamp(0.0, 1.0);
+        let h = ((x - caixa.left()) / (caixa.width() / 3.0)).clamp(0.0, 1.0);
+        let suave = |t: f32| t * t * (3.0 - 2.0 * t);
+        suave(v) * suave(h)
+    };
+    for linha in 0..=LINHAS {
+        let fy = linha as f32 / LINHAS as f32;
+        let y = caixa.top() + caixa.height() * fy;
+        for coluna in 0..=COLUNAS {
+            let fx = coluna as f32 / COLUNAS as f32;
+            let x = caixa.left() + caixa.width() * fx;
+            malha.vertices.push(egui::epaint::Vertex { pos: pos2(x, y), uv: pos2(fx, fy), color: base.gamma_multiply(alfa_em(x, y)) });
+        }
+    }
+    let largura = (COLUNAS + 1) as u32;
+    for linha in 0..LINHAS as u32 {
+        for coluna in 0..COLUNAS as u32 {
+            let a = linha * largura + coluna;
+            malha.add_triangle(a, a + 1, a + largura);
+            malha.add_triangle(a + 1, a + largura + 1, a + largura);
+        }
+    }
+    malha
 }
 
 /// Altura da faixa de gravura no topo de um painel (`faixa`).

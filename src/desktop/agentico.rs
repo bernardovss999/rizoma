@@ -122,6 +122,19 @@ impl Agentic {
         self.loading.is_empty() && self.files_loading.is_empty()
     }
 
+    /// v0.2.1: as janelas de limite lidas de uma conta (`claude:<id>`), para a página Uso.
+    pub(super) fn janelas_da_conta(&self, conta: &str) -> &[Window] {
+        self.limits.get(conta).map(Vec::as_slice).unwrap_or(&[])
+    }
+    /// Quando a conta foi lida pela última vez (`ctx.input(|i| i.time)`).
+    pub(super) fn conta_lida_em(&self, conta: &str) -> Option<f64> {
+        self.limits_at.get(conta).copied()
+    }
+    /// A conta está sendo relida agora.
+    pub(super) fn lendo_conta(&self, conta: &str) -> bool {
+        self.loading.contains(conta)
+    }
+
     /// O próximo reset de uso da conta, em segundos Unix. `None` sem janela futura.
     pub(super) fn reset_de_uso_ms(&self, conta: &str) -> Option<i64> {
         let agora = utc_now();

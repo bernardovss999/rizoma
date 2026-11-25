@@ -12,6 +12,7 @@ use super::*;
 mod acoes_da_thread;
 mod painel_git;
 mod historico_uso;
+pub(super) use historico_uso::{int_br, model_name}; // v0.2.1: a página Uso usa os mesmos formatos.
 use crate::ledger::{self, Prices, Row};
 use crate::threads::{self, Message, Role};
 use crate::t3::limits::{self, Window};
@@ -66,6 +67,22 @@ pub(super) struct Extras {
     matrices: std::cell::RefCell<Vec<((usize, String, u64, String), ledger::Matrix)>>,
     /// Quantas vezes a matriz foi mesmo calculada (os testes conferem).
     pub matrix_runs: std::cell::Cell<usize>,
+}
+
+/// v0.2.1: leitura do histórico pela página Uso (`uso_pagina.rs`).
+impl Extras {
+    pub(super) fn linhas(&self) -> &[Row] {
+        &self.rows
+    }
+    pub(super) fn precos(&self) -> &Prices {
+        &self.prices
+    }
+    pub(super) fn lendo(&self) -> bool {
+        self.loading
+    }
+    pub(super) fn lido_em(&self) -> Option<f64> {
+        self.loaded_at
+    }
 }
 
 impl Default for Extras {

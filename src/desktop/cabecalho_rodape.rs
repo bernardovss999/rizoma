@@ -3,6 +3,7 @@
 use super::*;
 
 /// O que o rodapé guarda à esquerda da legenda do capítulo: o ponto e o estado do Vault mais uma frase curta de retorno.
+#[allow(dead_code)]
 const FOLGA_DO_ESTADO: f32 = 260.0;
 
 impl Desktop {
@@ -143,9 +144,9 @@ impl Desktop {
                 }
                 // v0.1.6: o fólio da folha, a legenda do capítulo (`atelier::legenda`). Deixa sempre lugar para o estado
                 // do Vault e o retorno da última ação, à esquerda.
+                // v0.2.1: sem a legenda do capítulo com epígrafe ("VI · O portal — Cada conta é uma porta…"): o rodapé
+                // só diz estado, como uma barra de estado.
                 ui.add_space(espaco::M);
-                atelier::legenda(ui, FOLGA_DO_ESTADO);
-                ui.add_space(8.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                     ui.painter().circle_filled(dot.center(), 3.0, if self.vault_ready { c_sucesso() } else { c_line() });

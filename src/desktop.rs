@@ -58,6 +58,9 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+/// v0.2.1: a casca de página do T3 (barra com migalha, segmentados, gravura no espaço livre).
+mod pagina;
+mod uso_pagina;
 mod carga_bg; // ENCAIXE interface: carga em segundo plano com cache
 mod estado_da_interface; // ENCAIXE interface: estado de interface fora da pasta do projeto
 mod previa_rtf; // ENCAIXE paridade-b: prévia de RTF
@@ -99,6 +102,9 @@ mod e2e_fluxos_criticos;
 #[cfg(test)]
 #[path = "../tests/regression/interface_mod.rs"]
 mod interface_mod; // ENCAIXE interface: regressões da v0.2.0
+#[cfg(test)]
+#[path = "../tests/regression/design_v021_mod.rs"]
+mod design_v021_mod;
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};
@@ -348,6 +354,9 @@ struct Desktop {
     screenshot: Option<captura_previa::Captura>,
     #[cfg(feature = "preview")]
     preview_send: Option<(String, String)>,
+    /// v0.2.1: a métrica da Uso pedida pela captura, aplicada no primeiro quadro.
+    #[cfg(feature = "preview")]
+    preview_ctx_uso: Option<usize>,
 }
 
 /// A janela: título, tamanho e o ícone da logo (barra de título e de tarefas), que vem de `crate::marca`.
@@ -585,6 +594,8 @@ impl Desktop {
             preview_send: std::env::var("RIZOMA_PREVIEW_SEND")
                 .ok()
                 .map(|text| (text, std::env::var("RIZOMA_PREVIEW_CWD").unwrap_or_default())),
+            #[cfg(feature = "preview")]
+            preview_ctx_uso: None,
         };
         app.start_watch(context);
         app.refresh_cli_models(context);
@@ -629,6 +640,11 @@ impl Desktop {
             // Configurações já rolada até a seção Voz (capturas do ditado).
             Some("voz") => self.abrir_secao_voz(),
             _ => {}
+        }
+        // v0.2.1: a métrica da página Uso nas capturas (custo, tokens ou limites).
+        if let Some(m) = var("RIZOMA_PREVIEW_USO") {
+            let i = match m.as_str() { "custo" => 0usize, "tokens" => 1, _ => 2 };
+            self.preview_ctx_uso = Some(i);
         }
         if let Some(label) = var("RIZOMA_PREVIEW_PICK") {
             self.eco_pick = Some(Pick::Harness(label));
@@ -795,6 +811,10 @@ impl Desktop {
         stage("poll_changes");
         self.poll_changes();
         #[cfg(feature = "preview")]
+        if let Some(i) = self.preview_ctx_uso.take() {
+            ctx.data_mut(|d| d.insert_persisted(egui::Id::new("uso-metrica"), i));
+        }
+        #[cfg(feature = "preview")]
         if self.fontes.is_some()
             && let Some((text, cwd)) = self.preview_send.take()
         {
@@ -880,13 +900,20 @@ impl Desktop {
                 self.home(ui);
                 return;
             }
-            scroll.suave(ui, self.page as u8).show(ui, |ui| match self.page {
-                Page::Home => {}
-                Page::Graph => { stage("grafo"); self.graph_page(ui) }
-                Page::Memory => { stage("memoria"); self.memoria_page(ui) }
-                Page::Auto => { stage("automacoes"); self.automations(ui) }
-                Page::Apps => { stage("apps"); self.apps(ui) }
-                Page::Settings => { stage("configuracoes"); self.settings_page(ui) }
+            // v0.2.1: a barra da página (migalha e controles) fica presa no alto, fora da rolagem, como no T3.
+            self.cabecalho_da_pagina(ui);
+            scroll.suave(ui, self.page as u8).show(ui, |ui| {
+                match self.page {
+                    Page::Home => {}
+                    Page::Graph => { stage("grafo"); self.graph_page(ui) }
+                    Page::Memory => { stage("memoria"); self.memoria_page(ui) }
+                    Page::Auto => { stage("automacoes"); self.automations(ui) }
+                    Page::Apps => { stage("apps"); self.apps(ui) }
+                    Page::Settings => { stage("configuracoes"); self.settings_page(ui) }
+                }
+                // O `pb-12` do WorkspacePageContainer e a gravura no espaço que sobrou.
+                ui.add_space(espaco::XXL + espaco::L);
+                pagina::gravura_do_fim(ui);
             });
         });
         stage("dialogos");
