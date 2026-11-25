@@ -59,9 +59,21 @@ use std::time::{Duration, Instant as Clock};
 #[path = "live.rs"]
 mod live;
 
+#[path = "job.rs"]
+pub(crate) mod job;
+
 #[cfg(test)]
 #[path = "../tests/regression/turno_aceito_sem_validar.rs"]
 mod turno_aceito_sem_validar;
+#[cfg(test)]
+#[path = "../tests/regression/parar_o_turno_encerra_o_processo_so_depois_do_prazo.rs"]
+mod parar_o_turno_encerra_o_processo_so_depois_do_prazo;
+#[cfg(test)]
+#[path = "../tests/regression/stderr_de_neto_trava_o_fim_do_turno.rs"]
+mod stderr_de_neto_trava_o_fim_do_turno;
+#[cfg(test)]
+#[path = "../tests/regression/linha_enorme_do_processo_sem_teto.rs"]
+mod linha_enorme_do_processo_sem_teto;
 pub use live::Approval;
 
 use crate::local::{Result as Res, hidden};
@@ -407,14 +419,45 @@ impl Session {
         Self { events, control: Arc::new(Control::default()), live: None, remote: Some(remote) }
     }
 
-    /// Para a sessão (mata o processo e os filhos dele). O canal ainda entrega `Done { ok: false }`.
+    /// Para o turno: pede ao provedor que interrompa (como o botão Parar do T3: `interrupt` do Claude, `turn/interrupt`
+    /// do Codex) e deixa a sessão viva. Só se o turno não fechar em ~3 s, ou se não há canal, mata o processo e os
+    /// filhos dele. O canal ainda entrega `Done { ok: false }`.
     pub fn cancel(&self) {
+        self.cancel_com_prazo(Duration::from_secs(3));
+    }
+
+    pub(crate) fn cancel_com_prazo(&self, prazo: Duration) {
         if let Some(remote) = &self.remote {
             remote.cancel();
             return;
         }
-        self.control.cancel();
+        if self.control.cancelled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Some(live) = &self.live
+            && live.interrupt().is_ok()
+        {
+            let (control, live) = (Arc::clone(&self.control), Arc::clone(live));
+            thread::spawn(move || {
+                let limite = Clock::now() + prazo;
+                while Clock::now() < limite {
+                    if control.pid.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+                        return; // o turno fechou sozinho
+                    }
+                    thread::sleep(Duration::from_millis(25));
+                }
+                control.matar();
+                live.close();
+            });
+            return;
+        }
+        self.control.matar();
         if let Some(live) = &self.live { live.close(); }
+    }
+
+    /// O pid do CLI enquanto o processo vive (o executor o grava em `cli.pid` na pasta do turno).
+    pub fn pid(&self) -> Option<u32> {
+        *self.control.pid.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn approval(&self) -> Option<Approval> {
@@ -761,7 +804,14 @@ struct Control {
 impl Control {
     fn cancel(&self) {
         if self.cancelled.swap(true, Ordering::AcqRel) { return; }
-        if let Some(pid) = *self.pid.lock().unwrap_or_else(|e| e.into_inner()) {
+        self.matar();
+    }
+
+    /// Mata a árvore do processo. O pid sai do lock antes do `kill_tree` (que pode levar segundos): o lock nunca fica
+    /// preso durante o encerramento.
+    fn matar(&self) {
+        let pid = *self.pid.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pid) = pid {
             kill_tree(pid);
         }
     }
@@ -890,6 +940,8 @@ fn launch(plan: &Plan) -> Res<(Child, Option<Sender<Value>>)> {
     }
     hidden(&mut command);
     let mut child = command.spawn().map_err(|e| format!("Não foi possível iniciar {}: {e}", plan.label))?;
+    // Se quem abriu o CLI morrer, o Windows encerra o CLI e os filhos dele (Job Object com KILL_ON_JOB_CLOSE).
+    job::adotar(&child);
     // O pedido entra por uma thread: um pedido grande não pode travar enquanto o processo ainda não lê o stdin.
     let mut stdin = std::io::BufWriter::new(child.stdin.take().expect("stdin configurado"));
     if plan.live.is_some() {
@@ -1064,6 +1116,12 @@ fn spawn_from(plan: Plan, warm: Option<(Child, Sender<Value>)>, wake: impl Fn() 
             recolher(&mut child, Duration::from_secs(5));
             *thread_control.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let terminal = verify_terminal(terminal, plan.verification.as_ref(), &plan.cwd, &thread_control, &mut stream);
+            // Parar interrompe o turno no provedor, que fecha com o próprio resultado: para a pessoa, é "cancelado".
+            let terminal = if thread_control.cancelled.load(Ordering::Acquire) && matches!(terminal, Event::Done { .. }) {
+                Event::Done { ok: false, summary: CANCELLED.into() }
+            } else {
+                terminal
+            };
             stream.push(terminal);
         }
         finish(&mut child, &thread_control, &mut stream, plan.label, stderr_thread, &stderr_tail,
@@ -1088,6 +1146,34 @@ fn recolher(child: &mut Child, graca: Duration) {
     }
     kill_tree(child.id());
     let _ = child.wait();
+}
+
+/// Espera o processo sair; passado o prazo, encerra a árvore. O turno nunca fica preso em `wait()`.
+fn esperar_saida(child: &mut Child, prazo: Duration) -> std::io::Result<std::process::ExitStatus> {
+    let limite = Clock::now() + prazo;
+    loop {
+        match child.try_wait()? {
+            Some(status) => return Ok(status),
+            None if Clock::now() >= limite => {
+                kill_tree(child.id());
+                return child.wait();
+            }
+            None => thread::sleep(Duration::from_millis(25)),
+        }
+    }
+}
+
+/// Junta a thread, mas só espera até o prazo. Falso quando ela continua presa (a thread fica para trás).
+fn join_com_prazo(handle: thread::JoinHandle<()>, prazo: Duration) -> bool {
+    let limite = Clock::now() + prazo;
+    while !handle.is_finished() {
+        if Clock::now() >= limite {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let _ = handle.join();
+    true
 }
 
 fn verify_terminal(terminal: Event, checks: Option<&crate::verify::Checks>, cwd: &Path, control: &Control, stream: &mut Stream) -> Event {
@@ -1117,15 +1203,26 @@ fn verify_terminal(terminal: Event, checks: Option<&crate::verify::Checks>, cwd:
     terminal
 }
 
+/// O maior tamanho de uma linha do processo. O que passa disso (resultado de ferramenta com base64, barra de progresso
+/// sem quebra) é cortado e o resto da linha é descartado, sem juntar tudo na memória.
+const LINHA_MAX: usize = 8 * 1024 * 1024;
+
 /// Lê linha a linha, tolerando bytes que não são UTF-8 (`lines()` pararia no primeiro).
 fn read_lines(source: impl Read, mut on_line: impl FnMut(&str) -> bool) {
     let mut reader = BufReader::new(source);
     let mut raw = Vec::new();
+    let mut descartando = false;
     loop {
         raw.clear();
-        match reader.read_until(b'\n', &mut raw) {
+        match (&mut reader).take(LINHA_MAX as u64).read_until(b'\n', &mut raw) {
             Ok(0) | Err(_) => return,
             Ok(_) => {
+                let completa = raw.last() == Some(&b'\n');
+                if descartando {
+                    descartando = !completa;
+                    continue;
+                }
+                descartando = !completa && raw.len() >= LINHA_MAX;
                 let line = String::from_utf8_lossy(&raw);
                 let line = line.trim_end_matches(['\r', '\n']);
                 if !line.is_empty() && !on_line(line) {
@@ -1164,10 +1261,11 @@ fn finish(
     verification: Option<(&crate::verify::Checks, &Path)>,
     requires_terminal: bool,
 ) {
-    let status = child.wait();
+    let status = esperar_saida(child, Duration::from_secs(5));
     *control.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Some(handle) = stderr_thread {
-        let _ = handle.join();
+        // Um neto (servidor MCP, `npm run dev`) pode ter herdado o pipe: sem EOF, o `join` nunca voltaria.
+        join_com_prazo(handle, Duration::from_secs(2));
     }
     if stream.done {
         return;
@@ -1845,17 +1943,9 @@ const DIFF_LIMIT: usize = 1_500_000;
 const UNTRACKED_LIMIT: usize = 200;
 
 fn git(cwd: &Path, args: &[&str]) -> Option<(i32, String)> {
-    let mut command = Command::new("git");
-    command
-        .arg("-c")
-        .arg("core.quotepath=false")
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let output = hidden(&mut command).output().ok()?;
-    Some((output.status.code()?, String::from_utf8_lossy(&output.stdout).into_owned()))
+    // A porta única de git do núcleo (`gitops`): `core.quotepath=false`, sem prompt de credencial e com prazo.
+    let (codigo, saida, _) = crate::gitops::executar_bruto("git", cwd, args, None, Duration::from_secs(60)).ok()?;
+    Some((codigo, saida))
 }
 
 /// `git diff` do que mudou (contra o último commit) mais os arquivos novos, ainda sem `git add`. `None` se a pasta não for
