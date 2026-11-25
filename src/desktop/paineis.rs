@@ -10,12 +10,12 @@ mod terminal_links;
 mod diff_extra;
 mod painel_direito;
 mod ajuda_scripts;
-mod ajuda_largura;
+pub(in crate::desktop) mod ajuda_largura;
 mod ajuda_fechar;
 mod ajuda_pr_url;
 mod ajuda_metadados;
 mod ajuda_anuncio;
-mod ajuda_ajustes;
+pub(in crate::desktop) mod ajuda_ajustes;
 #[cfg(test)]
 pub(in crate::desktop) use ajuda_ajustes::usar_arquivo as usar_arquivo_de_ajustes_do_painel;
 #[cfg(test)]
@@ -25,6 +25,9 @@ pub(in crate::desktop) use ajuda_largura::guardada as largura_guardada_do_painel
 #[cfg(test)]
 pub(in crate::desktop) use ajuda_scripts::AVISO_INVALIDO as AVISO_T3_INVALIDO;
 pub(in crate::desktop) use painel_direito::abrir_no_sistema;
+pub(in crate::desktop) use painel_direito::invalidar_pasta;
+#[cfg(test)]
+pub(in crate::desktop) use arquivos_extra::{salvar_script, scripts_personalizados};
 #[cfg(test)]
 pub(in crate::desktop) use painel_direito::scripts_do_projeto;
 mod diff_lado;

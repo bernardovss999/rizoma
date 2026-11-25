@@ -46,7 +46,9 @@ pub(in crate::desktop) fn cuidar(ctx: &egui::Context, arquivo: Option<PathBuf>, 
             ctx.request_repaint();
             return;
         };
-        if salva_na_memoria.is_none() && !ajuda_ajustes::lido(ctx) {
+        // A espera é finita: a leitura termina em poucos quadros, e arquivo estragado também conta como terminada
+        // (vale o padrão). Antes o arquivo ilegível nunca virava "lido" e o painel redesenhava sem parar.
+        if salva_na_memoria.is_none() && !ajuda_ajustes::terminou_de_ler(ctx) {
             ctx.request_repaint();
             return;
         }

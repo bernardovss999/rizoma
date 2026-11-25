@@ -46,15 +46,38 @@ fn id(nome: &str) -> Id {
     Id::new(nome)
 }
 
+/// Listas da passada guardadas por `Arc<Mutex<..>>`: `ui.data().get_temp` clona o valor inteiro, e cada título ou chip
+/// clonava a lista toda (custo quadrático por resposta). Com o `Arc` só o ponteiro é copiado.
+type Lista<T> = std::sync::Arc<std::sync::Mutex<T>>;
+
+fn lista<T: Default + Send + 'static>(ui: &Ui, nome: &str) -> Lista<T> {
+    ui.data_mut(|d| d.get_temp_mut_or_insert_with::<Lista<T>>(id(nome), Default::default).clone())
+}
+
+fn travar<T>(l: &Lista<T>) -> std::sync::MutexGuard<'_, T> {
+    l.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// O texto que esta passada desenhou (para os testes de regressão).
+#[cfg(test)]
+pub(super) fn lista_de_vistos(ui: &Ui) -> Vec<String> {
+    travar(&lista::<Vec<String>>(ui, ID_CHIPS)).clone()
+}
+
+#[cfg(test)]
+pub(super) fn lista_de_rects(ui: &Ui) -> Vec<(String, Rect)> {
+    ui.data(|d| d.get_temp::<Vec<(String, Rect)>>(id(ID_RECTS))).unwrap_or_default()
+}
+
 pub(super) fn preparar(ui: &mut Ui, blocks: &[crate::t3::markdown::Block]) {
     let mut imagens = Vec::new();
     coletar_imagens(blocks, &mut imagens);
+    travar(&lista::<std::collections::HashSet<String>>(ui, ID_IDS)).clear();
+    travar(&lista::<Vec<String>>(ui, ID_CHIPS)).clear();
     ui.data_mut(|d| {
-        d.insert_temp(id(ID_IDS), std::collections::HashSet::<String>::new());
+        d.insert_temp(id(ID_RECTS), Vec::<(String, Rect)>::new());
         d.insert_temp(id(ID_IMAGENS), imagens);
         d.insert_temp(id(ID_TROCAS), Vec::<Troca>::new());
-        d.insert_temp(id(ID_CHIPS), Vec::<String>::new());
-        d.insert_temp(id(ID_RECTS), Vec::<(String, Rect)>::new());
     });
 }
 
@@ -74,9 +97,8 @@ fn coletar_imagens(blocks: &[crate::t3::markdown::Block], out: &mut Vec<(String,
 }
 
 pub(super) fn reservar_id(ui: &mut Ui, texto: &str) -> String {
-    let mut usados = ui.data(|d| d.get_temp::<std::collections::HashSet<String>>(id(ID_IDS))).unwrap_or_default();
-    let novo = conv::id_de_titulo(texto, &mut usados);
-    ui.data_mut(|d| d.insert_temp(id(ID_IDS), usados));
+    let usados = lista::<std::collections::HashSet<String>>(ui, ID_IDS);
+    let novo = conv::id_de_titulo(texto, &mut travar(&usados));
     novo
 }
 
@@ -99,16 +121,13 @@ fn lembrar_troca(ui: &mut Ui, mostrado: &str, markdown: &str) {
 
 /// Texto que esta passada desenhou. O teste de regressão lê esta lista para saber o que ficou na tela.
 pub(super) fn visto(ui: &mut Ui, texto: &str) {
-    let mut vistos = ui.data(|d| d.get_temp::<Vec<String>>(id(ID_CHIPS))).unwrap_or_default();
-    vistos.push(texto.to_string());
-    ui.data_mut(|d| d.insert_temp(id(ID_CHIPS), vistos));
+    travar(&lista::<Vec<String>>(ui, ID_CHIPS)).push(texto.to_string());
 }
 
 pub(super) fn visto_rect(ui: &mut Ui, texto: &str, rect: Rect) {
     visto(ui, texto);
-    let mut rects = ui.data(|d| d.get_temp::<Vec<(String, Rect)>>(id(ID_RECTS))).unwrap_or_default();
-    rects.push((texto.to_string(), rect));
-    ui.data_mut(|d| d.insert_temp(id(ID_RECTS), rects));
+    // Só os chips guardam posição (poucos por resposta); a lista de vistos, que cresce com o texto, é compartilhada.
+    ui.data_mut(|d| d.get_temp_mut_or_default::<Vec<(String, Rect)>>(id(ID_RECTS)).push((texto.to_string(), rect)));
 }
 
 fn anotar(ui: &mut Ui, texto: &str, size: f32, strong: bool, italic: bool, strike: bool) {
@@ -578,7 +597,7 @@ mod tests {
                 ui.set_width(480.0);
                 let mut abrir = |href: &str| abriu = href.to_string();
                 super::markdown(ui, "Veja `src/main.rs:10:2`. e https://exemplo.com/docs", &mut abrir);
-                vistos = ui.data(|d| d.get_temp::<Vec<String>>(id(ID_CHIPS))).unwrap_or_default();
+                vistos = lista_de_vistos(ui);
             });
         });
         assert!(vistos.iter().any(|v| v.contains("main.rs:10:2")), "chip visível: {vistos:?}");
@@ -601,8 +620,8 @@ mod tests {
                 ui.set_width(720.0);
                 let mut abrir = |_href: &str| {};
                 super::markdown(ui, md, &mut abrir);
-                vistos = ui.data(|d| d.get_temp::<Vec<String>>(id(ID_CHIPS))).unwrap_or_default();
-                rects = ui.data(|d| d.get_temp::<Vec<(String, Rect)>>(id(ID_RECTS))).unwrap_or_default();
+                vistos = lista_de_vistos(ui);
+                rects = lista_de_rects(ui);
             });
         });
         (vistos, rects)
@@ -690,3 +709,7 @@ fn garantir_troca_no_fim(ctx: &egui::Context) {
         }),
     );
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/markdown_ids_de_titulo_copiavam_a_lista.rs"]
+mod markdown_ids_de_titulo_copiavam_a_lista;

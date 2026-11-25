@@ -33,7 +33,20 @@ pub(super) struct Estado {
     habilidades: Vec<String>,
     habilidades_pasta: String,
     fila: anexos::FilaSoltura,
+    /// O rascunho mudou e ainda não foi para o disco (a gravação espera a digitação assentar e roda numa thread).
+    sujo_desde: Option<std::time::Instant>,
+    gravando: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Quantas vezes o arquivo de rascunhos foi gravado (os testes provam que não é uma por tecla).
+    pub(super) gravacoes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    pub(super) destino_de_teste: Option<PathBuf>,
 }
+
+/// O quanto o Ctrl+V espera pela área de transferência e pelos caminhos colados antes de seguir como texto comum.
+const PRAZO_DO_COLAR: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Quanto tempo a digitação precisa ficar parada para o rascunho ir para o disco.
+const ESPERA_DO_RASCUNHO: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl Desktop {
     pub(in crate::desktop) fn compositor_tem_anexo(&self) -> bool {
@@ -52,25 +65,94 @@ impl Desktop {
         }
     }
 
+    /// Apaga o texto do rascunho guardado de uma conversa (a edição de pedido que ficou para trás).
+    pub(in crate::desktop) fn compositor_esquecer_rascunho(&mut self, chave: &str) {
+        // A troca de conversa ainda vai guardar o "último texto" da conversa antiga: ele também é o do pedido editado.
+        if self.comp.chave == chave {
+            self.comp.ultimo_prompt.clear();
+        }
+        if let Some((_, r)) = self.comp.rascunhos.iter_mut().find(|(k, _)| k == chave) {
+            r.prompt.clear();
+            self.comp.sujo_desde = Some(std::time::Instant::now());
+        }
+    }
+
+    /// O texto do rascunho guardado de uma conversa (testes).
+    #[cfg(test)]
+    pub(in crate::desktop) fn compositor_rascunho_de(&self, chave: &str) -> Option<String> {
+        self.comp.rascunhos.iter().find(|(k, _)| k == chave).map(|(_, r)| r.prompt.clone())
+    }
+
     fn pasta_anexos(&self) -> PathBuf {
         self.local.as_ref().map(|l| l.data_path("anexos")).unwrap_or_else(|| std::env::temp_dir().join("rizoma-anexos"))
     }
 
-    fn guardar_rascunho(&mut self, chave: &str, prompt: String, imagens: Vec<String>, arquivos: Vec<Anexo>) {
-        let novo = Rascunho { prompt, imagens, arquivos };
-        let antes = self.comp.rascunhos.iter().find(|(k, _)| k == chave).map(|(_, r)| r.clone()).unwrap_or_default();
-        if !anexos::rascunho_mudou(&antes, &novo) && self.comp.rascunhos.iter().any(|(k, _)| k == chave) {
+    /// Guarda o rascunho na lista da memória. Quem chama por quadro passa referências: só quando algo mudou de fato o
+    /// texto é copiado, e o disco só é tocado por `soltar_gravacao` (com espera, numa thread).
+    fn guardar_rascunho(&mut self, chave: &str, prompt: &str, imagens: &[String], arquivos: &[Anexo]) {
+        let guardado = self.comp.rascunhos.iter().find(|(k, _)| k == chave).map(|(_, r)| r);
+        if let Some(r) = guardado
+            && r.prompt == prompt
+            && r.imagens == imagens
+            && r.arquivos.len() == arquivos.len()
+            && r.arquivos.iter().zip(arquivos).all(|(a, b)| a.id == b.id)
+        {
             return;
         }
+        let novo = Rascunho { prompt: prompt.to_owned(), imagens: imagens.to_vec(), arquivos: arquivos.to_vec() };
         if let Some(slot) = self.comp.rascunhos.iter_mut().find(|(k, _)| k == chave) {
             slot.1 = novo;
         } else {
             self.comp.rascunhos.insert(0, (chave.to_owned(), novo));
         }
         self.comp.rascunhos.truncate(40);
-        if let Some(local) = &self.local {
-            let _ = anexos::gravar_rascunhos(&local.data_path("rascunho-compositor.json"), &self.comp.rascunhos);
+        self.comp.sujo_desde = Some(std::time::Instant::now());
+    }
+
+    fn caminho_dos_rascunhos(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(destino) = &self.comp.destino_de_teste {
+            return Some(destino.clone());
         }
+        self.local.as_ref().map(|l| l.data_path("rascunho-compositor.json"))
+    }
+
+    /// Ao sair do app: grava já o que ainda esperava a pausa (e deixa terminar a gravação em andamento).
+    pub(in crate::desktop) fn compositor_gravar_agora(&mut self) {
+        let fim = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while self.comp.gravando.load(std::sync::atomic::Ordering::SeqCst) && std::time::Instant::now() < fim {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if self.comp.sujo_desde.take().is_some()
+            && let Some(caminho) = self.caminho_dos_rascunhos()
+        {
+            let _ = anexos::gravar_rascunhos(&caminho, &self.comp.rascunhos);
+            self.comp.gravacoes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Grava os rascunhos quando a digitação assentou: uma gravação por pausa, numa thread, nunca por tecla.
+    pub(in crate::desktop) fn soltar_gravacao(&mut self, ctx: &egui::Context) {
+        let Some(desde) = self.comp.sujo_desde else { return };
+        if self.comp.gravando.load(std::sync::atomic::Ordering::SeqCst) {
+            ctx.request_repaint_after(ESPERA_DO_RASCUNHO);
+            return;
+        }
+        let parado = desde.elapsed();
+        if parado < ESPERA_DO_RASCUNHO {
+            ctx.request_repaint_after(ESPERA_DO_RASCUNHO - parado);
+            return;
+        }
+        self.comp.sujo_desde = None;
+        let Some(caminho) = self.caminho_dos_rascunhos() else { return };
+        let lista = self.comp.rascunhos.clone();
+        let (gravando, gravacoes) = (self.comp.gravando.clone(), self.comp.gravacoes.clone());
+        gravando.store(true, std::sync::atomic::Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let _ = anexos::gravar_rascunhos(&caminho, &lista);
+            gravacoes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            gravando.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
     }
 
     fn sincronizar_rascunho(&mut self) {
@@ -95,7 +177,8 @@ impl Desktop {
         }
         if chave != self.comp.chave {
             let antiga = self.comp.chave.clone();
-            self.guardar_rascunho(&antiga, self.comp.ultimo_prompt.clone(), self.comp.ultimas_imagens.clone(), self.comp.ultimos_arquivos.clone());
+            let (prompt, imagens, arquivos) = (self.comp.ultimo_prompt.clone(), self.comp.ultimas_imagens.clone(), self.comp.ultimos_arquivos.clone());
+            self.guardar_rascunho(&antiga, &prompt, &imagens, &arquivos);
             if let Some(caminhos) = self.comp.fila.consumir(&chave) {
                 self.ag.images.clear();
                 self.comp.arquivos.clear();
@@ -169,20 +252,27 @@ impl Desktop {
         let mut png = None;
         let quer_colar = focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command);
         if quer_colar {
-            let area = anexos::ler_area();
-            let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
-            let html = (!area.html.is_empty()).then(|| anexos::conteudo_html_imagem(&area.html));
-            match anexos::decidir_colar_com_html(&area.texto, &lista, area.imagem_png.is_some(), html, |p| std::path::Path::new(p).is_file()) {
+            // A área de transferência e o `is_file` dos caminhos colados rodam numa thread, com prazo curto: em caminho
+            // de rede ou no Drive o pior caso é um colar de texto comum, não a janela congelada.
+            let decidido = super::carga_bg::com_prazo(PRAZO_DO_COLAR, || {
+                let area = anexos::ler_area();
+                let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
+                let html = (!area.html.is_empty()).then(|| anexos::conteudo_html_imagem(&area.html));
+                let decisao = anexos::decidir_colar_com_html(&area.texto, &lista, area.imagem_png.is_some(), html, |p| std::path::Path::new(p).is_file());
+                (decisao, area.imagem_png)
+            });
+            let (decisao, imagem_png) = decidido.unwrap_or((DecisaoColar::Texto, None));
+            match decisao {
                 DecisaoColar::Texto => {}
                 // O texto segue para o campo (o colar do egui) e a imagem entra como anexo.
-                DecisaoColar::TextoEImagem => png = area.imagem_png,
+                DecisaoColar::TextoEImagem => png = imagem_png,
                 DecisaoColar::Caminhos(itens) => {
                     ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
                     caminhos.extend(itens.into_iter().map(PathBuf::from));
                 }
                 DecisaoColar::Imagem => {
                     ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
-                    png = area.imagem_png;
+                    png = imagem_png;
                 }
             }
         }
@@ -404,21 +494,34 @@ impl Desktop {
         let resposta = ui.add(campo);
         if let Some(s) = &sugestao { self.sugestao_botao(ui, &resposta, dica, s); } // ENCAIXE paridade-b (T3 #39488/#40841)
         self.atalhos_de_marcacao(ui, id, &resposta);
-        let antes = self.comp.texto_antes.clone();
-        if let Some(trecho) = crate::t3::rascunho::insertion(&antes, &self.composer)
-            && &self.composer[trecho.start..trecho.end] == "\n"
-            && let Some(edicao) = editor_rico::continuar_lista(&antes, trecho.start)
-        {
-            self.composer = editor_rico::aplicar(&antes, &edicao);
+        if self.comp.texto_antes != self.composer {
+            let antes = std::mem::take(&mut self.comp.texto_antes);
+            if let Some(trecho) = crate::t3::rascunho::insertion(&antes, &self.composer)
+                && &self.composer[trecho.start..trecho.end] == "\n"
+                && let Some(edicao) = editor_rico::continuar_lista(&antes, trecho.start)
+            {
+                self.composer = editor_rico::aplicar(&antes, &edicao);
+            }
+            self.comp.texto_antes.clone_from(&self.composer);
         }
-        self.comp.texto_antes = self.composer.clone();
         if let Some(lingua) = editor_rico::linguagem_do_bloco(&self.composer) {
             ui.label(RichText::new(format!("Bloco de código · {lingua}")).size(tipo::META).color(c_muted()));
         }
-        self.comp.ultimo_prompt = self.composer.clone();
-        self.comp.ultimas_imagens = self.ag.images.clone();
-        self.comp.ultimos_arquivos = self.comp.arquivos.clone();
-        self.guardar_rascunho(&self.comp.chave.clone(), self.composer.clone(), self.ag.images.clone(), self.comp.arquivos.clone());
+        // O que mudou é copiado; o que ficou igual não é (sem alocar o texto inteiro a cada quadro).
+        if self.comp.ultimo_prompt != self.composer {
+            self.comp.ultimo_prompt.clone_from(&self.composer);
+        }
+        if self.comp.ultimas_imagens != self.ag.images {
+            self.comp.ultimas_imagens.clone_from(&self.ag.images);
+        }
+        if self.comp.ultimos_arquivos != self.comp.arquivos {
+            self.comp.ultimos_arquivos.clone_from(&self.comp.arquivos);
+        }
+        let chave = self.comp.chave.clone();
+        let (prompt, imagens, arquivos) = (std::mem::take(&mut self.comp.ultimo_prompt), std::mem::take(&mut self.comp.ultimas_imagens), std::mem::take(&mut self.comp.ultimos_arquivos));
+        self.guardar_rascunho(&chave, &prompt, &imagens, &arquivos);
+        (self.comp.ultimo_prompt, self.comp.ultimas_imagens, self.comp.ultimos_arquivos) = (prompt, imagens, arquivos);
+        self.soltar_gravacao(ui.ctx());
         resposta
     }
 
@@ -553,9 +656,14 @@ impl Desktop {
             caminhos.extend(soltos.into_iter().filter_map(|f| f.path));
         }
         if focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command) {
-            let area = anexos::ler_area();
-            let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
-            match anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file()) {
+            let decidido = super::carga_bg::com_prazo(PRAZO_DO_COLAR, || {
+                let area = anexos::ler_area();
+                let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();
+                let decisao = anexos::decidir_colar(&area.texto, &lista, area.imagem_png.is_some(), |p| std::path::Path::new(p).is_file());
+                (decisao, area.imagem_png)
+            });
+            let (decisao, imagem_png) = decidido.unwrap_or((DecisaoColar::Texto, None));
+            match decisao {
                 DecisaoColar::Texto | DecisaoColar::TextoEImagem => {}
                 DecisaoColar::Caminhos(itens) => {
                     ui.input_mut(|i| {
@@ -566,7 +674,7 @@ impl Desktop {
                 }
                 DecisaoColar::Imagem => {
                     ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Paste(_))));
-                    if let Some(bytes) = area.imagem_png
+                    if let Some(bytes) = imagem_png
                         && let Ok(path) = anexos::gravar_png(&self.pasta_anexos(), &bytes)
                     {
                         caminhos.push(path);

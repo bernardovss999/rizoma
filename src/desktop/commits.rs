@@ -291,35 +291,68 @@ pub(in crate::desktop) fn rotulo_para_leitor_de_tela(kind: LineKind, texto: &str
     }
 }
 
+/// Altura fixa de uma linha do diff (a virtualização depende dela).
+const ALTURA_DA_LINHA: f32 = 20.0;
+
+/// Quantas linhas de diff foram de fato desenhadas no último quadro (os testes provam que só as à vista são).
+pub(in crate::desktop) static LINHAS_DESENHADAS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// As linhas de um arquivo: faixa de cabeçalho de cada trecho, número da linha, sinal e texto em fonte mono. Linhas
 /// somadas e removidas ganham o fundo `diff-addition`/`diff-deletion` do T3 e a faixa do número um tom mais forte.
+/// Só as linhas à vista (mais uma margem) são medidas e pintadas: as outras viram espaço de altura fixa (o `@pierre/diffs`
+/// do T3 também virtualiza). Passando de `limite`, o aviso diz quantas linhas ficaram ocultas.
 pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: impl std::hash::Hash, limite: usize) {
     if file.binary {
         ui.label(RichText::new("   Arquivo binário: sem prévia.").size(tipo::CONTROLE).color(c_muted()));
     }
+    let caminho = file.path().to_owned();
+    let escolhidas = linhas_escolhidas(ui.ctx(), &caminho);
+    let total: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
+    let ocultas = total.saturating_sub(limite);
+    LINHAS_DESENHADAS.store(0, std::sync::atomic::Ordering::Relaxed);
     egui::ScrollArea::both().id_salt(id).auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         let mono = FontId::monospace(tipo::MONO);
-        let mut shown = 0;
+        // A faixa visível (com folga): o que cai fora dela só reserva a altura.
+        let clip = ui.clip_rect();
+        let (topo_visivel, fim_visivel) = (clip.top() - 400.0, clip.bottom() + 400.0);
+        // Largura da rolagem lateral: a da linha mais longa (fonte mono: largura igual por caractere), sem medir texto.
+        let largura_do_caractere = ui.fonts(|f| f.glyph_width(&mono, '0'));
+        let mais_longa = file.hunks.iter().flat_map(|h| h.lines.iter()).take(limite).map(|l| l.text.chars().count()).max().unwrap_or(0);
+        let largura_da_linha = (mais_longa as f32 * largura_do_caractere + 92.0).min(200_000.0).max(ui.available_width());
+        let mut y = ui.cursor().top();
+        let mut restante = limite;
         for hunk in &file.hunks {
-            let (intervalo, trecho) = partes_do_cabecalho(&hunk.header);
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(600.0), altura::PEQUENO), Sense::hover());
-            ui.painter().rect_filled(rect, 0, camada(0.04, 1.0));
-            let fim = ui.painter().text(pos2(rect.left() + espaco::M, rect.center().y), Align2::LEFT_CENTER, intervalo, FontId::monospace(tipo::META), c_muted());
-            if !trecho.is_empty() {
-                ui.painter().text(pos2(fim.right() + espaco::S, rect.center().y), Align2::LEFT_CENTER, trecho, FontId::monospace(tipo::META), c_ink().gamma_multiply(0.7));
+            if restante == 0 {
+                break;
             }
-            for line in &hunk.lines {
-                shown += 1;
-                if shown > limite {
-                    break;
+            let (intervalo, trecho) = partes_do_cabecalho(&hunk.header);
+            if y + altura::PEQUENO >= topo_visivel && y <= fim_visivel {
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(600.0), altura::PEQUENO), Sense::hover());
+                ui.painter().rect_filled(rect, 0, camada(0.04, 1.0));
+                let fim = ui.painter().text(pos2(rect.left() + espaco::M, rect.center().y), Align2::LEFT_CENTER, intervalo, FontId::monospace(tipo::META), c_muted());
+                if !trecho.is_empty() {
+                    ui.painter().text(pos2(fim.right() + espaco::S, rect.center().y), Align2::LEFT_CENTER, trecho, FontId::monospace(tipo::META), c_ink().gamma_multiply(0.7));
                 }
+            } else {
+                ui.add_space(altura::PEQUENO);
+            }
+            y += altura::PEQUENO;
+            let quantas = hunk.lines.len().min(restante);
+            restante -= quantas;
+            let primeira = (((topo_visivel - y) / ALTURA_DA_LINHA).floor().max(0.0) as usize).min(quantas);
+            let ultima = (((fim_visivel - y) / ALTURA_DA_LINHA).ceil().max(0.0) as usize).min(quantas).max(primeira);
+            if primeira > 0 {
+                ui.add_space(primeira as f32 * ALTURA_DA_LINHA);
+            }
+            for line in &hunk.lines[primeira..ultima] {
+                LINHAS_DESENHADAS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let galley = crate::desktop::pr_diff_arquivo::galeria_da_linha(ui, &line.text, &mono); // ENCAIXE paridade-c: nota de linha cortada (T3 cutLineNotes)
-                let (rect, resposta) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(ui.available_width()), 20.0), Sense::click());
+                let (rect, resposta) = ui.allocate_exact_size(vec2((galley.size().x + 92.0).max(largura_da_linha), ALTURA_DA_LINHA), Sense::click());
                 let numero_da_linha = line.new_no.or(line.old_no).map(|n| n as usize);
                 if resposta.clicked() && let Some(n) = numero_da_linha {
                     let shift = ui.input(|i| i.modifiers.shift);
-                    escolher_linha(ui.ctx(), &file.path(), n, shift);
+                    escolher_linha(ui.ctx(), &caminho, n, shift);
                 }
                 let (bg, sign, color) = match line.kind {
                     LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
@@ -328,7 +361,7 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                 };
                 let rotulo = rotulo_para_leitor_de_tela(line.kind, &line.text);
                 resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo));
-                if let (Some(n), Some((a, b))) = (numero_da_linha, linhas_escolhidas(ui.ctx(), &file.path()))
+                if let (Some(n), Some((a, b))) = (numero_da_linha, escolhidas)
                     && (a..=b).contains(&n)
                 {
                     ui.painter().rect_filled(rect, 0, c_muted().gamma_multiply(0.22));
@@ -343,9 +376,13 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                 ui.painter().text(pos2(rect.left() + 64.0, rect.center().y), Align2::CENTER_CENTER, sign, mono.clone(), color);
                 ui.painter().galley(pos2(rect.left() + 80.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
             }
+            if quantas > ultima {
+                ui.add_space((quantas - ultima) as f32 * ALTURA_DA_LINHA);
+            }
+            y += quantas as f32 * ALTURA_DA_LINHA;
         }
-        if shown > limite {
-            ui.label(RichText::new(format!("   Diff longo: mostrando as primeiras {} linhas.", milhares(limite))).size(tipo::SECUNDARIO).color(c_muted()));
+        if ocultas > 0 {
+            ui.label(RichText::new(format!("   Diff longo: mostrando as primeiras {} linhas ({} ocultas).", milhares(limite), milhares(ocultas))).size(tipo::SECUNDARIO).color(c_muted()));
         }
     });
 }

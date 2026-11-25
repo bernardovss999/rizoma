@@ -5,7 +5,7 @@
 
 use crate::desktop::*;
 use std::path::{Path, PathBuf};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use egui::Id;
 
@@ -48,8 +48,14 @@ pub(in crate::desktop) fn ignorada(nome: &str) -> bool {
 }
 
 /// Conteúdo de uma pasta: pastas primeiro, depois arquivos, cada grupo em ordem alfabética sem diferenciar maiúsculas.
+#[cfg(test)]
 pub(in crate::desktop) fn listar(dir: &Path) -> Vec<Entrada> {
-    let Ok(lendo) = std::fs::read_dir(dir) else { return Vec::new() };
+    listar_com_estado(dir).1
+}
+
+/// `listar` e se a pasta pôde ser lida (a pasta que não existe mais não é "vazia").
+fn listar_com_estado(dir: &Path) -> (bool, Vec<Entrada>) {
+    let Ok(lendo) = std::fs::read_dir(dir) else { return (false, Vec::new()) };
     let mut itens: Vec<Entrada> = lendo
         .flatten()
         .filter_map(|e| {
@@ -62,7 +68,97 @@ pub(in crate::desktop) fn listar(dir: &Path) -> Vec<Entrada> {
         })
         .collect();
     itens.sort_by(|a, b| b.pasta.cmp(&a.pasta).then_with(|| a.nome.to_lowercase().cmp(&b.nome.to_lowercase())));
-    itens
+    (true, itens)
+}
+
+/// A lista de uma pasta já lida (em `Arc`: o quadro não copia as entradas) e se a pasta existe.
+#[derive(Clone)]
+struct Listagem {
+    ok: bool,
+    itens: Arc<Vec<Entrada>>,
+}
+
+/// As pastas do painel Arquivos, lidas em segundo plano e renovadas de tempos em tempos (e no fim de cada turno).
+fn listagens() -> &'static super::super::carga_bg::CargaBg<PathBuf, Listagem> {
+    static C: std::sync::OnceLock<super::super::carga_bg::CargaBg<PathBuf, Listagem>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn listagem(ctx: &egui::Context, dir: &Path) -> Option<Listagem> {
+    let d = dir.to_path_buf();
+    listagens().obter_renovando(ctx, dir.to_path_buf(), std::time::Duration::from_secs(3), move || {
+        super::super::carga_bg::registrar_leitura("pasta", &d.to_string_lossy());
+        let (ok, itens) = listar_com_estado(&d);
+        Listagem { ok, itens: Arc::new(itens) }
+    })
+}
+
+/// O que o visualizador carrega de um arquivo (lido e decodificado numa thread).
+struct Carregado {
+    extra: Option<std::result::Result<super::arquivos_visualizador::Extra, String>>,
+    imagem: Option<std::result::Result<(usize, usize, Vec<u8>), String>>,
+    conteudo: std::result::Result<String, String>,
+    bytes: Option<u64>,
+}
+
+fn carregados() -> &'static super::super::carga_bg::CargaBg<(PathBuf, u64, bool), Arc<Carregado>> {
+    static C: std::sync::OnceLock<super::super::carga_bg::CargaBg<(PathBuf, u64, bool), Arc<Carregado>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn metadados_em_cache() -> &'static super::super::carga_bg::CargaBg<String, Option<super::ajuda_metadados::Metadados>> {
+    static C: std::sync::OnceLock<super::super::carga_bg::CargaBg<String, Option<super::ajuda_metadados::Metadados>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Lê o arquivo para o visualizador (extra, imagem, texto e tamanho). Rodar só fora do quadro.
+fn carregar_para_visualizar(caminho: &Path, cwd: &str, so_texto_ate: Option<usize>) -> Carregado {
+    if let Some(limite) = so_texto_ate {
+        return Carregado { extra: None, imagem: None, conteudo: ler_texto_com_limite(caminho, limite), bytes: None };
+    }
+    let extra = super::arquivos_visualizador::modo_extra(caminho).map(|m| super::arquivos_visualizador::carregar(caminho, m));
+    let bytes = super::ajuda_metadados::ler(&caminho.to_string_lossy(), cwd).and_then(|m| m.bytes);
+    if super::arquivos_extra::tipo_de_visualizacao(caminho) == super::arquivos_extra::Visualizacao::Imagem {
+        return Carregado { extra, imagem: Some(super::arquivos_extra::ler_imagem(caminho)), conteudo: Ok(String::new()), bytes };
+    }
+    // T3 #39846: o RTF vira o texto do documento (Windows-1252, Mac Roman ou UTF-8), não o código cru.
+    let conteudo = if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf")) {
+        std::fs::read(caminho).map_err(|e| e.to_string()).and_then(|b| crate::contratos::rtf_texto::rtf_para_texto(&b))
+    } else {
+        ler_texto_limitado(caminho)
+    };
+    Carregado { extra, imagem: None, conteudo, bytes }
+}
+
+/// Os scripts de uma pasta (`t3.json`, `package.json`, `Cargo.toml` e os próprios), lidos fora do quadro.
+struct DadosScripts {
+    aviso: Option<&'static str>,
+    scripts: Vec<Script>,
+    proprios: Vec<super::arquivos_extra::ScriptPersonalizado>,
+}
+
+fn scripts_em_cache() -> &'static super::super::carga_bg::CargaBg<String, Arc<DadosScripts>> {
+    static C: std::sync::OnceLock<super::super::carga_bg::CargaBg<String, Arc<DadosScripts>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn ler_scripts(cwd: &str) -> DadosScripts {
+    super::super::carga_bg::registrar_leitura("scripts", cwd);
+    let pasta = Path::new(cwd);
+    let (_, aviso) = super::ajuda_scripts::scripts_do_t3(pasta);
+    let mut scripts = scripts_do_projeto(pasta);
+    let proprios = super::arquivos_extra::scripts_personalizados(pasta);
+    scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
+    DadosScripts { aviso, scripts, proprios }
+}
+
+/// A aba "Scripts" e o painel "Arquivos" olham o disco só quando isto é chamado: o agente pode ter mexido na pasta
+/// (fim de turno), então as listas dela são marcadas como velhas e relidas em segundo plano.
+pub(in crate::desktop) fn invalidar_pasta(cwd: &Path) {
+    let dono = cwd.to_path_buf();
+    listagens().envelhecer(|k| k.starts_with(&dono));
+    let texto = cwd.to_string_lossy().into_owned();
+    scripts_em_cache().envelhecer(|k| *k == texto);
 }
 
 /// Ícone por tipo de arquivo (`VscodeEntryIcon` do T3, reduzido aos ícones Lucide que o Rizoma tem).
@@ -113,8 +209,13 @@ pub(in crate::desktop) fn abrir_no_sistema(caminho: &Path) {
 #[derive(Default)]
 struct EstadoArquivos {
     abertas: HashSet<PathBuf>,
-    cache: HashMap<PathBuf, Vec<Entrada>>,
+    /// As pastas abertas guardadas já foram lidas (em segundo plano) e entraram em `abertas`.
+    abertas_lidas: bool,
     raiz: String,
+    /// O arquivo que o visualizador está lendo (caminho, número do pedido, "carregar mais").
+    carregando: Option<(PathBuf, u64, bool)>,
+    /// Tamanho do arquivo aberto, lido junto com ele (sem `stat` por quadro).
+    tamanho: Option<u64>,
     visualizando: Option<(PathBuf, std::result::Result<String, String>)>,
     imagem: Option<egui::TextureHandle>,
     extra: Option<std::result::Result<super::arquivos_visualizador::Extra, String>>,
@@ -216,14 +317,49 @@ fn carregar_git(estado: &GitCompartilhado, ctx: &egui::Context, cwd: &str, com_p
     });
 }
 
-fn coletar(dir: &Path, nivel: usize, estado: &mut EstadoArquivos, saida: &mut Vec<(Entrada, usize)>) {
-    let itens = estado.cache.entry(dir.to_path_buf()).or_insert_with(|| listar(dir)).clone();
-    for item in itens {
-        let aberta = item.pasta && estado.abertas.contains(&item.caminho);
-        let caminho = item.caminho.clone();
-        saida.push((item, nivel));
-        if aberta && nivel < 12 {
-            coletar(&caminho, nivel + 1, estado, saida);
+fn proximo_pedido() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn abertas_guardadas() -> &'static super::super::carga_bg::CargaBg<String, Option<String>> {
+    static C: std::sync::OnceLock<super::super::carga_bg::CargaBg<String, Option<String>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Põe no estado do visualizador o que a thread leu (a textura da imagem sobe aqui, na thread da janela).
+fn aplicar_carregado(ctx: &egui::Context, estado: &mut EstadoArquivos, caminho: &Path, c: &Carregado, so_texto: bool) {
+    if so_texto {
+        estado.visualizando = Some((caminho.to_path_buf(), c.conteudo.clone()));
+        return;
+    }
+    estado.imagem = None;
+    estado.extra = c.extra.clone();
+    estado.tamanho = c.bytes;
+    let conteudo = match &c.imagem {
+        Some(Ok((l, a, bytes))) => {
+            estado.imagem = Some(ctx.load_texture("t3-arquivo-imagem", egui::ColorImage::from_rgba_unmultiplied([*l, *a], bytes), Default::default()));
+            Ok(String::new())
+        }
+        Some(Err(e)) => Err(e.clone()),
+        None => {
+            estado.limite = 0;
+            c.conteudo.clone()
+        }
+    };
+    estado.visualizando = Some((caminho.to_path_buf(), conteudo));
+}
+
+type Linha = (Arc<Vec<Entrada>>, usize, usize);
+
+/// As linhas visíveis da árvore (`(lista, posição, nível)`): as pastas vêm do cache em segundo plano e nada é copiado.
+/// Uma pasta ainda sem leitura some da lista até chegar (a janela é acordada quando ela chega).
+fn coletar(ctx: &egui::Context, dir: &Path, nivel: usize, abertas: &HashSet<PathBuf>, saida: &mut Vec<Linha>) {
+    let Some(lista) = listagem(ctx, dir) else { return };
+    for (i, item) in lista.itens.iter().enumerate() {
+        saida.push((lista.itens.clone(), i, nivel));
+        if item.pasta && nivel < 12 && abertas.contains(&item.caminho) {
+            coletar(ctx, &item.caminho, nivel + 1, abertas, saida);
         }
     }
 }
@@ -414,17 +550,34 @@ impl Desktop {
         let mut estado = compartilhado.lock().unwrap_or_else(|e| e.into_inner());
         if estado.raiz != cwd {
             *estado = EstadoArquivos { raiz: cwd.to_owned(), ..Default::default() };
-            let guardado = std::fs::read_to_string(PathBuf::from(cwd).join(".rizoma").join("arquivos-abertas.json")).unwrap_or_default();
-            estado.abertas = crate::t3::paineis::arquivos::expansao_de_json(Path::new(cwd), &guardado).into_iter().collect();
+        }
+        // As pastas abertas da última vez (guardadas na pasta de dados do app, não no projeto) chegam em segundo plano.
+        if !estado.abertas_lidas {
+            let c = cwd.to_owned();
+            if let Some(guardado) = abertas_guardadas().obter(ui.ctx(), cwd.to_owned(), move || super::super::estado_da_interface::ler_migrando(Path::new(&c), "arquivos-abertas.json")) {
+                let lidas: Vec<PathBuf> = crate::t3::paineis::arquivos::expansao_de_json(Path::new(cwd), &guardado.unwrap_or_default());
+                estado.abertas.extend(lidas);
+                estado.abertas_lidas = true;
+            }
+        }
+        // O arquivo que o visualizador pediu chega de uma thread (arquivo grande, imagem, notebook): nada trava o quadro.
+        if let Some(chave) = estado.carregando.clone()
+            && let Some(carregado) = carregados().tirar(&chave)
+        {
+            estado.carregando = None;
+            aplicar_carregado(ui.ctx(), &mut estado, &chave.0, &carregado, chave.2);
         }
         ui.horizontal(|ui| {
             ui.label(display("Arquivos", tipo::TITULO_SECAO, c_ink()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.small_button("Atualizar").clicked() {
-                    estado.cache.clear();
+                    listagens().envelhecer(|_| true);
                 }
             });
         });
+        if estado.carregando.is_some() {
+            ui.label(RichText::new("Carregando o arquivo…").size(tipo::META).color(c_muted()));
+        }
         if let Some((caminho, conteudo)) = estado.visualizando.clone() {
             // T3 #40631: a prévia cortada carrega inteira fora da janela e entra no lugar dela (contratos/texto_inteiro.rs).
             let mut aviso_grande = false;
@@ -498,13 +651,21 @@ impl Desktop {
                     }
                 }
                 // `useFileMetadata`: o tamanho do arquivo aberto, como na dica do T3.
-                if let Some(bytes) = super::ajuda_metadados::ler(&caminho.to_string_lossy(), cwd).and_then(|m| m.bytes) {
+                if let Some(bytes) = estado.tamanho {
                     ui.label(RichText::new(format!("· {}", super::ajuda_metadados::tamanho(bytes))).size(tipo::META).color(c_muted()));
                 }
             });
             ui.add_space(espaco::XS);
             if carregar_mais {
-                estado.visualizando = Some((caminho.clone(), ler_texto_com_limite(&caminho, estado.limite)));
+                let chave = (caminho.clone(), proximo_pedido(), true);
+                let (c, cw, limite) = (caminho.clone(), cwd.to_owned(), estado.limite);
+                match carregados().obter(ui.ctx(), chave.clone(), move || Arc::new(carregar_para_visualizar(&c, &cw, Some(limite)))) {
+                    Some(carregado) => {
+                        carregados().tirar(&chave);
+                        aplicar_carregado(ui.ctx(), &mut estado, &caminho, &carregado, true);
+                    }
+                    None => estado.carregando = Some(chave),
+                }
                 ui.ctx().request_repaint();
                 return;
             }
@@ -523,6 +684,7 @@ impl Desktop {
                     super::arquivos_visualizador::AcaoEdicao::Descartar => estado.edicao = None,
                     super::arquivos_visualizador::AcaoEdicao::Salvou(novo) => {
                         estado.edicao = None;
+                        estado.tamanho = Some(novo.len() as u64);
                         estado.visualizando = Some((caminho.clone(), Ok(novo)));
                     }
                     super::arquivos_visualizador::AcaoEdicao::Nada => {}
@@ -658,12 +820,19 @@ impl Desktop {
             return;
         }
         let raiz = PathBuf::from(cwd);
-        if !raiz.is_dir() {
-            ui.label(RichText::new("Esta conversa não tem pasta de trabalho.").size(tipo::SECUNDARIO).color(c_muted()));
-            return;
+        match listagem(ui.ctx(), &raiz) {
+            None => {
+                ui.label(RichText::new("Lendo a pasta…").size(tipo::SECUNDARIO).color(c_muted()));
+                return;
+            }
+            Some(l) if !l.ok => {
+                ui.label(RichText::new("Esta conversa não tem pasta de trabalho.").size(tipo::SECUNDARIO).color(c_muted()));
+                return;
+            }
+            Some(_) => {}
         }
-        let mut linhas: Vec<(Entrada, usize)> = Vec::new();
-        coletar(&raiz, 0, &mut estado, &mut linhas);
+        let mut linhas: Vec<Linha> = Vec::new();
+        coletar(ui.ctx(), &raiz, 0, &estado.abertas, &mut linhas);
         let mut alternar: Option<PathBuf> = None;
         let mut visualizar: Option<PathBuf> = None;
         let abertas = estado.abertas.clone();
@@ -671,7 +840,8 @@ impl Desktop {
         let mut mencionar: Option<PathBuf> = None;
         egui::ScrollArea::vertical().id_salt("t3-arquivos-rolagem").auto_shrink([false, false]).show_rows(ui, altura::CONTROLE, linhas.len(), |ui, faixa| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for (entrada, nivel) in &linhas[faixa] {
+            for (lista, posicao, nivel) in &linhas[faixa] {
+                let entrada = &lista[*posicao];
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), altura::CONTROLE), Sense::click_and_drag());
                 let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
                 if hover > 0.0 {
@@ -698,7 +868,11 @@ impl Desktop {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, entrada.nome.as_str()));
                 // `WorkspaceEntryTooltip`: nome · tamanho (`useFileMetadata`), lido só quando a dica aparece.
                 let resp = resp.on_hover_ui(|ui| {
-                    ui.label(super::ajuda_metadados::dica(&entrada.nome, super::ajuda_metadados::ler(&entrada.caminho.to_string_lossy(), "")));
+                    // O tamanho vem do cache em segundo plano (um `stat` por arquivo, uma vez), não do quadro.
+                    let chave = entrada.caminho.to_string_lossy().into_owned();
+                    let k = chave.clone();
+                    let meta = metadados_em_cache().obter(ui.ctx(), chave, move || super::ajuda_metadados::ler(&k, "")).flatten();
+                    ui.label(super::ajuda_metadados::dica(&entrada.nome, meta));
                 });
                 // Arrastar um arquivo da árvore até o compositor o menciona (`fileTreeDragMention`); o menu faz o mesmo.
                 if !entrada.pasta && resp.dragged() {
@@ -739,23 +913,15 @@ impl Desktop {
             estado.linha = linha;
         }
         if let Some(caminho) = visualizar {
-            estado.imagem = None;
-            estado.extra = super::arquivos_visualizador::modo_extra(&caminho).map(|m| super::arquivos_visualizador::carregar(&caminho, m));
-            let conteudo = if super::arquivos_extra::tipo_de_visualizacao(&caminho) == super::arquivos_extra::Visualizacao::Imagem {
-                super::arquivos_extra::ler_imagem(&caminho).map(|(l, a, bytes)| {
-                    estado.imagem = Some(ui.ctx().load_texture("t3-arquivo-imagem", egui::ColorImage::from_rgba_unmultiplied([l, a], &bytes), Default::default()));
-                    String::new()
-                })
-            } else {
-                estado.limite = 0;
-                // T3 #39846: o RTF vira o texto do documento (Windows-1252, Mac Roman ou UTF-8), não o código cru.
-                if caminho.extension().is_some_and(|e| e.eq_ignore_ascii_case("rtf")) {
-                    std::fs::read(&caminho).map_err(|e| e.to_string()).and_then(|b| crate::contratos::rtf_texto::rtf_para_texto(&b))
-                } else {
-                    ler_texto_limitado(&caminho)
+            let chave = (caminho.clone(), proximo_pedido(), false);
+            let (c, cw) = (caminho.clone(), cwd.to_owned());
+            match carregados().obter(ui.ctx(), chave.clone(), move || Arc::new(carregar_para_visualizar(&c, &cw, None))) {
+                Some(carregado) => {
+                    carregados().tirar(&chave);
+                    aplicar_carregado(ui.ctx(), &mut estado, &caminho, &carregado, false);
                 }
-            };
-            estado.visualizando = Some((caminho, conteudo));
+                None => estado.carregando = Some(chave),
+            }
         }
         let alternar_foi = alternar.is_some();
         if let Some(caminho) = alternar
@@ -766,9 +932,9 @@ impl Desktop {
         if alternar_foi {
             let lista: Vec<PathBuf> = estado.abertas.iter().cloned().collect();
             let json = crate::t3::paineis::arquivos::expansao_para_json(&raiz, &lista);
-            let pasta = raiz.join(".rizoma");
-            let _ = std::fs::create_dir_all(&pasta);
-            let _ = std::fs::write(pasta.join("arquivos-abertas.json"), json);
+            // Fora da pasta do projeto (nada de `.rizoma/` no repositório do usuário) e fora da thread da janela.
+            abertas_guardadas().definir(cwd.to_owned(), Some(json.clone()));
+            super::super::estado_da_interface::gravar_em_segundo_plano(&raiz, "arquivos-abertas.json", json);
         }
     }
 
@@ -778,15 +944,18 @@ impl Desktop {
 
     fn t3_scripts(&mut self, ui: &mut Ui, cwd: &str) {
         ui.label(display("Scripts do projeto", tipo::TITULO_SECAO, c_ink()));
-        // `useT3ProjectFileScripts`: os do `t3.json` vêm primeiro.
-        let (_, aviso) = super::ajuda_scripts::scripts_do_t3(Path::new(cwd));
-        if let Some(aviso) = aviso {
+        // `useT3ProjectFileScripts`: os do `t3.json` vêm primeiro. As leituras (t3.json, package.json, Cargo.toml e os
+        // próprios) acontecem numa thread e ficam em cache: o quadro não toca o disco.
+        let c = cwd.to_owned();
+        let Some(dados) = scripts_em_cache().obter_renovando(ui.ctx(), cwd.to_owned(), std::time::Duration::from_secs(15), move || Arc::new(ler_scripts(&c))) else {
+            ui.label(RichText::new("Lendo os scripts…").size(tipo::SECUNDARIO).color(c_muted()));
+            return;
+        };
+        if let Some(aviso) = dados.aviso {
             ui.label(RichText::new(aviso).size(tipo::SECUNDARIO).color(c_muted()));
         }
-        // `scripts_do_projeto` já traz os do `t3.json` primeiro; aqui só o aviso de arquivo inválido.
-        let mut scripts: Vec<Script> = scripts_do_projeto(Path::new(cwd));
-        let proprios = super::arquivos_extra::scripts_personalizados(Path::new(cwd));
-        scripts.extend(proprios.iter().map(|p| Script { nome: p.nome.clone(), comando: p.comando.clone() }));
+        let scripts: Vec<Script> = dados.scripts.clone();
+        let proprios = dados.proprios.clone();
         let mut remover_proprio: Option<String> = None;
         let campo_id = Id::new("t3-script-novo");
         let (mut novo_nome, mut novo_cmd): (String, String) = ui.ctx().data(|d| d.get_temp(campo_id)).unwrap_or_default();
@@ -799,6 +968,7 @@ impl Desktop {
         if salvar && super::arquivos_extra::salvar_script(Path::new(cwd), &novo_nome, &novo_cmd).is_ok() {
             novo_nome.clear();
             novo_cmd.clear();
+            scripts_em_cache().envelhecer(|k| k == cwd);
         }
         ui.ctx().data_mut(|d| d.insert_temp(campo_id, (novo_nome, novo_cmd)));
         if scripts.is_empty() {
@@ -821,6 +991,7 @@ impl Desktop {
         }
         if let Some(nome) = remover_proprio {
             let _ = super::arquivos_extra::remover_script(Path::new(cwd), &nome);
+            scripts_em_cache().envelhecer(|k| k == cwd);
         }
         if let Some(script) = rodar {
             super::ajuda_anuncio::anunciar(ui.ctx(), &format!("Script {} iniciado no terminal.", script.nome));

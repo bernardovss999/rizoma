@@ -57,12 +57,21 @@ fn travar(e: &PrCompartilhado) -> std::sync::MutexGuard<'_, EstadoPr> {
     e.lock().unwrap_or_else(|x| x.into_inner())
 }
 
+#[cfg(test)]
 fn arquivo_prefs(cwd: &str) -> PathBuf {
-    PathBuf::from(cwd).join(".rizoma").join("pr-lista.json")
+    super::super::estado_da_interface::pasta_do_projeto(std::path::Path::new(cwd)).join("pr-lista.json")
 }
 
-fn carregar_do_disco(e: &mut EstadoPr) {
-    let texto = std::fs::read_to_string(arquivo_prefs(&e.cwd)).ok();
+/// `pr-lista.json` por projeto: na pasta de dados do app (migra o antigo de `<projeto>/.rizoma/`), lido em segundo plano.
+fn leituras_da_lista() -> &'static super::super::carga_bg::CargaBg<String, Option<String>> {
+    static C: std::sync::OnceLock<super::super::carga_bg::CargaBg<String, Option<String>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn carregar_do_disco(ctx: &egui::Context, e: &mut EstadoPr) {
+    let cwd = e.cwd.clone();
+    let c = cwd.clone();
+    let Some(texto) = leituras_da_lista().obter(ctx, cwd, move || super::super::estado_da_interface::ler_migrando(std::path::Path::new(&c), "pr-lista.json")) else { return };
     let v: serde_json::Value = texto.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
     e.prefs = lista::ler_preferencias(v.get("preferencias").map(|p| p.to_string()).as_deref());
     e.visoes = v.get("visoes").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
@@ -72,12 +81,14 @@ fn carregar_do_disco(e: &mut EstadoPr) {
 }
 
 fn gravar_no_disco(e: &EstadoPr) {
-    let caminho = arquivo_prefs(&e.cwd);
-    if let Some(pai) = caminho.parent() {
-        let _ = std::fs::create_dir_all(pai);
+    // Ainda não leu o salvo: gravar agora apagaria o que está lá com os padrões.
+    if !e.carregado_do_disco {
+        return;
     }
     let v = serde_json::json!({ "preferencias": e.prefs, "visoes": e.visoes, "vistos": serde_json::from_str::<serde_json::Value>(&e.vistos.para_json()).unwrap_or_default(), "vinculos": e.vinculos });
-    let _ = std::fs::write(caminho, v.to_string());
+    let texto = v.to_string();
+    leituras_da_lista().definir(e.cwd.clone(), Some(texto.clone()));
+    super::super::estado_da_interface::gravar_em_segundo_plano(std::path::Path::new(&e.cwd), "pr-lista.json", texto);
 }
 
 fn buscar_lista(estado: &PrCompartilhado, ctx: &egui::Context) {
@@ -227,7 +238,7 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &
             *e = EstadoPr { cwd: cwd.to_owned(), url_ligada, ..Default::default() };
         }
         if !e.carregado_do_disco {
-            carregar_do_disco(&mut e);
+            carregar_do_disco(ui.ctx(), &mut e);
         }
     }
     let (pedir, tem_detalhe) = {

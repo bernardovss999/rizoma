@@ -254,7 +254,8 @@ mod tests {
         let blocks = md::parse("- **Início virou um harness** com `cargo test` e *Ferramentas e modelos*");
         let Block::List { items, .. } = &blocks[0] else { panic!("lista") };
         let Block::Paragraph(inlines) = &items[0].blocks[0] else { panic!("parágrafo") };
-        let job = inline_job(inlines, 15.0, false);
+        // O caminho real do desenho (`paragrafo_fluido::montar`), não uma cópia só de teste.
+        let job = paragrafo_fluido::montar(inlines, 15.0, false, 600.0).job;
         assert_eq!(job.text, "Início virou um harness com cargo test e Ferramentas e modelos");
         assert!(job.sections.iter().any(|s| s.format.italics), "o trecho entre asteriscos fica em itálico");
         assert!(job.sections.iter().any(|s| s.format.font_id == font(15.0, "dm-bold")), "negrito");

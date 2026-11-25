@@ -31,6 +31,7 @@ pub(in crate::desktop) fn alvo(caminho: &str, cwd: &str) -> Option<String> {
 
 /// Lê os metadados do disco (o `stat` do servidor do T3).
 pub(in crate::desktop) fn ler(caminho: &str, cwd: &str) -> Option<Metadados> {
+    crate::desktop::carga_bg::registrar_leitura("metadados", caminho);
     let alvo = alvo(caminho, cwd)?;
     let local = match alvo.strip_prefix("~/") {
         Some(resto) => PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?).join(resto),

@@ -114,10 +114,10 @@ impl Desktop {
     }
 
     /// Marca as mensagens de uma thread como já vistas (ao abrir uma thread com histórico).
-    pub(in crate::desktop) fn mark_seen(&mut self, thread: &Thread) {
-        if self.ag.seen_threads.insert(thread.id.clone()) {
-            for at in 0..thread.messages.len() {
-                self.ag.seen.insert(format!("{}#{at}", thread.id), -100.0);
+    pub(in crate::desktop) fn mark_seen(&mut self, id: &str, count: usize) {
+        if self.ag.seen_threads.insert(id.to_owned()) {
+            for at in 0..count {
+                self.ag.seen.insert(format!("{id}#{at}"), -100.0);
             }
         }
     }

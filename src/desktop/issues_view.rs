@@ -374,7 +374,7 @@ impl Desktop {
                     });
                     st.github = Some(slot);
                 }
-                let linear_ok = std::env::var("LINEAR_API_KEY").is_ok_and(|k| !k.trim().is_empty()) || crate::contratos::linear_api::arquivo_do_cofre(dir).is_file();
+                let linear_ok = std::env::var("LINEAR_API_KEY").is_ok_and(|k| !k.trim().is_empty()) || super::carga_bg::arquivo_existe(ui.ctx(), &crate::contratos::linear_api::arquivo_do_cofre(dir));
                 if st.linear.is_none() && linear_ok && !st.linear_equipe.trim().is_empty() && list.iter().any(|i| i.tracker == "linear") {
                     let equipe = st.linear_equipe.trim().to_uppercase();
                     iniciar_linear(&mut st, ui.ctx(), dir, None, equipe);
@@ -432,7 +432,7 @@ impl Desktop {
         });
         ui.label(RichText::new("Quadro local, issues do Linear pela API (ou pela URL) e as issues abertas do GitHub pela gh.").size(12.5).color(c_muted()));
         // Linear: a chave fica no cofre do usuário (DPAPI) ou em LINEAR_API_KEY; a conexão é testada antes de guardar.
-        let linear_ligado = std::env::var("LINEAR_API_KEY").is_ok_and(|k| !k.trim().is_empty()) || crate::contratos::linear_api::arquivo_do_cofre(dir).is_file();
+        let linear_ligado = std::env::var("LINEAR_API_KEY").is_ok_and(|k| !k.trim().is_empty()) || super::carga_bg::arquivo_existe(ui.ctx(), &crate::contratos::linear_api::arquivo_do_cofre(dir));
         if st.linear_equipe.is_empty()
             && let Some(i) = list.iter().find(|i| i.tracker == "linear" && !i.scope.is_empty())
         {
