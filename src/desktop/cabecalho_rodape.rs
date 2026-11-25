@@ -60,6 +60,7 @@ impl Desktop {
         self.nav_pos = NAV.iter().position(|(page, _)| *page == nav_page(self.page)).unwrap_or(0) as f32;
         if let Some(page) = clicked {
             self.page = page;
+            self.forja.fechar(); // ENCAIXE v021-bugs: "Início" volta para a conversa.
         }
     }
 

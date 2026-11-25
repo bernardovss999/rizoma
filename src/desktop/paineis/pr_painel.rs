@@ -1,11 +1,19 @@
 //! Aba de pull requests: lista com filtros/grupos/visões salvas e detalhe com Resumo, Linha do tempo, Código e Guia.
 //! Origem: PullRequestsPage, PullRequestDetailPanel e as abas de `components/pullRequest/**`. A forge é o `gh` local.
 use crate::desktop::*;
+use crate::t3::paineis::forja::Acao;
 use crate::t3::paineis::pr_detalhe::{self as det, Aba, Detalhe, TipoEvento};
 use crate::t3::paineis::pr_lista::{self as lista, Checagens, Entrada, EstadoLista, Preferencias, Revisao, VisaoSalva};
 use crate::t3::paineis::vistos::{self, Vistos};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+#[cfg(test)]
+#[path = "../../../tests/regression/pr_lista_antiga_cai_no_outro_repositorio.rs"]
+mod pr_lista_antiga_cai_no_outro_repositorio;
+#[cfg(test)]
+#[path = "../../../tests/regression/pr_abertos_somem_atras_dos_fechados.rs"]
+mod pr_abertos_somem_atras_dos_fechados;
 
 #[derive(Default)]
 pub(in crate::desktop) struct EstadoPr {
@@ -38,12 +46,46 @@ pub(in crate::desktop) struct EstadoPr {
     pub gravar_comandos: Option<Vec<Vec<String>>>,
     /// O endereço do PR ligado à conversa aberta (`useOpenPanelPullRequestUrl` usa como reserva).
     pub url_ligada: String,
+    /// Dentro da tela de PRs, que já tem título, "Atualizar" e o seletor de repositório.
+    pub na_tela: bool,
+    /// Um PR pedido de fora (`abrir_pr_no_painel`), lido no próximo desenho, já com a pasta certa.
+    pub pedido_externo: Option<u64>,
+    /// "Iniciar conversa" num PR: o número e o pedido que vai para o compositor.
+    pub conversa: Option<(u64, String)>,
+    /// "Adicionar pasta" na tela de PRs.
+    pub pede_pasta: bool,
 }
 
 pub(in crate::desktop) type PrCompartilhado = Arc<Mutex<EstadoPr>>;
 
+/// O estado da aba de PRs do painel direito.
 pub(in crate::desktop) fn estado_pr(ctx: &egui::Context) -> PrCompartilhado {
-    let id = egui::Id::new("t3-prs-estado");
+    estado_em(ctx, egui::Id::new("t3-prs-estado"))
+}
+
+/// O estado da tela de PRs: separado do painel, que segue a pasta da conversa.
+pub(super) fn estado_pr_da_tela(ctx: &egui::Context) -> PrCompartilhado {
+    let estado = estado_em(ctx, egui::Id::new("rz-prs-tela"));
+    travar(&estado).na_tela = true;
+    estado
+}
+
+/// A próxima passada relê a lista.
+pub(super) fn reler_lista(estado: &PrCompartilhado) {
+    travar(estado).pedido.clear();
+}
+
+/// A conversa pedida num PR, pronta para abrir na pasta `pasta`.
+pub(super) fn conversa_pedida(estado: &PrCompartilhado, pasta: &str) -> Option<super::forja_tela::PedidoDeConversa> {
+    let (numero, pedido) = travar(estado).conversa.take()?;
+    Some(super::forja_tela::PedidoDeConversa { pasta: Some(pasta.to_owned()), pedido, aviso: format!("PR #{numero} no compositor de uma conversa nova. Revise e envie.") })
+}
+
+pub(super) fn pasta_pedida(estado: &PrCompartilhado) -> bool {
+    std::mem::take(&mut travar(estado).pede_pasta)
+}
+
+fn estado_em(ctx: &egui::Context, id: egui::Id) -> PrCompartilhado {
     ctx.data_mut(|d| {
         d.get_temp::<PrCompartilhado>(id).unwrap_or_else(|| {
             let novo: PrCompartilhado = Arc::new(Mutex::new(EstadoPr::default()));
@@ -106,19 +148,43 @@ fn buscar_lista(estado: &PrCompartilhado, ctx: &egui::Context) {
     std::thread::spawn(move || {
         let dir = PathBuf::from(&cwd);
         let eu = crate::gitops::run_program("gh", &dir, &["api", "user", "--jq", ".login"], None).unwrap_or_default();
-        let r = crate::gitops::run_program("gh", &dir, &["pr", "list", "--state", "all", "--limit", "60", "--json", lista::CAMPOS_GH], None).and_then(|raw| lista::ler_lista_gh(&raw));
-        let mut e = travar(&estado);
-        e.eu = eu.trim().to_owned();
-        match r {
-            Ok(l) => {
-                e.lista = l;
-                e.nota.clear();
-            }
-            Err(erro) => e.nota = erro,
-        }
-        e.carregando = false;
+        let r = ler_lista_com(&|args| crate::gitops::run_program("gh", &dir, args, None));
+        aplicar_lista(&mut travar(&estado), &cwd, eu.trim(), r);
         ctx.request_repaint();
     });
+}
+
+/// Todos os abertos e os mais novos de qualquer estado: um corte só por quantidade escondia os abertos antigos.
+const PEDIDOS: [(&str, &str); 2] = [("open", "100"), ("all", "40")];
+
+/// A lista de PRs do repositório, com a `gh` injetada (os testes respondem no lugar dela). As duas consultas vão juntas.
+fn ler_lista_com(gh: &(dyn Fn(&[&str]) -> std::result::Result<String, String> + Sync)) -> std::result::Result<Vec<Entrada>, String> {
+    let ler = |(estado, limite): (&str, &str)| gh(&["pr", "list", "--state", estado, "--limit", limite, "--json", lista::CAMPOS_GH]).and_then(|raw| lista::ler_lista_gh(&raw));
+    let (abertos, recentes) = std::thread::scope(|s| {
+        let abertos = s.spawn(|| ler(PEDIDOS[0]));
+        let recentes = ler(PEDIDOS[1]);
+        (abertos.join().unwrap_or_else(|_| Err("A leitura dos pull requests falhou.".into())), recentes)
+    });
+    let mut todos = abertos?;
+    let vistos: std::collections::HashSet<u64> = todos.iter().map(|p| p.numero).collect();
+    todos.extend(recentes?.into_iter().filter(|p| !vistos.contains(&p.numero)));
+    Ok(todos)
+}
+
+/// Guarda no estado a lista lida da pasta `cwd`. Se o painel já trocou de pasta, a resposta atrasada é descartada.
+fn aplicar_lista(e: &mut EstadoPr, cwd: &str, eu: &str, r: std::result::Result<Vec<Entrada>, String>) {
+    if e.cwd != cwd {
+        return;
+    }
+    e.eu = eu.to_owned();
+    match r {
+        Ok(l) => {
+            e.lista = l;
+            e.nota.clear();
+        }
+        Err(erro) => e.nota = erro,
+    }
+    e.carregando = false;
 }
 
 /// `useOpenPanelPullRequestUrl`: o endereço do PR aberto no painel (o do detalhe ou, antes dele, o ligado à conversa).
@@ -131,7 +197,12 @@ pub(in crate::desktop) fn url_no_painel(ctx: &egui::Context) -> Option<String> {
 
 /// `useOpenPanelPullRequestUrl`: abre o PR `numero` no detalhe do painel de PRs.
 pub(in crate::desktop) fn abrir_pr_no_painel(ctx: &egui::Context, numero: u64) {
-    abrir_detalhe(&estado_pr(ctx), ctx, numero);
+    let estado = estado_pr(ctx);
+    let mut e = travar(&estado);
+    e.selecionado = Some(numero);
+    e.detalhe = None;
+    e.pedido_externo = Some(numero);
+    ctx.request_repaint();
 }
 
 fn abrir_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
@@ -149,6 +220,9 @@ fn abrir_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
         let n = numero.to_string();
         let r = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &["pr", "view", &n, "--json", det::CAMPOS_DETALHE], None).and_then(|raw| det::ler_detalhe(&raw));
         let mut e = travar(&estado);
+        if e.cwd != cwd || e.selecionado != Some(numero) {
+            return;
+        }
         match r {
             Ok(d) => e.detalhe = Some(d),
             Err(erro) => e.resultado = erro,
@@ -166,7 +240,7 @@ fn reler_detalhe(estado: &PrCompartilhado, ctx: &egui::Context, numero: u64) {
         let n = numero.to_string();
         if let Ok(d) = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &["pr", "view", &n, "--json", det::CAMPOS_DETALHE], None).and_then(|raw| det::ler_detalhe(&raw)) {
             let mut e = travar(&estado);
-            if e.selecionado == Some(numero) {
+            if e.cwd == cwd && e.selecionado == Some(numero) {
                 e.detalhe = Some(d);
             }
         }
@@ -187,6 +261,9 @@ fn executar(estado: &PrCompartilhado, ctx: &egui::Context, args: Vec<String>, nu
         let r = crate::gitops::run_program("gh", &PathBuf::from(&cwd), &refs, None);
         {
             let mut e = travar(&estado);
+            if e.cwd != cwd {
+                return;
+            }
             if r.is_ok() {
                 // T3 #29438: o PR fechado/reaberto/mesclado muda já na lista e a lista é relida.
                 crate::t3::paineis::pr_lista_apos_acao::aplicar_acao(&mut e.lista, &args);
@@ -235,10 +312,21 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &
         let mut e = travar(estado);
         if e.cwd != cwd {
             let url_ligada = std::mem::take(&mut e.url_ligada);
-            *e = EstadoPr { cwd: cwd.to_owned(), url_ligada, ..Default::default() };
+            let (na_tela, pedido_externo) = (e.na_tela, e.pedido_externo);
+            *e = EstadoPr { cwd: cwd.to_owned(), url_ligada, na_tela, pedido_externo, ..Default::default() };
         }
         if !e.carregado_do_disco {
             carregar_do_disco(ui.ctx(), &mut e);
+        }
+    }
+    let externo = travar(estado).pedido_externo.take();
+    if let Some(numero) = externo {
+        if buscar {
+            abrir_detalhe(estado, ui.ctx(), numero);
+        } else {
+            let mut e = travar(estado);
+            e.selecionado = Some(numero);
+            e.aba = Some(Aba::Resumo);
         }
     }
     let (pedir, tem_detalhe) = {
@@ -251,20 +339,22 @@ pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &
     if tem_detalhe {
         desenhar_detalhe(ui, estado);
     } else {
-        desenhar_lista(ui, estado, buscar);
+        desenhar_lista(ui, estado);
     }
 }
 
-fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
+fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado) {
     let mut e = travar(estado);
     let antes = e.prefs.clone();
     let visoes_antes = e.visoes.clone();
-    ui.horizontal(|ui| {
-        ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
-        if ui.small_button("Atualizar").clicked() && buscar {
-            drop_e(&mut e, estado, ui.ctx());
-        }
-    });
+    if !e.na_tela {
+        ui.horizontal(|ui| {
+            ui.label(display("Pull requests", tipo::TITULO_SECAO, c_ink()));
+            if ui.small_button("Atualizar").clicked() {
+                e.pedido.clear();
+            }
+        });
+    }
     ui.horizontal_wrapped(|ui| {
         for (v, rotulo) in lista::ENVOLVIMENTOS {
             if chip(ui, rotulo, e.prefs.involvement == v).clicked() {
@@ -327,54 +417,85 @@ fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado, buscar: bool) {
         gravar_no_disco(&e);
     }
     if e.carregando {
-        ui.spinner();
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new("Lendo o GitHub…").size(tipo::SECUNDARIO).color(c_muted()));
+        });
+    }
+    // A falha aparece mesmo com a lista anterior na tela.
+    if !e.nota.is_empty() && !e.carregando {
+        match super::forja_tela::falha_da_gh(ui, &e.nota, e.na_tela) {
+            Some(Acao::TentarDeNovo) => e.pedido.clear(),
+            Some(Acao::EscolherPasta) => e.pede_pasta = true,
+            _ => {}
+        }
     }
     let grupos = lista::grupos(&e.lista, &e.prefs, &e.eu);
-    if grupos.is_empty() && !e.carregando {
-        ui.add_space(espaco::XL);
-        let texto = if !e.nota.is_empty() { e.nota.clone() } else if e.lista.is_empty() { "Nenhum pull request. É preciso ter o gh instalado e um remoto no GitHub.".to_owned() } else { "Nenhum pull request combina com os filtros.".to_owned() };
-        ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(texto).size(tipo::SECUNDARIO).color(c_muted())).wrap()));
+    if grupos.is_empty() {
+        if !e.carregando && e.nota.is_empty() {
+            let texto = if e.lista.is_empty() { "Este repositório não tem pull requests." } else { "Nenhum pull request combina com os filtros." };
+            super::forja_tela::frase_com_acao(ui, texto, "", None);
+        }
         return;
     }
     let mut abrir = None;
+    let mut conversa = None;
     let vinculados = e.vinculos.clone();
     egui::ScrollArea::vertical().id_salt("t3-prs-rolagem").auto_shrink([false, false]).show(ui, |ui| {
         for g in &grupos {
             if !g.rotulo.is_empty() {
+                ui.add_space(espaco::XS);
                 ui.label(RichText::new(format!("{} ({})", g.rotulo, g.itens.len())).size(tipo::META).color(c_muted()));
             }
             for it in &g.itens {
-                ui.horizontal_wrapped(|ui| {
-                    let r = ui.add(egui::Button::new(RichText::new(format!("#{} {}", it.numero, it.titulo)).size(tipo::CORPO).color(c_ink())).frame(false));
-                    if r.clicked() {
-                        abrir = Some(it.numero);
-                    }
-                    r.context_menu(|ui| menu_do_link(ui, it.numero, &it.url));
-                    if vinculados.contains(&it.numero) {
-                        tag(ui, "Desta conversa", c_card(), c_muted());
-                    }
-                    selo_estado(ui, it);
-                    for t in [texto_revisao(it.revisao), texto_checagens(it.checagens)].into_iter().flatten() {
-                        tag(ui, t, c_card(), c_muted());
-                    }
-                    for r in &it.rotulos {
-                        tag(ui, r, c_card(), c_muted());
-                    }
-                });
-                ui.label(RichText::new(format!("{} · {} · +{} −{}", it.autor, it.ramo, it.adicoes, it.remocoes)).size(tipo::META).color(c_muted()));
-                ui.add_space(espaco::XS);
+                linha_do_pr(ui, it, vinculados.contains(&it.numero), &mut abrir, &mut conversa);
             }
         }
     });
+    if conversa.is_some() {
+        e.conversa = conversa;
+    }
     if let Some(n) = abrir {
         drop(e);
         abrir_detalhe(estado, ui.ctx(), n);
     }
 }
 
-fn drop_e(e: &mut EstadoPr, estado: &PrCompartilhado, ctx: &egui::Context) {
-    e.pedido.clear();
-    let _ = (estado, ctx);
+/// Uma linha da lista (`PullRequestListRow`): número e título à esquerda; selos, autor e tamanho à direita.
+fn linha_do_pr(ui: &mut Ui, it: &Entrada, vinculado: bool, abrir: &mut Option<u64>, conversa: &mut Option<(u64, String)>) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(altura::PADRAO);
+        let larga = ui.available_width() >= 640.0;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if larga {
+                ui.label(RichText::new(format!("{} · +{} −{}", it.autor, it.adicoes, it.remocoes)).size(tipo::META).color(c_muted()));
+                for r in it.rotulos.iter().take(3) {
+                    tag(ui, r, c_card(), c_muted());
+                }
+            }
+            for t in [texto_checagens(it.checagens), texto_revisao(it.revisao)].into_iter().flatten() {
+                tag(ui, t, c_card(), c_muted());
+            }
+            selo_estado(ui, it);
+            if vinculado {
+                tag(ui, "Desta conversa", c_card(), c_muted());
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let titulo = RichText::new(format!("#{} {}", it.numero, it.titulo)).size(tipo::CORPO).color(c_ink());
+                let r = ui.add(egui::Button::new(titulo).frame(false).truncate()).on_hover_text(format!("{} · {} → {}", it.autor, it.ramo, it.base));
+                if r.clicked() {
+                    *abrir = Some(it.numero);
+                }
+                r.context_menu(|ui| {
+                    if ui.button("Iniciar conversa").clicked() {
+                        *conversa = Some((it.numero, crate::t3::paineis::forja::pedido_do_pr(it.numero, &it.titulo, &it.url, &it.ramo, &it.base)));
+                        ui.close();
+                    }
+                    menu_do_link(ui, it.numero, &it.url);
+                });
+            });
+        });
+    });
 }
 
 fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
@@ -401,6 +522,11 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
                 abrir_no_sistema_url(&url);
             }
         }
+        if let Some(pedido) = e.detalhe.as_ref().map(|d| (d.numero, crate::t3::paineis::forja::pedido_do_pr(d.numero, &d.titulo, &d.url, &d.ramo, &d.base)))
+            && ui.small_button("Iniciar conversa").on_hover_text("Abre uma conversa nova com este PR no compositor").clicked()
+        {
+            e.conversa = Some(pedido);
+        }
     });
     if voltar {
         e.selecionado = None;
@@ -413,7 +539,15 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
     }
     let Some(d) = e.detalhe.clone() else {
         let r = e.resultado.clone();
-        ui.label(RichText::new(if r.is_empty() { "Não consegui abrir este pull request.".to_owned() } else { r }).size(tipo::SECUNDARIO).color(c_muted()));
+        if r.is_empty() {
+            super::forja_tela::frase_com_acao(ui, "Não consegui abrir este pull request.", "", None);
+        } else if super::forja_tela::falha_da_gh(ui, &r, false) == Some(Acao::TentarDeNovo)
+            && let Some(n) = e.selecionado
+        {
+            e.resultado.clear();
+            drop(e);
+            abrir_detalhe(estado, ui.ctx(), n);
+        }
         return;
     };
     // Título (editável) e base.

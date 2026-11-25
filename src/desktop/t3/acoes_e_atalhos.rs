@@ -25,9 +25,11 @@ impl Desktop {
         }
         self.current = Some(id.to_owned());
         self.t3.focus_composer = true;
+        self.forja.fechar(); // ENCAIXE v021-bugs
     }
 
     pub(in crate::desktop) fn new_thread(&mut self) {
+        self.forja.fechar(); // ENCAIXE v021-bugs
         self.current = None;
         self.t3.new_worktree = false;
         self.t3.new_verify_command.clear();
