@@ -6,6 +6,20 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.0 — 25/11/2026
+
+Versão de conserto: o foco saiu de "copiar mais do T3" e foi para o app funcionar de ponta a ponta. Partiu de uma revisão do código com o T3 Code como referência (`REVISAO-2026-11-24.md`).
+
+Núcleo: o turno ao vivo não é mais cortado depois de 1000 linhas (o limite do buffer agora solta cada linha entregue, como no T3). Cada turno tem pasta própria, e reenviar não mostra a resposta antiga. Parar manda o interrupt do Claude e o `turn/interrupt` do Codex, e só mata o processo depois de 3 s. Os CLIs ficam num Job Object do Windows e não sobram órfãos. O fim do turno tem prazo. Pedidos de aprovação de subagente e de MCP não recebem mais erro automático. O git mostra nomes com acento, e git e gh têm prazo. As gravações em JSON são atômicas de verdade, a agenda não se apaga com arquivo corrompido e as worktrees saem do Google Drive.
+
+Interface: nada de leitura de disco no meio do quadro (paleta, painel de arquivos, scripts e visualizador carregam em segundo plano), a conversa não é mais copiada a cada quadro, a busca da barra lateral fica em cache, o diff é virtualizado, o rascunho grava com atraso e o Markdown do streaming é incremental. O estado de interface sai de `<projeto>/.rizoma` e vai para a pasta de dados do app. Editar um pedido valida antes de apagar.
+
+Limpeza: saíram ~46 mil linhas de código portado do T3 que o app nunca chamava (`src/contratos`, `src/servico`, `src/provedores`), com os testes que só cobriam esse código. O compilador volta a apontar código morto.
+
+Visual: as gravuras não parecem mais recortadas (a figura que encosta na borda se desfaz no papel). A gravura de cada página virou um fundo grande e suave, no lugar da caixinha ao lado do título. Na abertura, a oficina e a nuvem ficam inteiras na janela.
+
+Instalação: o `Rizoma.exe` e os atalhos passam a abrir a versão nova. Até a v0.1.9, o instalador deixava o `Rizoma.exe` de 20/11 no lugar, e quem abria o app via a versão antiga.
+
 ### v0.1.9 — 24/11/2026
 
 Paridade com o T3 Code mais atual (`main` 1bc44f2732, nightly 0.1.12), por área, com denominador e exclusões em cada `PARIDADE.md` (percentuais declarados pelos workers).
