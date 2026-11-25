@@ -8,13 +8,13 @@ O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml
 
 ### v0.2.1 — 25/11/2026
 
-Design alinhado ao T3 Code, motor próprio de rotinas em Rust (sem OpenBot) e conserto de Pull requests e Issues.
+Interface unificada em todas as telas, motor próprio de rotinas em Rust e correção de Pull requests e Issues.
 
-Design: barra de 48 px com migalha, segmentados e botões de ícone em todas as telas; Uso no molde do `UsagePage` (Custo, Tokens e Limites em linhas densas, incluindo Grok); Bots e automações no desenho da página Workflows (lista de rotinas e detalhe com execuções); Agentes em lista densa; Memória com busca do T3; Início sem setas `← →` e sem os cartões do OpenBot; gravuras apenas no espaço livre ao fim da página; rodapé sem epígrafe; contas do Claude em Configurações › Provedores.
+Interface: barra superior de 48 px com trilha de navegação, seletores segmentados e ações rápidas em todas as páginas; página de Uso reorganizada em três visões (Custo, Tokens e Limites em linhas densas, incluindo Grok); Bots e automações com lista de rotinas à esquerda e painel de detalhes e histórico de execuções à direita; Agentes em lista compacta; Memória com busca direta e lista enxuta de recentes; Início simplificado sem setas de navegação e sem cartões extras; gravuras posicionadas apenas no espaço livre ao fim da página; rodapé limpo; contas do Claude centralizadas em Configurações › Provedores.
 
-Rotinas: motor próprio em Rust (`src/rotinas/`, `rotinas.json`, migração automática da `agenda.json` sem apagá-la); OpenBot removido por completo.
+Rotinas: novo motor próprio em Rust (`src/rotinas/`, persistência em `rotinas.json` e migração automática da `agenda.json` sem apagar o arquivo original), com remoção completa do módulo legado de automações.
 
-Bugs: Pull requests e Issues passam a ter telas próprias na área principal e funcionam sem redirecionar para automações.
+Correções: Pull requests e Issues passam a ter telas próprias na área principal e funcionam corretamente sem redirecionar para automações.
 
 ### v0.2.0 — 25/11/2026
 
