@@ -1,12 +1,14 @@
-//! O motor das tarefas agendadas na janela: conferência, disparo (`runTask`), fila de uma ocorrência por vez,
-//! conversa nova a partir do projeto, ligação na primeira execução, desfecho do turno (`recordRunOutcome`), data
-//! única gasta, apagar junto com a conversa (`deleteForThread`) e seguir o projeto da conversa (`moveThreadTasks`).
+//! A ligação do motor de rotinas (`crate::rotinas`) com a janela: a conferência (`Motor::tick`), o disparo de cada
+//! pedido (`runTask`), fila de uma ocorrência por vez, thread nova a partir do projeto, ligação na primeira execução,
+//! desfecho do turno (`recordRunOutcome`), cancelamento, data única gasta, memória, apagar junto com a thread
+//! (`deleteForThread`) e seguir o projeto da thread (`moveThreadTasks`).
 //!
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT —
 //! `apps/server/src/scheduledTasks/ScheduledTaskService.ts`.
 
 use super::*;
 use crate::automacoes::rascunho;
+use crate::rotinas::{Motor, Pedido};
 
 impl Desktop {
     pub(in crate::desktop) fn agenda_dir(&self) -> Option<PathBuf> {
@@ -15,6 +17,16 @@ impl Desktop {
 
     pub(in crate::desktop) fn agenda_path(&self) -> Option<PathBuf> {
         self.agenda_dir().map(|d| d.join(agenda::FILE))
+    }
+
+    /// O motor da pasta de rotinas em uso (aberto uma vez; a pasta só troca nos testes).
+    pub(in crate::desktop) fn motor_de_rotinas(&mut self) -> Option<&mut Motor> {
+        let dir = self.agenda_dir()?;
+        if self.rotinas.as_ref().is_none_or(|m| m.pasta() != dir) {
+            self.rotinas = Some(Motor::abrir(&dir));
+            self.agenda.adopted = false;
+        }
+        self.rotinas.as_mut()
     }
 
     /// Grava uma alteração na automação `id` partindo do disco (nunca da lista em cache).
@@ -26,32 +38,26 @@ impl Desktop {
         self.agenda.cache = None;
     }
 
+    /// Grava uma execução no histórico: a que o motor criou (mesmo id) é preenchida; sem id, entra uma nova.
     fn record_run(&mut self, id: &str, run: Execucao) {
         if matches!(run.status, Status::Rodando | Status::NaFila) {
             self.agenda.active.push((id.to_owned(), run.at_ms, run.thread.clone()));
         }
-        self.agenda_modify(id, |a| a.push_run(run));
+        self.agenda_modify(id, |a| match a.runs.iter_mut().find(|r| !run.id.is_empty() && r.id == run.id) {
+            Some(antiga) => *antiga = run,
+            None => a.push_run(run),
+        });
     }
 
-    /// Liga a conferência e o carimbo de vida (uma vez), dispara o que venceu e fecha as execuções que terminaram.
+    /// Liga o carimbo de vida (uma vez), confere o que venceu, roda os pedidos do motor, para o que foi cancelado e
+    /// fecha as execuções que terminaram. Chamado a cada quadro: o motor só olha o disco uma vez por segundo.
     pub(in crate::desktop) fn poll_agenda(&mut self, ctx: &egui::Context) {
         if !self.agenda.started
             && self.local.is_some()
             && let Some(dir) = self.agenda_dir()
         {
             self.agenda.started = true;
-            agenda::start_heartbeat(dir.clone());
-            let (tx, wake) = (self.agenda.tx.clone(), ctx.clone());
-            // O relógio único do T3 (5 s); com o aviso de vencimento, a conferência ociosa não lê o arquivo. O fuso
-            // é o de cada conferência, para o horário de verão mudar os horários fixos na hora certa.
-            let tx = std::sync::Mutex::new(tx);
-            crate::agendador::global()
-                .register("agenda", crate::agendador::fonte_da_agenda_no_fuso(dir, crate::automacoes::fuso::offset_at, now_ms, move |fire| {
-                    if tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Fire(fire)).is_ok() {
-                        wake.request_repaint();
-                    }
-                }))
-                .manter();
+            agenda::start_heartbeat(dir);
         }
         #[cfg(feature = "preview")]
         if !self.agenda.adopted {
@@ -67,10 +73,27 @@ impl Desktop {
                 _ => {}
             }
         }
-        self.adopt_runs();
+        // Sem pasta local (testes de interface) nada dispara sozinho.
+        let conferir = self.local.is_some() || self.agenda.conferir_sem_local;
+        self.motor_de_rotinas();
+        self.adotar_execucoes();
+        let (pedidos, parar) = match self.motor_de_rotinas() {
+            Some(motor) => {
+                if conferir {
+                    motor.tick(now_ms());
+                }
+                (motor.pedidos(), motor.cancelamentos())
+            }
+            None => Default::default(),
+        };
+        for execucao in parar {
+            self.parar_execucao(&execucao);
+        }
+        for pedido in pedidos {
+            self.executar_pedido(ctx, pedido);
+        }
         while let Ok(msg) = self.agenda.rx.try_recv() {
             match msg {
-                Msg::Fire(fire) => self.fire_automation(ctx, fire),
                 Msg::Synced(Err(error)) => self.agenda.note = error,
                 Msg::Synced(Ok(())) => {}
                 Msg::Branches(cwd, result) => {
@@ -87,13 +110,14 @@ impl Desktop {
         }
     }
 
-    /// Ao abrir: as execuções gravadas como "rodando" voltam a ser acompanhadas se a conversa existe (o executor
-    /// continua o turno com o app fechado); sem a conversa, viram "interrompida". Uma tarefa presa em "rodando"
-    /// (o app fechou antes do envio) vira falha com o motivo, como a recuperação do T3 ao reiniciar.
-    fn adopt_runs(&mut self) {
+    /// Ao abrir: o motor já marcou como perdido o que estava rodando. O que tem thread volta a ser acompanhado (o
+    /// executor continua o turno com o app fechado), inclusive o pedido que ficou na fila da thread.
+    fn adotar_execucoes(&mut self) {
         if self.agenda.adopted {
             return;
         }
+        let Some(motor) = self.motor_de_rotinas() else { return };
+        let perdidas: Vec<String> = motor.perdidas_na_abertura().into_iter().map(|e| e.id).collect();
         let Some(path) = self.agenda_path() else { return };
         self.agenda.adopted = true;
         if !path.exists() {
@@ -103,15 +127,18 @@ impl Desktop {
         let mut adopt = Vec::new();
         let _ = agenda::update(&path, |list| {
             for a in list.iter_mut() {
-                if a.last_status == agenda::Estado::Running {
-                    a.last_status = agenda::Estado::Failed;
-                    a.last_error = agenda::INTERRUPTED_ERROR.into();
-                    a.run_count = a.run_count.saturating_add(1);
-                }
-                for run in a.runs.iter_mut().filter(|r| matches!(r.status, Status::Rodando | Status::NaFila)) {
+                for run in a.runs.iter_mut() {
+                    let perdida = perdidas.contains(&run.id);
+                    if !perdida && run.status != Status::NaFila {
+                        continue;
+                    }
                     if known.contains(&run.thread) {
+                        if perdida {
+                            (run.status, run.end_ms) = (Status::Rodando, 0);
+                            run.output.clear();
+                        }
                         adopt.push((a.id.clone(), run.at_ms, run.thread.clone()));
-                    } else {
+                    } else if run.status == Status::NaFila && !run.thread.is_empty() {
                         run.status = Status::Interrompida;
                         run.end_ms = now_ms();
                         run.output = "O Rizoma fechou antes do fim do turno.".into();
@@ -121,6 +148,28 @@ impl Desktop {
         });
         self.agenda.active.extend(adopt);
         self.agenda.cache = None;
+    }
+
+    /// Um pedido do motor vira turno.
+    fn executar_pedido(&mut self, ctx: &egui::Context, pedido: Pedido) {
+        let item = self.agenda_path().and_then(|p| agenda::load(&p).into_iter().find(|a| a.id == pedido.rotina_id));
+        if let Some(item) = item {
+            self.disparar(ctx, Disparo { item, trigger: pedido.origem }, pedido.execucao_id);
+        }
+    }
+
+    /// Para o turno (ou tira da fila) de uma execução cancelada, apagada ou fora do prazo.
+    fn parar_execucao(&mut self, execucao: &crate::rotinas::Execucao) {
+        self.agenda.active.retain(|(id, at, _)| !(*id == execucao.rotina_id && *at == execucao.inicio_ms));
+        let Some(index) = execucao.thread_id.as_deref().and_then(|t| self.thread_index(t)) else { return };
+        let antes = self.threads[index].queue.len();
+        self.threads[index].queue.retain(|q| q.scheduled_task != execucao.rotina_id);
+        let em_turno = self.threads[index].messages.iter().rev().find(|m| m.role == Role::User).is_some_and(|m| m.scheduled_task == execucao.rotina_id);
+        if em_turno && (self.threads[index].running() || self.runs.contains_key(&self.threads[index].id)) {
+            self.stop_run(index);
+        } else if antes != self.threads[index].queue.len() {
+            self.save_threads();
+        }
     }
 
     /// O resultado da execução de uma tarefa na conversa: a resposta depois da mensagem marcada com a tarefa (ou,
@@ -166,6 +215,12 @@ impl Desktop {
             self.agenda.active.remove(i);
             let name = self.agenda.cache.as_ref().and_then(|(_, l)| l.iter().find(|a| a.id == id)).map(|a| a.title()).unwrap_or_else(|| "Automação".into());
             self.notice(format!("Automação «{name}»: {}.", status.label()), status != Status::Ok);
+            if status == Status::Ok
+                && let Some(item) = self.agenda.cache.as_ref().and_then(|(_, l)| l.iter().find(|a| a.id == id)).cloned().or_else(|| self.agenda_path().and_then(|p| agenda::load(&p).into_iter().find(|a| a.id == id)))
+                && item.memory
+            {
+                self.guardar_na_memoria(&item, &output);
+            }
             let mut gasta = false;
             self.agenda_modify(&id, |a| {
                 a.finish_run(at, now, status, &output);
@@ -183,6 +238,22 @@ impl Desktop {
                 self.apagar_tarefa(&id);
             }
         }
+    }
+
+    /// Destino "memória": a resposta vira uma nota do projeto, fora da thread da janela.
+    fn guardar_na_memoria(&mut self, item: &Agendado, resposta: &str) {
+        let Some(local) = self.local.clone() else { return };
+        let (tx, projeto) = (self.agenda.tx.clone(), item.project.clone());
+        let titulo: String = format!("Rotina: {}", item.title()).replace(['\r', '\n'], " ").chars().take(120).collect();
+        let mut corpo = resposta.trim().to_owned();
+        while corpo.len() > 60_000 {
+            corpo.pop();
+        }
+        thread::spawn(move || {
+            if let Err(error) = local.memory_write(&projeto, &titulo, &corpo, "fact") {
+                let _ = tx.send(Msg::Synced(Err(format!("Não consegui guardar na memória: {error}"))));
+            }
+        });
     }
 
     /// Apaga a tarefa (e a tarefa do Agendador do Windows). A conversa fica.
@@ -274,15 +345,21 @@ impl Desktop {
     /// Dispara uma tarefa (`runTask`): na conversa ligada (fila se ela estiver ocupada, uma ocorrência por vez) ou
     /// numa conversa nova do projeto; no modo de uma conversa só, a primeira execução liga a conversa criada.
     pub(in crate::desktop) fn fire_automation(&mut self, ctx: &egui::Context, fire: Disparo) {
+        let execucao = crate::rotinas::novo_id('x', now_ms());
+        self.disparar(ctx, fire, execucao);
+    }
+
+    /// Como `fire_automation`, preenchendo a execução `execucao` do histórico.
+    fn disparar(&mut self, ctx: &egui::Context, fire: Disparo, execucao: String) {
         let Disparo { item, trigger } = fire;
         let now = now_ms();
         if trigger != Gatilho::Manual && !self.padroes().extras.tarefas_ligadas {
-            self.record_run(&item.id, Execucao { at_ms: now, end_ms: now, status: Status::Pulada, trigger, output: "As tarefas agendadas estão desligadas nos Ajustes.".into(), ..Default::default() });
+            self.record_run(&item.id, Execucao { id: execucao.clone(), at_ms: now, end_ms: now, status: Status::Pulada, trigger, output: "As tarefas agendadas estão desligadas nos Ajustes.".into(), ..Default::default() });
             return;
         }
         if let Some(conversa) = item.bound_thread() {
             let Some(base) = self.thread_index(conversa) else {
-                self.falha_no_envio(&item, trigger, now, rascunho::ERRO_CONVERSA_SUMIU);
+                self.falha_no_envio(&item, &execucao, trigger, now, rascunho::ERRO_CONVERSA_SUMIU);
                 return;
             };
             let id = self.threads[base].id.clone();
@@ -290,7 +367,7 @@ impl Desktop {
             let na_fila = self.threads[base].queue.iter().any(|q| q.scheduled_task == item.id);
             if trigger != Gatilho::Manual && !matches!(item.freq(), Freq::Data(_)) && na_fila {
                 let retida = self.fila_retida(&id);
-                self.record_run(&item.id, Execucao { at_ms: now, end_ms: now, status: Status::Pulada, trigger, thread: id, output: "A ocorrência anterior ainda está na fila da conversa.".into() });
+                self.record_run(&item.id, Execucao { id: execucao.clone(), at_ms: now, end_ms: now, status: Status::Pulada, trigger, thread: id, output: "A ocorrência anterior ainda está na fila da conversa.".into() });
                 if retida {
                     let (antes_status, antes_erro) = (item.last_status, item.last_error.clone());
                     self.agenda_modify(&item.id, |a| {
@@ -308,7 +385,7 @@ impl Desktop {
                 // O `queue` do T3: o pedido espera o turno atual e sai sozinho.
                 self.threads[base].enqueue(crate::threads::Queued { text: item.prompt.clone(), scheduled_task: item.id.clone(), ..Default::default() });
                 self.save_threads();
-                self.record_run(&item.id, Execucao { at_ms: now, status: Status::NaFila, trigger, thread: id, ..Default::default() });
+                self.record_run(&item.id, Execucao { id: execucao.clone(), at_ms: now, status: Status::NaFila, trigger, thread: id, ..Default::default() });
                 if trigger == Gatilho::Manual {
                     self.notice("A conversa está ocupada: a automação entrou na fila e sai quando o turno atual terminar.", false);
                 }
@@ -317,7 +394,7 @@ impl Desktop {
                     self.threads[base].session = None;
                     self.note_thread(base, format!("Sessão nova iniciada pela automação «{}».", item.title()));
                 }
-                self.record_run(&item.id, Execucao { at_ms: now, status: Status::Rodando, trigger, thread: id, ..Default::default() });
+                self.record_run(&item.id, Execucao { id: execucao.clone(), at_ms: now, status: Status::Rodando, trigger, thread: id, ..Default::default() });
                 // A conversa ligada roda com o modelo atual dela; o modelo salvo só vale para conversas novas.
                 self.dispatch_turn(ctx, base, item.prompt.clone(), Vec::new(), Vec::new());
                 self.marcar_mensagem_da_tarefa(base, &item.id);
@@ -330,12 +407,12 @@ impl Desktop {
         let origem = match self.origem_da_conversa_nova(&item) {
             Ok(origem) => origem,
             Err(error) => {
-                self.falha_no_envio(&item, trigger, now, &error);
+                self.falha_no_envio(&item, &execucao, trigger, now, &error);
                 return;
             }
         };
         self.agenda_modify(&item.id, |a| a.mark_running(now));
-        self.record_run(&item.id, Execucao { at_ms: now, status: Status::Rodando, trigger, thread: id.clone(), ..Default::default() });
+        self.record_run(&item.id, Execucao { id: execucao.clone(), at_ms: now, status: Status::Rodando, trigger, thread: id.clone(), ..Default::default() });
         let pasta = origem.cwd.clone();
         match item.espaco() {
             agenda::Espaco::Worktree => {
@@ -365,8 +442,8 @@ impl Desktop {
     }
 
     /// O envio foi recusado antes de virar turno: entra no histórico e a tarefa mostra o motivo.
-    fn falha_no_envio(&mut self, item: &Agendado, trigger: Gatilho, now: i64, erro: &str) {
-        self.record_run(&item.id, Execucao { at_ms: now, end_ms: now, status: Status::Falhou, trigger, output: erro.to_owned(), ..Default::default() });
+    fn falha_no_envio(&mut self, item: &Agendado, execucao: &str, trigger: Gatilho, now: i64, erro: &str) {
+        self.record_run(&item.id, Execucao { id: execucao.to_owned(), at_ms: now, end_ms: now, status: Status::Falhou, trigger, output: erro.to_owned(), ..Default::default() });
         self.agenda_modify(&item.id, |a| {
             a.mark_running(now);
             a.mark_completed(false, erro);
@@ -405,14 +482,24 @@ impl Desktop {
             && !item.thread.is_empty()
             && let Some(i) = self.thread_index(&item.thread)
         {
-            return Ok(limpar(self.threads[i].clone()));
+            let mut base = limpar(self.threads[i].clone());
+            if !item.folder.is_empty() {
+                base.cwd = item.folder.clone();
+            }
+            return Ok(base);
         }
         if item.project.is_empty() {
             return Err("A tarefa não tem projeto. Edite e escolha um.".into());
         }
         let recente = self.threads.iter().filter(|t| t.project == item.project && !t.cwd.is_empty()).max_by(|a, b| a.updated.cmp(&b.updated));
         let cfg = self.project_config(&item.project);
-        let cwd = if !cfg.cwd.is_empty() { cfg.cwd.clone() } else { recente.map(|t| t.cwd.clone()).unwrap_or_default() };
+        let cwd = if !item.folder.is_empty() {
+            item.folder.clone()
+        } else if !cfg.cwd.is_empty() {
+            cfg.cwd.clone()
+        } else {
+            recente.map(|t| t.cwd.clone()).unwrap_or_default()
+        };
         if cwd.is_empty() && item.espaco() != agenda::Espaco::Checkout {
             return Err("O projeto não tem pasta. Abra uma conversa nele ou configure a pasta do projeto.".into());
         }
@@ -464,6 +551,11 @@ impl Desktop {
         if !item.model.is_empty() {
             t.model = item.model.clone();
         }
+        if !item.effort.is_empty() {
+            t.effort = item.effort.clone();
+        }
+        // O resultado vai para a memória: a thread da execução não ocupa a lista.
+        t.archived = item.memory;
         (t.created, t.updated) = (stamp.clone(), stamp);
         self.threads.push(t);
         let index = self.threads.len() - 1;

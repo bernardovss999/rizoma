@@ -939,12 +939,10 @@ fn contas_do_claude_trocam_com_um_clique_adicionam_em_passos_e_removem_com_confi
 
 // Bug original: a aba Bots e automações abria com números e textos; o que fazer (criar, rodando, falhas) vinha depois.
 #[test]
-fn aba_automacoes_comeca_pelo_que_fazer_e_recolhe_o_mapa() {
+fn aba_automacoes_comeca_pelo_que_fazer() {
     let mut h = app(|app| app.page = Page::Auto);
     h.run_steps(4);
     let status = h.get_by_label("Nada rodando agora").rect();
-    let details = h.get_by_label("Esteiras, números e workflows").rect();
-    assert!(status.top() < details.top(), "o estado vem antes dos detalhes");
-    assert!(h.query_by_label("Esteiras entre bots").is_none(), "o mapa das esteiras fica recolhido");
-    h.get_by_label("Rotinas dos bots");
-}
+    let agentes = h.get_by_label("Agentes do Rizoma").rect();
+    assert!(status.top() < agentes.top(), "o estado vem antes do resto");
+}

@@ -4,11 +4,15 @@
 //!
 //! `DueHint` lembra quando a fonte terá trabalho, para que a conferência ociosa não releia o disco.
 //!
+//! As rotinas agora têm o próprio motor (`crate::rotinas`, conferido pela janela); este relógio fica disponível
+//! para outras fontes.
+//!
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT —
 //! `apps/server/src/scheduling/Scheduler.ts` e `apps/server/src/scheduling/DueHint.ts`.
 
+#![cfg_attr(not(test), allow(dead_code))]
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -236,61 +240,4 @@ pub fn global() -> &'static Agendador {
         agendador.iniciar_relogio(PERIODO);
         agendador
     })
-}
-
-/// O carimbo do que pode adiantar trabalho na agenda: a data do arquivo e o tamanho dos pendentes do Windows.
-fn carimbo_da_agenda(dir: &Path) -> (Option<std::time::SystemTime>, u64) {
-    let arquivo = std::fs::metadata(dir.join(crate::agenda::FILE)).and_then(|m| m.modified()).ok();
-    let pendentes = std::fs::metadata(dir.join(crate::agenda::PENDING)).map(|m| m.len() + 1).unwrap_or(0);
-    (arquivo, pendentes)
-}
-
-/// A fonte da agenda: confere o que venceu e entrega cada disparo; com o aviso válido e nada escrito desde a
-/// última leitura, não toca no arquivo.
-pub fn fonte_da_agenda(
-    dir: PathBuf,
-    offset_secs: i64,
-    agora: impl Fn() -> i64 + Send + Sync + 'static,
-    entregar: impl Fn(crate::agenda::Disparo) + Send + Sync + 'static,
-) -> impl Fn(&Cancelado) + Send + Sync + 'static {
-    fonte_da_agenda_no_fuso(dir, move |_| offset_secs, agora, entregar)
-}
-
-/// Como [`fonte_da_agenda`], com o fuso de cada conferência (`fuso(agora) -> segundos`): o horário de verão que
-/// começa ou termina com o app aberto muda os horários fixos na hora certa, como o relógio local do T3.
-pub fn fonte_da_agenda_no_fuso(
-    dir: PathBuf,
-    fuso: impl Fn(i64) -> i64 + Send + Sync + 'static,
-    agora: impl Fn() -> i64 + Send + Sync + 'static,
-    entregar: impl Fn(crate::agenda::Disparo) + Send + Sync + 'static,
-) -> impl Fn(&Cancelado) + Send + Sync + 'static {
-    let hint = DueHint::default();
-    let visto = Mutex::new(None);
-    move |_cancelado: &Cancelado| {
-        let carimbo = carimbo_da_agenda(&dir);
-        {
-            let mut visto = visto.lock().unwrap_or_else(|e| e.into_inner());
-            if visto.as_ref() != Some(&carimbo) {
-                *visto = Some(carimbo);
-                hint.invalidate();
-            }
-        }
-        let now = agora();
-        if hint.is_idle(now) {
-            return;
-        }
-        let offset_secs = fuso(now);
-        let versao = hint.version();
-        for disparo in crate::agenda::collect_runs(&dir, now, offset_secs) {
-            entregar(disparo);
-        }
-        // Se a conferência acima escreveu, o carimbo muda e a próxima conferência relê uma vez.
-        let proxima = crate::agenda::load(&dir.join(crate::agenda::FILE))
-            .iter()
-            .filter(|a| a.enabled)
-            .filter_map(|a| a.next_run(now, offset_secs))
-            .min()
-            .unwrap_or(now + DUE_HINT_MAX_AGE_MS);
-        hint.record(versao, proxima, now);
-    }
 }

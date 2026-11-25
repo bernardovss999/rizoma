@@ -57,7 +57,7 @@ impl Desktop {
                 // A busca dos executáveis varre o PATH (pode ter pasta de rede ou do Drive): fora da thread da janela.
                 let overrides = self.t3.padroes.as_ref().map(|p| p.exe_paths.clone()).unwrap_or_default();
                 self.background(ctx, move || {
-                    let mut list = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+                    let mut list = harness::catalog(&harness::Roots::from_env());
                     harness::apply_overrides(&mut list, &overrides);
                     list
                 }, |d, list| d.harnesses = list);
@@ -162,36 +162,9 @@ impl Desktop {
         }
     }
 
-    /// O grafo de ferramentas a partir dos dados vivos e do modelo fixado em cada CLI.
+    /// O grafo de ferramentas a partir do modelo fixado em cada CLI.
     pub(in crate::desktop) fn build_eco(&self) -> Ecosystem {
-        let bots: Vec<ecosystem::Bot> = match &self.fontes {
-            Some(fontes) if !fontes.bots.is_empty() => fontes
-                .bots
-                .iter()
-                .map(|bot| ecosystem::Bot {
-                    name: bot.name.clone(),
-                    provider: bot.provider.clone(),
-                    model: bot.model.clone(),
-                    effort: bot.effort.clone(),
-                })
-                .collect(),
-            _ => self
-                .inventory
-                .bots
-                .iter()
-                .map(|bot| ecosystem::Bot {
-                    name: bot.name.clone(),
-                    provider: String::new(),
-                    model: bot.model.clone(),
-                    effort: String::new(),
-                })
-                .collect(),
-        };
-        let mut eco = ecosystem::build(&self.harnesses, &bots, &self.cli_models);
-        if self.fontes.as_ref().is_none_or(|f| f.bots.is_empty()) {
-            eco.warning = Some(aviso_sem_bots(&self.inventory.checked));
-        }
-        eco
+        ecosystem::build(&self.harnesses, &self.cli_models)
     }
 
     pub(in crate::desktop) fn start(&mut self, ctx: &egui::Context, work: impl FnOnce(Local) -> Result<Outcome> + Send + 'static) -> bool {
@@ -365,18 +338,3 @@ impl Desktop {
         );
     }
 }
-
-/// O aviso do mapa de modelos quando nenhum bot foi lido agora; `inventario` é a data do inventário instalado (vazia
-/// quando não há inventário: aí a frase não promete uma data que não existe).
-pub(in crate::desktop) fn aviso_sem_bots(inventario: &str) -> String {
-    let inventario = inventario.trim();
-    if inventario.is_empty() {
-        "Não li os bots do OpenBot agora. Este computador ainda não tem o inventário deles.".into()
-    } else {
-        format!("Não li os bots do OpenBot agora. Eles vêm do inventário de {inventario}.")
-    }
-}
-
-#[cfg(test)]
-#[path = "../../tests/regression/aviso_de_bots_com_inventario_vazio.rs"]
-mod aviso_de_bots_com_inventario_vazio;

@@ -61,6 +61,8 @@ pub fn agenda(a: &Agendado, formato: &str, zona: Option<&str>) -> String {
             Ok(cron) => com_zona(format!("Cron {}", cron.canonical())),
             Err(_) => format!("Cron inválido: {expr}"),
         },
+        Freq::Manual => "Manual".into(),
+        Freq::AoAbrir => "Ao abrir o Rizoma".into(),
     }
 }
 

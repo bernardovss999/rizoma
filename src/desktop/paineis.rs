@@ -1,4 +1,4 @@
-//! Automações (bots, rotinas e esteiras), IAs locais (ferramentas de texto, assinaturas e uso) e o painel
+//! Automações (rotinas e agentes), IAs locais (ferramentas de texto, assinaturas e uso) e o painel
 //! de detalhes do grafo de ferramentas. Tudo vem de [`Fontes`], lido ao vivo e só para leitura.
 
 use super::inicio::plan_name;
@@ -50,18 +50,7 @@ pub(in crate::desktop) fn estado_pr_para_teste(ctx: &egui::Context) -> Option<u6
 pub(in crate::desktop) use diff_extra::visible_with_hide_tests;
 pub(in crate::desktop) use terminal_links::{abrir_link, is_activation, link_na_coluna};
 pub(in crate::desktop) use diff_lado::{caixa_de_comentario, linhas_lado_a_lado};
-use crate::fontes::{BotInfo, Totals, UsageSum, describe_schedule, human_tokens, money, status_ok, status_pt};
-
-fn stat(ui: &mut Ui, value: &str, label: &str, note: &str) {
-    card_equal(ui, "stat", |ui| {
-        // Número grande do T3 (`UsageLimitsPooled`): o maior texto do cartão, acima do rótulo.
-        ui.label(bold(value, tipo::TITULO_PAGINA, c_ink()));
-        ui.label(bold(label, tipo::CORPO, c_ink()));
-        if !note.is_empty() {
-            ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
-        }
-    });
-}
+use crate::fontes::{Totals, human_tokens, money};
 
 /// Título de seção de uma página (`SettingsSection` do T3): 16 px em negrito, abaixo dos 20 px do título da página,
 /// com a nota em cinza logo embaixo e 16 px de folga em cima.
@@ -72,27 +61,6 @@ pub(super) fn section_title(ui: &mut Ui, title: &str, note: &str) {
         ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(c_muted()));
     }
     ui.add_space(espaco::XS);
-}
-
-fn status_tag(ui: &mut Ui, status: &str) {
-    let (fill, text) = match status_ok(status) {
-        Some(true) => (c_destaque().gamma_multiply(0.55), DEEP),
-        Some(false) => (c_perigo().gamma_multiply(0.28), DEEP),
-        None if status.is_empty() => (c_line().gamma_multiply(0.6), c_muted()),
-        None => (c_aviso().gamma_multiply(0.3), DEEP),
-    };
-    tag(ui, status_pt(status), fill, text);
-}
-
-fn usage_line(sum: &UsageSum) -> String {
-    format!(
-        "{} turnos · {} de entrada · {} em cache · {} de saída · {} estimados",
-        sum.turns,
-        human_tokens(sum.input),
-        human_tokens(sum.cached),
-        human_tokens(sum.output),
-        money(sum.cost)
-    )
 }
 
 fn totals_lines(ui: &mut Ui, totals: &Totals) {
@@ -157,7 +125,6 @@ impl Desktop {
         // A pasta do cofre fica no Drive: abrir o processo nela é feito fora da thread da janela.
         self.background(ctx, move || {
             let result = match &harness.delivery {
-                harness::Delivery::OpenBot => local.as_ref().ok_or_else(|| "Rizoma indisponível.".into()).and_then(Local::open_openbot),
                 harness::Delivery::Cli { exe, .. } => {
                     let dir = local.as_ref().map(|l| l.vault().to_path_buf()).unwrap_or_default();
                     harness::open_cli(exe, &dir)
@@ -178,60 +145,11 @@ impl Desktop {
         self.page = Page::Home;
     }
 
-    /// `group`: os cartões de uma mesma linha acompanham o mais alto (ver `card_equal`); `None` deixa cada um com o seu tamanho.
-    fn bot_row(&mut self, ui: &mut Ui, fontes: &Fontes, bot: &BotInfo, group: Option<&str>) {
-        card_with(ui, group, |ui| {
-            ui.horizontal(|ui| {
-                let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                let logo = crate::ecosystem::vendor(&bot.model).1;
-                crate::ecosystem::draw_logo(ui.painter(), &self.logos, logo, tile, 1.0);
-                ui.vertical(|ui| {
-                    ui.label(bold(&bot.name, tipo::CORPO, c_ink()));
-                    let mut line = vec![crate::ecosystem::pretty(&bot.model)];
-                    if !bot.effort.is_empty() {
-                        line.push(format!("esforço {}", bot.effort));
-                    }
-                    if !bot.provider.is_empty() {
-                        line.push(format!("runtime {}", bot.provider));
-                    }
-                    ui.label(RichText::new(line.join(" · ")).size(tipo::SECUNDARIO).color(c_muted()));
-                });
-            });
-            if !bot.title.is_empty() {
-                ui.label(RichText::new(&bot.title).size(tipo::SECUNDARIO).color(c_muted()));
-            }
-            let routines = fontes.routines_of(&bot.id);
-            if !routines.is_empty() {
-                let active = routines.iter().filter(|r| r.active).count();
-                ui.label(RichText::new(format!("{} rotinas, {active} ativas", routines.len())).size(tipo::SECUNDARIO).strong());
-                for routine in routines.iter().take(5) {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · {}{}",
-                            routine.name,
-                            describe_schedule(&routine.schedule),
-                            if routine.active { "" } else { " · pausada" }
-                        ))
-                        .size(tipo::SECUNDARIO)
-                        .color(c_muted()),
-                    );
-                }
-            }
-            if let Some((_, sum)) = fontes.usage_by_bot().into_iter().find(|(id, _)| *id == bot.id) {
-                ui.label(RichText::new(format!("30 dias: {}", usage_line(&sum))).size(tipo::SECUNDARIO).color(c_muted()));
-            }
-            if small_btn(ui, "Conversar no Início").clicked() {
-                self.talk_to(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
-            }
-        });
-    }
-
 }
 
 /// As contas que têm dado real neste computador, na ordem da tela. Uma conta sem plano e sem uso não entra.
 fn real_accounts(fontes: &Fontes) -> Vec<(&'static str, Option<&'static str>, crate::ecosystem::Logo)> {
     use crate::ecosystem::Logo;
-    let used = |runtime: &str| fontes.usage.iter().any(|u| u.provider == runtime);
     let mut list = Vec::new();
     if fontes.subs.claude.is_some() {
         list.push(("Claude (Claude Code e Desktop)", Some("claude"), Logo::Claude));
@@ -239,20 +157,14 @@ fn real_accounts(fontes: &Fontes) -> Vec<(&'static str, Option<&'static str>, cr
     if fontes.subs.codex.is_some() {
         list.push(("ChatGPT / Codex", Some("codex"), Logo::OpenAi));
     }
-    if fontes.subs.grok.is_some() || used("grok") {
+    if fontes.subs.grok.is_some() {
         list.push(("Grok", Some("grok"), Logo::Xai));
-    }
-    if !fontes.bots.is_empty() {
-        list.push(("OpenBot", None, Logo::OpenBot));
     }
     if fontes.subs.hermes.is_some() {
         list.push(("Hermes Agent", Some("hermes"), Logo::Hermes));
     }
     if fontes.subs.opencode.is_some() {
         list.push(("OpenCode", Some("opencode"), Logo::OpenCode));
-    }
-    if used("antigravity") {
-        list.push(("Google Antigravity / Gemini", Some("antigravity"), Logo::Antigravity));
     }
     list
 }
@@ -271,7 +183,7 @@ fn no_data_hint(label: &str) -> String {
     } else {
         "Nenhum arquivo local deste app registra plano ou uso."
     };
-    format!("{what} Para trazer ao Rizoma, uma chave de leitura teria de entrar pelo Vault do OpenBot, nunca pelo chat.")
+    format!("{what} Para trazer ao Rizoma, uma chave de leitura precisaria ser guardada neste computador, nunca enviada pelo chat.")
 }
 
 #[cfg(test)]
@@ -302,7 +214,7 @@ mod tests {
         assert_eq!(billing_name(""), "sem dado");
         assert!(no_data_hint("Grok / xAI").contains("grok.com"));
         assert!(no_data_hint("Google Antigravity / Gemini").contains("one.google.com"));
-        assert!(no_data_hint("x").contains("Vault"));
+        assert!(no_data_hint("x").contains("nunca enviada pelo chat"));
     }
 
     /// Pedido do Bernardo: só as contas com dado real; o Grok normal entra, o Grok Bot e os sem dado não.
@@ -312,141 +224,11 @@ mod tests {
         assert!(real_accounts(&fontes).is_empty(), "sem fonte, nenhum cartão");
         fontes.subs.grok = Some(crate::fontes::Grok { plan: "SuperGrok Plus".into(), ..Default::default() });
         fontes.subs.claude = Some(Default::default());
-        fontes.usage.push(crate::fontes::Usage { agent_id: "a".into(), provider: "antigravity".into(), ..Default::default() });
         let titles: Vec<&str> = real_accounts(&fontes).iter().map(|(t, _, _)| *t).collect();
-        assert_eq!(titles, ["Claude (Claude Code e Desktop)", "Grok", "Google Antigravity / Gemini"]);
+        assert_eq!(titles, ["Claude (Claude Code e Desktop)", "Grok"]);
         assert!(titles.iter().all(|t| !t.contains("Grok Bot") && !t.contains("DeepSeek") && !t.contains("Copilot")));
     }
 
-    #[test]
-    fn linha_de_uso_mostra_tokens_e_custo() {
-        let sum = UsageSum { turns: 3, input: 12_400, cached: 3_828_855, output: 950, cost: 0.61 };
-        assert_eq!(usage_line(&sum), "3 turnos · 12,4 mil de entrada · 3,8 mi em cache · 950 de saída · US$ 0,61 estimados");
-    }
-
-    fn fontes_de_bots() -> Fontes {
-        let mut fontes = Fontes::default();
-        for n in 0..6 {
-            fontes.bots.push(BotInfo { id: format!("b{n}"), name: format!("Sett Bot {n}"), title: "Resumo bem comprido do que o bot faz, para provar que a linha quebra dentro do cartão".into(), provider: "claude".into(), model: "claude-sonnet-5-5".into(), effort: "high".into(), access: String::new() });
-            for r in 0..3 {
-                fontes.routines.push(crate::fontes::Routine {
-                    id: format!("r{n}-{r}"),
-                    agent_id: format!("b{n}"),
-                    name: "Agendar post Google 17h a partir do Instagram, segunda, quarta e sexta 12h30".into(),
-                    active: r == 0,
-                    schedule: serde_json::json!({"kind": "weekdays", "time": "09:00"}),
-                    ..Default::default()
-                });
-            }
-            fontes.usage.push(crate::fontes::Usage { agent_id: format!("b{n}"), provider: "claude".into(), model: "claude-sonnet-5-5".into(), ..Default::default() });
-        }
-        fontes
-    }
-
-    /// Defeito (captura 10 do Bernardo): os cartões "Seus bots" estouravam à direita da janela e o texto não quebrava.
-    #[test]
-    fn cartoes_dos_bots_cabem_na_largura_da_janela() {
-        use egui_kittest::kittest::Queryable;
-        for (w, h) in [(1920.0_f32, 940.0_f32), (1280.0, 850.0), (1024.0, 700.0), (860.0, 620.0)] {
-            let mut harness = egui_kittest::Harness::builder().with_size(vec2(w, h)).build_eframe(|cc| {
-                let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
-                app.motion_on = false;
-                app.page = Page::Apps;
-                app.fontes = Some(fontes_de_bots());
-                app
-            });
-            harness.run_steps(8);
-            let texts: Vec<_> = harness.get_all_by_label_contains("30 dias").map(|n| n.rect()).chain(harness.get_all_by_label_contains("Agendar post").map(|n| n.rect())).collect();
-            assert!(!texts.is_empty());
-            assert!(texts.iter().all(|r| r.max.x <= w + 0.5), "texto fora da janela de {w}x{h}: {texts:?}");
-            let buttons: Vec<_> = harness.get_all_by_label("Conversar no Início").map(|n| n.rect()).collect();
-            assert!(!buttons.is_empty(), "os bots aparecem em {w}x{h}");
-            assert!(buttons.iter().all(|r| r.max.x <= w + 0.5), "botão fora da janela de {w}x{h}: {buttons:?}");
-        }
-    }
-
-    /// Defeito (captura 06 e auditoria): colunas da tabela de rotinas do modal Automações passavam por baixo dos botões.
-    #[test]
-    fn colunas_da_tabela_de_rotinas_nao_passam_por_baixo_dos_botoes() {
-        for width in [640.0_f32, 700.0, 820.0, 1000.0] {
-            let actions = 290.0;
-            let (next_x, state_x, name_room, next_room) = super::agentico::routine_columns(width, actions);
-            assert!(16.0 + 26.0 + name_room <= next_x, "nome invade a próxima execução em {width}");
-            assert!(next_x + next_room <= state_x, "próxima execução invade o estado em {width}");
-            assert!(state_x + 100.0 <= width - actions, "estado invade os botões em {width}");
-        }
-    }
-
-    /// Defeito (auditoria): em 860x620 a tabela do modal Automações aparecia só com o cabeçalho; os botões da linha
-    /// têm de estar na janela.
-    #[test]
-    fn modal_de_automacoes_mostra_as_linhas_em_860_por_620() {
-        use egui_kittest::kittest::Queryable;
-        let mut harness = egui_kittest::Harness::builder().with_size(vec2(860.0, 620.0)).build_eframe(|cc| {
-            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
-            app.motion_on = false;
-            app.fontes = Some(fontes_de_bots());
-            app.ag.overlay = Some(super::agentico::Overlay::Automacao);
-            app
-        });
-        harness.run_steps(10);
-        let rect = harness.get_all_by_label("Rodar agora").next().expect("a primeira rotina aparece").rect();
-        assert!(rect.max.x <= 860.0 && rect.max.y <= 620.0 && rect.min.x >= 0.0, "botão fora da janela: {rect:?}");
-    }
-
-    /// Assistente "Nova rotina" no Início: do primeiro passo até o pedido, sem enviar nada (não há OpenBot nos testes).
-    #[test]
-    fn assistente_de_nova_rotina_leva_do_nome_ao_pedido() {
-        use egui_kittest::kittest::Queryable;
-        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
-            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
-            app.motion_on = false;
-            app.fontes = Some(fontes_de_bots());
-            app.ag.overlay = Some(super::agentico::Overlay::Automacao);
-            app.creator = Some(esteiras_view::Creator::new(fontes_de_bots().bots[0].clone(), true));
-            app
-        });
-        harness.run_steps(6);
-        {
-            let creator = harness.state_mut().creator.as_mut().unwrap();
-            creator.name = "Resumo diário".into();
-            creator.instruction = "Resuma o dia.".into();
-        }
-        harness.run_steps(3);
-        harness.get_by_label("Próximo").click();
-        harness.run_steps(4);
-        harness.get_by_label("Sex").click();
-        harness.run_steps(3);
-        harness.get_by_label("08:00").click();
-        harness.run_steps(3);
-        {
-            let c = harness.state().creator.as_ref().unwrap();
-            assert_eq!((c.form.kind, c.form.weekday, c.form.time.as_str(), c.step), (crate::esteiras::Kind::Weekly, 5, "08:00", 1));
-            let text = esteiras_view::wizard_request(c, "2026-11-19T10:00:00-03:00").unwrap();
-            assert!(text.contains("Resumo diário") && text.contains("weekly"), "{text}");
-        }
-        harness.get_by_label("Próximo").click();
-        harness.run_steps(4);
-        assert_eq!(harness.state().creator.as_ref().unwrap().step, 2);
-        harness.get_by_label("Criar rotina").click();
-        harness.run_steps(4);
-        assert!(harness.state().changes.is_empty(), "sem OpenBot, nada é enviado");
-    }
-
-    /// A prévia da próxima execução: dias úteis às 09:00 numa quinta-feira às 10:00 cai na sexta; mensal e uma vez também.
-    #[test]
-    fn previa_da_proxima_execucao_conta_certo() {
-        use crate::esteiras::{Kind, ScheduleForm};
-        let now = "2026-11-19 10:00:00"; // quinta-feira
-        let form = |kind, time: &str| ScheduleForm { kind, time: time.into(), weekday: 1, day: 1, hours: 4, date: "2026-12-05".into() };
-        let text = |f: &ScheduleForm| esteiras_view::next_run_minutes(f, now).map(|at| esteiras_view::describe_next_run(at, now));
-        assert_eq!(text(&form(Kind::Weekdays, "09:00")).as_deref(), Some("amanhã, 09:00"));
-        assert_eq!(text(&form(Kind::Daily, "18:00")).as_deref(), Some("hoje, 18:00"));
-        assert_eq!(text(&form(Kind::Weekly, "09:30")).as_deref(), Some("segunda, 09:30"));
-        assert_eq!(text(&form(Kind::Monthly, "07:00")).as_deref(), Some("01/12, 07:00"));
-        assert_eq!(text(&form(Kind::Once, "12:00")).as_deref(), Some("05/12, 12:00"));
-        assert_eq!(text(&form(Kind::Daily, "9h")), None, "hora mal escrita não tem prévia");
-    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! A aba Uso: assinaturas, uso por conta, bots e ferramentas instaladas.
+//! A aba Uso: assinaturas, uso por conta e ferramentas instaladas.
 
 use super::*;
 
@@ -101,30 +101,6 @@ impl Desktop {
                 }
             }
             _ => {}
-        }
-        if label == "OpenBot" {
-            shown = true;
-            let by_runtime = fontes.usage_by_provider();
-            let total = by_runtime.iter().fold(UsageSum::default(), |mut acc, (_, s)| {
-                acc.turns += s.turns;
-                acc.input += s.input;
-                acc.cached += s.cached;
-                acc.output += s.output;
-                acc.cost += s.cost;
-                acc
-            });
-            ui.label(bold(format!("{} bots · uso dos últimos 30 dias", fontes.bots.len()), tipo::CORPO, c_ink()));
-            ui.label(RichText::new(usage_line(&total)).size(tipo::CONTROLE));
-            for (runtime, sum) in by_runtime {
-                ui.label(RichText::new(format!("{runtime}: {} turnos · {}", sum.turns, money(sum.cost))).size(tipo::SECUNDARIO).color(c_muted()));
-            }
-            ui.label(RichText::new("Os bots usam as contas dos runtimes (Claude, Codex, Grok…). O custo é a estimativa do OpenBot a preço de tabela.").size(tipo::SECUNDARIO).color(c_muted()));
-        } else if let Some(runtime) = runtime
-            && let Some((_, sum)) = fontes.usage_by_provider().into_iter().find(|(p, _)| p == runtime)
-        {
-            shown = true;
-            ui.add_space(espaco::XS);
-            ui.label(RichText::new(format!("Bots do OpenBot neste runtime, 30 dias: {}", usage_line(&sum))).size(tipo::SECUNDARIO).color(c_muted()));
         }
         if !shown {
             ui.label(bold("sem dado", tipo::CORPO, c_ink()));

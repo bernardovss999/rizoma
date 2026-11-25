@@ -4,7 +4,7 @@ use super::*;
 
 impl Desktop {
     pub(in crate::desktop) fn graph_page(&mut self, ui: &mut Ui) {
-        masthead_placa(ui, "Bots e", "automações", "Clique numa ferramenta ou num modelo: conta, uso e os bots ligados a ele.", gravuras::Placa::Rede);
+        masthead_placa(ui, "Bots e", "automações", "Clique numa ferramenta ou num modelo: conta e uso.", gravuras::Placa::Rede);
         content(ui, |ui| {
             self.bots_sections(ui);
             ui.horizontal_wrapped(|ui| live_badge(ui, self));
@@ -17,7 +17,7 @@ impl Desktop {
         let Some(eco) = self.eco.clone() else {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Lendo ferramentas, modelos e bots…");
+                ui.label("Lendo ferramentas e modelos…");
             });
             return;
         };
@@ -47,7 +47,7 @@ impl Desktop {
         ui.add_space(6.0);
         ui.label(
             RichText::new(
-                "Fontes, lidas ao vivo e só para leitura: bots, rotinas e uso do openbot.db · modelo dos CLIs do arquivo de configuração de cada um · plano e uso do Claude e do Codex dos arquivos que eles mesmos guardam · “padrão da conta” = sem modelo fixado no arquivo.",
+                "Fontes, lidas ao vivo e só para leitura: modelo dos CLIs do arquivo de configuração de cada um · plano e uso do Claude e do Codex dos arquivos que eles mesmos guardam · “padrão da conta” = sem modelo fixado no arquivo.",
             )
             .size(12.5)
             .color(c_muted()),

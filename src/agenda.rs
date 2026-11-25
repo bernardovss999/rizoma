@@ -3,31 +3,27 @@
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT — `packages/contracts/src/scheduledTask.ts`
 //! e `apps/server/src/scheduledTasks/Schedule.ts` (tipos de agenda, próxima execução, execução perdida).
 //!
-//! - Com o app aberto, uma thread própria confere a cada 20 s o que venceu e manda para a janela, que dispara o turno
-//!   pelo caminho normal (mesma conta, projeto, instruções e verificação da conversa), na conversa escolhida ou numa
-//!   conversa nova copiada dela (opcionalmente numa worktree nova). Sem servidor, sem porta, sem IA fora do turno.
-//! - Agenda: todo dia, dias da semana escolhidos, a cada N minutos ou numa data única.
-//! - Execução perdida (app fechado): com "recuperar ao abrir", roda uma vez se o horário tiver até 12 h; mais velha que
-//!   isso (ou sem a opção, depois de 10 min, a margem do T3) fica registrada como "perdida" no histórico.
+//! A visão da tela atual sobre o motor de rotinas (`crate::rotinas`): o motor guarda tudo em `rotinas.json`, confere
+//! o que venceu e recupera depois de uma queda; aqui ficam o formato que a tela edita (o mesmo da `agenda.json`
+//! antiga, lida na migração), os rótulos e o Agendador do Windows.
+//!
 //! - Com "rodar também com o app fechado", o Rizoma registra uma tarefa no Agendador do Windows
 //!   (`schtasks`, pasta `Rizoma\`) que chama `Rizoma.exe --agendado <id>`. Esse comando marca o pedido como pendente e,
 //!   se o app não estiver aberto, abre o Rizoma minimizado; o app dispara o pendente ao abrir.
 //! - Nada roda sem a pessoa ter criado a automação; remover apaga também a tarefa do Windows.
-//! - Toda gravação do `agenda.json` é leitura-alteração-gravação sob trava ([`update`]): a thread de conferência e a
-//!   janela nunca apagam o que a outra acabou de gravar.
+//! - Toda gravação é leitura-alteração-gravação sob trava ([`update`]): o motor e a janela nunca apagam o que o outro
+//!   acabou de gravar.
 
+use crate::rotinas::calendario::{self, Quando, dia_da_semana};
+use crate::rotinas::{armazem, ponte};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const FILE: &str = "agenda.json";
+pub const FILE: &str = armazem::ARQUIVO;
 pub const PENDING: &str = "agenda-pendentes.txt";
 pub const APP_ALIVE: &str = "app-vivo";
 const DAY_MS: i64 = 86_400_000;
 const MIN_MS: i64 = 60_000;
-/// Um horário perdido (app fechado sem a tarefa do Windows) ainda roda se o app abrir em até 12 h.
-const LATE_LIMIT_MS: i64 = 12 * 3_600_000;
-/// Sem "recuperar ao abrir": a margem do T3 (`MISSED_FIXED_TIME_GRACE_MS`) antes de contar como perdida.
-const GRACE_MS: i64 = 10 * MIN_MS;
 /// Execuções guardadas por automação.
 pub const HISTORY: usize = 25;
 /// Trecho da resposta guardado no histórico.
@@ -49,6 +45,7 @@ pub enum Status {
     /// A conversa estava ocupada: o pedido entrou na fila dela e sai quando o turno atual terminar (o `queue` do T3).
     #[serde(rename = "na_fila")]
     NaFila,
+    Cancelada,
 }
 
 impl Status {
@@ -61,6 +58,7 @@ impl Status {
             Status::Perdida => "perdida",
             Status::Interrompida => "interrompida",
             Status::NaFila => "na fila",
+            Status::Cancelada => "cancelada",
         }
     }
 }
@@ -150,33 +148,15 @@ pub const HELD_ERROR: &str = "Uma ocorrência anterior está retida na fila da c
 /// `requireFutureOnce`.
 pub const PAST_ONCE_ERROR: &str = "O horário já passou. Escolha um horário no futuro.";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Gatilho {
-    #[default]
-    Agenda,
-    /// "Executar agora".
-    Manual,
-    /// Horário perdido recuperado ao abrir o app.
-    Recuperada,
-    /// Pendente deixado pelo Agendador do Windows.
-    Windows,
-}
-
-impl Gatilho {
-    pub fn label(self) -> &'static str {
-        match self {
-            Gatilho::Agenda => "no horário",
-            Gatilho::Manual => "executada agora",
-            Gatilho::Recuperada => "recuperada ao abrir",
-            Gatilho::Windows => "pelo Agendador do Windows",
-        }
-    }
-}
+/// O que disparou a execução.
+pub use crate::rotinas::Origem as Gatilho;
 
 /// Uma execução no histórico da automação.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Execucao {
+    /// Identificador no motor (vazio = ainda não gravada).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     pub at_ms: i64,
     #[serde(default)]
     pub end_ms: i64,
@@ -270,6 +250,21 @@ pub struct Agendado {
     /// Checkout específico (o `existing_worktree` do T3). Preenchido = esse espaço de trabalho.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub checkout: String,
+    /// Esforço do agente (vazio = o da conversa ou do projeto).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
+    /// Pasta de trabalho escolhida na rotina (vazia = a do projeto).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    /// Gatilho "manual": só roda por "Executar agora".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
+    /// Gatilho "ao abrir o Rizoma".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_open: bool,
+    /// O resultado vai para a memória do projeto.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub memory: bool,
 }
 
 impl Default for Agendado {
@@ -306,6 +301,11 @@ impl Default for Agendado {
             base_ref: String::new(),
             from_origin: true,
             checkout: String::new(),
+            effort: String::new(),
+            folder: String::new(),
+            manual: false,
+            on_open: false,
+            memory: false,
         }
     }
 }
@@ -331,18 +331,14 @@ pub enum Freq {
     Data(i64),
     /// Expressão cron já gravada (pode estar inválida; a conferência não dispara nesse caso).
     Cron(String),
+    /// Só por "Executar agora".
+    Manual,
+    AoAbrir,
 }
 
 const DIAS: [&str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
-/// O que fazer com a automação agora.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Vencimento {
-    Nada,
-    Rodar { recuperada: bool },
-    /// O horário (ms) passou e não será recuperado.
-    Perdida(i64),
-}
+pub use crate::rotinas::calendario::Vencimento;
 
 impl Agendado {
     /// O intervalo em ms (o `everyMs` do T3), nunca abaixo de 1 minuto.
@@ -450,7 +446,11 @@ impl Agendado {
     }
 
     pub fn freq(&self) -> Freq {
-        if self.once_ms > 0 {
+        if self.manual {
+            Freq::Manual
+        } else if self.on_open {
+            Freq::AoAbrir
+        } else if self.once_ms > 0 {
             Freq::Data(self.once_ms)
         } else if self.every_minutes > 0 {
             Freq::Intervalo(self.every_minutes)
@@ -497,98 +497,41 @@ impl Agendado {
                 Ok(cron) => format!("cron {}", cron.canonical()),
                 Err(_) => format!("cron inválido: {expr}"),
             },
+            Freq::Manual => "manual".into(),
+            Freq::AoAbrir => "ao abrir o Rizoma".into(),
         };
         if self.closed_too && !matches!(self.freq(), Freq::Data(_)) { format!("{when} · também com o app fechado") } else { when }
     }
 
-    fn allowed(&self, weekday: i64) -> bool {
-        match self.freq() {
-            Freq::Semanal(days) => days.contains(&(weekday as u8)),
-            _ => true,
-        }
+    /// A agenda como o motor calcula.
+    fn com_agenda<R>(&self, f: impl FnOnce(Quando) -> R) -> R {
+        let gatilho = ponte::gatilho_de(self);
+        f(Quando { gatilho: &gatilho, intervalo_ms: self.every_ms, ultimo_ms: self.last_ms, recuperar: self.catch_up })
     }
 
-    /// O horário mais recente (ms UTC) que já passou, para agendas de horário fixo e data única.
-    pub fn last_slot(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
-        match self.freq() {
-            Freq::Intervalo(_) => None,
-            Freq::Data(t) => (t <= now_ms).then_some(t),
-            Freq::Cron(expr) => Cron::parse(&expr).ok().and_then(|cron| cron.last_at(now_ms, offset_secs)),
-            _ => (0..=7).map(|d| today_slot(self, now_ms - d * DAY_MS, offset_secs)).find(|slot| *slot <= now_ms && self.allowed(weekday(slot + offset_secs * 1000))),
-        }
-    }
-
-    /// A próxima execução no fuso de cada instante (horário de verão incluído). Os horários fixos usam o calendário
-    /// local (`servico::agenda::proxima_no_fuso`); o resto, o fuso de agora.
+    /// A próxima execução no fuso de cada instante (horário de verão incluído).
     pub fn next_run_no_fuso(&self, now_ms: i64, regra: &dyn Fn(i64) -> i64) -> Option<i64> {
-        let offset = regra(now_ms);
-        match self.freq() {
-            Freq::Diaria | Freq::Semanal(_) if self.enabled && !matches!(self.check(now_ms, offset), Vencimento::Rodar { .. }) => {
-                let dias = match self.freq() {
-                    Freq::Semanal(d) => d,
-                    _ => Vec::new(),
-                };
-                crate::servico::agenda::proxima_no_fuso(&crate::servico::agenda::Agenda::HoraFixa { hora: self.hour, minuto: self.minute, dias }, now_ms, regra)
-            }
-            _ => self.next_run(now_ms, offset),
-        }
+        self.enabled.then(|| self.com_agenda(|q| q.proxima_no_fuso(now_ms, regra))).flatten()
     }
 
     /// A próxima execução prevista (ms UTC). `None` pausada ou com a data única já tratada.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn next_run(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
-        if !self.enabled {
-            return None;
-        }
-        match self.freq() {
-            Freq::Data(t) => (t > self.last_ms).then_some(t),
-            // Atrasada (app fechado): fica no passado e a tela mostra "agora".
-            Freq::Intervalo(_) => Some(self.last_ms + self.interval_ms()),
-            Freq::Cron(expr) => Cron::parse(&expr).ok().and_then(|cron| cron.next_after(now_ms, offset_secs)),
-            _ => {
-                if let Vencimento::Rodar { .. } = self.check(now_ms, offset_secs) {
-                    return self.last_slot(now_ms, offset_secs);
-                }
-                (0..=8).map(|d| today_slot(self, now_ms + d * DAY_MS, offset_secs)).find(|slot| *slot > now_ms && self.allowed(weekday(slot + offset_secs * 1000)))
-            }
-        }
+        self.enabled.then(|| self.com_agenda(|q| q.proxima(now_ms, offset_secs))).flatten()
     }
 
     /// Venceu agora? Rodar (no horário ou recuperada), perdida ou nada.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn check(&self, now_ms: i64, offset_secs: i64) -> Vencimento {
         if !self.enabled || self.prompt.trim().is_empty() {
             return Vencimento::Nada;
         }
-        if let Freq::Intervalo(_) = self.freq() {
-            let every = self.interval_ms();
-            let late = now_ms - self.last_ms;
-            return if late >= every { Vencimento::Rodar { recuperada: self.last_ms > 0 && late >= 2 * every } } else { Vencimento::Nada };
-        }
-        let Some(slot) = self.last_slot(now_ms, offset_secs) else { return Vencimento::Nada };
-        if slot <= self.last_ms {
-            return Vencimento::Nada;
-        }
-        let late = now_ms - slot;
-        // Como no T3 (`isMissedFixedTimeRun` só vale para horário fixo): a data única roda mesmo atrasada.
-        if let Freq::Data(_) = self.freq() {
-            return Vencimento::Rodar { recuperada: late > GRACE_MS };
-        }
-        let limit = if self.catch_up { LATE_LIMIT_MS } else { GRACE_MS };
-        if late < limit { Vencimento::Rodar { recuperada: late > GRACE_MS } } else { Vencimento::Perdida(slot) }
+        self.com_agenda(|q| q.vencimento(now_ms, offset_secs))
     }
 
     /// Dias do Agendador do Windows quando o cron é um horário fixo (`M H * * dias`).
     pub fn cron_windows_days(&self) -> Option<Vec<u8>> {
         Cron::parse(self.cron.trim()).ok().and_then(|cron| cron.windows_days())
-    }
-
-    /// O horário atual já foi tratado (rodado, pulado ou perdido)?
-    pub fn handled(&self, now_ms: i64, offset_secs: i64) -> bool {
-        match self.freq() {
-            Freq::Intervalo(_) => now_ms - self.last_ms < self.interval_ms() / 2,
-            Freq::Data(t) => self.last_ms >= t,
-            Freq::Cron(_) => self.last_slot(now_ms, offset_secs).is_none_or(|slot| slot <= self.last_ms),
-            _ => self.last_slot(now_ms, offset_secs).is_some_and(|slot| slot <= self.last_ms),
-        }
     }
 
     pub fn last_run(&self) -> Option<&Execucao> {
@@ -603,9 +546,9 @@ impl Agendado {
         }
     }
 
-    /// Fecha a execução começada em `at_ms` (se ainda estiver rodando).
+    /// Fecha a execução começada em `at_ms` (rodando, ou que esperou na fila da thread).
     pub fn finish_run(&mut self, at_ms: i64, end_ms: i64, status: Status, output: &str) -> bool {
-        match self.runs.iter_mut().rev().find(|r| r.at_ms == at_ms && r.status == Status::Rodando) {
+        match self.runs.iter_mut().rev().find(|r| r.at_ms == at_ms && matches!(r.status, Status::Rodando | Status::NaFila)) {
             Some(run) => {
                 run.status = status;
                 run.end_ms = end_ms;
@@ -633,59 +576,9 @@ pub fn clip(text: &str) -> String {
     out
 }
 
+/// As tarefas do arquivo do motor, na ordem dele (também lê a lista da `agenda.json` antiga).
 pub fn load(path: &Path) -> Vec<Agendado> {
-    load_com_corrompidas(path).0
-}
-
-const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
-
-/// O arquivo da agenda como lista de JSON. BOM (Notepad, PowerShell) não conta, e um arquivo bom com BOM é regravado
-/// sem ele. Um arquivo que não se lê como lista fica onde está (a tela avisa) e só sai do lugar antes de alguém
-/// gravar por cima (`preservar_se_ilegivel`).
-fn ler_linhas(path: &Path) -> Vec<serde_json::Value> {
-    let Ok(raw) = std::fs::read(path) else { return Vec::new() };
-    let util = raw.strip_prefix(BOM).unwrap_or(&raw);
-    let Ok(linhas) = serde_json::from_slice::<Vec<serde_json::Value>>(util) else { return Vec::new() };
-    if util.len() != raw.len() {
-        let _ = crate::contratos::escrita_atomica::escrever_atomico(path, util);
-    }
-    linhas
-}
-
-/// Antes de gravar: se o que está no disco não se lê como lista, vira `.corrompido` em vez de ser apagado.
-fn preservar_se_ilegivel(path: &Path) -> std::io::Result<()> {
-    let Ok(raw) = std::fs::read(path) else { return Ok(()) };
-    let util = raw.strip_prefix(BOM).unwrap_or(&raw);
-    if util.iter().all(u8::is_ascii_whitespace) || serde_json::from_slice::<Vec<serde_json::Value>>(util).is_ok() {
-        return Ok(());
-    }
-    let nome = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "agenda".into());
-    let mut destino = path.with_file_name(format!("{nome}.corrompido"));
-    let mut n = 1;
-    while destino.exists() {
-        n += 1;
-        destino = path.with_file_name(format!("{nome}.corrompido-{n}"));
-    }
-    // Sem conseguir guardar a cópia, a gravação não acontece: melhor o erro que a perda.
-    std::fs::rename(path, &destino).or_else(|_| std::fs::copy(path, &destino).map(|_| ()))
-}
-
-/// As tarefas que se leem e as linhas que não (guardadas como estão). Como o T3 (`listDueTasks`), uma linha ruim não
-/// derruba a lista nem some do arquivo.
-fn load_com_corrompidas(path: &Path) -> (Vec<Agendado>, Vec<serde_json::Value>) {
-    let linhas = ler_linhas(path);
-    let mut list = Vec::new();
-    let mut ruins = Vec::new();
-    for linha in linhas {
-        match serde_json::from_value::<Agendado>(linha.clone()) {
-            Ok(mut a) => {
-                normalize(&mut a);
-                list.push(a);
-            }
-            Err(_) => ruins.push(linha),
-        }
-    }
-    (list, ruins)
+    ponte::visao(&armazem::ler_e_arrumar(path))
 }
 
 /// Tarefas gravadas antes dos campos do T3: estado, erro, contagem e início vêm do histórico; a criação, do id
@@ -723,31 +616,28 @@ pub fn sort_for_list(list: &mut [Agendado]) {
     list.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| a.id.cmp(&b.id)));
 }
 
+/// Grava a lista inteira (as linhas ilegíveis do arquivo continuam nele).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
-    preservar_se_ilegivel(path)?;
-    crate::contratos::escrita_atomica::escrever_atomico(path, &serde_json::to_vec_pretty(list).unwrap_or_default())
+    let mut dados = armazem::ler(path);
+    // Uma lista montada fora do motor pode vir só com o histórico: estado, contagem e criação saem dele.
+    let mut list = list.to_vec();
+    list.iter_mut().for_each(normalize);
+    ponte::aplicar_visao(&mut dados, &list);
+    armazem::gravar(path, &dados)
 }
 
-static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Lê, altera e grava o arquivo sob trava: quem grava parte sempre do que está no disco.
+/// Lê, altera e grava o arquivo sob trava: quem grava parte sempre do que está no disco. Sem mudança, não regrava.
 pub fn update<R>(path: &Path, change: impl FnOnce(&mut Vec<Agendado>) -> R) -> std::io::Result<R> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut list, ruins) = load_com_corrompidas(path);
-    let before = list.clone();
-    let out = change(&mut list);
-    // A conferência roda a cada 20 s: sem mudança, o arquivo não é regravado.
-    if list != before || !path.exists() {
-        if ruins.is_empty() {
-            save(path, &list)?;
-        } else {
-            // As linhas que não se leem voltam ao arquivo como estavam.
-            let mut tudo: Vec<serde_json::Value> = list.iter().filter_map(|a| serde_json::to_value(a).ok()).collect();
-            tudo.extend(ruins);
-            crate::contratos::escrita_atomica::escrever_atomico(path, &serde_json::to_vec_pretty(&tudo).unwrap_or_default())?;
+    armazem::atualizar(path, |dados| {
+        let mut list = ponte::visao(dados);
+        let before = list.clone();
+        let out = change(&mut list);
+        if list != before {
+            ponte::aplicar_visao(dados, &list);
         }
-    }
-    Ok(out)
+        out
+    })
 }
 
 /// Altera só a automação `id`, partindo do disco. Falso se ela não existe mais.
@@ -761,270 +651,7 @@ pub fn modify(path: &Path, id: &str, change: impl FnOnce(&mut Agendado)) -> std:
     })
 }
 
-/// Dia da semana (0 = domingo) de um instante local em ms desde a época.
-fn weekday(local_ms: i64) -> i64 {
-    (local_ms.div_euclid(DAY_MS) + 4).rem_euclid(7)
-}
-
-/// Cron simples de 5 campos: `minuto hora dia mês dia-da-semana`.
-/// Aceita `*`, listas, faixas, passos (`*/15`, `1-5`) e nomes de dia (`mon`).
-/// Dia da semana 7 é domingo. Se dia do mês e dia da semana estão os dois restritos, vale um ou o outro.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cron {
-    minute: [bool; 60],
-    hour: [bool; 24],
-    dom: [bool; 32],
-    month: [bool; 13],
-    dow: [bool; 7],
-    dom_any: bool,
-    dow_any: bool,
-}
-
-impl Cron {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let fields: Vec<&str> = text.split_whitespace().collect();
-        if fields.len() != 5 {
-            return Err("O cron tem 5 campos: minuto hora dia mês dia-da-semana. Ex.: 0 9 * * 1-5.".into());
-        }
-        let mut cron = Self {
-            minute: [false; 60],
-            hour: [false; 24],
-            dom: [false; 32],
-            month: [false; 13],
-            dow: [false; 7],
-            dom_any: false,
-            dow_any: false,
-        };
-        fill_field(fields[0], 0, 59, &mut cron.minute, false).map_err(|e| format!("Minuto: {e}"))?;
-        fill_field(fields[1], 0, 23, &mut cron.hour, false).map_err(|e| format!("Hora: {e}"))?;
-        cron.dom_any = fields[2] == "*";
-        fill_field(fields[2], 1, 31, &mut cron.dom[1..], false).map_err(|e| format!("Dia do mês: {e}"))?;
-        fill_field(fields[3], 1, 12, &mut cron.month[1..], false).map_err(|e| format!("Mês: {e}"))?;
-        cron.dow_any = fields[4] == "*";
-        fill_dow(fields[4], &mut cron.dow)?;
-        Ok(cron)
-    }
-
-    pub fn canonical(&self) -> String {
-        format!(
-            "{} {} {} {} {}",
-            canon_field(&self.minute, 0, 59),
-            canon_field(&self.hour, 0, 23),
-            if self.dom_any { "*".into() } else { canon_field(&self.dom[1..], 1, 31) },
-            canon_field(&self.month[1..], 1, 12),
-            if self.dow_any { "*".into() } else { canon_field(&self.dow, 0, 6) },
-        )
-    }
-
-    pub fn single_minute(&self) -> Option<u8> {
-        let values: Vec<u8> = (0..60).filter(|&i| self.minute[i]).map(|i| i as u8).collect();
-        (values.len() == 1).then_some(values[0])
-    }
-
-    pub fn single_hour(&self) -> Option<u8> {
-        let values: Vec<u8> = (0..24).filter(|&i| self.hour[i]).map(|i| i as u8).collect();
-        (values.len() == 1).then_some(values[0])
-    }
-
-    /// Um só minuto, uma só hora, todo dia do mês e todo mês. `Some` com os dias (0 = domingo).
-    pub fn windows_days(&self) -> Option<Vec<u8>> {
-        let minutes: Vec<u8> = (0..60).filter(|&i| self.minute[i]).map(|i| i as u8).collect();
-        let hours: Vec<u8> = (0..24).filter(|&i| self.hour[i]).map(|i| i as u8).collect();
-        if minutes.len() != 1 || hours.len() != 1 || !self.dom_any || !self.month.iter().skip(1).all(|on| *on) {
-            return None;
-        }
-        let mut days: Vec<u8> = (0..7).filter(|&d| self.dow[d]).map(|d| d as u8).collect();
-        if days.is_empty() {
-            return None;
-        }
-        if self.dow_any {
-            days = (0..7).collect();
-        }
-        Some(days)
-    }
-
-    /// Próximo minuto estritamente depois de `now_ms`.
-    pub fn next_after(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
-        self.scan(now_ms, offset_secs, true)
-    }
-
-    /// Último minuto já começado, até 400 dias atrás.
-    pub fn last_at(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
-        self.scan(now_ms, offset_secs, false)
-    }
-
-    fn scan(&self, now_ms: i64, offset_secs: i64, forward: bool) -> Option<i64> {
-        let local_now = now_ms + offset_secs * 1000;
-        let today = local_now.div_euclid(DAY_MS);
-        for step in 0..400 {
-            let day = if forward { today + step } else { today - step };
-            let (y, month, d, ..) = civil(day * DAY_MS);
-            if month == 0 || month > 12 || !self.month[month as usize] {
-                continue;
-            }
-            let wd = weekday(day * DAY_MS) as usize;
-            let dom_ok = self.dom.get(d as usize).copied().unwrap_or(false);
-            let day_ok = match (self.dom_any, self.dow_any) {
-                (true, true) => true,
-                (true, false) => self.dow[wd],
-                (false, true) => dom_ok,
-                (false, false) => dom_ok || self.dow[wd],
-            };
-            if !day_ok {
-                continue;
-            }
-            let hours: Box<dyn Iterator<Item = u32>> = if forward { Box::new(0..24) } else { Box::new((0..24).rev()) };
-            for hour in hours {
-                if !self.hour[hour as usize] {
-                    continue;
-                }
-                let minutes: Box<dyn Iterator<Item = u32>> = if forward { Box::new(0..60) } else { Box::new((0..60).rev()) };
-                for minute in minutes {
-                    if !self.minute[minute as usize] {
-                        continue;
-                    }
-                    let local = day * DAY_MS + (hour as i64 * 60 + minute as i64) * MIN_MS;
-                    let utc = local - offset_secs * 1000;
-                    if forward && utc > now_ms {
-                        return Some(utc);
-                    }
-                    if !forward && utc <= now_ms {
-                        return Some(utc);
-                    }
-                }
-            }
-            let _ = y;
-        }
-        None
-    }
-}
-
-fn fill_field(spec: &str, min: u32, max: u32, out: &mut [bool], names: bool) -> Result<(), String> {
-    if out.len() < (max - min + 1) as usize {
-        return Err("faixa interna curta".into());
-    }
-    if spec == "*" {
-        for item in out.iter_mut().take((max - min + 1) as usize) {
-            *item = true;
-        }
-        return Ok(());
-    }
-    for part in spec.split(',') {
-        let part = part.trim();
-        if part.is_empty() {
-            return Err("campo vazio".into());
-        }
-        let (range, step) = part.split_once('/').unwrap_or((part, "1"));
-        let step: u32 = step.parse().map_err(|_| format!("passo inválido em {part}"))?;
-        if step == 0 {
-            return Err("o passo não pode ser 0".into());
-        }
-        let (start, end) = if range == "*" {
-            (min, max)
-        } else if let Some((a, b)) = range.split_once('-') {
-            (parse_cron_num(a, min, max, names)?, parse_cron_num(b, min, max, names)?)
-        } else {
-            let n = parse_cron_num(range, min, max, names)?;
-            (n, n)
-        };
-        if start > end || start < min || end > max {
-            return Err(format!("{part} está fora de {min}–{max}"));
-        }
-        let mut n = start;
-        while n <= end {
-            out[(n - min) as usize] = true;
-            n = n.saturating_add(step);
-            if step == 0 {
-                break;
-            }
-        }
-    }
-    if !out.iter().take((max - min + 1) as usize).any(|on| *on) {
-        return Err("nenhum valor".into());
-    }
-    Ok(())
-}
-
-fn fill_dow(spec: &str, out: &mut [bool; 7]) -> Result<(), String> {
-    if spec == "*" {
-        out.fill(true);
-        return Ok(());
-    }
-    // 7 é domingo. Nomes também. O domínio visível é 0–7 para a validação da faixa.
-    let mut wide = [false; 8];
-    fill_field(spec, 0, 7, &mut wide, true)?;
-    for (i, on) in wide.iter().enumerate() {
-        if *on {
-            out[i % 7] = true;
-        }
-    }
-    if !out.iter().any(|on| *on) {
-        return Err("Dia da semana: nenhum valor".into());
-    }
-    Ok(())
-}
-
-fn parse_cron_num(raw: &str, min: u32, max: u32, names: bool) -> Result<u32, String> {
-    let raw = raw.trim();
-    if names {
-        let name = raw.to_ascii_lowercase();
-        let named = match name.as_str() {
-            "sun" | "dom" => Some(0),
-            "mon" | "seg" => Some(1),
-            "tue" | "ter" => Some(2),
-            "wed" | "qua" => Some(3),
-            "thu" | "qui" => Some(4),
-            "fri" | "sex" => Some(5),
-            "sat" | "sab" | "sáb" => Some(6),
-            _ => None,
-        };
-        if let Some(n) = named {
-            return Ok(n);
-        }
-    }
-    let n: u32 = raw.parse().map_err(|_| format!("«{raw}» não é um número"))?;
-    if n < min || n > max {
-        return Err(format!("{n} está fora de {min}–{max}"));
-    }
-    Ok(n)
-}
-
-fn canon_field(flags: &[bool], min: u32, max: u32) -> String {
-    let values: Vec<u32> = (min..=max).filter(|&n| flags.get((n - min) as usize).copied().unwrap_or(false)).collect();
-    if values.is_empty() {
-        return "-".into();
-    }
-    if values.len() as u32 == max - min + 1 {
-        return "*".into();
-    }
-    if let Some(step) = values.windows(2).all(|w| w[1] == w[0] + (values[1] - values[0])).then_some(values.get(1).copied().unwrap_or(0).saturating_sub(values[0]))
-        && step > 1
-        && values.first() == Some(&min)
-        && values.last().is_some_and(|last| last + step > max)
-    {
-        return format!("*/{step}");
-    }
-    let mut parts = Vec::new();
-    let mut i = 0;
-    while i < values.len() {
-        let start = values[i];
-        let mut end = start;
-        while i + 1 < values.len() && values[i + 1] == end + 1 {
-            i += 1;
-            end = values[i];
-        }
-        if end > start + 1 {
-            parts.push(format!("{start}-{end}"));
-        } else if end == start + 1 {
-            parts.push(start.to_string());
-            parts.push(end.to_string());
-        } else {
-            parts.push(start.to_string());
-        }
-        i += 1;
-    }
-    parts.join(",")
-}
+pub use crate::rotinas::cron::Cron;
 
 /// Automações de um projeto. Projeto vazio devolve a lista inteira.
 pub fn of_project<'a>(list: &'a [Agendado], project: &str) -> Vec<&'a Agendado> {
@@ -1039,47 +666,17 @@ pub fn of_thread<'a>(list: &'a [Agendado], thread: &str) -> Vec<&'a Agendado> {
     list.iter().filter(|a| a.thread == thread).collect()
 }
 
-/// O horário do dia de `now_ms` (em ms UTC) para quem está em `offset_secs`.
-fn today_slot(a: &Agendado, now_ms: i64, offset_secs: i64) -> i64 {
-    let local = now_ms + offset_secs * 1000;
-    let day_start = local - local.rem_euclid(DAY_MS);
-    day_start + (a.hour as i64 * 60 + a.minute as i64) * 60_000 - offset_secs * 1000
-}
-
 /// Venceu agora? (`offset_secs`: fuso local, ex.: -10800 em Brasília.)
+#[cfg(test)]
 pub fn due(a: &Agendado, now_ms: i64, offset_secs: i64) -> bool {
     matches!(a.check(now_ms, offset_secs), Vencimento::Rodar { .. })
 }
 
-/// (ano, mês, dia, hora, minuto) de um instante local em ms.
-pub fn civil(local_ms: i64) -> (i64, u32, u32, u32, u32) {
-    let days = local_ms.div_euclid(DAY_MS);
-    let rest = local_ms.rem_euclid(DAY_MS) / MIN_MS;
-    // Algoritmo de Howard Hinnant (days_from_civil invertido).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    (y, m, d, (rest / 60) as u32, (rest % 60) as u32)
-}
+pub use crate::rotinas::calendario::civil;
 
+#[cfg(test)]
 pub(crate) fn days_for_tests(y: i64, m: u32, d: u32) -> i64 {
-    days_from_civil(y, m, d)
-}
-
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    calendario::days_from_civil(y, m, d)
 }
 
 /// "20/11" ou "20/11/2026" + hora e minuto → ms UTC. Sem ano: o próximo 20/11 a partir de hoje.
@@ -1097,7 +694,7 @@ pub fn parse_date(text: &str, hour: u8, minute: u8, now_ms: i64, offset_secs: i6
     if d == 0 || d > max || hour > 23 || minute > 59 {
         return None;
     }
-    let at = |y: i64| days_from_civil(y, m, d) * DAY_MS + (hour as i64 * 60 + minute as i64) * MIN_MS - offset_secs * 1000;
+    let at = |y: i64| calendario::days_from_civil(y, m, d) * DAY_MS + (hour as i64 * 60 + minute as i64) * MIN_MS - offset_secs * 1000;
     let t = at(y);
     if parts.get(2).is_none() && t <= now_ms { Some(at(y + 1)) } else { Some(t) }
 }
@@ -1112,7 +709,7 @@ pub fn when_label(ms: i64, now_ms: i64, offset_secs: i64) -> String {
         0 => format!("hoje {h:02}:{min:02}"),
         1 => format!("amanhã {h:02}:{min:02}"),
         -1 => format!("ontem {h:02}:{min:02}"),
-        _ if y == ny => format!("{} {d:02}/{m:02} {h:02}:{min:02}", DIAS[weekday(local) as usize]),
+        _ if y == ny => format!("{} {d:02}/{m:02} {h:02}:{min:02}", DIAS[dia_da_semana(local)]),
         _ => format!("{d:02}/{m:02}/{y} {h:02}:{min:02}"),
     }
 }
@@ -1141,7 +738,7 @@ pub fn schtasks_create(a: &Agendado, exe: &Path) -> Vec<String> {
     match a.freq() {
         Freq::Intervalo(n) => args.extend(["/SC".into(), "MINUTE".into(), "/MO".into(), n.min(1439).to_string()]),
         Freq::Semanal(days) => args.extend(["/SC".into(), "WEEKLY".into(), "/D".into(), days.iter().map(|d| WIN[*d as usize]).collect::<Vec<_>>().join(",")]),
-        Freq::Diaria | Freq::Data(_) => args.extend(["/SC".into(), "DAILY".into()]),
+        Freq::Diaria | Freq::Data(_) | Freq::Manual | Freq::AoAbrir => args.extend(["/SC".into(), "DAILY".into()]),
         Freq::Cron(_) => {
             let days = a.cron_windows_days().unwrap_or_else(|| (0..7).collect());
             if days.len() >= 7 {
@@ -1172,7 +769,7 @@ fn schtasks(args: &[String]) -> Result<(), String> {
 
 /// Registra (ou apaga) a tarefa do Windows conforme `closed_too`. Rodar fora da thread da janela.
 pub fn sync_windows_task(a: &Agendado, exe: &Path) -> Result<(), String> {
-    if a.closed_too && a.enabled && !matches!(a.freq(), Freq::Data(_)) {
+    if a.closed_too && a.enabled && !matches!(a.freq(), Freq::Data(_) | Freq::Manual | Freq::AoAbrir) {
         if matches!(a.freq(), Freq::Cron(_)) && a.cron_windows_days().is_none() {
             let _ = schtasks(&schtasks_delete(&a.id));
             return Err("Essa expressão cron não cabe no Agendador do Windows. Ela roda com o app aberto.".into());
@@ -1241,63 +838,25 @@ pub struct Disparo {
     pub trigger: Gatilho,
 }
 
-/// Uma conferência: o que venceu (marcando o horário como tratado) mais os pendentes do Agendador do Windows.
-/// Horários perdidos entram no histórico como "perdida" e não disparam.
+/// A passada do motor sobre a pasta, devolvendo os disparos sem criar execuções (os testes da tela usam).
+#[cfg(test)]
 pub fn collect_runs(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<Disparo> {
     let path = dir.join(FILE);
     let pending = take_pending(dir);
     if !path.exists() {
         return Vec::new();
     }
-    let mut out = Vec::new();
-    let _ = update(&path, |list| {
-        for a in list.iter_mut() {
-            // `listDueTasks`: uma tarefa ainda começando (rodando) não dispara de novo; o horário espera por ela.
-            if a.last_status == Estado::Running {
-                continue;
-            }
-            let check = a.check(now_ms, offset_secs);
-            // O pendente do Windows só vale para um horário que o app ainda não tratou (com o app aberto, o app já
-            // disparou no horário e o pendente chega depois).
-            let windows = a.enabled && pending.contains(&a.id) && !a.handled(now_ms, offset_secs);
-            match check {
-                Vencimento::Rodar { recuperada } => {
-                    a.last_ms = now_ms;
-                    out.push(Disparo { item: a.clone(), trigger: if recuperada { Gatilho::Recuperada } else { Gatilho::Agenda } });
-                }
-                _ if windows => {
-                    a.last_ms = now_ms;
-                    out.push(Disparo { item: a.clone(), trigger: Gatilho::Windows });
-                }
-                Vencimento::Perdida(slot) => {
-                    a.last_ms = now_ms;
-                    a.push_run(Execucao { at_ms: slot, end_ms: slot, status: Status::Perdida, output: "O app estava fechado no horário.".into(), ..Default::default() });
-                    // `rescheduleMissedRun`: a próxima é recalculada e a tarefa mostra o motivo.
-                    a.last_status = Estado::Failed;
-                    a.last_error = MISSED_ERROR.to_owned();
-                }
-                _ => {}
-            }
-        }
-    });
-    out
+    armazem::atualizar(&path, |dados| {
+        let vencidas = crate::rotinas::conferir(dados, &pending, now_ms, offset_secs, false);
+        vencidas.into_iter().filter_map(|(id, trigger)| dados.registro(&id).map(|r| Disparo { item: ponte::para_visao(r, &dados.execucoes), trigger })).collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Compatível com a v0.1.0: `(conversa, pedido, id)`.
+#[cfg(test)]
 pub fn collect(dir: &Path, now_ms: i64, offset_secs: i64) -> Vec<(String, String, String)> {
     collect_runs(dir, now_ms, offset_secs).into_iter().map(|d| (d.item.thread, d.item.prompt, d.item.id)).collect()
-}
-
-/// Ao abrir: o que estava "rodando" quando o app fechou vira "interrompida". Devolve quantas mudaram.
-pub fn mark_interrupted(list: &mut [Agendado], now_ms: i64) -> usize {
-    let mut n = 0;
-    for run in list.iter_mut().flat_map(|a| a.runs.iter_mut()).filter(|r| r.status == Status::Rodando) {
-        run.status = Status::Interrompida;
-        run.end_ms = now_ms;
-        run.output = "O Rizoma fechou antes do fim do turno.".into();
-        n += 1;
-    }
-    n
 }
 
 /// Um modelo pronto: só preenche o formulário.
@@ -1601,7 +1160,7 @@ mod tests {
         let before = std::fs::read_to_string(dir.join(FILE)).unwrap();
         std::fs::write(dir.join(FILE), format!("{before}\n")).unwrap();
         assert!(collect_runs(&dir, QUI_7H_BRT + 60_000, BRT).is_empty());
-        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().ends_with("]\n"), "regravou o arquivo sem mudança");
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().ends_with("}\n"), "regravou o arquivo sem mudança");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1619,10 +1178,6 @@ mod tests {
         let last = a.last_run().unwrap();
         assert_eq!((last.status, last.end_ms), (Status::Ok, 160));
         assert_eq!(last.output.chars().count(), OUTPUT_CHARS + 1);
-        let mut list = vec![a.clone()];
-        list[0].push_run(Execucao { at_ms: 200, ..Default::default() });
-        assert_eq!(mark_interrupted(&mut list, 300), 1);
-        assert_eq!(list[0].last_run().unwrap().status, Status::Interrompida);
     }
 
     #[test]

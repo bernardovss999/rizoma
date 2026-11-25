@@ -38,7 +38,7 @@ impl Desktop {
     pub(in crate::desktop) fn agent_card(&mut self, ui: &mut Ui) {
         card(ui, |ui| {
             ui.label(bold("Agente do Rizoma", tipo::CORPO, c_ink()));
-            ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido. O bot do OpenBot continua no OpenBot.").size(12.5).color(c_muted()));
+            ui.label(RichText::new("Ele roda num CLI deste computador, com a instrução na frente de cada pedido.").size(12.5).color(c_muted()));
             ui.horizontal(|ui| {
                 ui.label("Nome");
                 ui.add(egui::TextEdit::singleline(&mut self.t3.agent_name).margin(Margin::symmetric(10, 7)).desired_width(220.0).hint_text("Revisor"));
@@ -276,8 +276,8 @@ pub(in crate::desktop) fn nome_curto(path: &str) -> String {
 }
 
 /// Pastas que não servem de lugar de trabalho: a raiz do disco, o Windows e os programas instalados, tudo dentro do
-/// AppData (temporárias, programas por usuário, as pastas do próprio Rizoma), as pastas de agentes do OpenBot, as
-/// worktrees que os agentes criam e as cópias `*-tmp`.
+/// AppData (temporárias, programas por usuário, as pastas do próprio Rizoma), as pastas descartáveis de agentes
+/// (`Agents\\agent-…`), as worktrees que os agentes criam e as cópias `*-tmp`.
 pub(in crate::desktop) fn pasta_escondida(path: &str) -> bool {
     let low = chave_pasta(path);
     let partes: Vec<&str> = low.split('\\').filter(|p| !p.is_empty()).collect();
@@ -286,7 +286,7 @@ pub(in crate::desktop) fn pasta_escondida(path: &str) -> bool {
     partes.len() <= 1
         || partes.get(1).is_some_and(|p| matches!(*p, "windows" | "program files" | "program files (x86)" | "programdata" | "$recycle.bin" | "temp" | "tmp"))
         || partes.contains(&"appdata")
-        || seguidas(&["openbot", "agents"])
+        || partes.windows(2).any(|w| w[0] == "agents" && w[1].starts_with("agent-"))
         || seguidas(&[".claude", "worktrees"])
         || seguidas(&[".codex", "worktrees"])
         || ultima.ends_with("-tmp")
@@ -412,7 +412,7 @@ mod testes_seletores {
         p.iter().map(|p| p.caminho.as_str()).collect()
     }
 
-    // Bug da captura image-6: OpenBot e system32 apareciam duas vezes, uma com `/` e outra com `\`.
+    // Bug da captura image-6: pastas de trabalho e system32 apareciam duas vezes, uma com `/` e outra com `\`.
     #[test]
     fn pasta_repetida_com_barras_misturadas_aparece_uma_vez() {
         let v = lista(&["G:\\Meu Drive\\02 PROJETOS\\Rizoma", "g:/Meu Drive/02 PROJETOS/Rizoma/", "D:/Sites/Padaria", "D:\\Sites\\Padaria"]);
@@ -431,14 +431,14 @@ mod testes_seletores {
         assert_eq!(caminhos(&pastas_recentes(&v, 12, |_| true)), ["D:\\Sites\\Padaria"]);
     }
 
-    // Bug das capturas image-5 e image-6: pastas temporárias de agentes (OpenBot\Agents\agent-…, rizoma-t3-tmp,
-    // AppData\Local\Programs\OpenBot) apareciam nos seletores.
+    // Bug das capturas image-5 e image-6: pastas temporárias de agentes (Agents\agent-…, rizoma-t3-tmp,
+    // AppData\Local\Programs\…) apareciam nos seletores.
     #[test]
     fn pastas_temporarias_de_agentes_ficam_fora() {
         let v = lista(&[
-            "C:/Users/berrr/OpenBot/Agents/agent-339c8140-8e76-4ca7-a7ce-f8a95498b71e",
+            "C:/Users/berrr/Bots/Agents/agent-339c8140-8e76-4ca7-a7ce-f8a95498b71e",
             "C:/Users/berrr/Documents/Codex/2026-11-17/ent-o-eu-quero-que-voc/work/rizoma-t3-tmp",
-            "C:/Users/berrr/AppData/Local/Programs/OpenBot",
+            "C:/Users/berrr/AppData/Local/Programs/Agente",
             "C:\\Users\\berrr\\AppData\\Local\\Temp\\rizoma-x",
             "C:\\Users\\berrr\\AppData\\Local\\Rizoma\\desktop\\scratch\\2026-11-20-oi",
             "D:\\repo\\.claude\\worktrees\\agente-1",

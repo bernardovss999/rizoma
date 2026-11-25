@@ -335,6 +335,7 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
 }
 
 /// Cartão de largura fixa, para ficar lado a lado numa linha que quebra.
+#[cfg(test)]
 pub(in crate::desktop) fn fixed_card(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) -> egui::Response {
     ui.scope(|ui| {
         ui.set_max_width(width);

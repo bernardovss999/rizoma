@@ -6,14 +6,14 @@ from pathlib import Path
 
 
 PROJECTS = [
-    ("rizoma", "Rizoma", ["Obsidian", "OpenBot", "Claude Code", "Codex"],
-     "Vault aberto no Obsidian, projeto local do Claude Code e sessão do Codex que implantou o Rizoma Desktop. OpenBot é o destino principal das passagens."),
-    ("sett-company", "Sett Company", ["OpenBot", "Codex"],
-     "Workspace OpenBot da Sett Company e diretório de trabalho Sett/artes em duas sessões locais do Codex."),
-    ("sett-digital", "Sett Digital", ["OpenBot", "Claude Code"],
-     "OpenBot/Shared/Sett-Sites/projetos/sett-digi e diretórios Sett Digital, Sett Digital/PAINEL e sett-digi-celular no Claude Code."),
-    ("pitangui-fernandes", "Pitangui Fernandes Engenharia", ["OpenBot", "Claude Code"],
-     "Pastas pitangui-* e pitanguifernandes* do OpenBot; diretório Pitangui Fernandes Engenharia no Claude Code. Revisões e módulos agrupados no projeto."),
+    ("rizoma", "Rizoma", ["Obsidian", "Claude Code", "Codex"],
+     "Vault aberto no Obsidian, projeto local do Claude Code e sessão do Codex que implantou o Rizoma Desktop."),
+    ("sett-company", "Sett Company", ["Codex"],
+     "Diretório de trabalho Sett/artes em duas sessões locais do Codex."),
+    ("sett-digital", "Sett Digital", ["Claude Code"],
+     "Diretórios Sett Digital, Sett Digital/PAINEL e sett-digi-celular no Claude Code."),
+    ("pitangui-fernandes", "Pitangui Fernandes Engenharia", ["Claude Code"],
+     "Diretório Pitangui Fernandes Engenharia no Claude Code. Revisões e módulos agrupados no projeto."),
     ("recrutamento-selecao", "Assistente de Recrutamento e Seleção", ["Codex"],
      "Projeto registrado retornado por list_projects no aplicativo do Codex."),
     ("fotos-360", "Fotos 360 Graus", ["Claude Code"],
@@ -49,9 +49,8 @@ for slug, title, origins, evidence in PROJECTS:
             raise RuntimeError(f"Falha lendo {slug}: {previous.stderr}")
         body = f"# {title}\n\n## Origem\n\n{evidence}\n\n## Continuidade\n\n"
         if slug == "rizoma":
-            body += ("Projeto principal. Obsidian reúne as fontes e o grafo. OpenBot é o destino padrão da aba Passagens. "
-                     "Use local/rizoma no AI Memory para guardar e recuperar passagens. Claude Code e Codex também consultam a ponte local. "
-                     "O OpenBot recebe a passagem pela conversa escolhida enquanto o cadastro MCP do aplicativo estiver pendente. "
+            body += ("Projeto principal. Obsidian reúne as fontes e o grafo. "
+                     "Use local/rizoma no AI Memory para guardar e recuperar passagens. Claude Code e Codex consultam a ponte local. "
                      "A VPS está pausada para este projeto.\n\n"
                      "Fonte: Obsidian 00-inbox/agentes/conhecimento-f802c02020b8e6fd18be9c5d.md, linhas 13–24; decisões do usuário de 17/11/2026.\n")
         else:

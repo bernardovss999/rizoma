@@ -44,11 +44,6 @@ impl Desktop {
         for agent in &self.agents {
             items.push(("Nova thread com", agent.name.clone(), format!("agente · {}", agent.cli), Action::Target(Target::Agent { id: agent.id.clone(), name: agent.name.clone(), cli: agent.cli.clone() })));
         }
-        if let Some(fontes) = &self.fontes {
-            for bot in &fontes.bots {
-                items.push(("Nova thread com", bot.name.clone(), "bot do OpenBot".into(), Action::Target(Target::Bot { id: bot.id.clone(), name: bot.name.clone() })));
-            }
-        }
         let mut order: Vec<usize> = (0..self.threads.len()).filter(|i| !self.threads[*i].archived).collect();
         order.sort_by(|a, b| self.threads[*b].updated.cmp(&self.threads[*a].updated));
         // `RECENT_THREAD_LIMIT` do T3: sem busca, só as 12 mais recentes; com busca, todas, e as que só casam no conteúdo

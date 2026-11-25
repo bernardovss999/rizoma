@@ -90,7 +90,7 @@ impl Desktop {
         self.threads.iter().filter(|t| !t.archived).max_by(|a, b| a.updated.cmp(&b.updated)).map(|t| t.id.clone()).unwrap_or_default()
     }
 
-    /// Na janela Automações: as tarefas, as issues e, abaixo, o título das rotinas dos bots do OpenBot.
+    /// Na janela Automações: as tarefas e as issues.
     pub(in crate::desktop) fn agenda_section(&mut self, ui: &mut Ui) {
         if self.agenda_path().is_none() {
             return;
@@ -98,10 +98,6 @@ impl Desktop {
         self.agenda_area(ui);
         super::agentico::divider(ui);
         self.issues_section(ui);
-        super::agentico::divider(ui);
-        ui.label(display("Rotinas dos bots do OpenBot", 18.0, c_ink()));
-        ui.label(RichText::new("Rodam no OpenBot; editar, pausar e ligar passam pelo bot coordenador.").size(12.5).color(c_muted()));
-        ui.add_space(6.0);
     }
 
     pub(in crate::desktop) fn issues_section(&mut self, ui: &mut Ui) {

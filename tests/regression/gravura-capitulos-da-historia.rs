@@ -26,10 +26,9 @@ fn cada_placa_ilustra_o_capitulo_da_tabela() {
 #[test]
 fn cada_tela_usa_a_placa_do_seu_capitulo() {
     // (capítulo, tela, uso da placa)
-    let telas: [(u8, &str, &str); 9] = [
+    let telas: [(u8, &str, &str); 8] = [
         (3, include_str!("../../src/desktop/memoria/resultados.rs"), "Placa::Olhos"),
         (4, include_str!("../../src/desktop/grafo_view.rs"), "Placa::Rede"),
-        (4, include_str!("../../src/desktop/mapa.rs"), "Placa::Rede"),
         (5, include_str!("../../src/desktop/paineis/automacoes_pagina.rs"), "Placa::Maos"),
         (5, include_str!("../../src/desktop/agenda_view.rs"), "Placa::Mao"),
         (6, include_str!("../../src/desktop/paineis/uso_assinaturas.rs"), "Placa::Portal"),

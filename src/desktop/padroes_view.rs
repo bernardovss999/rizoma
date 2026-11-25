@@ -221,7 +221,7 @@ impl Desktop {
     pub(super) fn reload_harnesses(&mut self, ctx: &egui::Context, overrides: std::collections::BTreeMap<String, String>) {
         self.provedores_versao = None;
         self.background(ctx, move || {
-            let mut list = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+            let mut list = harness::catalog(&harness::Roots::from_env());
             harness::apply_overrides(&mut list, &overrides);
             list
         }, |d, list| d.harnesses = list);

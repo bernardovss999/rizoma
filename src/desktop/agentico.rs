@@ -21,7 +21,6 @@ use eframe::egui::{CornerRadius, Id, Key, LayerId, Modifiers, Order, Popup};
 use std::collections::HashSet;
 use std::sync::Arc;
 mod conta_uso;
-mod automacao;
 mod anexo;
 mod menus_compositor;
 mod fila_mensagens;
@@ -108,7 +107,6 @@ pub(super) struct Agentic {
     revert_confirm: Option<String>,
     pub clip_rect: Option<Rect>,
     pub composer_rect: Option<Rect>,
-    auto_bot: Option<String>,
     /// Janela a abrir no próximo quadro (capturas de tela).
     pub pending_open: Option<Overlay>,
     /// Texto a pôr no compositor, com o cursor no fim (capturas de tela).
@@ -241,18 +239,6 @@ mod tests {
         assert_eq!(limits::remaining(&w[1]), 80);
         assert!(w[0].resets_at.is_some());
         assert_eq!(w[1].resets_at.unwrap() - w[0].resets_at.unwrap(), (6 * 24 * 60 + 12 * 60 + 30) * 60, "a diferença entre as renovações é a do relógio");
-    }
-
-    #[test]
-    fn proxima_execucao_em_palavras() {
-        let now = "2026-11-18 08:30:00"; // quarta-feira
-        assert_eq!(friendly_next("18/11/2026 12:30", now), "hoje, 12:30");
-        assert_eq!(friendly_next("19/11/2026 10:00", now), "amanhã, 10:00");
-        assert_eq!(friendly_next("20/11/2026 08:30", now), "sexta, 08:30");
-        assert_eq!(friendly_next("23/11/2026 09:30", now), "segunda, 09:30");
-        assert_eq!(friendly_next("30/11/2026 09:00", now), "30/11, 09:00");
-        assert_eq!(friendly_next("", now), "—");
-        assert_eq!(friendly_next("17/11/2026 09:00", now), "17/11/2026 09:00", "atrasada fica como veio");
     }
 
     #[test]

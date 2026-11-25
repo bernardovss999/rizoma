@@ -572,9 +572,6 @@ mod gravura_textura;
 #[path = "../../tests/regression/gravura-oficina-nuvens-base-larga.rs"]
 mod gravura_base;
 #[cfg(test)]
-#[path = "../../tests/regression/gravura-maos-bot-sem-rotina.rs"]
-mod gravura_maos_sem_rotina;
-#[cfg(test)]
 #[path = "../../tests/regression/gravura-nuvens-issues-vazias.rs"]
 mod gravura_nuvens_vazio;
 #[cfg(test)]
