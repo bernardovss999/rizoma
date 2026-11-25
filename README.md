@@ -1,6 +1,6 @@
 # Rizoma Desktop
 
-Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T3 Code, a memória (Obsidian + AI Memory), os modelos e ferramentas de IA do computador, as automações dos bots do OpenBot e o uso das assinaturas. O AI Memory de Fábio Akita roda localmente em `127.0.0.1:49376`. Esta instalação usa a versão **3.4.7**, consultada no GitHub em 17/11/2026. O pacote Windows foi verificado pelo SHA-256 publicado. [Release oficial](https://github.com/akitaonrails/ai-memory/releases/tag/v3.4.7)
+Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T3 Code, a memória (Obsidian + AI Memory), os modelos e ferramentas de IA do computador, as rotinas dos agentes e o uso das assinaturas. O AI Memory de Fábio Akita roda localmente em `127.0.0.1:49376`. Esta instalação usa a versão **3.4.7**, consultada no GitHub em 17/11/2026. O pacote Windows foi verificado pelo SHA-256 publicado. [Release oficial](https://github.com/akitaonrails/ai-memory/releases/tag/v3.4.7)
 
 ## Versões
 
@@ -414,14 +414,14 @@ O Início segue a estrutura e o comportamento do [t3code](https://github.com/pin
 - **Barra lateral** (Ctrl+B esconde): **Buscar** abre a paleta de comandos; **Nova thread** (Ctrl+N); os **projetos** do AI Memory, recolhíveis, com as threads de cada um. Cada thread mostra o título, há quanto tempo foi usada, as linhas `+N −N` do último diff e um ponto de estado (âmbar pulsando: trabalhando; menta: pronta; vermelho: com erro). O `+` no projeto abre uma thread nova nele; botão direito apaga a thread. No rodapé, atalhos para Automações e Uso e o estado ao vivo.
 - **Cabeçalho da conversa**: título, projeto e branch do git, e os botões **Diff** (Ctrl+D), **Terminal** (Ctrl+J) e **Abrir em** (terminal do CLI, já com o pedido se houver texto no compositor; Explorador de arquivos; copiar o caminho).
 - **Linha do tempo**: a mensagem de quem pede fica numa bolha à direita; a resposta do agente vem em texto corrido, com Markdown completo (títulos, listas aninhadas e de tarefas, tabelas, citações, blocos de código com **Copiar**). O grupo **Trabalhou por 42s · 6 passos** abre os passos, cada um com o ícone e o título curto do que foi feito (“Leu README.md”, “Rodou cargo”, “Editou main.rs”); enquanto o agente trabalha, o grupo fica aberto e mostra **Trabalhando há…**. O cartão **arquivos alterados** lista cada arquivo com `+N −N` e abre o diff. Cada resposta tem **Copiar** e **Guardar na memória**.
-- **Compositor** flutuante: Enter envia, Shift+Enter quebra a linha. As pílulas escolhem o **destino** (Claude Code, Codex CLI, OpenCode CLI, Hermes Agent ou um bot do OpenBot), o **modelo e o esforço** (lidos das fontes de cada CLI), o modo **Conversar** ou **Planejar** e as permissões **Só leitura** ou **Pode editar**. O clipe leva uma nota da Memória como contexto. O botão redondo envia; enquanto o agente trabalha, ele vira **Parar**.
-- **Thread nova**: a chamada “O que vamos construir hoje?”, o compositor no centro, o projeto e a pasta da thread, e o estado do ecossistema (assinaturas, próximas rotinas, esteiras).
+- **Compositor** flutuante: Enter envia, Shift+Enter quebra a linha. As pílulas escolhem o **destino** (Claude Code, Codex CLI, OpenCode CLI, Hermes Agent, Grok CLI ou um agente do Rizoma), o **modelo e o esforço** (lidos das fontes de cada CLI), o modo **Conversar** ou **Planejar** e as permissões **Só leitura** ou **Pode editar**. O clipe leva uma nota da Memória como contexto. O botão redondo envia; enquanto o agente trabalha, ele vira **Parar**.
+- **Thread nova**: a chamada “O que vamos construir hoje?”, o compositor no centro, o projeto e a pasta da thread, e as assinaturas e as próximas rotinas.
 - **Painel de diff**: **Última resposta** (o diff guardado na thread) ou **Pasta agora** (o que mudou em relação ao último commit), com a árvore de arquivos e o diff empilhado, em verde e vermelho.
 - **Terminal**: gaveta redimensionável que roda comandos do PowerShell na pasta da thread, com histórico (setas) e **Parar**. Não é um terminal interativo: cada comando roda até terminar.
-- **Paleta de comandos** (Ctrl+K): ações, thread nova com qualquer CLI ou bot, threads recentes e projetos, com a busca do t3code (palavras, trechos, sem acento, um erro de digitação).
+- **Paleta de comandos** (Ctrl+K): ações, thread nova com qualquer CLI ou agente, threads recentes e projetos, com a busca do t3code (palavras, trechos, sem acento, um erro de digitação).
 - **Atalhos**: Ctrl+K paleta, Ctrl+N thread nova, Ctrl+D diff, Ctrl+J terminal, Ctrl+B barra lateral, Ctrl+Shift+[ e Ctrl+Shift+] thread anterior e próxima.
 
-Como cada destino roda: os CLIs rodam sem console, com o pedido por stdin, pelo motor de `src/sessions.rs`. **Só leitura** e **Pode editar** viram a permissão de cada CLI (Claude Code: `dontAsk` com só `Read`, `Glob` e `Grep` / `acceptEdits`; Codex: sandbox `read-only` / `workspace-write`; OpenCode: agente `plan` / agente padrão; Hermes: sem ou com ferramentas de arquivo). **Planejar** usa o modo de plano do CLI quando existe (Claude Code, OpenCode) e, nos outros, uma instrução antes do pedido, em só leitura. Para um **bot do OpenBot**, o pedido entra na conversa do bot pela API local e o Rizoma acompanha a entrega até a resposta, avisando quando o bot espera uma decisão sua. O bot precisa estar com **Local scripts** ligado.
+Como cada destino roda: os CLIs rodam sem console, com o pedido por stdin, pelo motor de `src/sessions.rs`. **Só leitura** e **Pode editar** viram a permissão de cada CLI (Claude Code: `dontAsk` com só `Read`, `Glob` e `Grep` / `acceptEdits`; Codex: sandbox `read-only` / `workspace-write`; OpenCode: agente `plan` / agente padrão; Hermes: sem ou com ferramentas de arquivo). **Planejar** usa o modo de plano do CLI quando existe (Claude Code, OpenCode) e, nos outros, uma instrução antes do pedido, em só leitura.
 
 Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). Aprovação no meio do turno, orientação no mesmo turno e worktree por thread entraram na v0.0.9; commit, push e PR pelo painel, títulos por IA e o histórico de uso em matriz, na v0.0.10. Na v0.0.12 entraram a troca de provedor com histórico, os turnos com o app fechado, a configuração por projeto, a prévia do site, o acompanhamento da CI, as issues e o guia de revisão. O que do t3code ainda não foi trazido: bifurcar conversa, acesso remoto e celular, ditado, um navegador embutido de verdade (a prévia é por capturas) e o painel de PRs vinculados com comentários de revisão.
 
@@ -438,27 +438,18 @@ O vault do Obsidian e o AI Memory numa tela só.
 
 ## Modelos
 
-Liga cada ferramenta deste computador aos modelos que ela usa, com o logo de cada um. Clique numa ferramenta para ver conta e assinatura, uso, modelos e os bots do OpenBot que rodam nela; clique num modelo para ver quem o usa e o uso pelos bots. Os bots vêm do `openbot.db`; o modelo dos CLIs vem do arquivo de configuração de cada um.
+Liga cada ferramenta deste computador aos modelos que ela usa, com o logo de cada um. Clique numa ferramenta para ver conta e assinatura, uso e modelos; clique num modelo para ver quem o usa. O modelo dos CLIs vem do arquivo de configuração de cada um.
 
 O grafo de notas do Obsidian saiu na v0.0.5, a pedido. O grafo nativo continua no próprio Obsidian.
 
 ## Automações
 
-Lê o `openbot.db` em modo somente leitura.
+Rotinas do Rizoma: um agente (Claude Code, Codex ou Grok) trabalhando sozinho num projeto, em hora marcada ou por gatilho. O motor é próprio (`src/rotinas/`) e guarda tudo em `rotinas.json`, na pasta local; a `agenda.json` das versões anteriores é lida uma vez e fica como está.
 
-- **Números**: bots, rotinas ativas, execuções em 7 dias, próxima execução, mensagens entre bots.
-- **Esteiras entre bots**: um diagrama de fluxo em duas colunas. À esquerda quem entrega, à direita quem recebe, os mesmos bots na mesma ordem (o que mais movimenta em cima). Cada bot ocupa uma faixa de altura proporcional ao movimento e as fitas de cada bot ficam empilhadas dentro da faixa dele. **Clique num bot**: em menta o que ele entrega, em laranja o que ele recebe, com os números. Bots sem esteira aparecem embaixo, também clicáveis.
-- **Painel do bot escolhido**: **Configuração** (modelo e esforço, com **Aplicar**, e **Chat novo**), **Rotinas** (com **+ Nova rotina** e, em cada uma, Editar, Pausar/Retomar, Rodar agora e Ligar a outro bot) e as esteiras dele.
-- **Rotinas por bot**, **cadeias de rotina configuradas**, **workflows** e **rotinas de canal**.
-
-Como as alterações são aplicadas:
-
-- **Aplicar** (modelo e esforço) e **Chat novo** usam direto a API local do OpenBot (`POST /v1/agents/{id}/settings` e `/context/clear`). O OpenBot recusa, com aviso, um modelo ou esforço que o runtime não aceita.
-- **Rodar agora** usa `POST /v1/agents/{id}/routines/{id}/run`.
-- **Criar, editar, pausar, retomar e ligar rotinas** não existem na API local, e o Rizoma nunca grava no banco. Cada uma vira um pedido exato, com os ids e só os campos que mudam, enviado ao bot **Sett**, que aplica com as ferramentas oficiais (`openbot.create_routine`, `update_routine`, `connect_routine_agents`, `disconnect_routine_agents`).
-- Tudo pede confirmação, e o painel **Alterações enviadas** acompanha cada pedido até a resposta.
-
-A API local não permite desligar Local scripts, renomear um bot, mudar permissões nem apagar rotina: isso fica no OpenBot.
+- **Gatilhos**: manual, a cada intervalo, em dias da semana num horário, data única, cron e ao abrir o Rizoma.
+- **Destino**: thread nova, uma thread existente ou a memória do projeto.
+- **Com o app fechado**: um horário perdido fica registrado uma vez como perdido (ou roda uma vez, se a rotina pedir para recuperar); nada dispara em rajada. Opcionalmente, o Agendador do Windows abre o app no horário.
+- Cada execução tem prazo, pode ser cancelada e fica no histórico. O turno roda no executor do app, sem janela de console.
 
 ## Uso
 
@@ -466,15 +457,14 @@ A API local não permite desligar Local scripts, renomear um bot, mudar permiss�
   - **ChatGPT / Codex**: plano e janelas de 5 h e da semana lidos **da conta, na hora**, pelo `codex app-server` (método `account/rateLimits/read`), sem abrir conversa nem gastar cota. Relido a cada dois minutos enquanto a tela está aberta. Se a leitura falhar, vale o último turno gravado em `~/.codex/sessions`, com aviso.
   - **Claude**: plano, conta mascarada e uso da semana, do cache que o Claude Code grava em `~/.claude.json`. Desde a v0.0.7, o painel **Conta, modelo e limites ao vivo** (no topo desta aba e no Uso do Início) lê cada conta com `claude auth status --json` e `claude -p "/usage"`, que o CLI responde sem chamar o modelo, e atualiza as janelas a cada turno pelo `rate_limit_event`.
   - **Grok**: plano do cache da conta em `~/.grok` e sessões dos últimos 30 dias. O limite do plano não sai pelo CLI nesta versão do Grok.
-  - **OpenBot**, **Hermes**, **OpenCode** e **Gemini / Antigravity**: tokens e custo registrados localmente.
-- **Seus bots**: modelo, esforço, runtime, rotinas e uso de 30 dias de cada bot.
-- **Runtimes do OpenBot** e **ferramentas instaladas**, com Abrir, Conversar e Detalhes.
+  - **Hermes** e **OpenCode**: tokens e custo registrados localmente.
+- **Ferramentas instaladas**, com Abrir, Conversar e Detalhes.
 
 O Rizoma não lê arquivos de credencial (`.credentials.json`, `auth.json`, `.env`).
 
 ## Ao vivo
 
-Uma thread confere a cada 1,5 s os arquivos de configuração dos harnesses, o `openbot.db`, os bancos do OpenCode e do Hermes, as pastas de instalação e o índice do vault. Quando algo muda, o Rizoma relê as fontes em até 2 s e atualiza as telas, mesmo com a janela em segundo plano. Sem mudança, há uma releitura por minuto.
+Uma thread confere a cada 1,5 s os arquivos de configuração dos harnesses, os bancos do OpenCode e do Hermes, as pastas de instalação e o índice do vault. Quando algo muda, o Rizoma relê as fontes em até 2 s e atualiza as telas, mesmo com a janela em segundo plano. Sem mudança, há uma releitura por minuto.
 
 ## Projetos
 
@@ -482,25 +472,25 @@ Uma thread confere a cada 1,5 s os arquivos de configuração dos harnesses, o `
 
 ## Testes
 
-`cargo test --release --locked` roda a suíte inteira (239 testes na v0.0.7; os de regressão ficam junto do módulo, com o comentário "Regressão vX.Y.Z" e o defeito original): leitores das fontes contra bancos falsos, índice do vault falso, agenda das rotinas, mapa de esteiras em faixas (`mapa_de_esteiras_fica_organizado_em_faixas`), pedidos de rotina, API local do OpenBot com servidor falso (mensagens, entregas, rotinas, configuração do bot), uso do Codex pela conta (`uso_do_codex_vem_da_conta_e_nao_do_ultimo_turno`), motor de sessões, diff, linha do tempo, Markdown, modelos, atalhos e busca da paleta (portados do t3code com os casos de teste dele), terminal, ícones, fontes e componentes da interface.
+`cargo test --release --locked` roda a suíte inteira (239 testes na v0.0.7; os de regressão ficam junto do módulo, com o comentário "Regressão vX.Y.Z" e o defeito original): leitores das fontes contra bancos falsos, índice do vault falso, motor de rotinas (`src/rotinas/testes.rs`), uso do Codex pela conta (`uso_do_codex_vem_da_conta_e_nao_do_ultimo_turno`), motor de sessões, diff, linha do tempo, Markdown, modelos, atalhos e busca da paleta (portados do t3code com os casos de teste dele), terminal, ícones, fontes e componentes da interface.
 
-Testes manuais (`--ignored`), porque usam serviços reais: `envio_real` (mensagem na conversa de um bot), `cria_projeto_real` (AI Memory isolado) e `sessao_real` (uma sessão curta de cada CLI, em modo isolado e só leitura).
+Testes manuais (`--ignored`), porque usam serviços reais: `cria_projeto_real` (AI Memory isolado) e `sessao_real` (uma sessão curta de cada CLI, em modo isolado e só leitura).
 
 Os testes do grafo de notas saíram junto com o grafo, removido de propósito na v0.0.5.
 
 ## Ponte MCP
 
-A ponte oferece busca, leitura e captura no Obsidian e busca, leitura e escrita por projeto no AI Memory. Nos clientes deste computador, `rizoma-local` foi registrado no Claude Code, Codex, OpenCode e Hermes. No OpenBot, o cadastro customizado fica em **Marketplace → Apps → Add custom**: nome `rizoma-local`, transporte **stdio**, comando `C:\Users\berrr\AppData\Local\Rizoma\desktop\Rizoma.exe`, argumento `--mcp`.
+A ponte oferece busca, leitura e captura no Obsidian e busca, leitura e escrita por projeto no AI Memory. Nos clientes deste computador, `rizoma-local` foi registrado no Claude Code, Codex, OpenCode e Hermes.
 
 ## Código e dados
 
-- `src/desktop.rs`: janela, navegação, dados vivos e componentes. Em `src/desktop/`: `t3.rs` (o Início no desenho do T3 Code), `agentico.rs` (janelas dentro do Início, contas, uso ao vivo, menus `@` e `/`, fila, raciocínio, plano, contexto e desfazer), `inicio.rs` (envio, acompanhamento e Markdown), `icones.rs` (ícones de traço), `memoria.rs`, `mapa.rs` (mapa de esteiras e painel do bot), `esteiras_view.rs` (edição de rotinas), `paineis.rs` (Automações, Uso e o painel de Modelos).
+- `src/desktop.rs`: janela, navegação, dados vivos e componentes. Em `src/desktop/`: `t3.rs` (o Início no desenho do T3 Code), `agentico.rs` (janelas dentro do Início, contas, uso ao vivo, menus `@` e `/`, fila, raciocínio, plano, contexto e desfazer), `inicio.rs` (envio, acompanhamento e Markdown), `icones.rs` (ícones de traço), `memoria.rs`, `agenda_view.rs` (rotinas na janela), `paineis.rs` (Automações, Uso e o painel de Modelos).
 - `src/t3/`: a lógica portada do t3code, sem interface: `diff.rs`, `timeline.rs`, `markdown.rs`, `models.rs`, `keys.rs`, `composer.rs` (gatilhos, busca de arquivos, comandos), `limits.rs` (janelas, ritmo, contexto) e `checkpoint.rs` (pontos de restauração no git). `src/contas.rs`: contas do Claude, estado e `/usage`. `src/sessions.rs` é o motor de sessões dos CLIs. Escritos pelo Sett Claude.
 - v0.0.10: `src/textgen.rs` (títulos, commit e PR pelo Haiku), `src/gitops.rs` (status, commit, push, ramo e PR), `src/ledger.rs` (histórico incremental, preços e matriz), `src/desktop/extras.rs` (as telas disso e o pré-aquecimento) e `src/desktop/ui_tests.rs` (testes de clique).
 - `src/desktop/entrada/` (v0.1.5): a abertura animada, do app abrindo até o Início, no ritmo de `referencia/video-entrada.mp4` esticado a 10,5 s. Ao fim abre o Início sozinha. Um clique ou tecla pula; não roda com `RIZOMA_SEM_ANIMACAO=1`, com "Efeitos de animação" desligado no Windows ou com a chave em Configurações › Aparência desligada. Não há "Entrar" nem "Não mostrar de novo". As imagens são encaixes em `assets/entrada/` (tabela em `entrada/imagens.rs`), embutidas pelo `build.rs` quando existem e trocadas por um substituto neutro quando faltam; título, logo, cursores e gravuras saem em cinza (R=G=B), sem duotone. O título usa a Rizoma Serifa (Linux Libertine G recortada e renomeada, OFL: `assets/Rizoma-Serifa-OFL.txt`). Na prévia, `RIZOMA_PREVIEW_ENTRADA=<segundos>` congela a abertura nesse instante (`RIZOMA_PREVIEW_ENTRADA_SEM_IMAGENS=1` mostra só os substitutos).
 - `src/marca.rs` (v0.1.6): o único ponto de carga da logo do Rizoma (R branco no quadrado preto). `assets/logos/rizoma.ico` (16 a 256 px) e `assets/logos/rizoma.png` (o maior quadro, 256×256) dão o ícone da janela e da barra de tarefas (`ViewportBuilder::with_icon`) e a logo da abertura; `assets/entrada/logo.png` é uma cópia byte a byte para quem gera as imagens da abertura. O ícone do executável ainda não é embutido (falta um compilador de recursos no `Cargo.lock`).
-- `src/term.rs` (terminal), `src/uso.rs` (uso do Codex pela conta), `src/threads.rs`, `src/fontes.rs`, `src/esteiras.rs`, `src/acervo.rs`, `src/ecosystem.rs`, `src/openbot.rs`, `src/harness.rs`, `src/local.rs`, `src/mcp.rs`, `src/motion.rs`.
-- **Origem e licenças.** O Início, `src/t3/` e partes de `src/sessions.rs` são adaptados do [t3code](https://github.com/pingdotgg/t3code), MIT, Copyright (c) 2026 T3 Tools Inc.; o aviso está no topo de cada arquivo. Do [OpenBot](https://github.com/nightly-labs/openbot), cuja licença é PolyForm Noncommercial 1.0.0 (não permite uso comercial), nenhuma linha de código foi copiada: vieram só ideias e o contrato da API local, o mesmo do `openbot-cli` que acompanha o app.
+- `src/term.rs` (terminal), `src/uso.rs` (uso do Codex pela conta), `src/threads.rs`, `src/fontes.rs`, `src/rotinas/`, `src/acervo.rs`, `src/ecosystem.rs`, `src/harness.rs`, `src/local.rs`, `src/mcp.rs`, `src/motion.rs`.
+- **Origem e licenças.** O Início, `src/t3/` e partes de `src/sessions.rs` são adaptados do [t3code](https://github.com/pingdotgg/t3code), MIT, Copyright (c) 2026 T3 Tools Inc.; o aviso está no topo de cada arquivo. O motor de rotinas foi escrito do zero. Do [OpenBot](https://github.com/nightly-labs/openbot), cuja licença é PolyForm Noncommercial 1.0.0 (não permite uso comercial), só o desenho das rotinas foi estudado; nenhuma linha de código foi copiada.
 - Os mockups de interface da v0.0.5 foram gerados pelo Sett Conteúdo com a geração de imagens do Codex.
 - Configuração, threads e wiki do AI Memory ficam em `%LOCALAPPDATA%\Rizoma\desktop`.
 - Para recompilar em Windows x64 GNU: `cargo build --release --locked`, com Rust e `dlltool.exe` do MinGW no PATH (o toolchain usado está em `..\toolchain`). As capturas da documentação usam `--features preview` e as variáveis `RIZOMA_PREVIEW*`. Animações: `RIZOMA_SEM_ANIMACAO=1` desliga tudo.
