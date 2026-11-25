@@ -11,7 +11,6 @@ use std::collections::HashMap;
 pub const PISO_MS: i64 = 10_000;
 pub const INTERVALO_PADRAO_MS: i64 = 5 * 60_000;
 pub const OCIOSO_APOS_MS: i64 = 6 * 60_000;
-pub const ESPERA_DESCONECTADO_MS: i64 = 20_000;
 
 /// `useLiveRefresh`: o estado compartilhado entre as telas (sobrevive a desmontar e montar de novo).
 #[derive(Clone, Debug, Default)]
@@ -48,10 +47,6 @@ impl ReleituraViva {
     /// Quando dispara o próximo temporizador (para pedir o redesenho).
     pub fn proximo_disparo(&self) -> Option<i64> {
         self.temporizadores.values().filter_map(|(_, p)| *p).min()
-    }
-
-    pub fn desabilitar(&mut self, tela: &str) {
-        self.temporizadores.remove(tela);
     }
 
     /// Foco da janela ou volta da visibilidade: só relê tela já lida, fora do piso, com alguém mexendo.
@@ -98,23 +93,6 @@ impl ReleituraViva {
     }
 }
 
-/// `useEnvironmentStateHeldFor`: o mesmo ambiente (não nulo) ficou parado `espera_ms`? Toda troca recomeça.
-#[derive(Debug, Default)]
-pub struct AmbienteParado {
-    atual: Option<String>,
-    prazo: i64,
-}
-
-impl AmbienteParado {
-    pub fn observar(&mut self, ambiente: Option<&str>, agora: i64, espera_ms: i64) -> bool {
-        if self.atual.as_deref() != ambiente || (self.prazo == 0 && ambiente.is_some()) {
-            self.atual = ambiente.map(str::to_owned);
-            self.prazo = agora + espera_ms;
-        }
-        ambiente.is_some() && agora >= self.prazo
-    }
-}
-
 /// `useCommitOnBlur`: o campo mostra o rascunho durante o foco e grava ao sair, só se a pessoa mudou algo.
 #[derive(Clone, Debug, Default)]
 pub struct RascunhoAoSair {
@@ -145,5 +123,12 @@ impl RascunhoAoSair {
     pub fn sair(&mut self, valor: &str) -> Option<String> {
         let proximo = self.rascunho.take().unwrap_or_else(|| valor.to_owned());
         (proximo != self.valor_no_foco && proximo != valor).then_some(proximo)
+    }
+}
+
+#[cfg(test)]
+impl ReleituraViva {
+    pub fn desabilitar(&mut self, tela: &str) {
+        self.temporizadores.remove(tela);
     }
 }

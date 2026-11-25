@@ -6,8 +6,6 @@ use serde_json::{Map, Value};
 
 use super::json_leniente::lenient_json;
 
-pub const FILE_NAME: &str = "t3.json";
-pub const SCHEMA_URL: &str = "https://t3.codes/schema/t3.json";
 const PATH_MAX: usize = 512;
 const MAX_SCRIPTS: usize = 50;
 const ICONS: &[&str] = &["play", "test", "lint", "configure", "build", "debug"];

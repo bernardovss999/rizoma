@@ -10,10 +10,12 @@
 use serde_json::Value;
 use std::collections::VecDeque;
 
+#[cfg(test)]
 type Funcao = Box<dyn Fn(&Value) -> Value>;
 
 enum Op {
     Ajuste(Value),
+    #[cfg(test)]
     Atualizacao(Funcao),
 }
 
@@ -58,10 +60,12 @@ impl FilaAjustes {
         FilaAjustes { padrao, base: None, leitura: Leitura::NaoLida, leituras: 0, ops: Vec::new(), pendentes: Vec::new(), fila: VecDeque::new(), em_voo: None, seq: 0 }
     }
 
-    fn aplicar(base: &Value, ops: &[Registro], so_visiveis: bool) -> Value {
+    fn aplicar(base: &Value, ops: &[Registro], #[cfg_attr(not(test), allow(unused_variables))] so_visiveis: bool) -> Value {
         ops.iter().fold(base.clone(), |acc, r| match &r.op {
             Op::Ajuste(p) => juntar(&acc, p),
+            #[cfg(test)]
             Op::Atualizacao(f) if !so_visiveis || r.gravada => f(&acc),
+            #[cfg(test)]
             Op::Atualizacao(_) => acc,
         })
     }
@@ -100,7 +104,8 @@ impl FilaAjustes {
         self.registrar(Op::Ajuste(patch))
     }
 
-    /// `persistClientSettingsUpdate`: aparece só depois de gravada.
+    /// `persistClientSettingsUpdate`: aparece só depois de gravada (só os testes enfileiram hoje).
+    #[cfg(test)]
     pub fn atualizacao(&mut self, f: impl Fn(&Value) -> Value + 'static) -> u64 {
         self.registrar(Op::Atualizacao(Box::new(f)))
     }
@@ -131,13 +136,6 @@ impl FilaAjustes {
         std::mem::take(&mut self.pendentes).into_iter().map(|r| r.seq).collect()
     }
 
-    /// Outra janela gravou: o salvo dela vira a base; o que já foi gravado aqui está nela.
-    pub fn outra_janela(&mut self, salvo: Value) {
-        self.ops.retain(|r| !r.gravada);
-        self.base = Some(salvo);
-        self.leitura = Leitura::Lida;
-    }
-
     /// A próxima gravação a fazer (uma por vez, na ordem pedida).
     pub fn proxima_gravacao(&mut self) -> Option<Value> {
         if self.em_voo.is_some() {
@@ -156,5 +154,15 @@ impl FilaAjustes {
                 r.gravada = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl FilaAjustes {
+    /// Outra janela gravou: o salvo dela vira a base; o que já foi gravado aqui está nela.
+    pub fn outra_janela(&mut self, salvo: Value) {
+        self.ops.retain(|r| !r.gravada);
+        self.base = Some(salvo);
+        self.leitura = Leitura::Lida;
     }
 }

@@ -81,94 +81,6 @@ pub fn resolve_path_link_target(raw_path: &str, cwd: &str) -> String {
     format_file_path_position(&FilePathPosition { path: resolved, ..position })
 }
 
-pub fn parent_suffixes(paths: &[&str]) -> Vec<(String, String)> {
-    parent_suffixes_counted(paths).0
-}
-
-pub fn parent_suffixes_counted(paths: &[&str]) -> (Vec<(String, String)>, usize) {
-    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-    for file_path in paths {
-        let normalized = file_path.replace('\\', "/");
-        let segments: Vec<&str> = normalized.split('/').filter(|segment| !segment.is_empty()).collect();
-        let Some(basename) = segments.last() else { continue };
-        if let Some((_, group)) = groups.iter_mut().find(|(name, _)| name == basename) {
-            if !group.contains(&normalized) {
-                group.push(normalized);
-            }
-        } else {
-            groups.push(((*basename).to_owned(), vec![normalized]));
-        }
-    }
-
-    let mut joins = 0usize;
-    let mut suffixes = Vec::new();
-    for (_, unique_paths) in &groups {
-        if unique_paths.len() < 2 {
-            continue;
-        }
-        let parents: Vec<Vec<&str>> = unique_paths
-            .iter()
-            .map(|file_path| {
-                let segments: Vec<&str> = file_path.split('/').filter(|segment| !segment.is_empty()).collect();
-                segments[..segments.len().saturating_sub(1)].to_vec()
-            })
-            .collect();
-        let mut suffix_counts: Vec<(String, usize)> = Vec::new();
-        for segments in &parents {
-            for depth in 1..=segments.len() {
-                let suffix = segments[segments.len() - depth..].join("/");
-                joins += 1;
-                if let Some((_, count)) = suffix_counts.iter_mut().find(|(key, _)| key == &suffix) {
-                    *count += 1;
-                } else {
-                    suffix_counts.push((suffix, 1));
-                }
-            }
-        }
-        for (file_path, segments) in unique_paths.iter().zip(parents) {
-            if segments.is_empty() {
-                continue;
-            }
-            let mut resolved_depth = segments.len();
-            for depth in 1..=segments.len() {
-                let candidate = segments[segments.len() - depth..].join("/");
-                joins += 1;
-                let count = suffix_counts.iter().find(|(key, _)| key == &candidate).map(|(_, count)| *count);
-                if count == Some(1) {
-                    resolved_depth = depth;
-                    break;
-                }
-            }
-            let suffix_depth = segments.len().min(resolved_depth.max(2));
-            let suffix = segments[segments.len() - suffix_depth..].join("/");
-            joins += 1;
-            suffixes.push((file_path.clone(), suffix));
-        }
-    }
-    (suffixes, joins)
-}
-
-pub fn file_link_label(file: &FilePathPosition, suffixes: &[(String, String)]) -> String {
-    let key = file.path.replace('\\', "/");
-    let suffix = suffixes.iter().find(|(path, _)| path == &key).map(|(_, suffix)| suffix.as_str());
-    let line = file.line.filter(|line| *line > 0).map(|line| match file.end_line {
-        Some(end) if end > line => format!("L{line}–{end}"),
-        _ => match file.column.filter(|column| *column > 0) {
-            Some(column) => format!("L{line}:C{column}"),
-            None => format!("L{line}"),
-        },
-    });
-    let mut parts = vec![file_basename(&file.path)];
-    if let Some(suffix) = suffix {
-        parts.push(suffix.to_owned());
-    }
-    if let Some(line) = line {
-        parts.push(line);
-    }
-    // Nomes do macOS podem vir em NFD: o rótulo mostra a forma composta (T3 #39610).
-    crate::contratos::navegacao_pastas::nfc(&parts.join(" · "))
-}
-
 fn position_from(path: &str, found: (usize, u32, Option<u32>, Option<u32>), strip: bool) -> FilePathPosition {
     let (mark, line, column, end_line) = found;
     let kept = if strip { path[..mark].to_owned() } else { path.to_owned() };
@@ -310,11 +222,3 @@ fn infer_home(cwd: &str) -> Option<String> {
     None
 }
 
-fn file_basename(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return path.to_owned();
-    }
-    let slash = trimmed.rfind(['/', '\\']).map(|index| index + 1).unwrap_or(0);
-    trimmed[slash..].to_owned()
-}

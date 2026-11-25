@@ -7,89 +7,43 @@
 //! `apps/web/src/rightPanelStore.ts` (`closeSurface`), `components/ChatView.logic.ts`
 //! (`agentControlledBrowserCloseConfirmation`) e `lib/terminalCloseConfirm.ts`.
 
+/// O que o app tem para fechar: toda aba do painel é fixa e não prende nada (o terminal mora embaixo e a prévia é só um
+/// endereço), então só existe a superfície "outra": fechar não libera nada nem pergunta nada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Superficie {
-    /// Prévia/navegador; `recurso` é a aba da sessão (`None` = "browser:new").
-    Previa { recurso: Option<String>, agente_controla: bool },
-    Terminal { id: String, terminais: Vec<String>, ativo: String },
-    ConversaLateral { id: String, conversa: String },
-    /// Diff, arquivos, arquivo, PR, issue, aparelho: fechar não libera nada.
     Outra { id: String },
 }
 
 impl Superficie {
     pub fn id(&self) -> String {
         match self {
-            Superficie::Previa { recurso: Some(r), .. } => format!("browser:{r}"),
-            Superficie::Previa { recurso: None, .. } => "browser:new".into(),
-            Superficie::Terminal { id, .. } | Superficie::ConversaLateral { id, .. } | Superficie::Outra { id } => id.clone(),
+            Superficie::Outra { id } => id.clone(),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pedido<'a> {
-    Uma(&'a str),
-    Outras(&'a str),
-    ADireita(&'a str),
+pub enum Pedido {
     Todas,
 }
 
-/// O que o ambiente deixa fazer (escopos de autorização do T3). Local, tudo vale.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Permissoes {
-    pub previa: bool,
-    pub terminal: bool,
-    pub conversa: bool,
-}
+/// O que o ambiente deixa fazer. Local, tudo vale; não há o que restringir.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Permissoes;
 
-impl Default for Permissoes {
-    fn default() -> Self {
-        Permissoes { previa: true, terminal: true, conversa: true }
-    }
-}
-
+/// Nada se libera ao fechar uma aba deste app (enum vazio de propósito).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Liberar {
-    FecharPrevia(String),
-    FecharTerminal(String),
-    /// Apaga a conversa lateral só se ela nunca rodou (`onlyIfUnused`).
-    ApagarConversaSeNaoUsada(String),
-}
+pub enum Liberar {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plano {
-    /// Pergunta antes de fechar navegador que o agente controla (primeira confirmação).
     pub confirmar_navegador: Option<String>,
-    /// Pergunta antes de fechar terminais (segunda confirmação), se o ajuste `confirmTerminalClose` estiver ligado.
     pub confirmar_terminais: Option<String>,
     /// Ids na ordem em que saem: a ativa por último.
     pub fechar: Vec<String>,
     pub liberar: Vec<Liberar>,
     /// A aba ativa depois de fechar tudo.
     pub ativa_depois: Option<String>,
-}
-
-/// `agentControlledBrowserCloseConfirmation`.
-pub fn confirmacao_do_navegador(alvo: &[&Superficie]) -> Option<String> {
-    let n = alvo.iter().filter(|s| matches!(s, Superficie::Previa { recurso: Some(_), agente_controla: true })).count();
-    match n {
-        0 => None,
-        1 => Some("Fechar o navegador enquanto o agente o usa?\nO agente está controlando este navegador. Fechar pode interromper a ação em curso.".into()),
-        n => Some(format!("Fechar {n} navegadores enquanto o agente os usa?\nO agente está controlando estes navegadores. Fechar pode interromper as ações em curso.")),
-    }
-}
-
-/// `confirmTerminalClose`: um rótulo ou vários.
-pub fn confirmacao_de_terminais(rotulos: &[String]) -> Option<String> {
-    match rotulos {
-        [] => None,
-        [um] => Some(format!("Fechar o terminal \"{um}\"?\nIsso encerra o processo em execução e apaga o histórico dele.")),
-        varios => {
-            let lista: Vec<String> = varios.iter().map(|r| format!("\"{r}\"")).collect();
-            Some(format!("Fechar {} terminais?\nIsso encerra os processos em execução e apaga os históricos: {}.", varios.len(), lista.join(", ")))
-        }
-    }
 }
 
 /// `closeSurface` do painel, repetido para cada aba: a ativa cai para a vizinha da mesma posição.
@@ -106,56 +60,13 @@ fn ativa_depois(superficies: &[Superficie], ativa: Option<&str>, fechar: &[Strin
     atual
 }
 
-/// `useRightPanelSurfaceClose`: o plano de fechar `pedido` dentre `superficies`. `rotulo` dá o nome de um terminal.
-pub fn planejar(superficies: &[Superficie], ativa: Option<&str>, pedido: Pedido, permissoes: Permissoes, rotulo: impl Fn(&str) -> String) -> Plano {
-    let alvo: Vec<&Superficie> = match pedido {
-        Pedido::Uma(id) => superficies.iter().filter(|s| s.id() == id).collect(),
-        Pedido::Outras(id) => superficies.iter().filter(|s| s.id() != id).collect(),
-        Pedido::ADireita(id) => match superficies.iter().position(|s| s.id() == id) {
-            Some(i) => superficies[i + 1..].iter().collect(),
-            None => Vec::new(),
-        },
-        Pedido::Todas => superficies.iter().collect(),
-    };
-    if alvo.is_empty() {
+/// `useRightPanelSurfaceClose`: o plano de fechar todas as abas, a ativa por último.
+pub fn planejar(superficies: &[Superficie], ativa: Option<&str>, _pedido: Pedido, _permissoes: Permissoes, _rotulo: impl Fn(&str) -> String) -> Plano {
+    if superficies.is_empty() {
         return Plano { ativa_depois: ativa.map(str::to_owned), ..Plano::default() };
     }
-
-    // Fechar uma só aba que não é prévia nem terminal não pergunta nada; terminal sozinho pergunta pela aba ativa
-    // dele primeiro. Fechar várias pergunta do navegador e depois de todos os terminais.
-    let sozinha_sem_previa = matches!(pedido, Pedido::Uma(_)) && !matches!(alvo[0], Superficie::Previa { .. });
-    let confirmar_navegador = if sozinha_sem_previa { None } else { confirmacao_do_navegador(&alvo) };
-    let rotulos: Vec<String> = if !permissoes.terminal {
-        Vec::new()
-    } else {
-        alvo.iter()
-            .flat_map(|s| match s {
-                Superficie::Terminal { terminais, ativo, .. } if sozinha_sem_previa => {
-                    std::iter::once(ativo.clone()).chain(terminais.iter().filter(|t| *t != ativo).cloned()).map(|t| rotulo(&t)).collect()
-                }
-                Superficie::Terminal { terminais, .. } => terminais.iter().map(|t| rotulo(t)).collect(),
-                _ => Vec::new(),
-            })
-            .collect()
-    };
-
-    let mut ordem = alvo.clone();
+    let mut ordem: Vec<&Superficie> = superficies.iter().collect();
     ordem.sort_by_key(|s| ativa.is_some_and(|a| s.id() == a));
     let fechar: Vec<String> = ordem.iter().map(|s| s.id()).collect();
-    let mut liberar = Vec::new();
-    for s in &ordem {
-        match s {
-            Superficie::Previa { recurso: Some(r), .. } if permissoes.previa => liberar.push(Liberar::FecharPrevia(r.clone())),
-            Superficie::Terminal { terminais, .. } if permissoes.terminal => liberar.extend(terminais.iter().cloned().map(Liberar::FecharTerminal)),
-            Superficie::ConversaLateral { conversa, .. } if permissoes.conversa => liberar.push(Liberar::ApagarConversaSeNaoUsada(conversa.clone())),
-            _ => {}
-        }
-    }
-    Plano {
-        confirmar_navegador,
-        confirmar_terminais: confirmacao_de_terminais(&rotulos),
-        ativa_depois: ativa_depois(superficies, ativa, &fechar),
-        fechar,
-        liberar,
-    }
+    Plano { ativa_depois: ativa_depois(superficies, ativa, &fechar), fechar, ..Plano::default() }
 }

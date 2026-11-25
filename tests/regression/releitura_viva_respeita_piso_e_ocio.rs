@@ -36,17 +36,6 @@ fn parado_ha_seis_minutos_nao_le_e_volta_ao_mexer() {
 }
 
 #[test]
-fn atraso_de_desconexao_recomeca_a_cada_troca() {
-    let mut a = AmbienteParado::default();
-    assert!(!a.observar(Some("env-1"), 0, ESPERA_DESCONECTADO_MS));
-    assert!(!a.observar(Some("env-1"), 19_999, ESPERA_DESCONECTADO_MS));
-    assert!(!a.observar(Some("env-2"), 19_999, ESPERA_DESCONECTADO_MS));
-    assert!(!a.observar(Some("env-1"), 20_000, ESPERA_DESCONECTADO_MS), "voltar ao mesmo id recomeça");
-    assert!(a.observar(Some("env-1"), 40_000, ESPERA_DESCONECTADO_MS));
-    assert!(!a.observar(None, 90_000, ESPERA_DESCONECTADO_MS));
-}
-
-#[test]
 fn campo_que_grava_ao_sair() {
     // Mudança de fora durante o foco num campo intocado fica.
     let mut c = RascunhoAoSair::default();
