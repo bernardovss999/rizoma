@@ -620,7 +620,10 @@ pub fn sort_for_list(list: &mut [Agendado]) {
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
     let mut dados = armazem::ler(path);
-    ponte::aplicar_visao(&mut dados, list);
+    // Uma lista montada fora do motor pode vir só com o histórico: estado, contagem e criação saem dele.
+    let mut list = list.to_vec();
+    list.iter_mut().for_each(normalize);
+    ponte::aplicar_visao(&mut dados, &list);
     armazem::gravar(path, &dados)
 }
 

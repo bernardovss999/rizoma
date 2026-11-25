@@ -138,7 +138,7 @@ impl Desktop {
                             run.output.clear();
                         }
                         adopt.push((a.id.clone(), run.at_ms, run.thread.clone()));
-                    } else if run.status == Status::NaFila {
+                    } else if run.status == Status::NaFila && !run.thread.is_empty() {
                         run.status = Status::Interrompida;
                         run.end_ms = now_ms();
                         run.output = "O Rizoma fechou antes do fim do turno.".into();

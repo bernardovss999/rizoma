@@ -362,6 +362,8 @@ pub(super) use conversa::rotulo_da_fila;
 mod editor;
 mod lista;
 mod motor;
+#[cfg(test)]
+mod testes_motor;
 
 #[cfg(test)]
 mod tests {
