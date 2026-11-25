@@ -1,0 +1,8 @@
+[
+  {"number": 9, "title": "Busca ignora acentos", "state": "OPEN", "stateReason": "", "url": "https://github.com/o/r/issues/9",
+   "body": "Passos para reproduzir:\n1. Buscar \"acao\".", "author": {"login": "ana"}, "assignees": [{"login": "bia"}],
+   "labels": [{"name": "bug", "color": "d73a4a"}], "createdAt": "2026-11-20T10:00:00Z", "updatedAt": "2026-11-23T23:32:08Z"},
+  {"number": 7, "title": "Menu não fecha", "state": "CLOSED", "stateReason": "NOT_PLANNED", "url": "https://github.com/o/r/issues/7",
+   "body": "No celular.", "author": {"login": "eu"}, "assignees": [], "labels": [],
+   "createdAt": "2026-11-01T08:00:00Z", "updatedAt": "2026-11-22T12:00:00Z"}
+]
