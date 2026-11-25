@@ -5,7 +5,7 @@ use crate::harness::{Delivery, Roots, catalog};
 use std::path::PathBuf;
 
 fn claude(roots: &Roots) -> Option<PathBuf> {
-    catalog(roots, false).into_iter().find(|h| h.label == "Claude Code").and_then(|h| match h.delivery {
+    catalog(roots).into_iter().find(|h| h.label == "Claude Code").and_then(|h| match h.delivery {
         Delivery::Cli { exe, .. } => Some(exe),
         _ => None,
     })

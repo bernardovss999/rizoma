@@ -1,9 +1,7 @@
 //! Início: o harness agêntico da Sett.
 //!
 //! Inspirado no t3code (threads por projeto, uma sessão do provedor por thread, streaming da resposta,
-//! passos, arquivos alterados e diff) e na ideia de times do OpenBot (mandar a tarefa a um bot e acompanhar a
-//! entrega). Os CLIs rodam sem console, pelo motor de `sessions.rs`; os bots recebem a mensagem pela API local
-//! do OpenBot e o Rizoma acompanha a entrega até a resposta.
+//! passos, arquivos alterados e diff). Os CLIs rodam sem console, pelo motor de `sessions.rs`.
 
 use super::*;
 mod markdown_vista;
@@ -16,7 +14,6 @@ mod abrir_links;
 pub(in crate::desktop) use abrir_links::*;
 mod acompanhar_turnos;
 mod enviar_turno;
-use crate::fontes::status_pt;
 use crate::sessions::{self, Access, Event, Provider, Request};
 use crate::t3::markdown::{self as md, Block, Inline};
 use crate::threads::{self, Message, Role};
@@ -63,64 +60,10 @@ pub(super) fn destinos_do_seletor(harnesses: &[crate::harness::Harness]) -> Vec<
     itens
 }
 
-/// Acompanha uma mensagem enviada a um bot do OpenBot até a resposta, como `openbot-cli run --wait`.
-pub(super) fn follow_bot(local: Local, bot: String, text: String, ctx: egui::Context) -> mpsc::Receiver<Event> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let send = |event: Event| {
-            let _ = sender.send(event);
-            ctx.request_repaint();
-        };
-        let sent = match local.send_to_openbot_with(&bot, &text, false) {
-            Ok(sent) => sent,
-            Err(error) => {
-                send(Event::Error(error.to_string()));
-                send(Event::Done { ok: false, summary: String::new() });
-                return;
-            }
-        };
-        send(Event::Started { session_id: sent.delivery.clone() });
-        let mut last = String::new();
-        let mut warned = false;
-        // Até 45 minutos, de 2,5 em 2,5 s. Se o OpenBot reiniciar, a entrega continua no banco e a leitura volta.
-        for _ in 0..1080 {
-            thread::sleep(Duration::from_millis(2500));
-            let Ok(delivery) = local.openbot_delivery(&sent.agent_id, &sent.delivery) else {
-                continue;
-            };
-            if delivery.status != last {
-                last = delivery.status.clone();
-                send(Event::Tool { name: "OpenBot".into(), detail: status_pt(&delivery.status).into(), output: String::new(), truncated: false });
-            }
-            if delivery.ended() {
-                let ok = delivery.status == "completed";
-                if let Some(answer) = delivery.answer {
-                    send(Event::Text(answer));
-                }
-                let summary = delivery.error.unwrap_or_else(|| {
-                    if ok { String::new() } else { format!("A entrega terminou {}.", status_pt(&delivery.status)) }
-                });
-                send(Event::Done { ok, summary });
-                return;
-            }
-            // Uma pergunta ou aprovação do bot trava a entrega até alguém responder no OpenBot.
-            let waiting = local.openbot_pending(&sent.agent_id).unwrap_or(0) > 0;
-            if waiting && !warned {
-                send(Event::Tool {
-                    name: "OpenBot".into(),
-                    detail: "esperando você: responda a pergunta ou a aprovação no OpenBot".into(), output: String::new(), truncated: false });
-            }
-            warned = waiting;
-        }
-        send(Event::Done { ok: false, summary: "Sem resposta em 45 minutos. A tarefa continua no OpenBot.".into() });
-    });
-    receiver
-}
-
 pub(super) fn target_logo(target: &Target) -> crate::ecosystem::Logo {
     match target {
         Target::Cli { label } | Target::Agent { cli: label, .. } => crate::ecosystem::harness_logo(label),
-        Target::Bot { .. } => crate::ecosystem::Logo::OpenBot,
+        Target::Bot { .. } => crate::ecosystem::Logo::Initial('B'),
     }
 }
 
@@ -268,7 +211,7 @@ mod tests {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         let mut used = 0.0;
-        let text = "- **Início virou um harness agêntico** (inspirado no t3code e no OpenBot). Agora tem threads por projeto e conversa com Claude Code, Codex, OpenCode, Hermes ou bots do OpenBot, com resposta ao vivo e diff.\n\nTexto comum também longo o bastante para precisar quebrar em mais de uma linha dentro da conversa.";
+        let text = "- **Início virou um harness agêntico** (inspirado no t3code). Agora tem threads por projeto e conversa com Claude Code, Codex, OpenCode, Hermes ou Grok, com resposta ao vivo e diff.\n\nTexto comum também longo o bastante para precisar quebrar em mais de uma linha dentro da conversa.";
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.allocate_ui(vec2(320.0, 2000.0), |ui| {

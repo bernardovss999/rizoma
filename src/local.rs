@@ -62,21 +62,12 @@ fn first_line() -> u32 {
 #[derive(Clone, Default, Deserialize)]
 pub struct Inventory {
     pub apps: Vec<AppEntry>,
-    pub bots: Vec<Bot>,
-    pub checked: String,
 }
 
 #[derive(Clone, Deserialize)]
 pub struct AppEntry {
     pub name: String,
-    pub kind: String,
     pub detail: String,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct Bot {
-    pub name: String,
-    pub model: String,
 }
 
 /// Um projeto do AI Memory, como aparece em `projects.json`.
@@ -357,58 +348,6 @@ impl Local {
         Ok(())
     }
 
-    pub fn openbot_exe() -> Option<PathBuf> {
-        let app = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Programs/OpenBot/OpenBot.exe");
-        app.is_file().then_some(app)
-    }
-
-    /// Abre o OpenBot ou traz a janela dele para a frente (o app só roda uma instância).
-    pub fn open_openbot(&self) -> Result<()> {
-        let app = Self::openbot_exe().ok_or("O executável do OpenBot não está no local inventariado.")?;
-        Command::new(app).spawn()?;
-        Ok(())
-    }
-
-    /// Coloca a passagem na conversa do bot e abre o OpenBot. Se o app estiver fechado ou tiver
-    /// reiniciado, abre o app e tenta de novo por até 40 s com a mesma chave, sem duplicar a mensagem.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn send_to_openbot(&self, bot: &str, text: &str) -> Result<crate::openbot::Sent> {
-        self.send_to_openbot_with(bot, text, true)
-    }
-
-    /// Como [`Self::send_to_openbot`]; com `bring_front` falso, o OpenBot só é aberto se estiver fechado.
-    pub fn send_to_openbot_with(&self, bot: &str, text: &str, bring_front: bool) -> Result<crate::openbot::Sent> {
-        use crate::openbot::{self, Failure};
-        let dir = openbot::automation_dir()?;
-        let key = format!("rizoma-{}", unique_id());
-        let attempt = || openbot::connection(&dir).and_then(|target| openbot::send(&target, bot, text, &key));
-        let sent = match attempt() {
-            Ok(sent) => sent,
-            Err(Failure::Refused(reason)) => return Err(reason.into()),
-            Err(_) => {
-                self.open_openbot()?;
-                let mut last = Failure::Unreachable("O OpenBot não respondeu.".into());
-                let mut found = None;
-                for _ in 0..40 {
-                    thread::sleep(Duration::from_secs(1));
-                    match attempt() {
-                        Ok(sent) => {
-                            found = Some(sent);
-                            break;
-                        }
-                        Err(Failure::Refused(reason)) => return Err(reason.into()),
-                        Err(other) => last = other,
-                    }
-                }
-                found.ok_or_else(|| format!("{last} Abra o OpenBot e tente de novo."))?
-            }
-        };
-        if bring_front {
-            self.open_openbot()?;
-        }
-        Ok(sent)
-    }
-
     fn engine(&self, action: &str) -> Command {
         let mut command = Command::new(self.root.join("ai-memory.exe"));
         command
@@ -493,7 +432,7 @@ impl Local {
         parse(&run(command, None)?)
     }
 
-    /// Bots, rotinas, esteiras, uso e assinaturas, tudo em modo somente leitura.
+    /// Uso e assinaturas, tudo em modo somente leitura.
     pub fn fontes(&self) -> Result<crate::fontes::Fontes> {
         self.python_json(crate::fontes::PROBE_PY)
     }
@@ -505,41 +444,6 @@ impl Local {
 
     pub fn acervo_index() -> Option<PathBuf> {
         Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Rizoma/knowledge/index.sqlite"))
-    }
-
-    /// Muda modelo, esforço e runtime de um bot pela API local.
-    pub fn bot_settings(&self, agent_id: &str, model: &str, effort: Option<&str>, provider: Option<&str>) -> Result<String> {
-        let dir = crate::openbot::automation_dir()?;
-        let target = crate::openbot::connection(&dir)?;
-        Ok(crate::openbot::set_settings(&target, agent_id, model, effort, provider)?)
-    }
-
-    /// Começa um chat novo no bot pela API local.
-    pub fn bot_new_chat(&self, agent_id: &str) -> Result<()> {
-        let dir = crate::openbot::automation_dir()?;
-        let target = crate::openbot::connection(&dir)?;
-        Ok(crate::openbot::clear_context(&target, agent_id)?)
-    }
-
-    /// Dispara uma rotina agora, pela API local. Devolve o id da entrega para acompanhar.
-    pub fn run_routine(&self, agent_id: &str, routine_id: &str) -> Result<String> {
-        let dir = crate::openbot::automation_dir()?;
-        let target = crate::openbot::connection(&dir)?;
-        Ok(crate::openbot::run_routine(&target, agent_id, routine_id)?)
-    }
-
-    /// Quantas perguntas ou aprovações do bot esperam uma pessoa no OpenBot.
-    pub fn openbot_pending(&self, agent_id: &str) -> Result<usize> {
-        let dir = crate::openbot::automation_dir()?;
-        let target = crate::openbot::connection(&dir)?;
-        Ok(crate::openbot::pending(&target, agent_id)?)
-    }
-
-    /// A situação de uma mensagem enviada a um bot: status e, ao terminar, a resposta.
-    pub fn openbot_delivery(&self, agent_id: &str, delivery: &str) -> Result<crate::openbot::Delivery> {
-        let dir = crate::openbot::automation_dir()?;
-        let target = crate::openbot::connection(&dir)?;
-        Ok(crate::openbot::delivery(&target, agent_id, delivery)?)
     }
 
     pub fn projects(&self) -> Vec<Project> {
@@ -779,10 +683,10 @@ mod tests {
 
     #[test]
     fn ficha_do_projeto_tem_origem_e_continuidade() {
-        let origins = vec!["OpenBot".to_owned(), "Claude Code".to_owned()];
+        let origins = vec!["Hermes".to_owned(), "Claude Code".to_owned()];
         let card = project_card("Loja Nova", &origins, "Site e automações da loja.", "17/11/2026");
         assert!(card.starts_with("# Loja Nova\n\n## Origem\n\nSite e automações da loja.\n"));
-        assert!(card.contains("Onde o trabalho acontece: OpenBot, Claude Code."));
+        assert!(card.contains("Onde o trabalho acontece: Hermes, Claude Code."));
         assert!(card.contains("## Continuidade"));
         let empty = project_card("X", &[], "  ", "01/01/2027");
         assert!(empty.contains("Projeto criado no Rizoma Desktop em 01/01/2027."));
@@ -866,7 +770,7 @@ mod tests {
             }),
             startup: Arc::new(Mutex::new(())),
         };
-        let origins = vec!["OpenBot".to_owned()];
+        let origins = vec!["Claude Code".to_owned()];
         let project = local
             .create_project("Projeto de Teste Rizoma", "teste-rizoma", &origins, "Criado pelo teste.")
             .unwrap();
@@ -901,23 +805,6 @@ mod tests {
         let parts: Vec<_> = date.split('/').collect();
         assert_eq!(parts.len(), 3, "{date}");
         assert_eq!((parts[0].len(), parts[1].len(), parts[2].len()), (2, 2, 4), "{date}");
-    }
-
-    /// Envio real, só manual, porque coloca uma mensagem na conversa de um bot:
-    /// `RIZOMA_TESTE_BOT=Sett cargo test --release -- --ignored envio_real`
-    #[test]
-    #[ignore = "envio real para bot do OpenBot (requer RIZOMA_TESTE_BOT)"]
-    fn envio_real_para_um_bot_do_openbot() {
-        let bot = std::env::var("RIZOMA_TESTE_BOT").expect("defina RIZOMA_TESTE_BOT");
-        let local = super::Local::load().unwrap();
-        let sent = local
-            .send_to_openbot(
-                &bot,
-                "Teste automático do Rizoma Desktop: esta mensagem chegou pelo botão Enviar da aba Passagens. Responda só “recebido”, sem outra ação.",
-            )
-            .unwrap();
-        assert_eq!(sent.agent, bot);
-        assert!(!sent.delivery.is_empty());
     }
 }
 

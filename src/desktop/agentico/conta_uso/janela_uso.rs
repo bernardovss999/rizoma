@@ -122,7 +122,7 @@ impl Desktop {
                             divider(ui);
                             self.history_compact(ui);
                         }
-                        Overlay::Automacao => self.automation_body(ui),
+                        Overlay::Automacao => self.agenda_section(ui),
                         Overlay::Anexo => self.attach_body(ui),
                         Overlay::Git => self.git_body(ui),
                         Overlay::Captura => self.capture_body(ui),
@@ -173,10 +173,6 @@ impl Desktop {
             }
         });
         if close {
-            self.close_overlay(ctx);
-        }
-        // Uma ação que abriu um formulário das esteiras fecha a janela, para o formulário ficar à frente.
-        if (self.editor.is_some() || self.confirm.is_some() || self.linker.is_some() || self.creator.as_ref().is_some_and(|c| !c.inline)) && self.ag.overlay == Some(Overlay::Automacao) {
             self.close_overlay(ctx);
         }
     }

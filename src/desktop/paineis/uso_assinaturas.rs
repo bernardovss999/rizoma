@@ -1,4 +1,4 @@
-//! A aba Uso: assinaturas, uso por conta, bots e ferramentas instaladas.
+//! A aba Uso: assinaturas, uso por conta e ferramentas instaladas.
 
 use super::*;
 
@@ -101,30 +101,6 @@ impl Desktop {
             }
             _ => {}
         }
-        if label == "OpenBot" {
-            shown = true;
-            let by_runtime = fontes.usage_by_provider();
-            let total = by_runtime.iter().fold(UsageSum::default(), |mut acc, (_, s)| {
-                acc.turns += s.turns;
-                acc.input += s.input;
-                acc.cached += s.cached;
-                acc.output += s.output;
-                acc.cost += s.cost;
-                acc
-            });
-            ui.label(bold(format!("{} bots · uso dos últimos 30 dias", fontes.bots.len()), tipo::CORPO, c_ink()));
-            ui.label(RichText::new(usage_line(&total)).size(tipo::CONTROLE));
-            for (runtime, sum) in by_runtime {
-                ui.label(RichText::new(format!("{runtime}: {} turnos · {}", sum.turns, money(sum.cost))).size(tipo::SECUNDARIO).color(c_muted()));
-            }
-            ui.label(RichText::new("Os bots usam as contas dos runtimes (Claude, Codex, Grok…). O custo é a estimativa do OpenBot a preço de tabela.").size(tipo::SECUNDARIO).color(c_muted()));
-        } else if let Some(runtime) = runtime
-            && let Some((_, sum)) = fontes.usage_by_provider().into_iter().find(|(p, _)| p == runtime)
-        {
-            shown = true;
-            ui.add_space(espaco::XS);
-            ui.label(RichText::new(format!("Bots do OpenBot neste runtime, 30 dias: {}", usage_line(&sum))).size(tipo::SECUNDARIO).color(c_muted()));
-        }
         if !shown {
             ui.label(bold("sem dado", tipo::CORPO, c_ink()));
             ui.label(RichText::new(no_data_hint(label)).size(tipo::SECUNDARIO).color(c_muted()));
@@ -133,12 +109,8 @@ impl Desktop {
 
     pub(in crate::desktop) fn apps(&mut self, ui: &mut Ui) {
         self.atalhos_do_uso(ui.ctx()); // ENCAIXE paineis: usage.period.*
-        let subtitle = format!(
-            "Assinaturas e uso lidos ao vivo, sem credenciais · {} bots · {} ferramentas de texto instaladas",
-            self.fontes.as_ref().map(|f| f.bots.len()).unwrap_or(0),
-            self.harnesses.len()
-        );
-        masthead_placa(ui, "Uso", "contas, bots e ferramentas", &subtitle, gravuras::Placa::Portal);
+        let subtitle = format!("Assinaturas e uso lidos ao vivo, sem credenciais · {} ferramentas de texto instaladas", self.harnesses.len());
+        masthead_placa(ui, "Uso", "contas e ferramentas", &subtitle, gravuras::Placa::Portal);
         content(ui, |ui| {
             if !self.atividade_pronta {
                 self.atividade_cache = self
@@ -199,52 +171,13 @@ impl Desktop {
                                 crate::ecosystem::draw_logo(ui.painter(), &self.logos, *logo, tile, 1.0);
                                 ui.label(bold(*title, tipo::CORPO, c_ink()));
                             });
-                            let label = if runtime.is_none() { "OpenBot" } else { title };
-                            self.subscription_block(ui, &fontes, label, *runtime);
+                            self.subscription_block(ui, &fontes, title, *runtime);
                         });
                     }
                 });
                 ui.add_space(espaco::LINHA);
             }
-            section_title(ui, "Seus bots", "Os bots do OpenBot, com modelo, esforço, runtime, rotinas e uso de 30 dias. Para configurar, abra em Automações.");
-            let columns = if ui.available_width() > 1100.0 { 3 } else { 2 };
-            let bots = fontes.bots.clone();
-            for (n, row) in bots.chunks(columns).enumerate() {
-                let group = format!("seus-bots-{n}");
-                ui.columns(columns, |cols| {
-                    for (col, bot) in cols.iter_mut().zip(row) {
-                        self.bot_row(col, &fontes, bot, Some(&group));
-                    }
-                });
-                ui.add_space(espaco::LINHA);
-            }
-            if bots.is_empty() {
-                ui.label(RichText::new("Não li os bots do OpenBot agora.").color(c_muted()));
-            }
-            let runtimes: Vec<_> = self.inventory.apps.iter().filter(|a| a.kind == "Runtime OpenBot").cloned().collect();
-            if !runtimes.is_empty() {
-                section_title(ui, "Runtimes do OpenBot", "Os motores que os bots usam. O OpenBot gerencia a versão de cada um.");
-                ui.horizontal_wrapped(|ui| {
-                    for runtime in &runtimes {
-                        let bots = fontes.bots.iter().filter(|b| b.provider == runtime.name).count();
-                        let version = runtime.detail.split(": ").nth(1).and_then(|v| v.split(". ").next()).unwrap_or("sem dado").trim_end_matches('.');
-                        // Largura fixa: dentro de uma linha que quebra, o cartão ocuparia a linha toda.
-                        fixed_card(ui, 196.0, |ui| {
-                            ui.horizontal(|ui| {
-                                let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                                crate::ecosystem::draw_logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&runtime.name), tile, 1.0);
-                                ui.label(bold(&runtime.name, tipo::CORPO, c_ink()));
-                            });
-                            ui.label(RichText::new(format!("versão {version}")).size(tipo::SECUNDARIO).color(c_muted()));
-                            ui.label(RichText::new(format!("{bots} bot(s)")).size(tipo::SECUNDARIO).color(c_muted()));
-                        });
-                    }
-                });
-                if secondary(ui, "Abrir o OpenBot").clicked() {
-                    self.open_harness(&ui.ctx().clone(), "OpenBot");
-                }
-            }
-            section_title(ui, "Ferramentas instaladas", "Só IAs de texto: CLIs de agente e apps de conversa. Os bots ficam logo acima e em Automações.");
+            section_title(ui, "Ferramentas instaladas", "Só IAs de texto: CLIs de agente e apps de conversa.");
             let harnesses = self.harnesses.clone();
             let columns = if ui.available_width() > 1100.0 { 3 } else { 2 };
             for (n, row) in harnesses.chunks(columns).enumerate() {
@@ -258,7 +191,6 @@ impl Desktop {
                                 ui.vertical(|ui| {
                                     ui.label(bold(&harness.label, tipo::CORPO, c_ink()));
                                     let kind = match &harness.delivery {
-                                        harness::Delivery::OpenBot => "App · times de bots",
                                         harness::Delivery::Cli { .. } => "CLI de agente",
                                         harness::Delivery::App(_) => "App de desktop",
                                     };
@@ -277,7 +209,6 @@ impl Desktop {
                             let model = match (&harness.delivery, cli.get(&harness.label)) {
                                 (harness::Delivery::Cli { .. }, Some(model)) => format!("Modelo fixado: {}", crate::ecosystem::pretty(model)),
                                 (harness::Delivery::Cli { .. }, None) => "Modelo padrão da conta".into(),
-                                (harness::Delivery::OpenBot, _) => format!("{} bots · cada um com o seu modelo", fontes.bots.len()),
                                 (harness::Delivery::App(_), _) => "Modelo escolhido dentro do app".into(),
                             };
                             ui.label(RichText::new(model).size(tipo::CONTROLE));

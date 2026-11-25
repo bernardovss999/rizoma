@@ -1,7 +1,6 @@
 //! Grafo dos harnesses deste computador e dos modelos que cada um usa, com os logos de cada marca.
 //!
 //! Fontes, todas lidas na hora e sem gravar nada:
-//! - bots do OpenBot: `openbot.db` em modo somente leitura (provider, modelo e esforço de cada bot);
 //! - CLIs: o campo de modelo do arquivo de configuração de cada um (Codex, Hermes, Claude Code, OpenCode);
 //! - apps de desktop: escolhem o modelo dentro do próprio app, então aparecem sem ligação.
 
@@ -11,7 +10,6 @@ use eframe::egui::{
     self, Align2, Color32, ColorImage, FontFamily, FontId, Id, Pos2, Rect, Sense, Shape, Stroke,
     TextureHandle, TextureOptions, Ui, pos2, vec2,
 };
-use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path};
 
 const NAVY: Color32 = Color32::from_rgb(12, 12, 12); // ENCAIXE o-voz-ui: só preto, branco e cinza.
@@ -30,21 +28,19 @@ pub enum Logo {
     GrokBot,
     DeepSeek,
     OpenCode,
-    OpenBot,
     Hermes,
     Antigravity,
     /// Sem logo local: o nó mostra a inicial da marca.
     Initial(char),
 }
 
-const LOGO_FILES: [(Logo, &[u8]); 9] = [
+const LOGO_FILES: [(Logo, &[u8]); 8] = [
     (Logo::Claude, include_bytes!("../assets/logos/claude.png")),
     (Logo::OpenAi, include_bytes!("../assets/logos/openai.png")),
     (Logo::Xai, include_bytes!("../assets/logos/xai.png")),
     (Logo::GrokBot, include_bytes!("../assets/logos/grok-bot.png")),
     (Logo::DeepSeek, include_bytes!("../assets/logos/deepseek.png")),
     (Logo::OpenCode, include_bytes!("../assets/logos/opencode.png")),
-    (Logo::OpenBot, include_bytes!("../assets/logos/openbot.png")),
     (Logo::Hermes, include_bytes!("../assets/logos/hermes.png")),
     (Logo::Antigravity, include_bytes!("../assets/logos/antigravity.png")),
 ];
@@ -65,18 +61,6 @@ pub fn load_logos(ctx: &egui::Context) -> Logos {
             Some((*logo, texture))
         })
         .collect()
-}
-
-/// Um bot do OpenBot com o harness (provider) e o modelo configurados.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Bot {
-    pub name: String,
-    #[serde(default)]
-    pub provider: String,
-    #[serde(default)]
-    pub model: String,
-    #[serde(default)]
-    pub effort: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -114,7 +98,6 @@ pub struct Ecosystem {
 pub fn harness_logo(label: &str) -> Logo {
     let label = label.to_lowercase();
     match () {
-        _ if label.contains("openbot") => Logo::OpenBot,
         _ if label.contains("claude") => Logo::Claude,
         _ if label.contains("codex") || label.contains("chatgpt") => Logo::OpenAi,
         _ if label.contains("hermes") => Logo::Hermes,
@@ -181,7 +164,7 @@ pub fn pretty(model: &str) -> String {
 }
 
 /// Monta os nós e as ligações. `cli_models` traz o modelo fixado no arquivo de cada CLI, se houver.
-pub fn build(harnesses: &[Harness], bots: &[Bot], cli_models: &HashMap<String, String>) -> Ecosystem {
+pub fn build(harnesses: &[Harness], cli_models: &HashMap<String, String>) -> Ecosystem {
     let mut eco = Ecosystem::default();
     let model_index = |eco: &mut Ecosystem, id: &str| -> usize {
         if let Some(found) = eco.models.iter().position(|m| m.id == id) {
@@ -199,41 +182,6 @@ pub fn build(harnesses: &[Harness], bots: &[Bot], cli_models: &HashMap<String, S
     for harness in harnesses {
         let index = eco.harnesses.len();
         let note = match &harness.delivery {
-            Delivery::OpenBot => {
-                let mut by_model: Vec<(String, Vec<&Bot>)> = Vec::new();
-                for bot in bots.iter().filter(|bot| !bot.model.is_empty()) {
-                    match by_model.iter_mut().find(|(model, _)| *model == bot.model) {
-                        Some((_, list)) => list.push(bot),
-                        None => by_model.push((bot.model.clone(), vec![bot])),
-                    }
-                }
-                for (model, list) in by_model {
-                    let target = model_index(&mut eco, &model);
-                    eco.edges.push(Edge {
-                        harness: index,
-                        model: target,
-                        label: if list.len() == 1 {
-                            "1 bot".into()
-                        } else {
-                            format!("{} bots", list.len())
-                        },
-                        detail: list
-                            .iter()
-                            .map(|bot| {
-                                let mut line = bot.name.clone();
-                                if !bot.provider.is_empty() {
-                                    line.push_str(&format!(" · runtime {}", bot.provider));
-                                }
-                                if !bot.effort.is_empty() {
-                                    line.push_str(&format!(" · esforço {}", bot.effort));
-                                }
-                                line
-                            })
-                            .collect(),
-                    });
-                }
-                format!("{} bots", bots.len())
-            }
             Delivery::Cli { .. } => match cli_models.get(&harness.label) {
                 Some(model) => {
                     let target = model_index(&mut eco, model);
@@ -529,7 +477,7 @@ pub fn show(ui: &mut Ui, eco: &Ecosystem, logos: &Logos, since: f64, selected: O
             if links.is_empty() {
                 ui.label(&h.note);
             }
-            ui.label(egui::RichText::new("Clique para ver conta, uso e bots.").small());
+            ui.label(egui::RichText::new("Clique para ver conta e uso.").small());
         });
         if response.clicked() {
             clicked = Some(Pick::Harness(h.label.clone()));
@@ -569,15 +517,6 @@ mod tests {
         }
     }
 
-    fn bot(name: &str, provider: &str, model: &str) -> Bot {
-        Bot {
-            name: name.into(),
-            provider: provider.into(),
-            model: model.into(),
-            effort: "high".into(),
-        }
-    }
-
     #[test]
     fn nomes_legiveis_dos_modelos() {
         assert_eq!(pretty("claude-opus-5-5"), "Claude Opus 5.5");
@@ -610,9 +549,8 @@ mod tests {
     }
 
     #[test]
-    fn agrupa_bots_por_modelo_e_liga_os_clis_com_modelo_fixado() {
+    fn liga_os_clis_com_modelo_fixado() {
         let harnesses = vec![
-            harness("OpenBot", Delivery::OpenBot),
             harness(
                 "Codex CLI",
                 Delivery::Cli {
@@ -629,23 +567,14 @@ mod tests {
             ),
             harness("Grok Bot", Delivery::App(Open::Shell("x".into()))),
         ];
-        let bots = vec![
-            bot("Sett", "claude", "claude-opus-5-5"),
-            bot("Sett Leads", "codex", "gpt-6-luna"),
-            bot("Sett Motion", "claude", "claude-opus-5-5"),
-        ];
         let cli = HashMap::from([("Codex CLI".to_owned(), "gpt-6-luna".to_owned())]);
-        let eco = build(&harnesses, &bots, &cli);
-        assert_eq!(eco.harnesses.len(), 4);
+        let eco = build(&harnesses, &cli);
+        assert_eq!(eco.harnesses.len(), 3);
         let ids: Vec<_> = eco.models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["claude-opus-5-5", "gpt-6-luna"], "modelo repetido vira um nó só");
-        let opus = &eco.edges[0];
-        assert_eq!((opus.harness, opus.model, opus.label.as_str()), (0, 0, "2 bots"));
-        assert!(opus.detail[0].contains("runtime claude"));
-        assert_eq!((eco.edges[2].harness, eco.edges[2].model), (1, 1), "CLI liga ao modelo do arquivo");
-        assert_eq!(eco.edges.len(), 3, "Claude Code sem modelo e o app não ganham ligação");
-        assert_eq!(eco.harnesses[2].note, "CLI · modelo padrão da conta");
-        assert_eq!(eco.harnesses[3].note, "App · modelo escolhido no app");
+        assert_eq!(ids, ["gpt-6-luna"]);
+        assert_eq!((eco.edges.len(), eco.edges[0].harness, eco.edges[0].model), (1, 0, 0), "CLI liga ao modelo do arquivo; Claude Code sem modelo e o app não ganham ligação");
+        assert_eq!(eco.harnesses[1].note, "CLI · modelo padrão da conta");
+        assert_eq!(eco.harnesses[2].note, "App · modelo escolhido no app");
     }
 
     #[test]

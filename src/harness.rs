@@ -1,7 +1,6 @@
 //! Os harnesses deste computador que podem receber uma passagem.
 //!
-//! Três formas de entrega:
-//! - **OpenBot**: a passagem entra na conversa do bot pela API local (`openbot.rs`).
+//! Duas formas de entrega:
 //! - **CLI**: o harness abre num terminal novo, na pasta do vault, já com a passagem como primeiro pedido.
 //! - **App**: aplicativos de desktop sem entrada de prompt externa. A passagem é copiada e o app é aberto.
 
@@ -44,7 +43,6 @@ pub enum Open {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivery {
-    OpenBot,
     Cli { exe: PathBuf, style: Style },
     App(Open),
 }
@@ -110,16 +108,10 @@ fn newest_codex(local: &Path) -> Option<PathBuf> {
         .map(|(_, file)| file)
 }
 
-/// Os harnesses encontrados, na ordem da tela: OpenBot, CLIs que recebem o pedido, apps.
-pub fn catalog(roots: &Roots, openbot: bool) -> Vec<Harness> {
+/// Os harnesses encontrados, na ordem da tela: CLIs que recebem o pedido, apps.
+pub fn catalog(roots: &Roots) -> Vec<Harness> {
     let (local, roaming) = (&roots.local, &roots.roaming);
     let mut found = Vec::new();
-    if openbot {
-        found.push(Harness {
-            label: "OpenBot".into(),
-            delivery: Delivery::OpenBot,
-        });
-    }
     let clis = [
         (
             "Claude Code",
@@ -304,7 +296,7 @@ pub fn resume_cli(exe: &Path, dir: &Path, session: &str, env: &[(String, String)
     Ok(())
 }
 
-/// O runtime do OpenBot que corresponde a este harness (campo `provider` dos bots).
+/// A conta (runtime) que este harness usa: Claude, Codex, Grok…
 pub fn runtime_of(label: &str) -> Option<&'static str> {
     let label = label.to_lowercase();
     match () {
@@ -450,26 +442,25 @@ mod tests {
             home: root.0.join("Home"),
             path: vec![],
         };
-        let found = catalog(&roots, true);
+        let found = catalog(&roots);
         let labels: Vec<_> = found.iter().map(|h| h.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["OpenBot", "Claude Code", "Codex CLI", "Antigravity CLI", "Grok Bot", "Claude Desktop"]
+            ["Claude Code", "Codex CLI", "Antigravity CLI", "Grok Bot", "Claude Desktop"]
         );
-        assert!(found[..4].iter().all(Harness::sends_prompt));
-        assert!(!found[4].sends_prompt() && !found[5].sends_prompt());
+        assert!(found[..3].iter().all(Harness::sends_prompt));
+        assert!(!found[3].sends_prompt() && !found[4].sends_prompt());
         assert_eq!(
-            found[2].delivery,
+            found[1].delivery,
             Delivery::Cli {
                 exe: local.join("OpenAI/Codex/bin/abc123/codex.exe"),
                 style: Style::Codex
             }
         );
         assert_eq!(
-            found[5].delivery,
+            found[4].delivery,
             Delivery::App(Open::Shell("Claude_pzs8sxrjxfjjc!Claude".into()))
         );
-        assert!(catalog(&roots, false).iter().all(|h| h.label != "OpenBot"));
     }
 
     #[test]
@@ -482,10 +473,10 @@ mod tests {
             home: root.0.join("Home"),
             path: vec![root.0.join("bin")],
         };
-        let found = catalog(&roots, false);
+        let found = catalog(&roots);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].label, "Hermes Agent");
-        assert!(catalog(&roots, false).iter().all(|h| h.label != "Cursor CLI" && h.label != "Gemini CLI"));
+        assert!(catalog(&roots).iter().all(|h| h.label != "Cursor CLI" && h.label != "Gemini CLI"));
     }
 
     #[test]
@@ -500,7 +491,7 @@ mod tests {
             home: root.0.join("Home"),
             path: vec![root.0.join("bin")],
         };
-        let found = catalog(&roots, false);
+        let found = catalog(&roots);
         let grok = found.iter().find(|h| h.label == "Grok CLI").unwrap();
         assert_eq!(
             grok.delivery,
@@ -511,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_do_openbot_de_cada_harness() {
+    fn conta_de_cada_harness() {
         assert_eq!(runtime_of("Claude Code"), Some("claude"));
         assert_eq!(runtime_of("Claude Desktop"), Some("claude"));
         assert_eq!(runtime_of("ChatGPT / Codex"), Some("codex"));

@@ -617,6 +617,7 @@ pub fn sort_for_list(list: &mut [Agendado]) {
 }
 
 /// Grava a lista inteira (as linhas ilegíveis do arquivo continuam nele).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
     let mut dados = armazem::ler(path);
     ponte::aplicar_visao(&mut dados, list);
@@ -1156,7 +1157,7 @@ mod tests {
         let before = std::fs::read_to_string(dir.join(FILE)).unwrap();
         std::fs::write(dir.join(FILE), format!("{before}\n")).unwrap();
         assert!(collect_runs(&dir, QUI_7H_BRT + 60_000, BRT).is_empty());
-        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().ends_with("]\n"), "regravou o arquivo sem mudança");
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().ends_with("}\n"), "regravou o arquivo sem mudança");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

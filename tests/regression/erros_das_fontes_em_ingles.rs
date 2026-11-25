@@ -1,12 +1,12 @@
 //! Regressão v0.1.5: "Fontes que não li agora", na página Uso, mostrava a exceção crua do Python, em inglês
-//! ("OpenBot: OperationalError: unable to open database file").
+//! ("OpenCode: OperationalError: unable to open database file").
 
 use super::erro_de_fonte;
 
 #[test]
 fn regressao_v015_erros_das_fontes_saem_em_portugues() {
     let casos = [
-        ("OpenBot: OperationalError: unable to open database file", "OpenBot: não consegui abrir o banco de dados"),
+        ("OpenCode: OperationalError: unable to open database file", "OpenCode: não consegui abrir o banco de dados"),
         (
             "Claude Code: FileNotFoundError: [Errno 2] No such file or directory: 'C:\\\\Users\\\\x\\\\.claude.json'",
             "Claude Code: arquivo não encontrado (.claude.json)",

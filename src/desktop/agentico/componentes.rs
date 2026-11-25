@@ -100,18 +100,6 @@ pub(in crate::desktop) fn fit_text(ui: &Ui, text: &str, font_id: FontId, max: f3
     out
 }
 
-/// Colunas da tabela de rotinas dado o espaço: (x da próxima execução, x do estado, largura do nome, largura da
-/// próxima execução). Nada passa para debaixo das ações da direita, que ocupam `actions_w`.
-pub(in crate::desktop) fn routine_columns(width: f32, actions_w: f32) -> (f32, f32, f32, f32) {
-    let state_w = 100.0;
-    let right = actions_w + 12.0;
-    let state_x = width - right - state_w - 8.0;
-    let next_room = ((state_x - 16.0) * 0.38).clamp(96.0, 156.0);
-    let next_x = state_x - 12.0 - next_room;
-    let name_room = (next_x - 16.0 - 26.0 - 12.0).max(40.0);
-    (next_x, state_x, name_room, next_room)
-}
-
 /// Separador fino entre as seções das janelas.
 pub(in crate::desktop) fn divider(ui: &mut Ui) {
     ui.add_space(8.0);
@@ -208,27 +196,6 @@ pub(in crate::desktop) fn effort_bars(ui: &mut Ui, levels: &[String], current: O
         let base = caixa.top() + maior as f32;
         let r = Rect::from_min_max(pos2(x, base - *h as f32), pos2(x + 2.0, base));
         ui.painter().rect_filled(r, 0.0, if i < glyph.filled { c_ink() } else { c_ink().gamma_multiply(0.4) });
-    }
-}
-
-/// `18/11/2026 08:30` vira `hoje, 08:30`, `amanhã, 10:00`, `sexta, 08:30` (até 6 dias) ou `25/11, 09:00`.
-pub(in crate::desktop) fn friendly_next(next_run: &str, now_stamp: &str) -> String {
-    let Some(stamp) = br_to_stamp(next_run) else { return if next_run.is_empty() { "—".into() } else { next_run.to_owned() } };
-    let day = |s: &str| super::t3::stamp_ms(&format!("{} 00:00:00", s.get(0..10).unwrap_or(""))) / 86_400_000;
-    let (target, today) = (day(&stamp), day(now_stamp));
-    let time = stamp.get(11..16).unwrap_or("");
-    if target < today {
-        return next_run.to_owned();
-    }
-    match target - today {
-        0 => format!("hoje, {time}"),
-        1 => format!("amanhã, {time}"),
-        2..=6 => {
-            // 1/1/1970 foi uma quinta-feira.
-            const DIAS: [&str; 7] = ["quinta", "sexta", "sábado", "domingo", "segunda", "terça", "quarta"];
-            format!("{}, {time}", DIAS[(target % 7) as usize])
-        }
-        _ => format!("{}/{}, {time}", stamp.get(8..10).unwrap_or(""), stamp.get(5..7).unwrap_or("")),
     }
 }
 

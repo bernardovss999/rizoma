@@ -204,7 +204,16 @@ pub(crate) fn para_visao<'a>(registro: &Registro, execucoes: impl IntoIterator<I
 
 /// A lista da tela a partir do conteúdo do arquivo, na ordem dele.
 pub(crate) fn visao(dados: &Dados) -> Vec<Agendado> {
-    dados.rotinas.iter().map(|r| para_visao(r, &dados.execucoes)).collect()
+    dados
+        .rotinas
+        .iter()
+        .map(|r| {
+            let mut a = para_visao(r, &dados.execucoes);
+            // Estado, contagem e criação de quem só tem histórico (arquivos antigos ou escritos à mão).
+            agenda::normalize(&mut a);
+            a
+        })
+        .collect()
 }
 
 /// Põe no conteúdo a lista alterada pela tela. O que não mudou volta como estava.

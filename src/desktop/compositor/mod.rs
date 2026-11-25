@@ -238,11 +238,8 @@ impl Desktop {
         if self.comp.consumiu {
             return;
         }
-        // Com a janela de automação ou da esteira aberta, a soltura fica para o campo de lá.
-        let cede = !focado && (matches!(self.ag.overlay, Some(o) if o != super::agentico::Overlay::Anexo)
-            || self.editor.is_some()
-            || self.linker.is_some()
-            || self.creator.is_some());
+        // Com outra janela aberta, a soltura fica para o campo de lá.
+        let cede = !focado && matches!(self.ag.overlay, Some(o) if o != super::agentico::Overlay::Anexo);
         let soltos = if cede {
             Vec::new()
         } else {
@@ -649,12 +646,7 @@ impl Desktop {
         }
         let soltos = ui.input(|i| i.raw.dropped_files.clone());
         let mut caminhos: Vec<PathBuf> = Vec::new();
-        // A janela da esteira ganha da automação quando as duas estão na tela e o campo não está focado.
-        let esteira = self.editor.is_some() || self.linker.is_some() || self.creator.as_ref().is_some_and(|c| !c.inline);
-        let agenda = id == Id::new("automacao-instrucao");
-        if focado || !(agenda && esteira) {
-            caminhos.extend(soltos.into_iter().filter_map(|f| f.path));
-        }
+        caminhos.extend(soltos.into_iter().filter_map(|f| f.path));
         if focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command) {
             let decidido = super::carga_bg::com_prazo(PRAZO_DO_COLAR, || {
                 let area = anexos::ler_area();

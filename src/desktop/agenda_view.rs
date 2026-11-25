@@ -541,14 +541,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // v0.1.4: criar fica no topo da aba, antes das rotinas dos bots, e abre o formulário direto ("Nova tarefa" no T3).
+    // v0.1.4: criar fica no topo da aba, antes do resto, e abre o formulário direto ("Nova tarefa" no T3).
     #[test]
     fn nova_automacao_no_topo_abre_o_formulario() {
         let dir = temp_dir("novo");
         let mut h = harness(dir.clone(), |app| app.threads.push(conversa("t1", "Conversa do site")));
         let novo = h.get_by_label("Nova tarefa").rect();
-        let bots = h.get_by_label("Rotinas dos bots").rect();
-        assert!(novo.top() < bots.top(), "criar vem antes da lista dos bots");
+        let agentes = h.get_by_label("Agentes do Rizoma").rect();
+        assert!(novo.top() < agentes.top(), "criar vem antes do resto");
         h.get_by_label("Nova tarefa").click();
         h.run_steps(4);
         assert!(h.state().agenda.form.is_some(), "o botão abriu o formulário");

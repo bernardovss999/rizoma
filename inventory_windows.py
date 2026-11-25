@@ -1,21 +1,12 @@
-"""Inventory local binaries, app registrations, model caches and OpenBot metadata."""
+"""Inventory local binaries, app registrations and model caches."""
 import argparse
 import datetime
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import winreg
 from pathlib import Path
-
-
-def revision(root: Path) -> str:
-    versions = sorted(
-        (item.name for item in root.glob("win32-x64/*") if (item / "bin").is_dir()),
-        key=lambda x: tuple(int(part) for part in x.split("-")[0].split(".") if part.isdigit()),
-    )
-    return ", ".join(versions)
 
 
 def uninstall_entries() -> dict[str, str]:
@@ -47,10 +38,8 @@ def main() -> None:
     local = Path(os.environ["LOCALAPPDATA"])
     roaming = Path(os.environ["APPDATA"])
     home = Path.home()
-    openbot = roaming / "OpenBot"
-    runtime = openbot / "provider-runtimes"
     cfg = local / "Rizoma" / "desktop"
-    apps, bots, sessions, servers = [], [], [], []
+    apps = []
     apps_seen = set()
 
     def add(name: str, kind: str, detail: str) -> None:
@@ -59,12 +48,11 @@ def main() -> None:
             apps_seen.add(name)
 
     known_exes = {
-        "OpenBot": local / "Programs/OpenBot/OpenBot.exe",
         "Grok Bot": local / "Programs/Grok Bot/Grok Bot.exe",
         "Perplexity": Path(os.environ["ProgramFiles"]) / "Perplexity/Perplexity.exe",
     }
     entries = uninstall_entries()
-    for name in ("OpenBot", "Grok Bot", "Perplexity", "OpenCode", "Claude", "Antigravity", "Cursor",
+    for name in ("Grok Bot", "Perplexity", "OpenCode", "Claude", "Antigravity", "Cursor",
                  "Windsurf", "LM Studio", "Ollama", "ChatGPT", "Hermes", "ComfyUI", "Jan", "Kiro"):
         version = next((v for label, v in entries.items()
                         if label.casefold() == name.casefold() or label.casefold().startswith(name.casefold() + " ")), "")
@@ -117,12 +105,6 @@ def main() -> None:
                     detail += " Hooks Rizoma: " + ", ".join(registered) + "."
         add(name, "CLI", detail)
 
-    for package in sorted(runtime.iterdir(), key=lambda p: p.name) if runtime.is_dir() else []:
-        if package.name in ("bun", ".downloads"):
-            continue
-        if version := revision(package):
-            add(package.name, "Runtime OpenBot", f"Versão em provider-runtimes: {version}. Perfil gerenciado pelo OpenBot.")
-
     for model in sorted((home / ".cache/huggingface/hub").glob("models--*")):
         parts = model.name.split("--", 2)
         if len(parts) == 3 and model.is_dir():
@@ -132,43 +114,21 @@ def main() -> None:
         if path.is_dir() and not any(a["name"].startswith(name) and a["kind"] in ("CLI", "Aplicativo") for a in apps):
             add(f"{name} (dados locais)", "Vestígio", "Diretório de configuração encontrado.")
 
-    db_path = openbot / "openbot.db"
-    if db_path.is_file():
-        db = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=5)
-        with db:
-            for model, raw in db.execute("SELECT model, agent_json FROM projection_agents ORDER BY sort_order, agent_id"):
-                agent = json.loads(raw)
-                if isinstance(agent.get("name"), str):
-                    bots.append({"name": agent["name"], "model": model or ""})
-            sessions = db.execute(
-                "SELECT provider, COUNT(*) FROM projection_provider_sessions GROUP BY provider ORDER BY provider"
-            ).fetchall()
-            servers = db.execute(
-                "SELECT name, transport, enabled FROM projection_mcp_servers ORDER BY name"
-            ).fetchall()
-        db.close()
-
     checked = datetime.date.today().strftime("%d/%m/%Y")
-    inventory = {"checked": checked, "apps": apps, "bots": bots}
+    inventory = {"checked": checked, "apps": apps}
     cfg.mkdir(parents=True, exist_ok=True)
     staged = cfg / "inventory.tmp"
     staged.write_text(json.dumps(inventory, ensure_ascii=False, indent=2), encoding="utf-8")
     staged.replace(cfg / "inventory.json")
-    body = [f"Leitura local em {checked}. Aplicativos, executáveis, registros de runtime e caches observados.",
-            "", "## Aplicativos, runtimes e modelos", ""]
+    body = [f"Leitura local em {checked}. Aplicativos, executáveis e caches observados.",
+            "", "## Aplicativos e modelos", ""]
     body.extend(f"- **{a['name']}** ({a['kind']}) — {a['detail']}" for a in apps)
-    body += ["", "## Bots cadastrados no OpenBot", ""]
-    body.extend(f"- **{b['name']}** — {b['model']}" for b in bots)
     body += ["", "## Evidência operacional", "",
-             "- Sessões por provedor na projeção local: " + ", ".join(f"{p} ({n})" for p, n in sessions) + ".",
-             "- Cadastro MCP: " + ", ".join(f"{n} ({t}, {'habilitado' if e else 'desabilitado'})" for n, t, e in servers) + ".",
-             "- O Claude direto e o Claude gerenciado pelo OpenBot ficam em instalações distintas.",
-             "- Fonte OpenBot: openbot.db em modo somente leitura, projeções projection_agents, projection_provider_sessions e projection_mcp_servers; metadados de provider-runtimes.",
-             "- Demais fontes: executáveis no PATH, Registro do Windows, diretórios de pacotes e nomes do cache Hugging Face.",
+             "- Fontes: executáveis no PATH, Registro do Windows, diretórios de pacotes e nomes do cache Hugging Face.",
              "- O inventário registra evidência de presença. Aplicativos e caches não equivalem a autenticação, execução offline ou integração MCP.",
              "- A VPS está pausada para este projeto por pedido direto de 17/11/2026."]
     args.report.write_text("\n".join(body) + "\n", encoding="utf-8")
-    print(f"{len(apps)} entradas de IA e {len(bots)} bots OpenBot")
+    print(f"{len(apps)} entradas de IA")
 
 
 if __name__ == "__main__":

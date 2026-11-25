@@ -66,7 +66,7 @@ impl Desktop {
                                     parts.push(format!("agente · {cli}"));
                                 }
                             }
-                            Target::Bot { .. } => parts.push("bot do OpenBot".into()),
+                            Target::Bot { .. } => parts.push("bot externo (removido)".into()),
                         }
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
@@ -116,7 +116,6 @@ impl Desktop {
     pub(in crate::desktop) fn stop_run(&mut self, index: usize) {
         self.t3.estado.anotar_parada(&self.threads[index].id);
         let thread = &self.threads[index];
-        let is_bot = matches!(thread.target, Target::Bot { .. });
         if let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) {
             session.cancel();
             return;
@@ -124,7 +123,7 @@ impl Desktop {
         self.runs.remove(&thread.id);
         if let Some(message) = self.threads[index].messages.last_mut() {
             message.ok = Some(false);
-            let note = if is_bot { "Parei de acompanhar. A tarefa continua no OpenBot." } else { "Parado por você." };
+            let note = "Parado por você.";
             if !message.text.is_empty() {
                 message.text.push_str("\n\n");
             }

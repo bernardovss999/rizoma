@@ -1028,9 +1028,11 @@ impl Desktop {
         let (rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
         let live = self.fontes.is_some();
         ui.painter().circle_filled(pos2(rect.left() + 16.0, rect.center().y), 3.5, if live { crate::tema::papeis_lateral().destaque } else { SIDE_MUTED });
-        let text = match &self.fontes {
-            Some(f) => format!("ao vivo · {} bots · {} rotinas ativas", f.bots.len(), f.routines.iter().filter(|r| r.active).count()),
-            None => "lendo o ecossistema…".into(),
+        let ativas = self.rotinas.as_ref().map_or(0, |m| m.rotinas().iter().filter(|r| r.ativa).count());
+        let text = match (&self.fontes, ativas) {
+            (None, _) => "lendo o ecossistema…".into(),
+            (Some(_), 1) => "ao vivo · 1 rotina ativa".into(),
+            (Some(_), n) => format!("ao vivo · {n} rotinas ativas"),
         };
         ui.painter().text(pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(tipo::META), SIDE_MUTED);
         if let Some(edit) = accepted_name {

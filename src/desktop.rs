@@ -3,10 +3,8 @@
 
 mod compositor;
 mod memoria;
-mod esteiras_view;
 mod icones;
 mod inicio;
-mod mapa;
 mod paineis;
 mod t3;
 mod selecao;
@@ -45,7 +43,7 @@ mod varias_ias_view;
 mod editar_view;
 pub(crate) mod ajustes;
 #[cfg(test)]
-pub(crate) mod testes_cartoes;
+mod testes_cartoes;
 mod terminal_abas;
 mod barra_ordem; // ENCAIXE paineis: ordem manual das threads
 pub(in crate::desktop) mod atalhos_extra; // ENCAIXE paineis: atalhos padrão do T3 que faltavam
@@ -137,7 +135,8 @@ const PAPER: Color32 = Color32::from_rgb(245, 245, 245); // ENCAIXE o-voz-ui: br
 const PALE: Color32 = Color32::from_rgb(178, 178, 178); // ENCAIXE o-voz-ui: cinza neutro (era menta pálida).
 #[cfg(test)]
 const TEAL: Color32 = Color32::from_rgb(38, 170, 152);
-/// Separador “de → para” das esteiras, num caractere que as fontes do app têm.
+/// Separador “de → para”, num caractere que as fontes do app têm.
+#[cfg(test)]
 const ARROW: &str = "  ›  ";
 #[cfg(test)]
 const CORAL: Color32 = Color32::from_rgb(214, 92, 70);
@@ -283,7 +282,7 @@ struct Desktop {
     /// Texto do registro diário, lido uma vez até o próximo turno.
     atividade_cache: String,
     atividade_pronta: bool,
-    /// Agentes criados no Rizoma (`agentes.json`), separados dos bots do OpenBot.
+    /// Agentes criados no Rizoma (`agentes.json`), com CLI e instruções próprios.
     agents: Vec<crate::agentes::Agent>,
     current: Option<String>,
     composer: String,
@@ -312,16 +311,8 @@ struct Desktop {
     /// O estado da interface do Início (barra lateral, diff, terminal, paleta).
     t3: t3::T3State,
     sent_at: Option<f64>,
-    auto_filter: u8,
     // Edição das esteiras.
-    editor: Option<esteiras_view::Editor>,
-    linker: Option<esteiras_view::Linker>,
-    confirm: Option<esteiras_view::Confirm>,
-    changes: Vec<esteiras_view::Change>,
-    creator: Option<esteiras_view::Creator>,
     /// O bot escolhido no mapa de esteiras e o que está sendo editado nele.
-    map_pick: Option<String>,
-    bot_cfg: Option<mapa::BotCfg>,
     // Movimento e estado geral.
     motion_on: bool,
     shown_page: Page,
@@ -468,7 +459,7 @@ impl Desktop {
         let projects = local.as_ref().map(Local::projects).unwrap_or_default();
         let logos = ecosystem::load_logos(context);
         let harnesses = {
-            let mut list = harness::catalog(&harness::Roots::from_env(), Local::openbot_exe().is_some());
+            let mut list = harness::catalog(&harness::Roots::from_env());
             if let Some(l) = &local {
                 harness::apply_overrides(&mut list, &crate::padroes::load(&l.data_path("padroes.json")).exe_paths);
             }
@@ -554,14 +545,6 @@ impl Desktop {
             agenda: Default::default(),
             rotinas: None,
             sent_at: None,
-            auto_filter: 0,
-            editor: None,
-            linker: None,
-            confirm: None,
-            changes: Vec::new(),
-            creator: None,
-            map_pick: None,
-            bot_cfg: None,
             motion_on: std::env::var_os("RIZOMA_SEM_ANIMACAO").is_none(),
             shown_page: Page::Home,
             page_at: 0.0,
@@ -693,7 +676,6 @@ fn describe_path(path: &str) -> String {
         ("opencode.db", "uso do OpenCode"),
         ("hermes/config.yaml", "config do Hermes"),
         ("hermes/state.db", "uso do Hermes"),
-        ("openbot.db", "OpenBot"),
         ("Codex/bin", "instalação do Codex"),
         ("/Programs", "programas instalados"),
         ("hermes/bin", "instalação do Hermes"),
@@ -797,7 +779,6 @@ impl Desktop {
         stage("poll_agenda");
         self.poll_agenda(ctx);
         stage("poll_changes");
-        self.poll_changes();
         #[cfg(feature = "preview")]
         if self.fontes.is_some()
             && let Some((text, cwd)) = self.preview_send.take()
@@ -806,27 +787,6 @@ impl Desktop {
             self.composer = text;
             self.target = Some(Target::Cli { label: "Claude Code".into() });
             self.send(ctx);
-        }
-        #[cfg(feature = "preview")]
-        if let Some(fontes) = self.fontes.clone()
-            && self.map_pick.is_none()
-            && let Ok(name) = std::env::var("RIZOMA_PREVIEW_BOT")
-            && let Some(bot) = fontes.bots.iter().find(|b| b.name == name)
-        {
-            // SAFETY: lida e apagada uma vez, na thread da interface.
-            unsafe { std::env::remove_var("RIZOMA_PREVIEW_BOT") };
-            self.map_pick = Some(bot.id.clone());
-            self.bot_cfg = Some(mapa::BotCfg { id: bot.id.clone(), model: bot.model.clone(), effort: bot.effort.clone() });
-        }
-        #[cfg(feature = "preview")]
-        if let Some(fontes) = self.fontes.clone()
-            && self.editor.is_none()
-            && let Ok(name) = std::env::var("RIZOMA_PREVIEW_EDIT")
-            && let Some(routine) = fontes.routines.iter().find(|r| r.name.contains(&name))
-        {
-            // SAFETY: lida e apagada uma vez, na thread da interface. A captura só abre o formulário; nada é enviado.
-            unsafe { std::env::remove_var("RIZOMA_PREVIEW_EDIT") };
-            self.open_editor(&fontes, routine);
         }
         // v0.1.6: cada tela é uma folha do ateliê (`atelier.rs`). O papel com grão vai uma vez para a janela inteira, no
         // fundo; cabeçalho, rodapé, faixa e página ficam sobre ele, sem fundo próprio.
@@ -896,7 +856,6 @@ impl Desktop {
         stage("dialogos");
         self.write_dialog(ctx);
         self.project_dialog(ctx);
-        self.esteira_dialogs(ctx);
         self.janelas_da_agenda(ctx); // ENCAIXE automacoes: editor e confirmação das tarefas agendadas.
         self.ditado_quadro(ctx); // ENCAIXE o-voz-ui: ditado a cada quadro (atalho, Esc, captura, indicador global).
         #[cfg(feature = "preview")]
@@ -959,7 +918,7 @@ mod tests {
     #[test]
     fn aviso_ao_vivo_nomeia_o_arquivo_que_mudou() {
         assert_eq!(describe_path("C:/Users/x/.codex/config.toml"), "config do Codex");
-        assert_eq!(describe_path("C:/Users/x/AppData/Roaming/OpenBot/openbot.db-wal"), "OpenBot");
+        assert_eq!(describe_path("C:/Users/x/.local/share/opencode/opencode.db-wal"), "uso do OpenCode");
         assert_eq!(describe_path("C:/Users/x/AppData/Local/hermes/config.yaml"), "config do Hermes");
         assert_eq!(describe_path("C:/x/outro.txt"), "outro.txt");
     }

@@ -149,7 +149,7 @@ impl Desktop {
     }
 
     /// Manda um pedido para a thread `index`: grava a mensagem, tira o ponto de restauração (com edição e git) e
-    /// começa a sessão do CLI ou a entrega ao bot.
+    /// começa a sessão do CLI.
     pub(in crate::desktop) fn dispatch_turn(&mut self, ctx: &egui::Context, index: usize, request: String, contexts: Vec<Context>, images: Vec<String>) {
         let mentions = crate::t3::composer::mentions(&request);
         let pedido = crate::t3::selecao::expandir_para_provedor(&request);
@@ -212,7 +212,7 @@ impl Desktop {
         self.launch_turn(ctx, index, prompt, images, words, editing);
     }
 
-    /// A segunda metade de `dispatch_turn`: monta o pedido e inicia a sessão do CLI ou a entrega ao bot.
+    /// A segunda metade de `dispatch_turn`: monta o pedido e inicia a sessão do CLI.
     pub(in crate::desktop) fn launch_turn(&mut self, ctx: &egui::Context, index: usize, prompt: String, images: Vec<String>, words: Option<(usize, usize)>, editing: bool) {
         self.gravar_ramo_se_houver(index);
         let now = ctx.input(|i| i.time);
@@ -235,15 +235,7 @@ impl Desktop {
         };
         let result: Result<Run> = match launch {
             Err(error) => Err(error),
-            Ok((_, id, prompt, _, _, _, true)) => match self.local.clone() {
-                Some(local) => Ok(Run {
-                    events: follow_bot(local, id, prompt, ctx.clone()),
-                    session: None,
-                    started: now,
-                    restart_queue: false, pause_queue: false, verifying: false,
-                }),
-                None => Err("Rizoma indisponível.".into()),
-            },
+            Ok((.., true)) => Err("Esta thread falava com um bot externo, que saiu do Rizoma. Escolha Claude Code, Codex ou outro agente para continuar.".into()),
             Ok((label, _, prompt, model, effort, instructions, false)) => {
                 match self.cli_request(thread, &label, prompt, model, effort, instructions) {
                     Some(mut request) => {

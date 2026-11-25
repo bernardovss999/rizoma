@@ -1,8 +1,4 @@
-//! Agentes criados no Rizoma, separados dos bots do OpenBot.
-//!
-//! Cada agente é um nome, um texto de instrução e o CLI que executa. A ficha fica em `agentes.json`,
-//! na pasta local do Rizoma. O bot do OpenBot não é copiado: quando o destino é um bot, a conversa
-//! continua na API do OpenBot.
+//! Agentes criados no Rizoma: um CLI com modelo e instruções próprios, salvos na pasta local do Rizoma.
 
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};

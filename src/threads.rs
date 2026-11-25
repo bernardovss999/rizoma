@@ -1,4 +1,4 @@
-//! As threads do harness do Início: cada conversa com um CLI ou um bot do OpenBot, agrupada por projeto.
+//! As threads do harness do Início: cada conversa com um CLI ou um agente, agrupada por projeto.
 //!
 //! O modelo segue a ideia do t3code (threads por projeto, uma sessão do provedor por thread, retomada pelo
 //! identificador da sessão). As threads ficam em `harness-threads.json`, na pasta local do Rizoma, fora do
@@ -18,7 +18,7 @@ use std::{
 pub enum Target {
     /// Um CLI deste computador, pelo nome do catálogo (`Claude Code`, `Codex CLI`…).
     Cli { label: String },
-    /// Um bot do OpenBot, pela API local.
+    /// Thread antiga com um bot externo (integração removida na v0.2.1): o histórico continua, novos pedidos não.
     Bot { id: String, name: String },
     /// Um agente criado no Rizoma. Roda pelo CLI `cli`, com a instrução gravada em `agentes.json`.
     Agent { id: String, name: String, cli: String },
@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(autofix_due(&t), None, "falha sem verificação (erro, cancelamento) não vira correção");
         t.messages.last_mut().unwrap().verification = Some(reprovado);
         t.target = Target::Bot { id: "b".into(), name: "Bot".into() };
-        assert_eq!(autofix_due(&t), None, "bots do OpenBot não têm verificação");
+        assert_eq!(autofix_due(&t), None, "threads antigas de bot não têm verificação");
         let prompt = crate::sessions::autofix_prompt(&"x".repeat(9000));
         assert!(prompt.contains("reprovou") && prompt.chars().count() < 4500, "motivo cortado");
     }

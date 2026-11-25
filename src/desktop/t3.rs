@@ -553,19 +553,6 @@ impl Desktop {
                                 }
                                 ui.close();
                             }
-                            ui.separator();
-                            grupo_menu(ui, "Bots do OpenBot");
-                            let bots = self.fontes.as_ref().map(|f| f.bots.clone()).unwrap_or_default();
-                            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                                for bot in bots {
-                                    let on = matches!(&self.target, Some(Target::Bot { id, .. }) if *id == bot.id);
-                                    let logo = crate::ecosystem::vendor(&bot.model).1;
-                                    if item_menu(ui, &self.logos, Some(Lead::Logo(logo)), &bot.name, &crate::ecosystem::pretty(&bot.model), on, true).clicked() {
-                                        self.target = Some(Target::Bot { id: bot.id.clone(), name: bot.name.clone() });
-                                        ui.close();
-                                    }
-                                }
-                            });
                         });
                     } else if let Some(index) = current {
                         // Trocar de provedor no meio da conversa, levando o histórico (o handoff do t3code).
