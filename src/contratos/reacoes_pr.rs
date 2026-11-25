@@ -81,11 +81,6 @@ pub struct ReacaoPr {
     pub viewer_has_reacted: bool,
 }
 
-/// `canReactPullRequestComment`: precisa da capacidade; no GitCafe o resumo de revisão não aceita reação.
-pub fn can_react_pull_request_comment(provedor: &str, reacoes: bool, tipo_comentario: &str) -> bool {
-    reacoes && !(provedor == "gitcafe" && tipo_comentario == "review")
-}
-
 const NAMED_ACTOR_LIMIT: usize = 3;
 
 fn count_remainder(n: u32, nomeado: bool) -> String {
@@ -158,137 +153,8 @@ pub fn apply_pending_pull_request_reactions(rs: &[ReacaoPr], pendentes: &HashMap
 // Suporte de um item da linha do tempo (`packages/client-runtime/src/state/itemSupport.ts`).
 // ---------------------------------------------------------------------------------------------------------
 
-/// Entidade da projeção V2: só o id e os vínculos que a resolução usa.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EntidadeV2 {
-    pub id: String,
-    /// `runId` (tentativas), `providerSessionId` (thread do provedor) ou `transferId` (passagem de contexto).
-    pub vinculo: Option<String>,
-    /// `runtimeRequestId` do nó.
-    pub pedido: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ItemTurnoV2 {
-    pub id: String,
-    pub tipo: String,
-    pub run_id: Option<String>,
-    pub node_id: Option<String>,
-    pub provider_thread_id: Option<String>,
-    pub provider_turn_id: Option<String>,
-    /// `requestId`, `checkpointId`, `subagentId` ou `contextHandoffId`, conforme o tipo.
-    pub alvo: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ItemVisivelV2 {
-    pub source_item_id: String,
-    pub item: ItemTurnoV2,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct ProjecaoV2 {
-    pub turn_items: Vec<ItemTurnoV2>,
-    pub visible_turn_items: Vec<ItemVisivelV2>,
-    pub runs: Vec<EntidadeV2>,
-    pub attempts: Vec<EntidadeV2>,
-    pub nodes: Vec<EntidadeV2>,
-    pub provider_sessions: Vec<EntidadeV2>,
-    pub provider_threads: Vec<EntidadeV2>,
-    pub provider_turns: Vec<EntidadeV2>,
-    pub runtime_requests: Vec<EntidadeV2>,
-    pub checkpoints: Vec<EntidadeV2>,
-    pub subagents: Vec<EntidadeV2>,
-    pub context_handoffs: Vec<EntidadeV2>,
-    pub context_transfers: Vec<EntidadeV2>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct SuporteItemV2<'a> {
-    pub item: Option<&'a ItemTurnoV2>,
-    pub run: Option<&'a EntidadeV2>,
-    pub attempts: Vec<&'a EntidadeV2>,
-    pub node: Option<&'a EntidadeV2>,
-    pub provider_session: Option<&'a EntidadeV2>,
-    pub provider_thread: Option<&'a EntidadeV2>,
-    pub provider_turn: Option<&'a EntidadeV2>,
-    pub runtime_request: Option<&'a EntidadeV2>,
-    pub checkpoint: Option<&'a EntidadeV2>,
-    pub subagent: Option<&'a EntidadeV2>,
-    pub context_handoff: Option<&'a EntidadeV2>,
-    pub context_transfer: Option<&'a EntidadeV2>,
-}
-
-fn acha<'a>(lista: &'a [EntidadeV2], id: Option<&String>) -> Option<&'a EntidadeV2> {
-    let id = id?;
-    lista.iter().find(|e| &e.id == id)
-}
-
-/// `resolveV2ItemSupport`: liga o item à execução, ao provedor e ao pedido, mantendo a identidade.
-pub fn resolve_v2_item_support<'a>(p: &'a ProjecaoV2, item_id: &str) -> SuporteItemV2<'a> {
-    let item = p
-        .turn_items
-        .iter()
-        .find(|i| i.id == item_id)
-        .or_else(|| p.visible_turn_items.iter().find(|v| v.source_item_id == item_id).map(|v| &v.item));
-    let Some(item) = item else { return SuporteItemV2::default() };
-    let run = acha(&p.runs, item.run_id.as_ref());
-    let attempts = match &item.run_id {
-        None => vec![],
-        Some(r) => p.attempts.iter().filter(|a| a.vinculo.as_ref() == Some(r)).collect(),
-    };
-    let node = acha(&p.nodes, item.node_id.as_ref());
-    let provider_thread = acha(&p.provider_threads, item.provider_thread_id.as_ref());
-    let provider_session = acha(&p.provider_sessions, provider_thread.and_then(|t| t.vinculo.as_ref()));
-    let provider_turn = acha(&p.provider_turns, item.provider_turn_id.as_ref());
-    let pedido = if item.tipo == "approval_request" || item.tipo == "user_input_request" {
-        item.alvo.as_ref()
-    } else {
-        node.and_then(|n| n.pedido.as_ref())
-    };
-    let runtime_request = acha(&p.runtime_requests, pedido);
-    let so = |tipo: &str, lista: &'a [EntidadeV2]| if item.tipo == tipo { acha(lista, item.alvo.as_ref()) } else { None };
-    let checkpoint = so("checkpoint", &p.checkpoints);
-    let subagent = so("subagent", &p.subagents);
-    let context_handoff = so("handoff", &p.context_handoffs);
-    let context_transfer = acha(&p.context_transfers, context_handoff.and_then(|h| h.vinculo.as_ref()));
-    SuporteItemV2 {
-        item: Some(item),
-        run,
-        attempts,
-        node,
-        provider_session,
-        provider_thread,
-        provider_turn,
-        runtime_request,
-        checkpoint,
-        subagent,
-        context_handoff,
-        context_transfer,
-    }
-}
-
-fn mesmo<T>(a: Option<&T>, b: Option<&T>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => std::ptr::eq(x, y),
-        _ => false,
-    }
-}
-
-/// `v2ItemSupportEqual`: igualdade por identidade, entidade a entidade.
-pub fn v2_item_support_equal(a: &SuporteItemV2, b: &SuporteItemV2) -> bool {
-    mesmo(a.item, b.item)
-        && mesmo(a.run, b.run)
-        && a.attempts.len() == b.attempts.len()
-        && a.attempts.iter().zip(&b.attempts).all(|(x, y)| std::ptr::eq(*x, *y))
-        && mesmo(a.node, b.node)
-        && mesmo(a.provider_session, b.provider_session)
-        && mesmo(a.provider_thread, b.provider_thread)
-        && mesmo(a.provider_turn, b.provider_turn)
-        && mesmo(a.runtime_request, b.runtime_request)
-        && mesmo(a.checkpoint, b.checkpoint)
-        && mesmo(a.subagent, b.subagent)
-        && mesmo(a.context_handoff, b.context_handoff)
-        && mesmo(a.context_transfer, b.context_transfer)
+#[cfg(test)]
+/// `canReactPullRequestComment`: precisa da capacidade; no GitCafe o resumo de revisão não aceita reação.
+pub fn can_react_pull_request_comment(provedor: &str, reacoes: bool, tipo_comentario: &str) -> bool {
+    reacoes && !(provedor == "gitcafe" && tipo_comentario == "review")
 }

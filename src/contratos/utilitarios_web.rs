@@ -4,7 +4,7 @@
 //! - `surfaceShortcutKey.ts` (tecla do atalho: AltGr fica texto, letra não latina usa a tecla física);
 //! - `copiedComposerAttachments.ts` (anexos da última cópia continuam vivos para colar).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 fn com_escala(v: f64) -> String {
     let casas = if v >= 100.0 { 0 } else if v >= 10.0 { 1 } else { 2 };
@@ -87,18 +87,3 @@ pub fn surface_shortcut_key(ev: &EventoTecla) -> Option<String> {
     Some(fisica.unwrap_or(digitado))
 }
 
-/// Guarda os arquivos da cópia mais recente, mesmo depois que a origem some; uma cópia nova solta a anterior.
-#[derive(Debug, Default)]
-pub struct AnexosCopiados<T> {
-    ultima: Option<HashMap<String, T>>,
-}
-
-impl<T: Clone> AnexosCopiados<T> {
-    pub fn lembrar(&mut self, arquivos: HashMap<String, T>) {
-        self.ultima = (!arquivos.is_empty()).then_some(arquivos);
-    }
-
-    pub fn arquivo(&self, id: &str) -> Option<T> {
-        self.ultima.as_ref().and_then(|m| m.get(id).cloned())
-    }
-}

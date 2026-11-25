@@ -91,13 +91,6 @@ impl Registro {
         self.trackers.iter().find(|t| t.kind == kind)
     }
 
-    pub fn kinds(&self) -> Vec<&'static str> {
-        self.trackers.iter().map(|t| t.kind).collect()
-    }
-
-    pub fn standalone(&self) -> Vec<&Rastreador> {
-        self.trackers.iter().filter(|t| t.standalone).collect()
-    }
 }
 
 /// Os rastreadores do app: o quadro local, as fichas do Linear (anotadas aqui) e o GitHub pela `gh` (a issue nova
@@ -135,11 +128,6 @@ impl std::fmt::Display for ErroIssue {
 pub fn tracker_detail(detail: &str) -> String {
     let detail = detail.trim();
     if detail.is_empty() { "O rastreador de issues falhou.".into() } else { detail.to_owned() }
-}
-
-/// Em caixa baixa, para o escopo manter o cursor seja qual for a grafia do projeto.
-pub fn list_cursor_key(host: &str, scope: &str) -> String {
-    format!("{host} {}", scope.to_lowercase())
 }
 
 fn caps_de<'a>(registro: &'a Registro, issue: &Issue) -> Result<&'a Capacidades, ErroIssue> {
@@ -495,4 +483,24 @@ pub fn aplicar_gh(list: &mut [Issue], registro: &Registro, key: &str, op: &Opera
         // Etiquetas e responsáveis moram em `issues_extras`; quem chamou grava lá.
         OperacaoGh::Etiqueta { .. } | OperacaoGh::Responsavel { .. } => Ok(()),
     }
+}
+
+#[cfg(test)]
+impl Registro {
+    pub fn kinds(&self) -> Vec<&'static str> {
+        self.trackers.iter().map(|t| t.kind).collect()
+    }
+}
+
+#[cfg(test)]
+impl Registro {
+    pub fn standalone(&self) -> Vec<&Rastreador> {
+        self.trackers.iter().filter(|t| t.standalone).collect()
+    }
+}
+
+#[cfg(test)]
+/// Em caixa baixa, para o escopo manter o cursor seja qual for a grafia do projeto.
+pub fn list_cursor_key(host: &str, scope: &str) -> String {
+    format!("{host} {}", scope.to_lowercase())
 }

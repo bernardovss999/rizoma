@@ -57,15 +57,3 @@ pub fn estado(categoria: Category, nome: &str, motivo: Option<&str>) -> Apresent
     }
 }
 
-/// `issueTrackerPresentation`: (nome do provedor, é bilhete genérico).
-pub fn rastreador(tipo: &str) -> (String, bool) {
-    match tipo {
-        "github" => ("GitHub".into(), false),
-        "gitlab" => ("GitLab".into(), false),
-        "bitbucket" => ("Bitbucket".into(), false),
-        "azure-devops" => ("Azure DevOps".into(), false),
-        "forgejo" => ("Forgejo".into(), false),
-        "linear" => ("Linear".into(), false),
-        outro => (outro.to_owned(), true),
-    }
-}

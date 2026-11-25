@@ -26,10 +26,6 @@ pub fn doc_issues() -> String {
     format!("query T3Issues($first:Int! $after:String $filter:IssueFilter! $orderBy:PaginationOrderBy!){{issues(first:$first after:$after filter:$filter orderBy:$orderBy){{nodes{{...LinearIssue}}pageInfo{{hasNextPage endCursor}}}}}} {ISSUE} {ESTADO} {USUARIO}")
 }
 
-pub fn doc_issue() -> String {
-    format!("query T3Issue($id:String! $comments:Int!){{issue(id:$id){{...LinearIssue description team{{states(first:100){{nodes{{...LinearWorkflowState}}}}}}comments(first:$comments orderBy:createdAt){{nodes{{id body createdAt url user{{...LinearUser}}}}pageInfo{{hasNextPage endCursor}}}}}}}} {ISSUE} {ESTADO} {USUARIO}")
-}
-
 pub fn doc_equipe() -> String {
     format!("query T3Team($key:String!){{teams(first:1 filter:{{key:{{eq:$key}}}}){{nodes{{id key name states(first:100){{nodes{{...LinearWorkflowState}}}}}}}}}} {ESTADO}")
 }
@@ -45,8 +41,6 @@ pub fn corpo(doc: &str, variaveis: Value) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EstadoLista {
     Abertas,
-    Fechadas,
-    Todas,
 }
 
 /// O filtro da lista de uma equipe. "Atribuídas a mim" e um responsável escolhido valem os dois (o segundo vai no
@@ -56,8 +50,6 @@ pub fn filtro_lista(equipe: &str, estado: EstadoLista, eu: Option<&str>, etiquet
     let fechados = json!(["completed", "canceled", "duplicate"]);
     match estado {
         EstadoLista::Abertas => f["state"] = json!({ "type": { "nin": fechados } }),
-        EstadoLista::Fechadas => f["state"] = json!({ "type": { "in": fechados } }),
-        EstadoLista::Todas => {}
     }
     if let Some(eu) = eu {
         f["assignee"] = json!({ "displayName": { "eq": eu } });

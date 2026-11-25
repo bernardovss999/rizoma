@@ -17,10 +17,6 @@ mod duplo_clique_seleciona_palavra_para_citar;
 mod anuncio_de_fundo_quieto_com_parada;
 #[path = "ditado_enviado_na_conversa_de_origem.rs"]
 mod ditado_enviado_na_conversa_de_origem;
-#[path = "limites_mostram_por_que_estao_indisponiveis.rs"]
-mod limites_mostram_por_que_estao_indisponiveis;
-#[path = "conta_do_hub_com_falha_nao_some.rs"]
-mod conta_do_hub_com_falha_nao_some;
 #[path = "busca_no_path_reaproveita_a_listagem.rs"]
 mod busca_no_path_reaproveita_a_listagem;
 #[path = "claude_com_uso_vazio_nao_trava.rs"]

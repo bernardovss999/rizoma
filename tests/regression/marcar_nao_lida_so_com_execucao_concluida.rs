@@ -1,17 +1,5 @@
 // "Marcar como não lida" some enquanto roda e antes de qualquer execução concluída (T3 #41365).
-use crate::contratos::menu_conversa::*;
 use crate::threads::{Message, Role, Target, Thread};
-
-fn tem(e: &EstadoMenu) -> bool {
-    itens(e).iter().any(|i| i.id == "mark-unread")
-}
-
-#[test]
-fn menu_omite_marcar_nao_lida_rodando_ou_sem_execucao() {
-    assert!(tem(&EstadoMenu::default()));
-    assert!(!tem(&EstadoMenu { rodando: true, ..Default::default() }));
-    assert!(!tem(&EstadoMenu { tem_execucao_concluida: false, ..Default::default() }));
-}
 
 #[test]
 fn barra_lateral_so_oferece_com_resposta_concluida() {

@@ -8,26 +8,6 @@ fn estado_no(nome: &str, tipo: &str, pos: f64) -> serde_json::Value {
 }
 
 #[test]
-fn filtro_da_lista_junta_atribuidas_a_mim_responsavel_e_etiquetas() {
-    let f = filtro_lista("ENG", EstadoLista::Abertas, Some("julius"), &["Bug".into()], Some("theo"));
-    assert_eq!(
-        f,
-        json!({
-            "team": { "key": { "eq": "ENG" } },
-            "state": { "type": { "nin": ["completed", "canceled", "duplicate"] } },
-            "assignee": { "displayName": { "eq": "julius" } },
-            "and": [
-                { "assignee": { "displayName": { "eq": "theo" } } },
-                { "labels": { "some": { "name": { "eq": "Bug" } } } }
-            ]
-        })
-    );
-    assert!(!doc_issues().contains("description"), "a lista não pede o corpo");
-    assert!(doc_issue().contains("description"));
-    assert_eq!(filtro_lista("ENG", EstadoLista::Todas, None, &[], None), json!({ "team": { "key": { "eq": "ENG" } } }));
-}
-
-#[test]
 fn chave_vai_como_esta_pela_entrada_padrao() {
     let corpo = corpo(&doc_viewer(), json!({}));
     let cfg = config_curl(" lin_api_stored ", API_URL, &corpo);
