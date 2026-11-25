@@ -997,21 +997,17 @@ impl Desktop {
         ui.painter().line_segment([pos2(line.left() + 4.0, line.center().y), pos2(line.right() - 4.0, line.center().y)], Stroke::new(1.0_f32, PALE.gamma_multiply(0.25)));
         // Itens do rodapé no desenho do `SidebarMenuButton` do t3code: 32 px, ícone de 16 e texto de 14 px (antes 15 px,
         // maior que o título das threads logo acima).
-        // `Pull requests` e `Issues` na barra (Sidebar.tsx do T3): o primeiro abre o painel direito na aba de PRs; o
-        // segundo, a área de issues (que fica junto das automações).
-        for (which, label) in [(Icon::PullRequest, "Pull requests"), (Icon::ListChecks, "Issues")] {
+        // `Pull requests` e `Issues` na barra (Sidebar.tsx do T3): cada um abre a própria tela na área principal.
+        for (which, tela) in [(Icon::PullRequest, super::paineis::Tela::Prs), (Icon::ListChecks, super::paineis::Tela::Issues)] {
+            let label = tela.titulo();
             let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+            let on = self.tela_da_forja() == Some(tela) && self.ag.overlay.is_none();
             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
-            ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07 * hover));
+            ui.painter().rect_filled(rect, CONTROL_RADIUS, if on { crate::tema::papeis_lateral().selecao } else { PAPER.gamma_multiply(0.07 * hover) });
             icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), which, PALE);
             ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(tipo::CORPO), PAPER);
             if labeled(response, label).clicked() {
-                if label == "Issues" {
-                    self.open_overlay(ui.ctx(), super::agentico::Overlay::Automacao);
-                } else {
-                    self.t3.diff_open = true;
-                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("t3-aba-direita"), super::paineis::AbaDireita::Prs));
-                }
+                self.abrir_forja(ui.ctx(), tela);
             }
         }
         // v0.2.1: Automações e Uso abrem as páginas inteiras (antes, janelas por cima do Início com metade do conteúdo).

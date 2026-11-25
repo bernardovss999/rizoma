@@ -104,6 +104,9 @@ mod interface_mod; // ENCAIXE interface: regressões da v0.2.0
 #[cfg(test)]
 #[path = "../tests/regression/design_v021_mod.rs"]
 mod design_v021_mod;
+#[cfg(test)]
+#[path = "../tests/regression/forja_mod.rs"]
+mod forja_mod; // ENCAIXE v021-bugs: telas de pull requests e issues
 
 use crate::acervo::{Doc, Filter, Group};
 use crate::ecosystem::{self, Ecosystem, Logos, Pick};
@@ -321,6 +324,7 @@ struct Desktop {
     // Movimento e estado geral.
     motion_on: bool,
     shown_page: Page,
+    forja: paineis::Forja, // ENCAIXE v021-bugs: telas de pull requests e issues
     page_at: f64,
     nav_from: f32,
     nav_pos: f32,
@@ -555,6 +559,7 @@ impl Desktop {
             sent_at: None,
             motion_on: std::env::var_os("RIZOMA_SEM_ANIMACAO").is_none(),
             shown_page: Page::Home,
+            forja: Default::default(), // ENCAIXE v021-bugs
             page_at: 0.0,
             nav_from: 0.0,
             nav_pos: 0.0,
@@ -740,6 +745,9 @@ impl Desktop {
             self.nav_from = self.nav_pos;
             self.page_at = now;
             self.shown_page = self.page;
+            if self.page != Page::Home {
+                self.forja.fechar(); // ENCAIXE v021-bugs: trocar de aba sai das telas de PRs e issues.
+            }
         }
         if self.feedback_fresh {
             self.feedback_at = now;
@@ -867,7 +875,7 @@ impl Desktop {
                 // v0.2.1: Bots e automações tem lista e detalhe, cada um com a sua rolagem (a página Workflows do T3).
                 stage("automacoes");
                 self.cabecalho_da_pagina(ui);
-                self.rotinas_pagina(ui);
+                self.automations(ui);
                 return;
             }
             // v0.2.1: a barra da página (migalha e controles) fica presa no alto, fora da rolagem, como no T3.

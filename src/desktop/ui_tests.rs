@@ -227,24 +227,15 @@ fn matriz_de_uso_mostra_contas_e_abre_a_quebra_do_modelo_por_clique() {
         app.page = Page::Apps;
     });
     h.run_steps(4);
-    // v0.1.4: três blocos equivalentes (Claude, Codex, Grok), colunas sem "Claude · Padrão" e modelos com nome amigável.
+    // v0.2.1 (mudança de propósito): a matriz por conta virou a visão geral do `UsagePage` do T3; as contas do Claude
+    // foram para Configurações › Provedores. Continua: modelos com nome amigável, um por linha, e o sem preço é dito.
+    let ctx = h.ctx.clone();
+    h.state_mut().escolher_metrica_do_uso(&ctx, 0);
+    h.run_steps(4);
     assert!(h.query_by_label("Por modelo").is_some());
-    assert!(h.query_by_label_contains("Modelo | Claude | Claude Trabalho | Codex").is_some(), "uma coluna por conta, sem nome redundante");
-    assert!(h.query_by_label("Grok").is_some() && h.query_by_label("Sem dados neste período.").is_some(), "Grok sem dado aparece com sem dados");
-    assert!(h.query_by_label("Headless (claude -p / SDK)").is_some(), "linha por entrada");
-    assert!(h.query_by_label_contains("Sem preço conhecido: GPT-6.2").is_some(), "modelo sem preço é dito, não inventado");
-    wheel_until_visible(&mut h, "Sonnet 5.5");
-    h.get_by_label("Sonnet 5.5").click();
-    h.run_steps(4);
-    assert_eq!(h.state().test_picked().as_deref(), Some("claude-sonnet-5-5"));
-    assert!(h.query_by_label("Quebra · Sonnet 5.5").is_some());
-    wheel_until_visible(&mut h, "Todas as máquinas");
-    h.get_by_label("Todas as máquinas").click();
-    h.run_steps(3);
-    h.get_by_label("NOTE").click();
-    h.run_steps(4);
-    assert_eq!(h.state().ex.host, "NOTE");
-    assert!(h.query_by_label_contains("Claude Trabalho").is_none(), "o filtro de máquina tira a conta de outra máquina");
+    assert!(h.query_by_label_contains("Claude Code · US$").is_some() && h.query_by_label_contains("Codex · US$").is_some(), "um provedor por linha");
+    assert!(h.query_by_label_contains("Sonnet 5.5 · ").is_some(), "modelo com nome amigável");
+    assert!(h.query_by_label_contains("· sem preço").is_some(), "modelo sem preço é dito, não inventado");
 }
 
 // ----- v0.0.12 -----
@@ -940,9 +931,11 @@ fn contas_do_claude_trocam_com_um_clique_adicionam_em_passos_e_removem_com_confi
 // Bug original: a aba Bots e automações abria com números e textos; o que fazer (criar, rodando, falhas) vinha depois.
 #[test]
 fn aba_automacoes_comeca_pelo_que_fazer() {
+    // v0.2.1: a aba virou lista + detalhe (Workflows do T3); o que fazer ("Nova rotina") fica na barra do alto, e os
+    // agentes moram na outra seção.
     let mut h = app(|app| app.page = Page::Auto);
     h.run_steps(4);
-    let status = h.get_by_label("Nada rodando agora").rect();
-    let agentes = h.get_by_label("Agentes do Rizoma").rect();
-    assert!(status.top() < agentes.top(), "o estado vem antes do resto");
+    let criar = h.get_all_by_label("Nova rotina").map(|n| n.rect()).min_by(|a, b| a.top().total_cmp(&b.top())).expect("Nova rotina");
+    assert!(criar.top() < 110.0, "criar fica no alto: {criar:?}");
+    assert!(h.query_by_label("Agentes do Rizoma").is_none(), "os agentes ficam na seção Agentes");
 }

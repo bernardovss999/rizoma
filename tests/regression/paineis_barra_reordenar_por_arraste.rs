@@ -45,9 +45,10 @@ fn arrastar_a_ultima_sobre_a_primeira_poe_ela_no_topo() {
     assert_eq!(na_tela.first(), Some(&ultima), "a thread arrastada foi para o topo: {:?}", h.state().t3.side.ordem);
 }
 
-// Itens "Pull requests" e "Issues" na barra lateral: o primeiro abre o painel direito na aba de PRs, o segundo a área de issues.
+// Itens "Pull requests" e "Issues" na barra lateral: cada um abre a própria tela na área principal (v0.2.1; antes o
+// primeiro só ligava a aba de PRs do painel direito, que não aparecia sem conversa).
 #[test]
-fn item_de_pull_requests_na_barra_abre_a_aba_de_prs() {
+fn item_de_pull_requests_na_barra_abre_a_tela_de_prs() {
     let mut h = Harness::builder().with_size(vec2(1280.0, 850.0)).build_eframe(|cc| {
         let mut app = Desktop::new(cc, Err("teste sem pasta local".into()), None);
         app.motion_on = false;
@@ -58,7 +59,9 @@ fn item_de_pull_requests_na_barra_abre_a_aba_de_prs() {
     assert!(!h.state().t3.diff_open);
     h.get_by_label("Pull requests").click();
     h.run_steps(4);
-    assert!(h.state().t3.diff_open);
-    let aba: Option<crate::desktop::paineis::AbaDireita> = h.ctx.data(|d| d.get_temp(egui::Id::new("t3-aba-direita")));
-    assert_eq!(aba, Some(crate::desktop::paineis::AbaDireita::Prs));
+    assert_eq!(h.state().tela_da_forja(), Some(crate::desktop::paineis::Tela::Prs));
+    assert!(!h.state().t3.diff_open, "o painel direito não é mexido");
+    h.get_by_label("Issues").click();
+    h.run_steps(4);
+    assert_eq!(h.state().tela_da_forja(), Some(crate::desktop::paineis::Tela::Issues));
 }

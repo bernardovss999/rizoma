@@ -26,7 +26,9 @@ impl Desktop {
             .default_width(largura_inicial)
             .width_range(faixa_da_barra.clone())
             .frame(Frame::new().fill(crate::tema::c_sidebar()).inner_margin(Margin { left: espaco::M as i8, right: espaco::M as i8, top: espaco::M as i8, bottom: espaco::S as i8 }));
-        let barra_aberta = self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some());
+        self.forja_sincronizar(); // ENCAIXE v021-bugs
+        let na_forja = self.tela_da_forja().is_some();
+        let barra_aberta = self.t3.side_open && !sidebar_yields_to_diff(ui.ctx().screen_rect().width(), self.t3.diff_open && current.is_some() && !na_forja);
         movimento::gaveta_lateral(ui, barra, Id::new("t3-barra"), movimento::Lado::Esquerda, barra_aberta, largura_inicial, faixa_da_barra, |ui| self.t3_sidebar(ui));
         if barra_aberta && !ui.ctx().input(|i| i.pointer.any_down()) {
             if let Some(estado) = egui::containers::panel::PanelState::load(ui.ctx(), Id::new("t3-barra")) {
@@ -36,6 +38,13 @@ impl Desktop {
                     self.save_nav_prefs();
                 }
             }
+        }
+        // ENCAIXE v021-bugs: as telas de PRs e issues ocupam a área da conversa (sem terminal nem painel direito).
+        if self.tela_da_forja().is_some() {
+            egui::CentralPanel::default().frame(Frame::new().fill(c_paper())).show_inside(ui, |ui| self.forja_pagina(ui));
+            self.t3_palette(ui.ctx());
+            self.overlay_ui(ui.ctx(), area);
+            return;
         }
         // O terminal nunca come o lugar do cabeçalho e do compositor (≈ 300 px): em 860×620 ele cobria o enviar.
         let limit = (ui.available_height() * 0.7).min(ui.available_height() - 300.0);

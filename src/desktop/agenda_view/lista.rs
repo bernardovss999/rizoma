@@ -90,19 +90,12 @@ impl Desktop {
         self.threads.iter().filter(|t| !t.archived).max_by(|a, b| a.updated.cmp(&b.updated)).map(|t| t.id.clone()).unwrap_or_default()
     }
 
-    /// Na janela Automações: as tarefas e as issues.
+    /// Na janela Automações: as tarefas (as issues ganharam tela própria na v0.2.1).
     pub(in crate::desktop) fn agenda_section(&mut self, ui: &mut Ui) {
         if self.agenda_path().is_none() {
             return;
         }
         self.agenda_area(ui);
-        super::agentico::divider(ui);
-        self.issues_section(ui);
-    }
-
-    pub(in crate::desktop) fn issues_section(&mut self, ui: &mut Ui) {
-        let Some(dir) = self.agenda_dir() else { return };
-        self.issues_t3(ui, &dir);
     }
 
     /// A lista com o título "Tarefas agendadas" (aba Bots e automações e janela Automações).

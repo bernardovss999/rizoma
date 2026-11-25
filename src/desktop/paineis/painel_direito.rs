@@ -537,6 +537,9 @@ impl Desktop {
         // `useOpenPanelPullRequestUrl`: o PR ligado à conversa é a reserva do endereço.
         estado.lock().unwrap_or_else(|x| x.into_inner()).url_ligada.clone_from(&self.threads[index].watch_pr);
         super::pr_painel::desenhar(ui, &estado, cwd, true);
+        if let Some(pedido) = super::pr_painel::conversa_pedida(&estado, cwd) {
+            self.conversa_da_forja(pedido);
+        }
     }
 
     fn t3_arquivos(&mut self, ui: &mut Ui, cwd: &str) {

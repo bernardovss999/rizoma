@@ -346,7 +346,9 @@ impl Desktop {
                 let info = provedor(&p.id);
                 let fatia = if custo { if r.custo > 0.0 { p.custo / r.custo } else { 0.0 } } else if r.total.total() > 0 { p.tokens.total() as f64 / r.total.total() as f64 } else { 0.0 };
                 let largura = ui.available_width();
-                let (linha, _) = ui.allocate_exact_size(vec2(largura, 22.0), Sense::hover());
+                let (linha, resposta) = ui.allocate_exact_size(vec2(largura, 22.0), Sense::hover());
+                let rotulo_acessivel = format!("{} · {}", info.nome, valor_de(p.tokens.total(), p.custo));
+                resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo_acessivel));
                 let pintor = ui.painter();
                 pintor.circle_filled(pos2(linha.left() + 4.0, linha.center().y), 4.0, info.cor);
                 icones::logo(pintor, &this.logos, info.logo, Rect::from_center_size(pos2(linha.left() + 20.0, linha.center().y), Vec2::splat(icone::PADRAO)), 1.0);
@@ -514,6 +516,13 @@ impl Desktop {
         let pico = r.modelos.iter().map(|m| if custo { m.custo.unwrap_or(0.0) } else { m.tokens.total() as f64 }).fold(0.0_f64, f64::max).max(f64::MIN_POSITIVE);
         for (n, m) in r.modelos.iter().take(24).enumerate() {
             let (linha, resposta) = ui.allocate_exact_size(vec2(largura, 40.0), Sense::hover());
+            let rotulo_acessivel = format!(
+                "{} · {} · {}",
+                extras::model_name(&m.modelo),
+                fontes::human_tokens(m.tokens.total()),
+                m.custo.map(fontes::money).unwrap_or_else(|| "sem preço".into())
+            );
+            resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo_acessivel));
             let pintor = ui.painter();
             if resposta.hovered() {
                 pintor.rect_filled(linha, raio::LINHA, camada(estado::HOVER, 1.0));
@@ -614,6 +623,28 @@ impl Desktop {
             }
         }
 
+        let grok_plano = self.fontes.as_ref().and_then(|f| f.subs.grok.as_ref()).map(|g| g.plan.clone());
+        let grok_uso = self.grok_uso.clone().filter(|u| u.sessoes > 0);
+        if !ocultos.contains("grok") && (grok_plano.is_some() || grok_uso.is_some()) {
+            algum = true;
+            cabecalho_de_provedor(ui, &self.logos, "grok");
+            let mut linha = match grok_plano.filter(|p| !p.is_empty()) {
+                Some(p) => format!("Plano {p} · o Grok não informa limite"),
+                None => "O Grok não informa limite".to_owned(),
+            };
+            if let Some(u) = grok_uso {
+                linha.push_str(&format!(
+                    " · 30 dias: {} de entrada · {} de saída · {} mensagens em {} sessões",
+                    fontes::human_tokens(u.entrada),
+                    fontes::human_tokens(u.saida),
+                    u.mensagens,
+                    u.sessoes
+                ));
+            }
+            apoio(ui, linha);
+            ui.add_space(espaco::L);
+        }
+
         if !algum {
             ui.add_space(espaco::XXL);
             ui.vertical_centered(|ui| {
@@ -677,6 +708,8 @@ fn cabecalho_de_provedor(ui: &mut Ui, logos: &crate::ecosystem::Logos, id: &str)
 pub(in crate::desktop) fn cartao_de_limite(ui: &mut Ui, rotulo: &str, janela: &Janela, cor: Color32, agora: i64) {
     let largura = ui.available_width();
     let (linha, resposta) = ui.allocate_exact_size(vec2(largura, 28.0), Sense::hover());
+    let rotulo_acessivel = format!("{rotulo}: {}% restante", lim::remaining(janela));
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo_acessivel));
     let pintor = ui.painter();
     let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), estado::TRANSICAO);
     if hover > 0.0 {
@@ -814,3 +847,10 @@ pub(in crate::desktop) fn escala_bonita(maximo: f64) -> f64 {
 #[cfg(test)]
 #[path = "../../tests/regression/uso-pagina-pilha-de-textos.rs"]
 mod uso_pagina_pilha_de_textos;
+
+impl Desktop {
+    /// Escolhe a métrica da página Uso (0 Custo, 1 Tokens, 2 Limites), como o clique no segmentado.
+    pub(in crate::desktop) fn escolher_metrica_do_uso(&mut self, ctx: &egui::Context, i: usize) {
+        ctx.data_mut(|d| d.insert_persisted(chave_metrica(), i.min(METRICAS.len() - 1)));
+    }
+}

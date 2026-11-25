@@ -5,6 +5,8 @@ use super::*;
 impl Desktop {
     /// As rotinas (a lista e o detalhe desenham sem a rolagem da página; ver `rotinas_pagina.rs`).
     pub(in crate::desktop) fn automations(&mut self, ui: &mut Ui) {
+        // A gravura do capítulo V (as mãos) vai para o espaço livre do fim do detalhe e do vazio.
+        super::super::pagina::guardar_placa(ui.ctx(), Some(gravuras::Placa::Maos));
         self.rotinas_pagina(ui);
     }
 

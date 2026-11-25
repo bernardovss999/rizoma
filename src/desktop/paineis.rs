@@ -33,6 +33,8 @@ pub(in crate::desktop) use painel_direito::scripts_do_projeto;
 mod diff_lado;
 mod arquivos_extra;
 mod pr_painel;
+mod forja_tela; // ENCAIXE v021-bugs: telas de pull requests e issues
+pub(in crate::desktop) use forja_tela::{Forja, PedidoDeConversa, Tela, falha_da_gh, frase_com_acao};
 mod arquivos_visualizador;
 mod previa_aba;
 pub(in crate::desktop) use previa_aba::{abrir_link_na_previa, comando_da_previa, link_local, zoom_da_previa};
@@ -42,6 +44,9 @@ pub(in crate::desktop) use pr_painel::abrir_pr_no_painel;
 pub(in crate::desktop) use pr_painel::url_no_painel as url_do_pr_no_painel;
 #[cfg(test)] // ENCAIXE integração: paridade-d (desenhar_prs) e paridade-c (desenhar_pr)
 pub(in crate::desktop) use pr_painel::{EstadoPr, desenhar as desenhar_prs, desenhar as desenhar_pr};
+/// Só para os testes: o estado do painel direito de PRs.
+#[cfg(test)]
+pub(in crate::desktop) use pr_painel::estado_pr as estado_do_painel_de_prs;
 /// Só para os testes: o PR selecionado no painel de PRs.
 #[cfg(test)]
 pub(in crate::desktop) fn estado_pr_para_teste(ctx: &egui::Context) -> Option<u64> {

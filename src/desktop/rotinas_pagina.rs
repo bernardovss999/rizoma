@@ -202,6 +202,7 @@ impl Desktop {
                     self.detalhe_da_rotina(ui, &r, &minhas, proxima, rodando.contains(&r.id), agora);
                     ui.add_space(espaco::XXL);
                 });
+                super::pagina::gravura_do_fim(ui);
             });
         }
         ui.allocate_rect(area, Sense::hover());
@@ -438,6 +439,8 @@ impl Desktop {
                     }
                 }
             });
+            ui.add_space(espaco::XXL);
+            super::pagina::gravura_do_fim(ui);
         });
     }
 }

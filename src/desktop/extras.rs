@@ -406,16 +406,14 @@ mod tests {
             harness.state_mut().test_history(rows, prices);
             harness.state_mut().page = Page::Apps;
             harness.run_steps(8);
-            let labels = ["Claude · Custo equivalente", "Codex · Custo equivalente", "Grok · Custo equivalente"];
-            let rects: Vec<egui::Rect> = labels
-                .iter()
-                .map(|l| harness.query_all_by_label_contains(l).map(|n| n.rect()).min_by(|a, b| a.min.y.total_cmp(&b.min.y)).unwrap_or_else(|| panic!("sem {l}")))
-                .collect();
-            for (l, r) in labels.iter().zip(&rects) {
-                assert!(r.max.x <= w, "{l} passa da janela de {w}: {r:?} todos: {rects:?}");
-                assert!(r.width() < 340.0, "{l} ficou largo demais: {r:?}");
+            // v0.2.1 (mudança de propósito): a matriz em três blocos virou a visão geral do `UsagePage` do T3 (provedores
+            // com a fatia, gráfico, totais e a tabela por modelo). O que importa continua: cabe na janela.
+            harness.state_mut().escolher_metrica_do_uso(&harness.ctx.clone(), 0);
+            harness.run_steps(4);
+            for l in ["Claude Code · US$", "Sonnet 5.5 · "] {
+                let r = harness.query_all_by_label_contains(l).map(|n| n.rect()).next().unwrap_or_else(|| panic!("sem {l}"));
+                assert!(r.max.x <= w + 0.5, "{l} passa da janela de {w}: {r:?}");
             }
-            assert!(rects[1].min.x > rects[0].max.x && rects[2].min.x > rects[1].max.x, "os blocos ficam lado a lado: {rects:?}");
         }
     }
 
