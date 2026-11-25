@@ -66,9 +66,7 @@ pub fn load(path: &Path) -> Vec<Account> {
 
 pub fn save(path: &Path, list: &[Account]) -> crate::local::Result<()> {
     let extras: Vec<&Account> = list.iter().filter(|a| !a.is_default()).collect();
-    let staging = path.with_extension("tmp");
-    std::fs::write(&staging, serde_json::to_string_pretty(&extras)?)?;
-    std::fs::rename(&staging, path)?;
+    crate::contratos::escrita_atomica::escrever_atomico(path, serde_json::to_string_pretty(&extras)?.as_bytes())?;
     Ok(())
 }
 

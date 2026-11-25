@@ -260,7 +260,7 @@ impl Desktop {
                         // O turno roda num executor fora do app: fechar a janela não para o trabalho
                         // (`RIZOMA_SEM_EXECUTOR=1` volta a rodar dentro do app).
                         let run_dir = self.local.as_ref().filter(|_| std::env::var_os("RIZOMA_SEM_EXECUTOR").is_none())
-                            .map(|l| l.data_path("turnos").join(format!("{}-{}", thread.id, thread.messages.len())));
+                            .map(|l| l.data_path("turnos").join(crate::runner::nome_da_pasta(&thread.id, thread.messages.len(), crate::threads::now_ms())));
                         // Gravar o pedido e abrir o processo (com a pasta no Drive) ficam fora da thread da janela.
                         let (id, title) = (thread.id.clone(), thread.title.clone());
                         self.background(ctx, move || {

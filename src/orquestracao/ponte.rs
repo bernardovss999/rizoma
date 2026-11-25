@@ -35,6 +35,7 @@ fn motores() -> &'static Mutex<HashMap<PathBuf, Motor>> {
 pub fn carregar(json: &Path) -> Vec<Thread> {
     let log = caminho_log(json);
     let mut motor = Motor::abrir(&log);
+    avisar_linhas_descartadas(&log, motor.descartadas);
     let do_json = threads::load_opt(json);
     let lista = match do_json {
         Some(lista) if !log.exists() => {
@@ -57,6 +58,27 @@ pub fn carregar(json: &Path) -> Vec<Thread> {
         mapa.insert(json.to_path_buf(), motor);
     }
     lista
+}
+
+/// Linhas do log que não se leem: guarda uma cópia do arquivo como está (antes de qualquer reconciliação ou
+/// compactação reescrevê-lo) e avisa a pessoa pelo mesmo canal dos erros de gravação.
+fn avisar_linhas_descartadas(log: &Path, descartadas: usize) {
+    if descartadas == 0 {
+        return;
+    }
+    let tamanho = std::fs::metadata(log).map(|m| m.len()).unwrap_or(0);
+    let nome = log.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "log".into());
+    let copia = log.with_file_name(format!("{nome}.corrompido-{tamanho}"));
+    let guardada = copia.exists() || std::fs::copy(log, &copia).is_ok();
+    threads::report_save_error(format!(
+        "O log de eventos das conversas tinha {descartadas} linha(s) ilegível(is) e elas foram ignoradas.{}",
+        if guardada { format!(" Uma cópia do arquivo ficou em {}.", copia.display()) } else { String::new() }
+    ));
+}
+
+/// Quantas linhas do log de `json` foram ignoradas por estarem ilegíveis (0 se está tudo bem ou o log não foi aberto).
+pub fn descartadas_de(json: &Path) -> usize {
+    motores().lock().ok().and_then(|m| m.get(json).map(|motor| motor.descartadas)).unwrap_or(0)
 }
 
 /// Chamada pela thread de gravação depois de gravar o JSON: alinha o log com a lista e compacta se ficou grande.
@@ -103,3 +125,7 @@ pub fn ultima_recusa() -> Option<String> {
 pub fn projecao_atual(json: &Path) -> Option<Vec<Thread>> {
     motores().lock().ok().and_then(|m| m.get(json).map(|motor| motor.threads().to_vec()))
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/log_de_eventos_descarta_linha_sem_avisar.rs"]
+mod log_de_eventos_descarta_linha_sem_avisar;

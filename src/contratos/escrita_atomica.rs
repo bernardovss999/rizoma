@@ -39,6 +39,41 @@ pub fn write_file_string_atomically(file_path: &Path, contents: impl IntoIterato
     write_result
 }
 
+/// Escrita atômica de bytes para os JSON do app (threads, contas, projetos, agenda, ledger…): arquivo temporário de
+/// nome único ao lado do destino, `sync_all` antes do rename e duas retentativas no rename (no Windows o cliente do
+/// Google Drive, o antivírus e o `--agendado` seguram o arquivo por instantes). O destino nunca fica pela metade, e
+/// duas gravações ao mesmo tempo não usam o mesmo temporário.
+pub fn escrever_atomico(destino: &Path, bytes: &[u8]) -> io::Result<()> {
+    let alvo = resolve_symlink_target(destino).unwrap_or_else(|_| destino.to_path_buf());
+    let pasta = alvo.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(pasta)?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nome = alvo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "arquivo".into());
+    let temporario = pasta.join(format!(".{nome}.{}-{nanos}-{}.tmp", std::process::id(), TEMP_SEQ.fetch_add(1, Ordering::Relaxed)));
+    let resultado = (|| {
+        let mut arquivo = OpenOptions::new().write(true).create_new(true).open(&temporario)?;
+        arquivo.write_all(bytes)?;
+        arquivo.sync_all()?;
+        drop(arquivo);
+        let mut tentativa = 0u32;
+        loop {
+            match rename_onto(&temporario, &alvo) {
+                Ok(()) => return Ok(()),
+                Err(erro) if tentativa < 2 => {
+                    tentativa += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(60 * u64::from(tentativa)));
+                    let _ = erro;
+                }
+                Err(erro) => return Err(erro),
+            }
+        }
+    })();
+    if resultado.is_err() {
+        let _ = fs::remove_file(&temporario);
+    }
+    resultado
+}
+
 pub fn resolve_symlink_target(file_path: &Path) -> io::Result<PathBuf> {
     let start = std::path::absolute(file_path)?;
     resolve_symlink_chain(
