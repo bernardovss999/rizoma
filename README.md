@@ -6,6 +6,16 @@ Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.1 — 25/11/2026
+
+Design alinhado ao T3 Code, motor próprio de rotinas em Rust (sem OpenBot) e conserto de Pull requests e Issues.
+
+Design: barra de 48 px com migalha, segmentados e botões de ícone em todas as telas; Uso no molde do `UsagePage` (Custo, Tokens e Limites em linhas densas, incluindo Grok); Bots e automações no desenho da página Workflows (lista de rotinas e detalhe com execuções); Agentes em lista densa; Memória com busca do T3; Início sem setas `← →` e sem os cartões do OpenBot; gravuras apenas no espaço livre ao fim da página; rodapé sem epígrafe; contas do Claude em Configurações › Provedores.
+
+Rotinas: motor próprio em Rust (`src/rotinas/`, `rotinas.json`, migração automática da `agenda.json` sem apagá-la); OpenBot removido por completo.
+
+Bugs: Pull requests e Issues passam a ter telas próprias na área principal e funcionam sem redirecionar para automações.
+
 ### v0.2.0 — 25/11/2026
 
 Versão de conserto: o foco saiu de "copiar mais do T3" e foi para o app funcionar de ponta a ponta. Partiu de uma revisão do código com o T3 Code como referência (`REVISAO-2026-11-24.md`).
