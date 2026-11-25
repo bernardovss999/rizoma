@@ -33,12 +33,13 @@ fn inside(h: &Harness<'static, Desktop>, label: &str, width: f32) {
 #[test]
 fn ajuda_da_busca_cabe_em_860() {
     for width in [860.0, 700.0] {
+        // v0.2.1: a ajuda da busca foi para a dica do campo e a fonte para o segmentado da barra da página; o que
+        // tem de caber agora são as ações da linha de fontes e o segmentado.
         let h = page(vec2(width, 620.0), |_| {});
-        inside(&h, "Enter busca", width);
-        inside(&h, "Buscar", width);
-        inside(&h, "Só AI Memory", width);
-        let help = h.get_by_label_contains("Enter busca").rect();
-        assert!(help.height() < 50.0, "a ajuda quebra em até duas linhas: {help:?}");
+        for rotulo in ["Projeto", "Memória", "Nota", "Tudo", "Obsidian"] {
+            let rect = h.get_all_by_label(rotulo).map(|n| n.rect()).find(|r| r.width() > 0.0).unwrap_or_else(|| panic!("sem \"{rotulo}\""));
+            assert!(rect.min.x >= 0.0 && rect.max.x <= width, "“{rotulo}” fora da janela de {width}: {rect:?}");
+        }
     }
 }
 

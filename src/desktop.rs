@@ -874,7 +874,7 @@ impl Desktop {
         stage("rodape");
         // Barra de estado discreta (o t3code não tem faixa escura embaixo): 11,5 px, cinza, borda fina em cima.
         egui::TopBottomPanel::bottom("footer")
-            .frame(atelier::sobre_o_papel().inner_margin(Margin::symmetric(16, 4)))
+            .frame(atelier::sobre_o_papel().inner_margin(Margin::symmetric(20, 4))) // v0.2.1: o ponto do Vault na linha da marca.
             .show(ctx, |ui| self.footer(ui));
         // A faixa de gravura na base de toda folha, entre a página e o rodapé; respira só no Início em repouso, e a raiz
         // dela cresce com as conversas guardadas.

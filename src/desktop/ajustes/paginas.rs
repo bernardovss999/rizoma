@@ -376,6 +376,11 @@ fn provedores(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[Strin
     section_title(ui, "Provedores", "Cada CLI: instalação, login, versão e atualização. Tudo local, sem conta na nuvem.");
     app.read_provider_versions(ui.ctx());
     let versions = app.provedores_versao.clone().unwrap_or_default();
+    // v0.2.1: as contas do Claude moraram na gaveta de Uso; agora ficam aqui, como as contas do T3 em Provedores.
+    grupo(ui, |ui, _| {
+        let selecionada = app.current_account();
+        app.accounts_list(ui, &selecionada);
+    });
     let mut avisos = Vec::new();
     for cli in harness::CLIS {
         let found = app.harnesses.iter().find(|h| h.label == cli).and_then(|h| match &h.delivery {

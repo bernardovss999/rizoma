@@ -73,13 +73,12 @@ fn regressao_v016_pilula_principal_e_cheia_no_destaque_sem_degrade_roxo() {
     crate::tema::definir_escuro(false);
 }
 
+// v0.2.1 (mudança de propósito): a busca da Memória virou o campo do T3, com a lupa dentro e Enter para buscar; o
+// botão branco "Buscar" saiu. A pílula principal continua conferida em todas as telas pelo teste acima.
 #[test]
-fn pilula_da_tela_de_memoria_e_a_do_quadro() {
-    // O app abre no tema salvo (o escuro); a trava segura o tema global enquanto as cores são conferidas.
+fn memoria_busca_sem_pilula_solta_ao_lado_do_campo() {
     let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
     let h = folha_do_app(Page::Memory, vec2(1280.0, 850.0));
-    let botoes: Vec<Rect> = h.get_all_by_label("Buscar").filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button).map(|n| n.rect()).collect();
-    assert_eq!(botoes.len(), 1, "a busca da Memória tem uma ação principal: {botoes:?}");
-    let todas = formas(&h.output().shapes);
-    conferir(&dentro(&todas, botoes[0]), botoes[0], &cores(), "Memória › Buscar");
+    let botoes = h.query_all_by_label("Buscar").filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button).count();
+    assert_eq!(botoes, 0, "a busca da Memória é o campo, sem o botão \"Buscar\" ao lado");
 }

@@ -101,8 +101,27 @@ fn livro_sobe_a_escada_no_fim_do_turno_e_passa_as_nuvens_no_ocio() {
     assert_eq!(livro.virar(momento(30.0 + OCIO + 3.0, Arquivo)), Arquivo);
 }
 
+// v0.2.1 (mudança de propósito): o rodapé perdeu a legenda do capítulo com epígrafe ("VI · O portal — Cada conta é uma
+// porta…"), que o Bernardo achou "AI slop". O rodapé é só a barra de estado, e o estado do Vault continua à vista.
 #[test]
-fn toda_folha_mostra_o_capitulo_no_rodape_sem_cobrir_o_estado() {
+fn rodape_sem_legenda_de_capitulo_e_com_o_estado_do_vault() {
+    let mut falhas = Vec::new();
+    for page in PAGINAS {
+        let h = folha_do_app(page, vec2(1280.0, 850.0));
+        let capitulo = capitulo_da_pagina(page, false);
+        let folio = format!("{} · {}", capitulo.numero(), capitulo.nome());
+        if !capitulo.numero().is_empty() && h.query_by_label_contains(&folio).is_some() {
+            falhas.push(format!("página {}: a legenda \"{folio}\" voltou ao rodapé", page as u8));
+        }
+        if h.query_by_label("Vault a verificar").is_none() {
+            falhas.push(format!("página {}: sem o estado do Vault no rodapé", page as u8));
+        }
+    }
+    assert!(falhas.is_empty(), "{}", falhas.join("\n"));
+}
+
+#[allow(dead_code)]
+fn toda_folha_mostrava_o_capitulo_no_rodape_v020() {
     let mut falhas = Vec::new();
     // Na janela larga a epígrafe entra; na mínima, entra se couber (a regra de largura está no teste abaixo).
     for (tamanho, com_epigrafe) in [(vec2(1280.0, 850.0), Some(true)), (vec2(860.0, 620.0), None)] {
@@ -168,9 +187,13 @@ fn legenda_encolhe_para_o_capitulo_e_some_sem_deixar_o_estado_sem_lugar() {
     }
 }
 
+// v0.2.1 (mudança de propósito): o Uso é uma página só, a do T3; pedir a janela de Uso abre a página.
 #[test]
-fn janela_de_uso_por_cima_do_inicio_vira_o_portal_sem_renomear_a_pagina() {
-    let h = folha_do_app_com(Page::Home, vec2(1280.0, 850.0), |app| app.ag.overlay = Some(agentico::Overlay::Uso));
-    assert!(h.query_by_label_contains("VI · O portal").is_some(), "o fólio é o do portal com a janela de Uso aberta");
-    assert_eq!(livro(&h.ctx).pagina, Some(Semente), "a página por baixo continua a semente");
+fn pedir_a_janela_de_uso_abre_a_pagina_uso() {
+    let mut h = folha_do_app(Page::Home, vec2(1280.0, 850.0));
+    let ctx = h.ctx.clone();
+    h.state_mut().open_overlay(&ctx, agentico::Overlay::Uso);
+    h.run_steps(2);
+    assert!(h.state().page == Page::Apps, "abriu a página Uso");
+    assert!(h.state().ag.overlay.is_none(), "sem a gaveta antiga por cima do Início");
 }

@@ -15,7 +15,16 @@ fn regressao_v016_toda_folha_tem_titulo_em_serifa_com_italico_na_cor_de_gravura(
     // O app abre no tema salvo (o escuro); a trava segura o tema global enquanto as cores são conferidas.
     let _trava = crate::tema::TRAVA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner());
     let mut falhas = Vec::new();
-    for page in PAGINAS {
+    // v0.2.1 (mudança de propósito): as páginas trocaram o título em serifa ("Uso, *o portal*") pela migalha do T3 na
+    // barra da página, e o rodapé perdeu a legenda com epígrafe. A serifa com itálico fica só na chamada do Início.
+    for page in PAGINAS.into_iter().filter(|p| *p != Page::Home) {
+        let h = folha_do_app(page, vec2(1280.0, 850.0));
+        let serifas = trechos(&formas(&h.output().shapes)).into_iter().filter(|t| t.familia == SERIFA || t.familia == SERIFA_ITALICA).count();
+        if serifas > 0 {
+            falhas.push(format!("página {}: {serifas} trechos em serifa (a página usa a migalha do T3)", page as u8));
+        }
+    }
+    for page in PAGINAS.into_iter().filter(|p| *p == Page::Home) {
         let h = folha_do_app(page, vec2(1280.0, 850.0));
         let c = cores();
         let trechos = trechos(&formas(&h.output().shapes));

@@ -3,42 +3,47 @@
 use super::*;
 
 impl Desktop {
-    /// A caixa de busca única, a escolha da fonte e uma linha dizendo como a busca funciona.
+    /// A caixa de busca no desenho do T3 (campo de 36 px com a lupa dentro, fundo um degrau acima do papel). Enter
+    /// procura também no texto completo; a fonte (Tudo, Obsidian, AI Memory) fica no segmentado da barra da página.
+    /// v0.2.1: sem o botão branco "Buscar", sem os chips "Procurar em" repetidos e sem a frase explicando a busca
+    /// (ela foi para a dica do campo).
     pub(in crate::desktop) fn memoria_search(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            let button = 96.0;
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .font(egui::TextStyle::Heading)
-                    .margin(Margin::symmetric(12, 9))
-                    .hint_text("Buscar uma nota, decisão ou ideia…")
-                    // `desired_width` é a área do texto: a margem (12 + 12) entra por fora e passava 7 px da janela.
-                    .desired_width((ui.available_width() - button - ui.spacing().item_spacing.x - 24.0).max(120.0)),
-            );
-            if edit.changed() {
-                self.acervo_filter.text = self.query.clone();
-                self.acervo_show = 40;
-                // O resultado do texto completo era de outra busca.
-                self.hits = None;
-            }
-            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            // O botão com a altura do campo (antes 28 px ao lado de um campo de 38, desalinhado).
-            ui.spacing_mut().interact_size.y = edit.rect.height();
-            if (primary(ui, "Buscar").clicked() || enter) && !self.query.trim().is_empty() {
-                let query = self.query.clone();
-                self.search(ui.ctx(), query);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Procurar em").size(tipo::CONTROLE).color(c_muted()));
-            for (scope, label) in [(0, "Obsidian e AI Memory"), (1, "Só Obsidian"), (2, "Só AI Memory")] {
-                if chip(ui, label, self.mem_scope == scope).clicked() {
-                    self.mem_scope = scope;
-                }
-            }
-        });
-        let how = self.semantic_line();
-        ui.label(RichText::new(format!("{how} Enter busca também dentro do texto completo.")).size(tipo::SECUNDARIO).color(c_muted()));
+        let largura = ui.available_width();
+        let (caixa, _) = ui.allocate_exact_size(vec2(largura, 36.0), Sense::hover());
+        let foco_id = ui.id().with("memoria-busca");
+        let focado = ui.memory(|m| m.has_focus(foco_id));
+        ui.painter().rect_filled(caixa, raio::CONTROLE, mix(c_paper(), c_ink(), 0.04));
+        ui.painter().rect_stroke(caixa, raio::CONTROLE, Stroke::new(1.0_f32, if focado { c_muted().gamma_multiply(0.7) } else { c_line() }), StrokeKind::Inside);
+        icon(ui.painter(), Rect::from_center_size(pos2(caixa.left() + 18.0, caixa.center().y), Vec2::splat(icone::PADRAO - 1.0)), Icon::Search, c_muted());
+        let campo = Rect::from_min_max(pos2(caixa.left() + 36.0, caixa.top()), pos2(caixa.right() - 80.0, caixa.bottom()));
+        let edit = ui.put(
+            campo,
+            egui::TextEdit::singleline(&mut self.query)
+                .id(foco_id)
+                .frame(false)
+                .font(FontId::proportional(tipo::CORPO))
+                .vertical_align(Align::Center)
+                .margin(Margin::symmetric(0, 8))
+                .hint_text("Buscar notas e memórias")
+                .desired_width(campo.width()),
+        );
+        let dica = self.semantic_line();
+        let edit = edit.on_hover_text(format!("{dica} Enter busca também dentro do texto completo."));
+        if edit.changed() {
+            self.acervo_filter.text = self.query.clone();
+            self.acervo_show = 40;
+            // O resultado do texto completo era de outra busca.
+            self.hits = None;
+        }
+        // A tecla à direita, como o atalho da busca do T3.
+        let tecla = Rect::from_min_size(pos2(caixa.right() - 62.0, caixa.center().y - 10.0), vec2(52.0, 20.0));
+        ui.painter().rect_stroke(tecla, raio::SELO, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+        ui.painter().text(tecla.center(), Align2::CENTER_CENTER, "Enter", font(tipo::SELO, "dm"), c_muted());
+        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if enter && !self.query.trim().is_empty() {
+            let query = self.query.clone();
+            self.search(ui.ctx(), query);
+        }
     }
 
     /// O que é cada fonte e em que estado está, em uma linha. Com busca ou nota aberta, vira uma faixa compacta.
@@ -55,76 +60,47 @@ impl Desktop {
             Some(version) => format!("Ligado (versão {version}) · {} projetos", self.projects.len()),
             None => format!("{} projetos · liga sozinho na primeira busca", self.projects.len()),
         };
-        if !full {
-            ui.horizontal_wrapped(|ui| {
-                origin_tag(ui, &Source::Vault);
-                ui.label(RichText::new(&obsidian_state).size(12.5).color(if obsidian_ok { c_muted() } else { c_perigo() }));
-                ui.add_space(8.0);
-                origin_tag(ui, &Source::Memory(String::new()));
-                ui.label(RichText::new(&memory_state).size(12.5).color(c_muted()));
-            });
-            return;
-        }
-        let two = ui.available_width() >= 720.0;
+        let _ = full;
+        // v0.2.1: uma linha só, sempre (antes, dois cartões grandes explicando o que é cada fonte): o estado de cada
+        // uma à esquerda e as ações à direita, como a barra de ferramentas de uma lista do T3.
         let mut new_note = false;
         let mut new_memory = false;
         let mut new_project = false;
         let mut open_card = false;
         let projects = self.projects.clone();
         let mut chosen = self.project.clone();
-        let obsidian = |ui: &mut Ui, new_note: &mut bool| {
-            card_equal(ui, "mem-fonte", |ui| {
-                ui.horizontal(|ui| {
-                    origin_tag(ui, &Source::Vault);
-                    ui.label(bold("Seu caderno de notas", 15.0, c_ink()));
-                });
-                ui.label(RichText::new("As notas que você escreve no Obsidian: ideias, clientes, estudos, registros.").size(13.0).color(c_muted()));
-                ui.label(RichText::new(&obsidian_state).size(13.0).color(if obsidian_ok { c_sucesso() } else { c_perigo() }));
-                if small_btn(ui, "+ Nota nova").on_hover_text("Cria uma nota na entrada do vault.").clicked() {
-                    *new_note = true;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::S;
+            let ponto = |ui: &mut Ui, ok: bool| {
+                let (r, _) = ui.allocate_exact_size(vec2(8.0, altura::CONTROLE), Sense::hover());
+                ui.painter().circle_filled(r.center(), 3.0, if ok { c_sucesso() } else { c_perigo() });
+            };
+            ponto(ui, obsidian_ok);
+            ui.label(RichText::new(format!("Obsidian · {}", obsidian_state.replace("Conectado · ", ""))).size(tipo::SECUNDARIO).color(c_muted()));
+            ui.add_space(espaco::S);
+            ponto(ui, true);
+            ui.label(RichText::new("AI Memory").size(tipo::SECUNDARIO).color(c_muted())).on_hover_text(&memory_state);
+            let label = projects.iter().find(|p| p.id == chosen).map(|p| p.title.clone()).unwrap_or_else(|| chosen.clone());
+            egui::ComboBox::from_id_salt("mem-projeto").selected_text(RichText::new(label).size(tipo::SECUNDARIO)).width(150.0).show_ui(ui, |ui| {
+                for p in &projects {
+                    ui.selectable_value(&mut chosen, p.id.clone(), &p.title);
                 }
             });
-        };
-        let memory = |ui: &mut Ui, new_memory: &mut bool, new_project: &mut bool, open_card: &mut bool, chosen: &mut String| {
-            card_equal(ui, "mem-fonte", |ui| {
-                ui.horizontal(|ui| {
-                    origin_tag(ui, &Source::Memory(String::new()));
-                    ui.label(bold("O que as IAs guardam", 15.0, c_ink()));
-                });
-                ui.label(RichText::new("Decisões, regras e fatos de cada projeto, que o Claude e o Codex lembram nas próximas conversas.").size(13.0).color(c_muted()));
-                ui.label(RichText::new(&memory_state).size(13.0).color(c_sucesso()));
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Projeto").size(13.0).color(c_muted()));
-                    let label = projects.iter().find(|p| p.id == *chosen).map(|p| p.title.clone()).unwrap_or_else(|| chosen.clone());
-                    egui::ComboBox::from_id_salt("mem-projeto").selected_text(label).width(190.0).show_ui(ui, |ui| {
-                        for p in &projects {
-                            ui.selectable_value(chosen, p.id.clone(), &p.title);
-                        }
-                    });
-                    if small_btn(ui, "Ficha").on_hover_text("Abre a ficha do projeto.").clicked() {
-                        *open_card = true;
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    if small_btn(ui, "+ Memória").on_hover_text("Guarda uma memória no projeto escolhido.").clicked() {
-                        *new_memory = true;
-                    }
-                    if small_btn(ui, "+ Projeto").clicked() {
-                        *new_project = true;
-                    }
-                });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if super::super::pagina::botao_texto(ui, Some(Icon::Plus), "Projeto", false).clicked() {
+                    new_project = true;
+                }
+                if super::super::pagina::botao_texto(ui, Some(Icon::Plus), "Memória", false).on_hover_text("Guarda uma memória no projeto escolhido.").clicked() {
+                    new_memory = true;
+                }
+                if super::super::pagina::botao_texto(ui, Some(Icon::Plus), "Nota", false).on_hover_text("Cria uma nota na entrada do vault.").clicked() {
+                    new_note = true;
+                }
+                if super::super::pagina::botao_texto(ui, None, "Ficha", false).on_hover_text("Abre a ficha do projeto escolhido.").clicked() {
+                    open_card = true;
+                }
             });
-        };
-        if two {
-            ui.columns(2, |cols| {
-                obsidian(&mut cols[0], &mut new_note);
-                memory(&mut cols[1], &mut new_memory, &mut new_project, &mut open_card, &mut chosen);
-            });
-        } else {
-            obsidian(ui, &mut new_note);
-            ui.add_space(6.0);
-            memory(ui, &mut new_memory, &mut new_project, &mut open_card, &mut chosen);
-        }
+        });
         self.project = chosen;
         if new_note {
             self.draft = Some(Draft::default());

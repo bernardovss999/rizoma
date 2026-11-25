@@ -167,6 +167,11 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn open_overlay(&mut self, ctx: &egui::Context, which: Overlay) {
+        // v0.2.1: o Uso é uma página só (a do T3); a gaveta antiga, com metade do conteúdo, não abre mais.
+        if which == Overlay::Uso {
+            self.page = Page::Apps;
+            return;
+        }
         if self.ag.overlay == Some(which) {
             self.close_overlay(ctx);
             return;

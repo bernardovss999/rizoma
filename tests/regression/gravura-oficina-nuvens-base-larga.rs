@@ -12,7 +12,8 @@ fn encaixe_oficina_faixa_do_projeto() {
 
 #[test]
 fn encaixe_nuvens_base_larga() {
-    super::tests::conferir(Placa::Nuvens, Pasta::Interface, "nuvens-gravura.png", 3.0, "ociosidade e estados vazios", include_str!("../../src/desktop/componentes.rs"), "gravuras::base_larga(");
+    super::tests::conferir(Placa::Nuvens, Pasta::Interface, "nuvens-gravura.png", 3.0, "ociosidade e estados vazios", include_str!("../../src/desktop/pagina.rs"), "unwrap_or(gravuras::Placa::Nuvens)");
+    // v0.2.1 (mudança de propósito): as nuvens são a gravura do fim das páginas sem placa própria, no espaço livre.
     assert!(include_str!("../../src/desktop/gravuras.rs").contains("pintar(ui, Placa::Nuvens, nuvens, Lado::Base"));
 }
 

@@ -5,27 +5,9 @@ use super::*;
 impl Desktop {
     /// Sem busca: três passos curtos e as notas mexidas por último.
     pub(in crate::desktop) fn memoria_empty(&mut self, ui: &mut Ui, docs: &[crate::acervo::Doc]) {
-        ui.label(display("Como usar", tipo::TITULO_SECAO, c_ink()));
+        // v0.2.1: sem os três cartões "Como usar" (Procure, Leia, Use). A lista das recentes, densa como no T3.
+        super::super::pagina::secao(ui, "Recentes");
         ui.add_space(espaco::XS);
-        let steps = [
-            ("1", "Procure", "Digite uma palavra ou uma frase. A busca olha nas duas fontes ao mesmo tempo."),
-            ("2", "Leia", "Clique num resultado para ler a nota aqui, sem sair da página."),
-            ("3", "Use", "“Anexar à conversa” leva a nota para o próximo pedido, no Início."),
-        ];
-        if ui.available_width() >= 640.0 {
-            ui.columns(3, |cols| {
-                for (col, (n, title, text)) in cols.iter_mut().zip(steps) {
-                    card_equal(col, "mem-passo", |ui| step(ui, n, title, text));
-                }
-            });
-        } else {
-            for (n, title, text) in steps {
-                card(ui, |ui| step(ui, n, title, text));
-                ui.add_space(4.0);
-            }
-        }
-        ui.add_space(espaco::L);
-        ui.label(display("Notas mexidas por último", tipo::TITULO_SECAO, c_ink()));
         let mut recent: Vec<&crate::acervo::Doc> = docs.iter().filter(|d| !matches!(d.kind.as_str(), "registro" | "fonte-importada")).collect();
         recent.sort_by(|a, b| b.mtime.cmp(&a.mtime));
         if recent.is_empty() {
@@ -33,15 +15,19 @@ impl Desktop {
             ui.label(RichText::new(text).color(c_muted()));
         }
         let mut open = None;
-        for doc in recent.into_iter().take(6) {
+        for doc in recent.into_iter().take(8) {
             let title = if doc.title.is_empty() { doc.name() } else { &doc.title };
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(doc.date()).size(12.5).color(c_muted()));
-                let link = ui.add(egui::Label::new(bold(title, 14.0, c_ink())).truncate().sense(Sense::click()));
-                if link.on_hover_text(&doc.path).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    open = Some(doc.path.clone());
-                }
-            });
+            let largura = ui.available_width();
+            let (linha, resposta) = ui.allocate_exact_size(vec2(largura, altura::PADRAO), Sense::click());
+            let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), estado::TRANSICAO);
+            ui.painter().rect_filled(linha, raio::LINHA, camada(estado::HOVER, hover));
+            icon(ui.painter(), Rect::from_center_size(pos2(linha.left() + 14.0, linha.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, c_muted());
+            let data = ui.painter().text(pos2(linha.right() - 10.0, linha.center().y), Align2::RIGHT_CENTER, doc.date(), font(tipo::META, "dm"), c_muted());
+            let clip = ui.painter().with_clip_rect(Rect::from_min_max(linha.min, pos2(data.left() - espaco::L, linha.bottom())));
+            clip.text(pos2(linha.left() + 32.0, linha.center().y), Align2::LEFT_CENTER, title, font(tipo::CORPO, "dm"), c_ink());
+            if labeled(resposta, title).on_hover_text(&doc.path).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                open = Some(doc.path.clone());
+            }
         }
         if let Some(path) = open {
             self.read_vault_path(ui.ctx(), path);

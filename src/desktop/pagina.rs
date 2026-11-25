@@ -17,10 +17,10 @@ use super::*;
 
 /// Altura da barra da página (`--workspace-topbar-height`).
 pub(in crate::desktop) const CABECALHO: f32 = 48.0;
-/// Recuo da migalha (`ps-5`).
-const RECUO_ESQUERDO: f32 = 20.0;
-/// Recuo dos controles (`pe-2` + respiro do botão de ícone).
-const RECUO_DIREITO: f32 = 12.0;
+/// Recuo da migalha: a mesma linha da marca "rizoma." na barra de cima (24 px).
+const RECUO_ESQUERDO: f32 = 24.0;
+/// Recuo dos controles: o último botão fica no eixo da engrenagem da barra de cima.
+const RECUO_DIREITO: f32 = 22.0;
 
 /// O título de cada página na migalha.
 pub(in crate::desktop) fn titulo_da_pagina(page: Page) -> &'static str {
@@ -214,9 +214,8 @@ pub(in crate::desktop) fn guardar_placa(ctx: &egui::Context, placa: Option<gravu
 /// A gravura no espaço livre do fim da página, chamada depois do conteúdo, dentro da rolagem.
 pub(in crate::desktop) fn gravura_do_fim(ui: &Ui) {
     let placa: Option<gravuras::Placa> = ui.ctx().data(|d| d.get_temp(egui::Id::new("pagina-placa"))).flatten();
-    if let Some(placa) = placa {
-        gravuras::no_vazio(ui, placa, ui.min_rect().bottom());
-    }
+    // Página sem placa própria: as nuvens, como a base antiga das telas largas.
+    gravuras::no_vazio(ui, placa.unwrap_or(gravuras::Placa::Nuvens), ui.min_rect().bottom());
 }
 
 impl Desktop {

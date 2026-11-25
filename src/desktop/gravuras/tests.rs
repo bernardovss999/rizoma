@@ -150,23 +150,33 @@ fn imagens_de(shapes: &[egui::epaint::ClippedShape], textura: TextureId) -> Vec<
     out
 }
 
-// v0.2.0: mudou de propósito ("as imagens meio cortadas" e "de fundo do Rizoma"). A placa não fica mais numa caixa à
-// direita do título: vira o fundo grande da página, pintada ANTES do texto (embaixo dele), e o título usa a coluna toda.
+// v0.2.1: mudou de propósito (o Bernardo: "melhore a disposição dessas imagens no fundo", "muito AI slop"). A v0.2.0
+// pintava a placa grande por trás do texto; agora o cabeçalho só guarda a placa e ela vai para o espaço livre do fim
+// da página (`no_vazio`), sem encostar em título, cartão ou tabela.
 #[test]
-fn cabecalho_leva_a_placa_para_o_fundo_por_baixo_do_texto() {
+fn cabecalho_guarda_a_placa_e_nao_pinta_nada_por_tras_do_texto() {
     let ctx = egui::Context::default();
     crate::desktop::install_fonts(&ctx);
     let Visual::Imagem { textura, .. } = esperar(&ctx, Placa::Moldura) else { panic!("a moldura está em assets/entrada") };
     let shapes = formas(&ctx, 1300.0, |ui| super::super::masthead_placa(ui, "Memória", "Obsidian + AI Memory", "Procure uma nota.", Placa::Moldura));
-    let placas = imagens_de(&shapes, textura);
-    assert_eq!(placas.len(), 1, "uma placa, no fundo");
-    assert!(placas[0].height() >= 300.0, "grande: {:?}", placas[0]);
-    let primeira_imagem = shapes.iter().position(|c| !imagens_de(std::slice::from_ref(c), textura).is_empty()).unwrap();
-    let primeiro_texto = shapes.iter().position(|c| matches!(&c.shape, Shape::Text(_))).unwrap();
-    assert!(primeira_imagem < primeiro_texto, "a placa é pintada antes (por baixo) do texto");
-    // Área pequena demais: sem placa.
-    let shapes = formas(&ctx, 400.0, |ui| super::super::masthead_placa(ui, "Memória", "", "Procure uma nota.", Placa::Moldura));
-    assert!(imagens_de(&shapes, textura).is_empty());
+    assert!(imagens_de(&shapes, textura).is_empty(), "o cabeçalho não pinta a placa");
+    assert!(!shapes.iter().any(|c| matches!(&c.shape, Shape::Text(_))), "o título foi para a barra da página");
+    let guardada: Option<Option<Placa>> = ctx.data(|d| d.get_temp(egui::Id::new("pagina-placa")));
+    assert_eq!(guardada, Some(Some(Placa::Moldura)));
+}
+
+#[test]
+fn gravura_do_fim_so_no_espaco_livre_e_abaixo_do_conteudo() {
+    let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0));
+    // Conteúdo até 300: a gravura começa depois dele (mais o respiro) e assenta no canto de baixo à direita.
+    let (caixa, topo) = super::caixa_no_vazio(area, 300.0, 1.5).expect("sobra espaço");
+    assert!(topo >= 300.0, "começa depois do conteúdo");
+    assert!((caixa.bottom() - area.bottom()).abs() < 0.5 && caixa.right() <= area.right());
+    assert!(caixa.width() <= area.width() * 0.46 + 0.5, "não ocupa a página toda");
+    assert!(((caixa.width() / caixa.height()) - 1.5).abs() < 0.01, "sem deformar");
+    // Conteúdo até quase o fim, ou área estreita: nada.
+    assert!(super::caixa_no_vazio(area, 760.0, 1.5).is_none());
+    assert!(super::caixa_no_vazio(Rect::from_min_size(pos2(0.0, 0.0), vec2(480.0, 800.0)), 100.0, 1.5).is_none());
 }
 
 #[test]

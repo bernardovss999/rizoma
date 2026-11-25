@@ -291,7 +291,7 @@ impl Desktop {
         let ctx = ui.ctx().clone();
         self.refresh_history(&ctx, false);
         let metrica = self.uso_metrica(&ctx);
-        content_em(ui, largura::PAGINA - 128.0, |ui| {
+        content(ui, |ui| {
             ui.spacing_mut().item_spacing.y = espaco::XS;
             match metrica {
                 Metrica::Limites => self.uso_limites(ui),
