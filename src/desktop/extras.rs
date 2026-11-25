@@ -408,7 +408,8 @@ mod tests {
             harness.run_steps(8);
             // v0.2.1 (mudança de propósito): a matriz em três blocos virou a visão geral do `UsagePage` do T3 (provedores
             // com a fatia, gráfico, totais e a tabela por modelo). O que importa continua: cabe na janela.
-            harness.state_mut().escolher_metrica_do_uso(&harness.ctx.clone(), 0);
+            let ctx = harness.ctx.clone();
+            harness.state_mut().escolher_metrica_do_uso(&ctx, 0);
             harness.run_steps(4);
             for l in ["Claude Code · US$", "Sonnet 5.5 · "] {
                 let r = harness.query_all_by_label_contains(l).map(|n| n.rect()).next().unwrap_or_else(|| panic!("sem {l}"));
