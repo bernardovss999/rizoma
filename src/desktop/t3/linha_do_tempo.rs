@@ -8,6 +8,23 @@ use super::*;
 const ENTRE_MENSAGENS: f32 = espaco::L;
 /// Disco com o logo de quem respondeu.
 const AVATAR: f32 = 28.0;
+/// A partir de quantas mensagens a conversa nunca medida usa altura estimada nas mais antigas.
+const ESTIMAR_A_PARTIR_DE: usize = 24;
+/// Quantas mensagens de fora da tela, ainda sem medida, são medidas em cada quadro.
+const MEDIDAS_POR_QUADRO: usize = 12;
+/// As últimas mensagens são sempre desenhadas (o fim da conversa, onde a pessoa está).
+const MENSAGENS_SEMPRE_DESENHADAS: usize = 12;
+
+/// Altura de uma mensagem ainda não medida, pelo tamanho do texto e da coluna (só para pular o que está fora da tela).
+pub(in crate::desktop) fn altura_estimada(message: &crate::threads::Message, lane: f32) -> f32 {
+    let por_linha = (lane / 7.6).max(20.0);
+    let linhas: f32 = message.text.split('\n').map(|l| (l.chars().count() as f32 / por_linha).ceil().max(1.0)).sum();
+    match message.role {
+        Role::User => 38.0 + 22.0 * linhas,
+        Role::Note => 30.0,
+        Role::Agent => 56.0 + 24.0 * linhas + 30.0 * message.tools.len() as f32 + if message.diff.is_empty() { 0.0 } else { 56.0 },
+    }
+}
 
 impl Desktop {
     /// A conversa, como a timeline do t3code (`MessagesTimeline`): só as mensagens perto da área visível são
@@ -15,14 +32,10 @@ impl Desktop {
     /// copia-se o cabeçalho dela e só as mensagens desenhadas.
     pub(in crate::desktop) fn t3_timeline(&mut self, ui: &mut Ui, index: usize) {
         crate::desktop::cartao_thread::atender(ui.ctx(), &self.threads); // ENCAIXE paridade-c (T3 #38895)
-        let messages = std::mem::take(&mut self.threads[index].messages);
-        let mut thread = self.threads[index].clone();
-        self.threads[index].messages = messages;
+        let thread = self.cabecalho_da_thread(index);
         let count = self.threads[index].messages.len();
-        // `mark_seen` só olha o id e quantas mensagens há: uma sonda sem conteúdo basta.
-        thread.messages = vec![crate::threads::Message::default(); count];
-        self.mark_seen(&thread);
-        thread.messages.clear();
+        // `mark_seen` só olha o id e quantas mensagens há: sem sonda nem cópia.
+        self.mark_seen(&thread.id, count);
         let run_started = self.runs.get(&thread.id).map(|r| r.started);
         let now = motion::get(ui.ctx()).now;
         let mut drawn = 0;
@@ -49,6 +62,8 @@ impl Desktop {
         let leitura_antes = leitura_antes.filter(|_| !self.t3.busca.0);
         let mut leitura_alvo: Option<f32> = None;
         let mut largura_da_coluna = 0.0_f32;
+        let mut medidas_do_quadro = MEDIDAS_POR_QUADRO;
+        let mut falta_medir = false;
         // No quadro depois de voltar à leitura, o fim não puxa: a coluna mais larga encolhe o conteúdo e o egui
         // marcaria "no fim" ao cortar o deslocamento antigo.
         let leitura_voltou = Id::new(("posicao-de-leitura-voltou", &thread.id));
@@ -82,14 +97,32 @@ impl Desktop {
                             }
                             let key = format!("{}#{at}", thread.id);
                             let last = at + 1 == count;
-                            let sig = timeline_sig(&self.threads[index].messages[at], lane);
+                            // A assinatura não leva a largura: arrastar a borda da janela não joga fora as alturas medidas (as
+                            // mensagens à vista se medem de novo; as de fora ficam com a altura de antes até aparecerem).
+                            let sig = timeline_sig(&self.threads[index].messages[at], 0.0);
                             let y = ui.cursor().top() - top;
-                            let cached = self.t3.heights.get(&key).filter(|(s, _)| *s == sig).map(|(_, h)| *h);
+                            let guardada = self.t3.heights.get(&key).copied();
+                            let cached = guardada.filter(|(s, _)| *s == sig).map(|(_, h)| h);
+                            // Conversa longa aberta pela primeira vez: sem altura medida, estima pelo tamanho do texto (como o
+                            // `estimateSize` do `LegendList` do T3) em vez de desenhar todas as mensagens no primeiro quadro.
+                            let estimada = if guardada.is_none() && count >= ESTIMAR_A_PARTIR_DE && at + MENSAGENS_SEMPRE_DESENHADAS < count {
+                                Some(altura_estimada(&self.threads[index].messages[at], lane))
+                            } else {
+                                None
+                            };
                             let pular = self.t3.estado.pular == Some(at);
-                            if let Some(height) = cached
-                                && at + 2 < count
-                                && (y + height < wanted.top() || y > wanted.bottom())
+                            let fora = at + 2 < count && cached.or(estimada).is_some_and(|h| y + h < wanted.top() || y > wanted.bottom());
+                            // As de fora da tela ainda sem medida são medidas aos poucos, algumas por quadro: em poucos
+                            // quadros as alturas são reais, sem desenhar tudo de uma vez.
+                            let medir_agora = fora && cached.is_none() && medidas_do_quadro > 0;
+                            if medir_agora {
+                                medidas_do_quadro -= 1;
+                            }
+                            if fora
+                                && !medir_agora
+                                && let Some(height) = cached.or(estimada)
                             {
+                                falta_medir |= cached.is_none();
                                 let (r, _) = ui.allocate_exact_size(vec2(lane, height), Sense::hover());
                                 if (rolar_ao_achado && achado_atual == Some(at)) || pular {
                                     ui.scroll_to_rect(r, Some(Align::Center));
@@ -170,6 +203,9 @@ impl Desktop {
             let mut estado = saida.state;
             estado.offset.y = alvo;
             estado.store(ui.ctx(), saida.id);
+            ui.ctx().request_repaint();
+        }
+        if falta_medir {
             ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(leitura_voltou, leitura_alvo.is_some()));

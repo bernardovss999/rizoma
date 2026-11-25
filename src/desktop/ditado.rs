@@ -274,8 +274,7 @@ impl Desktop {
             if let Some(destino) = desvio {
                 self.current = destino;
             }
-            self.apply_edit(ctx);
-            if !self.send_many(ctx) {
+            if self.apply_edit(ctx) && !self.send_many(ctx) {
                 self.send(ctx);
             }
             if let Some(aberta) = aberta {
@@ -516,7 +515,7 @@ impl Desktop {
             ctx,
             move || -> std::result::Result<String, Falha> {
                 let modelo = pasta_modelo.display().to_string();
-                let mut guarda = motor.lock().unwrap();
+                let mut guarda = super::carga_bg::trava(&motor);
                 let serve = guarda.as_mut().is_some_and(|m| m.modelo == modelo && m.aceleracao == aceleracao && m.vivo());
                 if !serve {
                     if let Some(velho) = guarda.take() {
@@ -624,7 +623,7 @@ impl Desktop {
                 let bruto = match vivo {
                     Some(t) => t,
                     None => {
-                        let mut guarda = motor.lock().unwrap();
+                        let mut guarda = super::carga_bg::trava(&motor);
                         let m = guarda.as_mut().ok_or_else(|| falha("O motor de voz fechou.".into()))?;
                         m.transcrever(&audio, &opcoes).map_err(falha)?.texto
                     }
@@ -659,7 +658,10 @@ impl Desktop {
             return;
         }
         let limite = self.prefs_voz().descarregar.segundos();
-        let usado = self.ag.ditado.motor.lock().unwrap().as_ref().map(|m| m.usado.elapsed().as_secs());
+        // No quadro: se um trabalho em segundo plano segura o motor (abrindo o modelo, transcrevendo), tenta no próximo.
+        let Some(guarda) = super::carga_bg::tentar(&self.ag.ditado.motor) else { return };
+        let usado = guarda.as_ref().map(|m| m.usado.elapsed().as_secs());
+        drop(guarda);
         let Some(usado) = usado else { return };
         let agora = if por_tempo { crate::t3::voz::motor::hora_de_descarregar(usado, limite) } else { limite == Some(0) };
         if agora {
@@ -668,7 +670,7 @@ impl Desktop {
             self.background(
                 ctx,
                 move || {
-                    if let Some(m) = motor.lock().unwrap().take() {
+                    if let Some(m) = super::carga_bg::trava(&motor).take() {
                         m.fechar();
                     }
                 },
@@ -741,7 +743,7 @@ impl Desktop {
                 self.ag.ditado.ultimo_nivel = Some(agora);
             }
             ctx.request_repaint_after(Duration::from_millis(50));
-        } else if fase == Fase::Parado && self.ag.ditado.motor.lock().map(|m| m.is_some()).unwrap_or(false) {
+        } else if fase == Fase::Parado && super::carga_bg::tentar(&self.ag.ditado.motor).is_some_and(|m| m.is_some()) {
             self.descarregar_se_preciso(ctx, true);
             ctx.request_repaint_after(Duration::from_secs(15));
         }
@@ -759,7 +761,7 @@ impl Desktop {
         if !self.ag.ditado.alvo.as_ref().is_some_and(|a| a.dono == DONO_COMPOSITOR) {
             return;
         }
-        let Some(p) = self.ag.ditado.parcial.as_ref().map(|p| p.lock().unwrap().clone()) else { return };
+        let Some(p) = self.ag.ditado.parcial.as_ref().and_then(|p| super::carga_bg::tentar(p).map(|g| g.clone())) else { return };
         if p.texto().is_empty() {
             return;
         }
@@ -965,7 +967,7 @@ impl Desktop {
         let estado = self.ag.ditado.controle.estado().clone();
         let meu = self.ag.ditado.alvo.as_ref().is_some_and(|a| a.dono == dono);
         if estado.ativo() && meu {
-            if let Some(p) = self.ag.ditado.parcial.as_ref().map(|p| p.lock().unwrap().clone()).filter(|p| !p.texto().is_empty()) {
+            if let Some(p) = self.ag.ditado.parcial.as_ref().and_then(|p| super::carga_bg::tentar(p).map(|g| g.clone())).filter(|p| !p.texto().is_empty()) {
                 previa(ui, &p, "Transcrição ao vivo");
             }
             if let Some(pedido) = self.pilula(ui, &estado, true) {
