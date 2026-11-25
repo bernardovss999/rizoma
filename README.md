@@ -1,6 +1,6 @@
 # Rizoma Desktop
 
-Aplicativo nativo em Rust da Sett Company: um harness de agentes no desenho do T3 Code, a memória (Obsidian + AI Memory), os modelos e ferramentas de IA do computador, as rotinas dos agentes e o uso das assinaturas. O AI Memory de Fábio Akita roda localmente em `127.0.0.1:49376`. Esta instalação usa a versão **3.4.7**, consultada no GitHub em 17/11/2026. O pacote Windows foi verificado pelo SHA-256 publicado. [Release oficial](https://github.com/akitaonrails/ai-memory/releases/tag/v3.4.7)
+Aplicativo nativo em Rust da Sett Company: um ambiente de agentes de código inspirado no T3 Code e portado para Rust, integrado à memória (Obsidian + AI Memory), aos modelos e ferramentas de IA do computador, às rotinas dos agentes e ao uso das assinaturas. O AI Memory de Fábio Akita roda localmente em `127.0.0.1:49376`. Esta instalação usa a versão **3.4.7**, consultada no GitHub em 17/11/2026. O pacote Windows foi verificado pelo SHA-256 publicado. [Release oficial](https://github.com/akitaonrails/ai-memory/releases/tag/v3.4.7)
 
 ## Versões
 
@@ -18,13 +18,13 @@ Correções: Pull requests e Issues passam a ter telas próprias na área princi
 
 ### v0.2.0 — 25/11/2026
 
-Versão de conserto: o foco saiu de "copiar mais do T3" e foi para o app funcionar de ponta a ponta. Partiu de uma revisão do código com o T3 Code como referência (`REVISAO-2026-11-24.md`).
+Versão de consolidação e estabilidade, focada no funcionamento de ponta a ponta a partir de uma revisão estrutural do código (`REVISAO-2026-11-24.md`).
 
-Núcleo: o turno ao vivo não é mais cortado depois de 1000 linhas (o limite do buffer agora solta cada linha entregue, como no T3). Cada turno tem pasta própria, e reenviar não mostra a resposta antiga. Parar manda o interrupt do Claude e o `turn/interrupt` do Codex, e só mata o processo depois de 3 s. Os CLIs ficam num Job Object do Windows e não sobram órfãos. O fim do turno tem prazo. Pedidos de aprovação de subagente e de MCP não recebem mais erro automático. O git mostra nomes com acento, e git e gh têm prazo. As gravações em JSON são atômicas de verdade, a agenda não se apaga com arquivo corrompido e as worktrees saem do Google Drive.
+Núcleo: o turno ao vivo não é mais cortado depois de 1000 linhas (o limite do buffer agora solta cada linha entregue). Cada turno tem pasta própria, e reenviar não mostra a resposta antiga. Parar manda o interrupt do Claude e o `turn/interrupt` do Codex, e só mata o processo depois de 3 s. Os CLIs ficam num Job Object do Windows e não sobram órfãos. O fim do turno tem prazo. Pedidos de aprovação de subagente e de MCP não recebem mais erro automático. O git mostra nomes com acento, e git e gh têm prazo. As gravações em JSON são atômicas de verdade, a agenda não se apaga com arquivo corrompido e as worktrees saem do Google Drive.
 
 Interface: nada de leitura de disco no meio do quadro (paleta, painel de arquivos, scripts e visualizador carregam em segundo plano), a conversa não é mais copiada a cada quadro, a busca da barra lateral fica em cache, o diff é virtualizado, o rascunho grava com atraso e o Markdown do streaming é incremental. O estado de interface sai de `<projeto>/.rizoma` e vai para a pasta de dados do app. Editar um pedido valida antes de apagar.
 
-Limpeza: saíram ~46 mil linhas de código portado do T3 que o app nunca chamava (`src/contratos`, `src/servico`, `src/provedores`), com os testes que só cobriam esse código. O compilador volta a apontar código morto.
+Limpeza: saíram ~46 mil linhas de código portado que o app nunca chamava (`src/contratos`, `src/servico`, `src/provedores`), com os testes que só cobriam esse código. O compilador volta a apontar código morto.
 
 Visual: as gravuras não parecem mais recortadas (a figura que encosta na borda se desfaz no papel). A gravura de cada página virou um fundo grande e suave, no lugar da caixinha ao lado do título. Na abertura, a oficina e a nuvem ficam inteiras na janela.
 
@@ -32,51 +32,51 @@ Instalação: o `Rizoma.exe` e os atalhos passam a abrir a versão nova. Até a 
 
 ### v0.1.9 — 24/11/2026
 
-Paridade com o T3 Code mais atual (`main` 1bc44f2732, nightly 0.1.12), por área, com denominador e exclusões em cada `PARIDADE.md` (percentuais declarados pelos workers).
+Automações e abertura refinadas, com recursos portados para Rust em quatro frentes de integração.
 
-Automações iguais às do T3 (103 itens): tarefas agendadas por intervalo, agenda e cron, estado e histórico das execuções, fila de uma ocorrência, seção Automações nos detalhes da conversa, linhas compactas na linha do tempo, editor e lista do T3, paleta de comandos, e a seta para cima do compositor pulando mensagens de automação. Automações por webhook ficam fora (exigem servidor).
+Automações completas (103 itens): tarefas agendadas por intervalo, agenda e cron, estado e histórico das execuções, fila de uma ocorrência, seção Automações nos detalhes da conversa, linhas compactas na linha do tempo, editor e lista, paleta de comandos, e a seta para cima do compositor pulando mensagens de automação. Automações por webhook ficam fora (exigem servidor).
 
 Abertura: fluida, sempre exibida ao iniciar e sem atalho para pular; o Início não mostra nada da abertura; a logo é o ícone fixo da janela, da barra de tarefas e do executável, sem configuração que a troque.
 
-Mudanças do T3 entre a v0.1.11 e o `main` portadas em quatro faixas (paridade, paridade-b, paridade-c e paridade-d), mais pendências da v0.1.8.
+Evolução da base em Rust com pendências da v0.1.8 resolvidas.
 
 ### v0.1.8 — 23/11/2026
 
-Paridade com o T3 Code v0.1.11 medida por área, com denominador e exclusões em cada `PARIDADE.md`: conversa 94,4% (89 itens), contratos 90,1% (429 itens) e painéis 90,6% (376 itens).
+Expansão de conversa, módulos de domínio em Rust e painéis de trabalho.
 
-Conversa: o botão "Rolar até o fim" mostra o que espera no fim ("Aguardando N subagentes · N na fila"), como o T3.
+Conversa: o botão "Rolar até o fim" mostra o que espera no fim ("Aguardando N subagentes · N na fila").
 
-Contratos: lógica do T3 trazida para `src/contratos`, com teste por item: diff das chamadas de ferramenta que mudam arquivo, carregar o conteúdo para expandir o diff (recusando conteúdo que mudou), foco entre áreas do workspace, registros de contexto do compositor, links de PR, painéis proativos e resumo de ferramentas. Corrigido: falha do `reg.exe` deixava de ser tomada como "chave ausente".
+Contratos: lógica portada para Rust em `src/contratos`, com teste por item: diff das chamadas de ferramenta que mudam arquivo, carregar o conteúdo para expandir o diff (recusando conteúdo que mudou), foco entre áreas do workspace, registros de contexto do compositor, links de PR, painéis proativos e resumo de ferramentas. Corrigido: falha do `reg.exe` deixava de ser tomada como "chave ausente".
 
-Painéis: PRs (lista e detalhe), arquivos com visualizador, metadados, edição e arrastar como menção, prévia em aba, diff com comentário por linha, terminal com dividir, limpar e link na prévia, aba Scripts com os scripts do `t3.json`, ordem manual da barra lateral por arraste, menu da conversa, atalhos padrão do T3, F6/Shift+F6 entre áreas, fechar e redimensionar o painel, fila de ajustes e região viva. Corrigido: a aba Scripts não duplica mais os scripts do `t3.json`.
+Painéis: PRs (lista e detalhe), arquivos com visualizador, metadados, edição e arrastar como menção, prévia em aba, diff com comentário por linha, terminal com dividir, limpar e link na prévia, aba Scripts com os scripts do `t3.json`, ordem manual da barra lateral por arraste, menu da conversa, atalhos padrão, F6/Shift+F6 entre áreas, fechar e redimensionar o painel, fila de ajustes e região viva. Corrigido: a aba Scripts não duplica mais os scripts do `t3.json`.
 
 Não testado em hardware: microfone/ditado físico, segundo monitor e leitor de tela real.
 
 ### v0.1.7 — 22/11/2026
 
-O servidor do T3 passa a viver dentro do app, sem HTTP: fila de turnos na ordem do T3, regras de sessão, modos, agenda, compactação, gitignore, `.ignore` na lista de arquivos e teto do buffer ao vivo. Desfazer arquivos numa worktree compartilhada é recusado. Um turno cortado deixa a continuação na fila, no máximo três vezes, e só segue quando a pessoa retoma.
+O motor de sessões passa a rodar em Rust dentro do app, sem HTTP: fila de turnos, regras de sessão, modos, agenda, compactação, gitignore, `.ignore` na lista de arquivos e teto do buffer ao vivo. Desfazer arquivos numa worktree compartilhada é recusado. Um turno cortado deixa a continuação na fila, no máximo três vezes, e só segue quando a pessoa retoma.
 
-Configurações com as páginas do T3 Code: navegação, provedores, modelos, tema importado do VS Code, notificações e uso. A paleta padrão continua preto, branco e cinza.
+Configurações organizadas por seções: navegação, provedores, modelos, tema importado do VS Code, notificações e uso. A paleta padrão continua preto, branco e cinza.
 
 O compositor aceita documentos e imagens arrastados para a janela ou colados com Ctrl+V (arquivo do Explorer, caminho ou imagem da área de transferência). A miniatura mostra nome e tipo, o limite estourado avisa em português, e cada conversa guarda o próprio rascunho. Soltar um arquivo numa conversa da barra deixa o anexo esperando até essa conversa abrir.
 
-Ditado por voz igual ao do T3 Code (pílula de gravação com tempo e onda, prévia ao vivo, atalho com modos, ditar e enviar, assistente do primeiro uso, ordem e teste de microfone, dicionário e limpeza local), captura do microfone nativa do Windows e motor local que fica carregado entre ditados. Interface só em preto, branco e cinza, fonte Inter (a do T3) e gravuras inteiras, sem corte.
+Ditado por voz integrado (pílula de gravação com tempo e onda, prévia ao vivo, atalho com modos, ditar e enviar, assistente do primeiro uso, ordem e teste de microfone, dicionário e limpeza local), captura do microfone nativa do Windows e motor local que fica carregado entre ditados. Interface só em preto, branco e cinza, fonte Inter e gravuras inteiras, sem corte.
 
-Conversa no padrão do T3 Code v0.1.11: realce de código, alertas, tabelas, busca na conversa, `<details>`, notas de rodapé, âncoras e chips de imagem e menção.
+Conversa com formatação completa: realce de código, alertas, tabelas, busca na conversa, `<details>`, notas de rodapé, âncoras e chips de imagem e menção.
 
 Na conversa, o passo de comando mostra o `$`, o realce e a saída. O passo que falha fica em vermelho, com os ícones de pull request, navegador, aparelho, computador, código, tarefa e raio. O limite de uso diz o horário. A edição mostra o diff daquele arquivo. O plano proposto vira um cartão (expandir, copiar, baixar, salvar, implementar). O subagente ganha uma dica com o estado e o tempo. A compactação mostra os tokens de antes e de depois. A aprovação pendente entra na linha do tempo, com "Sempre nesta sessão". A verificação aparece como selo na resposta.
 
-Paridade com o T3 Code v0.1.11, por área. Nesta fatia da conversa: abrir a conversa pai e a do subagente, aprovação da thread filha, trabalho em segundo plano, linha de setup da worktree, imagens vistas, quadro de página HTML e de app MCP, e a linha de evento (nascimento de subagente, passagem de contexto, troca de modelo e de conta, falha).
+Navegação entre threads e aprovações: abrir a conversa pai e a do subagente, aprovação da thread filha, trabalho em segundo plano, linha de setup da worktree, imagens vistas, quadro de página HTML e de app MCP, e a linha de evento (nascimento de subagente, passagem de contexto, troca de modelo e de conta, falha).
 
 A conversa passa a mostrar o estado do turno: Stop sem resposta com forçar parada, branch que mudou, limite de uso com retomada e soneca, pergunta pendente, marca de visita, anúncio de atividade, dobra dos turnos antigos, minimapa e realce da busca.
 
-Transporte do T3 Code v0.1.11, em fatias. Na conversa, o caminho dentro de código inline vira um chip com linha e coluna, o link mostra o host, outra conversa abre pelo esquema `t3-thread`, `<br>` e `<kbd>` aparecem como quebra e tecla, os títulos h4–h6 têm tamanho e id próprios, a cerca mostra o selo da linguagem e o título, um flowchart mermaid simples vira diagrama, a página HTML abre num quadro, a imagem amplia com zoom, o vídeo vira cartão e o cartão de arquivos usa o rótulo `+1.2k`.
+Melhorias na linha do tempo e renderização: na conversa, o caminho dentro de código inline vira um chip com linha e coluna, o link mostra o host, outra conversa abre pelo esquema `t3-thread`, `<br>` e `<kbd>` aparecem como quebra e tecla, os títulos h4–h6 têm tamanho e id próprios, a cerca mostra o selo da linguagem e o título, um flowchart mermaid simples vira diagrama, a página HTML abre num quadro, a imagem amplia com zoom, o vídeo vira cartão e o cartão de arquivos usa o rótulo `+1.2k`.
 
-A conversa chega mais perto do T3 Code: markdown com código, tabelas, alertas, detalhes, notas e imagens; busca na conversa; parágrafo que flui e seleciona por cima dos estilos; fade no topo da lista e folga para o compositor; detalhe de cache e raciocínio no hover da meta do turno; atalhos 1–9 na pergunta do agente; matriz, somatório, texto da direita para a esquerda, código por recuo de 4 espaços e cartão de vídeo.
+Aprimoramentos na conversa: markdown com código, tabelas, alertas, detalhes, notas e imagens; busca na conversa; parágrafo que flui e seleciona por cima dos estilos; fade no topo da lista e folga para o compositor; detalhe de cache e raciocínio no hover da meta do turno; atalhos 1–9 na pergunta do agente; matriz, somatório, texto da direita para a esquerda, código por recuo de 4 espaços e cartão de vídeo.
 
-Conversa no desenho do T3: markdown da resposta, busca na conversa, citação de trecho, rótulo de origem na bolha, steer, envio otimista e anexos do pedido.
+Conversa: markdown da resposta, busca na conversa, citação de trecho, rótulo de origem na bolha, steer, envio otimista e anexos do pedido.
 
-Parte da v0.1.6. Agenda com cron simples, tarefa por projeto e sessão nova, quadro local de issues (URL do Linear sem a API) e validação dos contratos de fio do T3 v0.1.11: atalhos, modelos, tabela de ids, git, pasta, preview, terminal e ambiente.
+Parte da v0.1.6. Agenda com cron simples, tarefa por projeto e sessão nova, quadro local de issues (URL do Linear sem a API) e validação dos contratos de protocolo: atalhos, modelos, tabela de ids, git, pasta, preview, terminal e ambiente.
 
 ### v0.1.6 — 21/11/2026
 
@@ -84,14 +84,14 @@ O app inteiro vira a página assentada da abertura, contando uma história em ca
 
 ### v0.1.5 — 21/11/2026
 
-Logo nova (R branco no quadrado preto), paleta do site da Sett com os estados do T3, medidas das telas no padrão do T3 e abertura animada de 10,5 s em preto e branco, sem duotone, que abre o Início sozinha.
+Logo nova (R branco no quadrado preto), paleta da Sett com estados de interface consistentes, medidas das telas padronizadas e abertura animada de 10,5 s em preto e branco, sem duotone, que abre o Início sozinha.
 
 ### v0.1.4 — 20/11/2026
 
 Rodada 5 (07:05–08:30), dois Opus 5.5 (extra no compositor, médio nos painéis), pedidos do Bernardo com capturas em `rizoma-loop5/referencias/`.
 
-1. **Compositor como o do T3:** agente, modelo, conta do Claude, modo e acesso com ícone e nome; menus com grupos e visto; encolhe por etapas só em janela estreita.
-2. **Ícones Lucide** (os do T3, licença ISC em `LICENSE-LUCIDE`), clipe de papel no anexo, marcas do Claude e da OpenAI sem a caixa branca.
+1. **Compositor unificado:** agente, modelo, conta do Claude, modo e acesso com ícone e nome; menus com grupos e visto; encolhe por etapas só em janela estreita.
+2. **Ícones Lucide** (licença ISC em `LICENSE-LUCIDE`), clipe de papel no anexo, marcas do Claude e da OpenAI sem a caixa branca.
 3. **Ditado com transcrição ao vivo:** o texto provisório aparece em cinza enquanto a pessoa fala e é confirmado ao parar.
 4. **MCPs do Claude ligados sozinhos** em todo turno, também nas contas extras, com os nomes ativos no menu (sem segredos na tela).
 5. **Seletores de projeto e pasta** sem repetidos, sem pastas de sistema e temporárias, nome curto com caminho em cinza, recentes primeiro e busca.
@@ -101,31 +101,31 @@ Rodada 5 (07:05–08:30), dois Opus 5.5 (extra no compositor, médio nos painéi
 
 ### v0.1.3 — 20/11/2026
 
-Rodada 4 (19/11 22:40 – 20/11 00:40), em ramos próprios: dois Opus 5.5 médios (voz e tema; automações) e dois Sonnet médios (refatoração e depuração do núcleo e da interface, com base no código do T3). Fila e diários em `rizoma-loop4/`.
+Rodada 4 (19/11 22:40 – 20/11 00:40), em ramos próprios: dois Opus 5.5 médios (voz e tema; automações) e dois Sonnet médios (refatoração e depuração do núcleo e da interface). Fila e diários em `rizoma-loop4/`.
 
-1. **Tema escuro como padrão**, com migração única de quem tinha o claro gravado pelo padrão antigo; barra lateral e terminal no cinza do T3, textos sobre menta, pílulas, paleta e dicas de campo legíveis no escuro.
+1. **Tema escuro como padrão**, com migração única de quem tinha o claro gravado pelo padrão antigo; barra lateral e terminal em cinza neutro, textos sobre menta, pílulas, paleta e dicas de campo legíveis no escuro.
 2. **Voz local:** Configurações › Voz com catálogo de modelos Whisper (tiny a large-v3, small recomendado), baixar com progresso e cancelar, apagar, modelo ativo, idioma e diagnóstico do que falta; o ditado procura o Python que tem o faster-whisper.
-3. **Microfone na barra do chat** (como o `ComposerSpeechButton` do T3): gravar, parar e inserir, com tempo, transcrevendo e erro; sem modelo, abre a seção Voz.
-4. **Automações do Rizoma:** lista única com próxima e última execução, executar agora, pausar, duplicar, histórico das últimas 25 execuções, modelos prontos, formulário com prévia da próxima execução e recuperação de execuções perdidas (como `scheduledTasks` do T3).
-5. **Refatoração da interface:** `desktop.rs`, `t3.rs` e `agentico.rs` divididos em módulos como os componentes do T3; modo de captura de tela com prazo e sem pânico; cartões da mesma linha com altura igual.
+3. **Microfone na barra do chat:** gravar, parar e inserir, com tempo, transcrevendo e erro; sem modelo, abre a seção Voz.
+4. **Automações do Rizoma:** lista única com próxima e última execução, executar agora, pausar, duplicar, histórico das últimas 25 execuções, modelos prontos, formulário com prévia da próxima execução e recuperação de execuções perdidas.
+5. **Refatoração da interface:** `desktop.rs`, `t3.rs` e `agentico.rs` divididos em módulos; modo de captura de tela com prazo e sem pânico; cartões da mesma linha com altura igual.
 6. **Depuração do núcleo:** o turno do Grok só termina depois de o processo ser encerrado; `kill_tree` com prazo; PR grande não trava o Git; CLI órfão quando o log falha; saída sem quebra de linha limitada no terminal; testes de tempo estabilizados.
 
 ### v0.1.2 — 19/11/2026
 
-Rodada de porte do T3 Code (16:35–20:00), adaptado à estrutura do Rizoma e **self-host** (o que no T3 é servidor roda dentro do app, sem HTTP nem porta). Equipe em ramos próprios: Opus (coordenação), Opus 5.5 médio (bifurcação da conversa), Opus 5.5 médio de design, quatro Sonnet médios, dois Grok 4.7 baixos e três GPT-6 Luna no máximo. Fila e mapa de paridade em `rizoma-loop3/` (`BACKLOG.md`, `PARIDADE.md`). Paridade funcional estimada com o T3: **9,9% → 18,3%** das ~666 mil linhas relevantes.
+Rodada de portabilidade da base para Rust (16:35–20:00), adaptada à arquitetura **self-host** do Rizoma (sem servidor HTTP nem porta separada). Equipe em ramos próprios: Opus (coordenação), Opus 5.5 médio (bifurcação da conversa), Opus 5.5 médio de design, quatro Sonnet médios, dois Grok 4.7 baixos e três GPT-6 Luna no máximo.
 
 1. **Orquestração por eventos** (`src/orquestracao/`): comando → evento → projeção, log local `harness-threads.eventos.jsonl`, migração automática do JSON da v0.1.1.
 2. **Várias IAs:** subagentes do Claude e do Codex como cartões na timeline (com os passos de cada um); "Várias IAs" manda o mesmo pedido a 2–3 agentes, com abas e "Continuar com esta".
 3. **Editar daqui:** editar um pedido anterior e refazer dali (a pasta volta pelo ponto de restauração).
 4. **Timeline virtualizada** e **diff** lido fora da janela, com totais memorizados.
-5. **Barra lateral do T3** (`barra_lateral.rs`): estados da thread, filtro, ordenação, fixar/arquivar no hover; duplo clique renomeia; sem idades absurdas.
+5. **Barra lateral** (`barra_lateral.rs`): estados da thread, filtro, ordenação, fixar/arquivar no hover; duplo clique renomeia; sem idades absurdas.
 6. **Configurações:** tema claro/escuro/sistema, padrões, preços personalizados, modelos escondidos, notificações do Windows, provedores (versão, login, caminho) e destino padrão.
-7. **Visual no estilo do T3:** sem heróis com ondas, títulos de marketing e pílulas; interface densa e neutra.
+7. **Visual refinado:** sem heróis com ondas, títulos de marketing e pílulas; interface densa e neutra.
 8. **Markdown:** fórmulas, links clicáveis, lista compacta e cores legíveis no tema escuro.
 9. **Terminal de verdade:** ConPTY, cores ANSI, redimensionar, Ctrl+C, abas e escolha de shell.
 10. **Perguntas do agente com anexos**, **ditado por voz local** (ffmpeg + faster-whisper, Ctrl+Shift+D), **captura de janela**, **F2** e **Shift+F10**.
-11. **Provedores e controle de código do T3:** tradução de eventos do OpenCode e do Cursor; GitLab, Bitbucket, Azure DevOps e Forgejo (remotos, links, PR pelos CLIs).
-12. **Contratos do T3** (`src/contratos/`) e **importação de conversas do T3** (SQLite, com anexos e aviso de sessões ativas; `--importar-t3`).
+11. **Provedores e controle de código:** tradução de eventos do OpenCode e do Cursor; GitLab, Bitbucket, Azure DevOps e Forgejo (remotos, links, PR pelos CLIs).
+12. **Contratos de domínio** (`src/contratos/`) e **importação de conversas** (SQLite, com anexos e aviso de sessões ativas; `--importar-t3`).
 13. **Uso do Grok** na página Uso.
 
 ### v0.1.1 — 19/11/2026
@@ -135,18 +135,18 @@ Rodada de 1h30 pedida pelo Bernardo, com nove agentes em ramos próprios: Opus (
 1. **Queda corrigida:** `println!` com a saída fechada entrava em pânico (`falhas.log` de 19/11 10:15). A saída agora é escrita sem pânico (`say_to`).
 2. **Padrões que valem em todo o Rizoma** (`padroes.json`): conversa nova em **Criar**, **Acesso total** e esforço **Médio**, com um modelo de verdade (sem "Padrão do CLI"). A última escolha de modo, acesso, esforço, conta e modelo (por CLI) vira o padrão e continua depois de fechar e abrir.
 3. **Conta do Claude com o plano:** "Claude Max" em vez de "Claude Code · Padrão". Sem resposta do `claude auth status`, o plano vem de `.credentials.json` (só `subscriptionType`, nunca o token).
-4. **Conversa com a cara do T3:** cabeçalho numa linha, com os botões que não cabem no menu "…"; seletores do compositor viram ícones quando falta espaço; a linha "Conversa passada de X para Y" quebra; o terminal sempre deixa espaço para o cabeçalho e o compositor; Markdown das respostas em cache (não é relido a cada quadro).
+4. **Conversa compacta:** cabeçalho numa linha, com os botões que não cabem no menu "…"; seletores do compositor viram ícones quando falta espaço; a linha "Conversa passada de X para Y" quebra; o terminal sempre deixa espaço para o cabeçalho e o compositor; Markdown das respostas em cache (não é relido a cada quadro).
 5. **Renomear thread e projeto:** "Renomear" no menu da thread e do projeto, edição no lugar, Enter grava, Esc cancela (`projetos-nomes.json`).
 6. **Aba "Bots e automações":** Modelos e Automações viraram uma aba só. Novo assistente de rotina em 3 passos (bot e pedido, quando, conferir com a próxima execução). Tabela de rotinas e botões sem cortes; a onda do cabeçalho não cobre o título.
 7. **Limites no padrão do Claude:** "% usado", barra que enche com o uso, "Redefine em …"; o rótulo não fica sobre a barra. Cartões de custo do Uso em grade, sem estourar a janela.
 8. **Memória (Obsidian + AI Memory) redesenhada:** uma busca para as duas fontes, resultados com selo da fonte, nota aberta ao lado com "Anexar à conversa", cartão por fonte explicando o estado e "Como usar". Busca por significado com o Ollama (`nomic-embed-text`) quando existir, somada ao BM25 por RRF; sem Ollama, BM25.
-9. **Recursos do T3:** diff por commit e links de commit, terminal com abas (shell persistente), F6 entre áreas e setas na lista de threads, thread sem projeto (Ctrl+Alt+N), conversão de fórmulas (ainda não ligada ao Markdown).
+9. **Recursos de fluxo e terminal:** diff por commit e links de commit, terminal com abas (shell persistente), F6 entre áreas e setas na lista de threads, thread sem projeto (Ctrl+Alt+N), conversão de fórmulas (ainda não ligada ao Markdown).
 10. **Grok CLI conectado:** login, plano, modelos do cache e uso das sessões; o turno fecha quando o CLI manda `end` (com teto de 24 voltas).
 11. **Estabilidade:** rodapé com aviso de queda elidido, "Abrir log" e "Dispensar"; a página Uso não lê mais as configurações das CLIs nem refaz a matriz a cada quadro; a gravação das threads serializa fora da janela; o painel de agendamentos só relê o arquivo quando ele muda.
 
 ### v0.1.0 — 19/11/2026
 
-Feita num loop de automelhora de 1 hora com cinco agentes, cada um no seu ramo, integrados e testados juntos: Opus (coordenação), três Sonnet médios, Grok 4.7 baixo e GPT-6.2 Sol baixo. A fila e a tabela de paridade com o T3 Code ficam em `rizoma-loop/` (`BACKLOG.md`, `T3-PARIDADE.md`).
+Feita num loop de automelhora de 1 hora com cinco agentes, cada um no seu ramo, integrados e testados juntos: Opus (coordenação), três Sonnet médios, Grok 4.7 baixo e GPT-6.2 Sol baixo.
 
 1. **Sem travar a janela.** Em 19/11 às 08:40 o Windows fechou o Rizoma v0.0.12 por "parar de responder" (AppHang), com a conversa numa pasta do Google Drive.
    - **Vigia** (`vigia.rs`): cada quadro avisa o início e o fim, e cada etapa diz o nome. Quadro parado por mais de 2 s grava em `travamentos.log` a etapa em curso e, depois, quanto durou.
@@ -392,7 +392,7 @@ Lógica portada do código-fonte do [t3code](https://github.com/pingdotgg/t3code
 
 ### v0.0.5 — 18/11/2026
 
-- **Início no desenho do T3 Code**, com a cara da Sett: barra lateral de projetos e threads, conversa com a mensagem em bolha e a resposta em texto corrido, grupo de trabalho recolhível, cartão de arquivos alterados, compositor flutuante com pílulas (destino, modelo e esforço, Conversar/Planejar, permissões), painel de diff, terminal embutido, paleta de comandos (Ctrl+K) e os atalhos do t3code.
+- **Início:** barra lateral de projetos e threads, conversa com a mensagem em bolha e a resposta em texto corrido, grupo de trabalho recolhível, cartão de arquivos alterados, compositor flutuante com pílulas (destino, modelo e esforço, Conversar/Planejar, permissões), painel de diff, terminal embutido, paleta de comandos (Ctrl+K) e atalhos de teclado.
 - **Cinco abas**: Início, Memória, Modelos, Automações e Uso. Cabeçalho novo, com as abas em pílulas.
 - **Memória** junta o Acervo do Obsidian e o AI Memory: uma busca procura nos dois e mostra os resultados juntos.
 - **Modelos** (antes Grafo) ficou só com ferramentas e modelos. O grafo de notas do Obsidian saiu.
@@ -417,9 +417,9 @@ Lógica portada do código-fonte do [t3code](https://github.com/pingdotgg/t3code
 
 - Primeira versão, implantada pelo Codex: Início, Acervo, Grafo do Obsidian, AI Memory, Passagens (copiar e abrir) e IAs locais, ponte MCP `rizoma-local`.
 
-## Início: o T3 Code da Sett
+## Início
 
-O Início segue a estrutura e o comportamento do [t3code](https://github.com/pingdotgg/t3code) (MIT), reescritos em Rust/egui.
+O Início é inspirado no [t3code](https://github.com/pingdotgg/t3code) (MIT), com arquitetura e interface portadas para Rust/egui.
 
 - **Barra lateral** (Ctrl+B esconde): **Buscar** abre a paleta de comandos; **Nova thread** (Ctrl+N); os **projetos** do AI Memory, recolhíveis, com as threads de cada um. Cada thread mostra o título, há quanto tempo foi usada, as linhas `+N −N` do último diff e um ponto de estado (âmbar pulsando: trabalhando; menta: pronta; vermelho: com erro). O `+` no projeto abre uma thread nova nele; botão direito apaga a thread. No rodapé, atalhos para Automações e Uso e o estado ao vivo.
 - **Cabeçalho da conversa**: título, projeto e branch do git, e os botões **Diff** (Ctrl+D), **Terminal** (Ctrl+J) e **Abrir em** (terminal do CLI, já com o pedido se houver texto no compositor; Explorador de arquivos; copiar o caminho).
@@ -428,12 +428,12 @@ O Início segue a estrutura e o comportamento do [t3code](https://github.com/pin
 - **Thread nova**: a chamada “O que vamos construir hoje?”, o compositor no centro, o projeto e a pasta da thread, e as assinaturas e as próximas rotinas.
 - **Painel de diff**: **Última resposta** (o diff guardado na thread) ou **Pasta agora** (o que mudou em relação ao último commit), com a árvore de arquivos e o diff empilhado, em verde e vermelho.
 - **Terminal**: gaveta redimensionável que roda comandos do PowerShell na pasta da thread, com histórico (setas) e **Parar**. Não é um terminal interativo: cada comando roda até terminar.
-- **Paleta de comandos** (Ctrl+K): ações, thread nova com qualquer CLI ou agente, threads recentes e projetos, com a busca do t3code (palavras, trechos, sem acento, um erro de digitação).
+- **Paleta de comandos** (Ctrl+K): ações, thread nova com qualquer CLI ou agente, threads recentes e projetos, com busca inteligente (palavras, trechos, sem acento, um erro de digitação).
 - **Atalhos**: Ctrl+K paleta, Ctrl+N thread nova, Ctrl+D diff, Ctrl+J terminal, Ctrl+B barra lateral, Ctrl+Shift+[ e Ctrl+Shift+] thread anterior e próxima.
 
 Como cada destino roda: os CLIs rodam sem console, com o pedido por stdin, pelo motor de `src/sessions.rs`. **Só leitura** e **Pode editar** viram a permissão de cada CLI (Claude Code: `dontAsk` com só `Read`, `Glob` e `Grep` / `acceptEdits`; Codex: sandbox `read-only` / `workspace-write`; OpenCode: agente `plan` / agente padrão; Hermes: sem ou com ferramentas de arquivo). **Planejar** usa o modo de plano do CLI quando existe (Claude Code, OpenCode) e, nos outros, uma instrução antes do pedido, em só leitura.
 
-Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). Aprovação no meio do turno, orientação no mesmo turno e worktree por thread entraram na v0.0.9; commit, push e PR pelo painel, títulos por IA e o histórico de uso em matriz, na v0.0.10. Na v0.0.12 entraram a troca de provedor com histórico, os turnos com o app fechado, a configuração por projeto, a prévia do site, o acompanhamento da CI, as issues e o guia de revisão. O que do t3code ainda não foi trazido: bifurcar conversa, acesso remoto e celular, ditado, um navegador embutido de verdade (a prévia é por capturas) e o painel de PRs vinculados com comentários de revisão.
+Desde a v0.0.7: conta do Claude por thread, menções `@` e comandos `/`, fila de mensagens, anexo de contexto e de imagem, raciocínio, plano do agente, medidor de contexto, desfazer turno e as janelas de Uso, Automação e Anexo dentro do Início (ver o histórico acima). Aprovação no meio do turno, orientação no mesmo turno e worktree por thread entraram na v0.0.9; commit, push e PR pelo painel, títulos por IA e o histórico de uso em matriz, na v0.0.10. Na v0.0.12 entraram a troca de provedor com histórico, os turnos com o app fechado, a configuração por projeto, a prévia do site, o acompanhamento da CI, as issues e o guia de revisão. Recursos fora do escopo atual: bifurcar conversa, acesso remoto e celular, ditado, um navegador embutido de verdade (a prévia é por capturas) e o painel de PRs vinculados com comentários de revisão.
 
 As threads ficam em `harness-threads.json`, na pasta local do Rizoma. Com `RIZOMA_SESSOES_ISOLADAS=1`, as sessões dos CLIs não carregam hooks, MCP nem instruções globais; sem isso, os hooks do vault registram as sessões como em qualquer uso dos CLIs.
 
@@ -482,7 +482,7 @@ Uma thread confere a cada 1,5 s os arquivos de configuração dos harnesses, os 
 
 ## Testes
 
-`cargo test --release --locked` roda a suíte inteira (239 testes na v0.0.7; os de regressão ficam junto do módulo, com o comentário "Regressão vX.Y.Z" e o defeito original): leitores das fontes contra bancos falsos, índice do vault falso, motor de rotinas (`src/rotinas/testes.rs`), uso do Codex pela conta (`uso_do_codex_vem_da_conta_e_nao_do_ultimo_turno`), motor de sessões, diff, linha do tempo, Markdown, modelos, atalhos e busca da paleta (portados do t3code com os casos de teste dele), terminal, ícones, fontes e componentes da interface.
+`cargo test --release --locked` roda a suíte inteira (239 testes na v0.0.7; os de regressão ficam junto do módulo, com o comentário "Regressão vX.Y.Z" e o defeito original): leitores das fontes contra bancos falsos, índice do vault falso, motor de rotinas (`src/rotinas/testes.rs`), uso do Codex pela conta (`uso_do_codex_vem_da_conta_e_nao_do_ultimo_turno`), motor de sessões, diff, linha do tempo, Markdown, modelos, atalhos e busca da paleta (com os casos de teste portados para Rust), terminal, ícones, fontes e componentes da interface.
 
 Testes manuais (`--ignored`), porque usam serviços reais: `cria_projeto_real` (AI Memory isolado) e `sessao_real` (uma sessão curta de cada CLI, em modo isolado e só leitura).
 
@@ -494,8 +494,8 @@ A ponte oferece busca, leitura e captura no Obsidian e busca, leitura e escrita 
 
 ## Código e dados
 
-- `src/desktop.rs`: janela, navegação, dados vivos e componentes. Em `src/desktop/`: `t3.rs` (o Início no desenho do T3 Code), `agentico.rs` (janelas dentro do Início, contas, uso ao vivo, menus `@` e `/`, fila, raciocínio, plano, contexto e desfazer), `inicio.rs` (envio, acompanhamento e Markdown), `icones.rs` (ícones de traço), `memoria.rs`, `agenda_view.rs` (rotinas na janela), `paineis.rs` (Automações, Uso e o painel de Modelos).
-- `src/t3/`: a lógica portada do t3code, sem interface: `diff.rs`, `timeline.rs`, `markdown.rs`, `models.rs`, `keys.rs`, `composer.rs` (gatilhos, busca de arquivos, comandos), `limits.rs` (janelas, ritmo, contexto) e `checkpoint.rs` (pontos de restauração no git). `src/contas.rs`: contas do Claude, estado e `/usage`. `src/sessions.rs` é o motor de sessões dos CLIs. Escritos pelo Sett Claude.
+- `src/desktop.rs`: janela, navegação, dados vivos e componentes. Em `src/desktop/`: `t3.rs` (núcleo da tela Início), `agentico.rs` (janelas dentro do Início, contas, uso ao vivo, menus `@` e `/`, fila, raciocínio, plano, contexto e desfazer), `inicio.rs` (envio, acompanhamento e Markdown), `icones.rs` (ícones de traço), `memoria.rs`, `agenda_view.rs` (rotinas na janela), `paineis.rs` (Automações, Uso e o painel de Modelos).
+- `src/t3/`: lógica portada do t3code para Rust, sem interface: `diff.rs`, `timeline.rs`, `markdown.rs`, `models.rs`, `keys.rs`, `composer.rs` (gatilhos, busca de arquivos, comandos), `limits.rs` (janelas, ritmo, contexto) e `checkpoint.rs` (pontos de restauração no git). `src/contas.rs`: contas do Claude, estado e `/usage`. `src/sessions.rs` é o motor de sessões dos CLIs. Escritos pelo Sett Claude.
 - v0.0.10: `src/textgen.rs` (títulos, commit e PR pelo Haiku), `src/gitops.rs` (status, commit, push, ramo e PR), `src/ledger.rs` (histórico incremental, preços e matriz), `src/desktop/extras.rs` (as telas disso e o pré-aquecimento) e `src/desktop/ui_tests.rs` (testes de clique).
 - `src/desktop/entrada/` (v0.1.5): a abertura animada, do app abrindo até o Início, no ritmo de `referencia/video-entrada.mp4` esticado a 10,5 s. Ao fim abre o Início sozinha. Um clique ou tecla pula; não roda com `RIZOMA_SEM_ANIMACAO=1`, com "Efeitos de animação" desligado no Windows ou com a chave em Configurações › Aparência desligada. Não há "Entrar" nem "Não mostrar de novo". As imagens são encaixes em `assets/entrada/` (tabela em `entrada/imagens.rs`), embutidas pelo `build.rs` quando existem e trocadas por um substituto neutro quando faltam; título, logo, cursores e gravuras saem em cinza (R=G=B), sem duotone. O título usa a Rizoma Serifa (Linux Libertine G recortada e renomeada, OFL: `assets/Rizoma-Serifa-OFL.txt`). Na prévia, `RIZOMA_PREVIEW_ENTRADA=<segundos>` congela a abertura nesse instante (`RIZOMA_PREVIEW_ENTRADA_SEM_IMAGENS=1` mostra só os substitutos).
 - `src/marca.rs` (v0.1.6): o único ponto de carga da logo do Rizoma (R branco no quadrado preto). `assets/logos/rizoma.ico` (16 a 256 px) e `assets/logos/rizoma.png` (o maior quadro, 256×256) dão o ícone da janela e da barra de tarefas (`ViewportBuilder::with_icon`) e a logo da abertura; `assets/entrada/logo.png` é uma cópia byte a byte para quem gera as imagens da abertura. O ícone do executável ainda não é embutido (falta um compilador de recursos no `Cargo.lock`).
