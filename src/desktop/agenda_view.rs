@@ -361,6 +361,7 @@ mod conversa;
 pub(super) use conversa::rotulo_da_fila;
 mod editor;
 mod lista;
+pub(in crate::desktop) use lista::Acao;
 mod motor;
 #[cfg(test)]
 mod testes_motor;
@@ -469,6 +470,10 @@ mod tests {
             app.page = Page::Auto;
             setup(app);
         }
+        // v0.2.1: a lista de tarefas agendadas (editor, ligar, apagar) mora em Configurações › Tarefas agendadas; a aba
+        // Bots e automações virou lista + detalhe de rotinas (`rotinas_pagina.rs`). Estes testes seguem a lista até lá.
+        let ctx = h.ctx.clone();
+        h.state_mut().abrir_tarefas_agendadas(&ctx, None);
         h.run_steps(6);
         h
     }
@@ -544,14 +549,25 @@ mod tests {
     }
 
     // v0.1.4: criar fica no topo da aba, antes do resto, e abre o formulário direto ("Nova tarefa" no T3).
+    // v0.2.1: na aba Bots e automações refeita, "Nova rotina" fica na barra presa no alto da página.
     #[test]
     fn nova_automacao_no_topo_abre_o_formulario() {
         let dir = temp_dir("novo");
-        let mut h = harness(dir.clone(), |app| app.threads.push(conversa("t1", "Conversa do site")));
-        let novo = h.get_by_label("Nova tarefa").rect();
-        let agentes = h.get_by_label("Agentes do Rizoma").rect();
-        assert!(novo.top() < agentes.top(), "criar vem antes do resto");
-        h.get_by_label("Nova tarefa").click();
+        let mut h = Harness::builder().with_size(vec2(1280.0, 900.0)).build_eframe(|cc| {
+            let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
+            app.motion_on = false;
+            app
+        });
+        {
+            let app = h.state_mut();
+            app.agenda.dir_override = Some(dir.clone());
+            app.page = Page::Auto;
+            app.threads.push(conversa("t1", "Conversa do site"));
+        }
+        h.run_steps(6);
+        let novo = h.get_all_by_label("Nova rotina").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).expect("Nova rotina").rect();
+        assert!(novo.top() < 110.0, "criar fica na barra do alto da aba: {novo:?}");
+        h.get_all_by_label("Nova rotina").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
         h.run_steps(4);
         assert!(h.state().agenda.form.is_some(), "o botão abriu o formulário");
         let _ = std::fs::remove_dir_all(&dir);
@@ -574,6 +590,8 @@ mod tests {
             app.page = Page::Auto;
             app.threads.push(conversa("t1", "Conversa"));
         }
+        let ctx = h.ctx.clone();
+        h.state_mut().abrir_tarefas_agendadas(&ctx, None); // v0.2.1: a lista mora em Configurações.
         h.run_steps(6);
         for label in [format!("Ativar {nome}"), format!("Ações de {nome}"), "Nova tarefa".to_owned()] {
             let r = h.get_by_label(&label).rect();

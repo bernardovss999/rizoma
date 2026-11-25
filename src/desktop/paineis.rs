@@ -116,7 +116,7 @@ fn billing_name(billing: &str) -> String {
 }
 
 impl Desktop {
-    fn open_harness(&mut self, ctx: &egui::Context, label: &str) {
+    pub(in crate::desktop) fn open_harness(&mut self, ctx: &egui::Context, label: &str) {
         let Some(harness) = self.harnesses.iter().find(|h| h.label == label).cloned() else {
             return;
         };
@@ -139,7 +139,7 @@ impl Desktop {
     }
 
     /// Leva o harness para o compositor do Início.
-    fn talk_to(&mut self, target: Target) {
+    pub(in crate::desktop) fn talk_to(&mut self, target: Target) {
         self.target = Some(target);
         self.current = None;
         self.page = Page::Home;

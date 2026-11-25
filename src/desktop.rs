@@ -59,6 +59,7 @@ mod componentes;
 /// v0.2.1: a casca de página do T3 (barra com migalha, segmentados, gravura no espaço livre).
 mod pagina;
 mod uso_pagina;
+mod rotinas_pagina;
 mod carga_bg; // ENCAIXE interface: carga em segundo plano com cache
 mod estado_da_interface; // ENCAIXE interface: estado de interface fora da pasta do projeto
 mod previa_rtf; // ENCAIXE paridade-b: prévia de RTF
@@ -860,6 +861,13 @@ impl Desktop {
                 // O Início ocupa a tela inteira, com painéis próprios, sem a rolagem da página.
                 stage("inicio");
                 self.home(ui);
+                return;
+            }
+            if self.page == Page::Auto {
+                // v0.2.1: Bots e automações tem lista e detalhe, cada um com a sua rolagem (a página Workflows do T3).
+                stage("automacoes");
+                self.cabecalho_da_pagina(ui);
+                self.rotinas_pagina(ui);
                 return;
             }
             // v0.2.1: a barra da página (migalha e controles) fica presa no alto, fora da rolagem, como no T3.

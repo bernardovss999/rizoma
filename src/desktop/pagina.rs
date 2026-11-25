@@ -217,16 +217,3 @@ pub(in crate::desktop) fn gravura_do_fim(ui: &Ui) {
     // Página sem placa própria: as nuvens, como a base antiga das telas largas.
     gravuras::no_vazio(ui, placa.unwrap_or(gravuras::Placa::Nuvens), ui.min_rect().bottom());
 }
-
-impl Desktop {
-    /// A barra de Bots e automações: a migalha e as duas seções num segmentado (antes, chips soltos embaixo do título).
-    pub(in crate::desktop) fn automacoes_cabecalho(&mut self, ui: &mut Ui) {
-        migalha(ui, &[Migalha::Texto("Bots e automações")]);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let atual = if self.page == Page::Graph { 1 } else { 0 };
-            if let Some(novo) = segmentado(ui, "secoes-automacoes", &["Rotinas", "Modelos"], atual) {
-                self.page = if novo == 1 { Page::Graph } else { Page::Auto };
-            }
-        });
-    }
-}

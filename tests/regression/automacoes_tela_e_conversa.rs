@@ -33,6 +33,12 @@ fn app(dir: &std::path::Path, page: Page, setup: impl FnOnce(&mut Desktop)) -> H
         app.page = page;
         setup(app);
     }
+        // v0.2.1: a lista de tarefas agendadas (editor, ligar, apagar) mora em Configurações › Tarefas agendadas; a aba
+        // Bots e automações virou lista + detalhe de rotinas (`rotinas_pagina.rs`). Estes testes seguem a lista até lá.
+    if page == Page::Auto {
+        let ctx = h.ctx.clone();
+        h.state_mut().abrir_tarefas_agendadas(&ctx, None);
+    }
     h.run_steps(6);
     h
 }

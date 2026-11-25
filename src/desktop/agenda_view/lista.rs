@@ -9,7 +9,7 @@
 use super::*;
 use crate::automacoes::rotulos;
 
-pub(super) enum Acao {
+pub(in crate::desktop) enum Acao {
     Toggle(String, bool),
     RunNow(String),
     Edit(String),
@@ -338,6 +338,12 @@ impl Desktop {
             return;
         }
         self.fire_automation(ctx, Disparo { item, trigger: Gatilho::Manual });
+    }
+
+    /// v0.2.1: uma ação da lista vinda de fora dela (a aba Bots e automações, `rotinas_pagina.rs`).
+    pub(in crate::desktop) fn acao_da_agenda(&mut self, ctx: &egui::Context, acao: Acao) {
+        let list = self.agenda_path().map(|p| self.agenda.list(&p)).unwrap_or_default();
+        self.apply_acao(ctx, &list, acao, now_ms());
     }
 
     fn apply_acao(&mut self, ctx: &egui::Context, list: &[Agendado], acao: Acao, now: i64) {
