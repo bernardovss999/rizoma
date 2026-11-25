@@ -806,6 +806,13 @@ impl Desktop {
         if let Some(i) = self.preview_ctx_uso.take() {
             ctx.data_mut(|d| d.insert_persisted(egui::Id::new("uso-metrica"), i));
         }
+        // v0.2.1: as telas de PRs e Issues nas capturas (`RIZOMA_PREVIEW_FORJA=prs|issues`), uma vez.
+        if let Ok(qual) = std::env::var("RIZOMA_PREVIEW_FORJA") {
+            // SAFETY: lida e apagada uma vez, na thread da interface.
+            unsafe { std::env::remove_var("RIZOMA_PREVIEW_FORJA") };
+            let tela = if qual == "issues" { paineis::Tela::Issues } else { paineis::Tela::Prs };
+            self.abrir_forja(ctx, tela);
+        }
         #[cfg(feature = "preview")]
         if self.fontes.is_some()
             && let Some((text, cwd)) = self.preview_send.take()

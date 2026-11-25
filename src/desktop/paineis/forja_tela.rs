@@ -289,10 +289,10 @@ impl Desktop {
         self.receber_pasta_da_forja();
         let repos = self.repos_da_forja(&ctx);
         let repo = repos.as_deref().and_then(|r| self.repo_na_tela(r));
-        egui::Frame::new().inner_margin(Margin { left: espaco::L as i8, right: espaco::L as i8, top: espaco::S as i8, bottom: espaco::S as i8 }).show(ui, |ui| {
+        // v0.2.1 (design): a mesma barra de 48 px das outras páginas, presa no alto; o conteúdo vem embaixo.
+        self.cabecalho_da_forja(ui, tela, repos.as_deref().unwrap_or_default(), repo.as_ref());
+        egui::Frame::new().inner_margin(Margin { left: espaco::XL as i8, right: espaco::XL as i8, top: espaco::M as i8, bottom: espaco::S as i8 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            self.cabecalho_da_forja(ui, tela, repos.as_deref().unwrap_or_default(), repo.as_ref());
-            ui.separator();
             if !self.forja.aviso.is_empty() {
                 let aviso = self.forja.aviso.clone();
                 frase_com_acao(ui, &aviso, "", None);
@@ -322,32 +322,48 @@ impl Desktop {
         let mut escolher = None;
         let mut pasta_nova = false;
         let mut atualizar = false;
-        ui.horizontal(|ui| {
-            ui.set_min_height(altura::PADRAO);
-            ui.spacing_mut().item_spacing.x = espaco::S;
+        let largura = ui.available_width();
+        let (barra, _) = ui.allocate_exact_size(vec2(largura, super::super::pagina::CABECALHO), Sense::hover());
+        ui.painter().line_segment([pos2(barra.left(), barra.bottom() - 0.5), pos2(barra.right(), barra.bottom() - 0.5)], Stroke::new(1.0_f32, c_line()));
+        let dentro = Rect::from_min_max(pos2(barra.left() + espaco::M, barra.top()), pos2(barra.right() - espaco::M, barra.bottom() - 1.0));
+        let mut filho = ui.new_child(egui::UiBuilder::new().max_rect(dentro).layout(Layout::left_to_right(Align::Center)));
+        {
+            let ui = &mut filho;
+            ui.spacing_mut().item_spacing.x = espaco::XS;
             self.sidebar_toggle(ui);
-            ui.label(display(tela.titulo(), tipo::TITULO_SECAO, c_ink()));
-            if let Some(repo) = repo {
-                egui::ComboBox::from_id_salt("forja-repo").selected_text(RichText::new(&repo.nome).size(tipo::CONTROLE)).width(220.0).show_ui(ui, |ui| {
+            ui.add_space(espaco::XS);
+            use super::super::pagina::{Migalha, migalha};
+            let nome_repo = repo.map(|r| r.nome.clone());
+            let menus = match &nome_repo {
+                Some(nome) => migalha(ui, &[Migalha::Texto(tela.titulo()), Migalha::Menu(nome)]),
+                None => migalha(ui, &[Migalha::Texto(tela.titulo())]),
+            };
+            if let (Some(menu), Some(repo)) = (menus.first(), repo) {
+                egui::Popup::menu(menu).align(egui::RectAlign::BOTTOM_START).gap(4.0).show(|ui| {
+                    ui.set_min_width(240.0);
                     for r in repos {
                         if ui.selectable_label(r.nome == repo.nome, &r.nome).on_hover_text(&r.pasta).clicked() {
                             escolher = Some(r.nome.clone());
+                            ui.close();
                         }
                     }
                     ui.separator();
-                    pasta_nova = ui.button("Adicionar outra pasta…").clicked();
+                    if ui.button("Adicionar outra pasta…").clicked() {
+                        pasta_nova = true;
+                        ui.close();
+                    }
                 });
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                atualizar = small_btn(ui, "Atualizar").clicked();
+                atualizar = super::super::pagina::botao_do_cabecalho(ui, Icon::Refresh, "Atualizar", false).clicked();
                 if let Some(repo) = repo
-                    && small_btn(ui, "Abrir no GitHub").clicked()
+                    && super::super::pagina::botao_texto(ui, Some(Icon::External), "Abrir no GitHub", false).clicked()
                 {
                     let caminho = if tela == Tela::Prs { "pulls" } else { "issues" };
                     ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/{caminho}", repo.nome)));
                 }
             });
-        });
+        }
         if let Some(nome) = escolher {
             self.forja.salvo.escolhido = nome;
             self.forja.em_uso = None;

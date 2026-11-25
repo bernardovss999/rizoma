@@ -613,9 +613,14 @@ impl Desktop {
             .cloned()
             .collect();
         ui.horizontal_wrapped(|ui| {
-            for (rotulo, estado) in [("Abertas", ListState::Open), ("Fechadas", ListState::Closed), ("Todas", ListState::All)] {
-                let n = issues::list_filtered(&visiveis, estado).len();
-                if chip(ui, &format!("{rotulo} {n}"), st.filtro == estado).clicked() {
+            // v0.2.1 (design): os três estados num segmentado do T3, com a contagem no rótulo.
+            let estados = [("Abertas", ListState::Open), ("Fechadas", ListState::Closed), ("Todas", ListState::All)];
+            let rotulos: Vec<String> = estados.iter().map(|(r, e)| format!("{r} {}", issues::list_filtered(&visiveis, *e).len())).collect();
+            let refs: Vec<&str> = rotulos.iter().map(String::as_str).collect();
+            let atual = estados.iter().position(|(_, e)| *e == st.filtro).unwrap_or(0);
+            let escolhido = super::pagina::segmentado(ui, "issues-estado", &refs, atual).map(|i| estados[i].1);
+            for estado in escolhido {
+                {
                     st.filtro = estado;
                     let nome = match estado {
                         ListState::Open => "open",

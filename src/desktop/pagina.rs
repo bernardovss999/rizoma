@@ -54,7 +54,9 @@ pub(in crate::desktop) fn migalha(ui: &mut Ui, partes: &[Migalha]) -> Vec<egui::
         match parte {
             Migalha::Texto(texto) => {
                 let galley = ui.painter().layout_no_wrap((*texto).to_owned(), fonte.clone(), cor);
-                let (r, _) = ui.allocate_exact_size(vec2(galley.size().x, altura::CONTROLE), Sense::hover());
+                let (r, resposta) = ui.allocate_exact_size(vec2(galley.size().x, altura::CONTROLE), Sense::hover());
+                // Título pintado à mão: o nome vai para a acessibilidade (leitores de tela e testes).
+                resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, *texto));
                 ui.painter().galley(pos2(r.left(), r.center().y - galley.size().y / 2.0), galley, cor);
             }
             Migalha::Menu(texto) => {
