@@ -707,3 +707,7 @@ pub(super) fn vazio_da_agenda(ui: &mut Ui) {
 #[cfg(test)]
 #[path = "../../tests/regression/leitura_com_erro_nao_esvazia_a_lista_da_tela.rs"]
 mod leitura_com_erro_nao_esvazia_a_lista_da_tela;
+
+#[cfg(test)]
+#[path = "../../tests/regression/segunda_janela_adota_execucoes_da_primeira.rs"]
+mod segunda_janela_adota_execucoes_da_primeira;

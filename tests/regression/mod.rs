@@ -88,3 +88,4 @@ mod leitura_com_erro_nao_apaga_rotinas;
 mod segredo_vaza_com_aspa_nao_fechada;
 mod cron_canonico_troca_a_regra_do_dia;
 mod cron_29_de_fevereiro_sem_proxima;
+mod segunda_janela_marca_execucao_viva_como_perdida;

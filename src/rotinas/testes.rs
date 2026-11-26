@@ -397,7 +397,8 @@ fn gravacao_atomica_nao_deixa_o_arquivo_pela_metade() {
     assert!(m.salvar_em(rotina("b", Gatilho::Manual), QUI_7H).is_err());
     drop(preso);
     assert_eq!(std::fs::read(p.arquivo()).unwrap(), antes, "o conteúdo anterior continua inteiro");
-    assert_eq!(nomes(&p.0), [armazem::ARQUIVO], "sem temporário sobrando");
+    // v0.2.2: o motor vivo deixa o arquivo de presença `rotinas.janela` na pasta.
+    assert_eq!(nomes(&p.0), ["rotinas.janela", armazem::ARQUIVO], "sem temporário sobrando");
     m.salvar_em(rotina("b", Gatilho::Manual), QUI_7H).unwrap();
     assert_eq!(m.rotinas().len(), 2);
 }

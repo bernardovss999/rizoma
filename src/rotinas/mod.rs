@@ -22,7 +22,7 @@ pub(crate) mod ponte;
 
 #[cfg(test)]
 pub(crate) use conferencia::conferir;
-pub use motor::Motor;
+pub use motor::{Motor, ha_janela_aberta};
 
 use serde::{Deserialize, Serialize};
 

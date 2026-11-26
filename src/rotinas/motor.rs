@@ -7,6 +7,7 @@ use super::armazem::{self, Dados, Registro, Situacao};
 use super::calendario::{MIN_MS, Quando};
 use super::{Destino, Detalhe, EstadoExecucao, Execucao, Gatilho, Origem, PRAZO_PADRAO_MIN, Pedido, Rotina, cli_do_rotulo, conferencia, novo_id};
 use crate::agenda::{self, Estado};
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -14,6 +15,8 @@ use std::time::SystemTime;
 const OLHADA_MS: i64 = 1_000;
 /// Mesmo sem nada marcado, o arquivo é relido a cada tanto (relógio acertado, horário de verão).
 const REVISAO_MS: i64 = 10 * MIN_MS;
+/// Arquivo vazio que cada motor vivo trava (compartilhado). O sistema solta a trava se o processo morrer.
+const PRESENCA: &str = "rotinas.janela";
 
 type Carimbo = Option<(SystemTime, u64)>;
 type Fuso = Box<dyn Fn(i64) -> i64 + Send>;
@@ -31,6 +34,10 @@ pub struct Motor {
     pedidos: Vec<Pedido>,
     cancelamentos: Vec<Execucao>,
     perdidas_na_abertura: Vec<Execucao>,
+    /// Nenhum outro motor estava vivo na pasta ao abrir: o que ficou em aberto é de uma queda.
+    abriu_sozinho: bool,
+    /// A trava de presença, segurada enquanto o motor vive.
+    _presenca: Option<File>,
     /// Quantas vezes o arquivo foi relido (os testes conferem que a conferência ociosa não relê).
     pub(crate) leituras: u64,
 }
@@ -41,6 +48,20 @@ fn carimbo(path: &Path) -> Carimbo {
 
 fn agora() -> i64 {
     crate::threads::now_ms() as i64
+}
+
+fn arquivo_de_presenca(pasta: &Path) -> Option<File> {
+    File::options().create(true).truncate(false).read(true).write(true).open(pasta.join(PRESENCA)).ok()
+}
+
+/// A trava exclusiva só falha com `WouldBlock` quando outro motor está vivo. Outro erro (disco sem travas) não conta.
+fn ninguem_mais(presenca: &File) -> bool {
+    !matches!(presenca.try_lock(), Err(TryLockError::WouldBlock))
+}
+
+/// Há uma janela viva usando esta pasta. Diferente do carimbo `agenda-vivo`, não envelhece na suspensão.
+pub fn ha_janela_aberta(pasta: &Path) -> bool {
+    arquivo_de_presenca(pasta).is_some_and(|f| !ninguem_mais(&f))
 }
 
 fn prazo_ms(r: &Rotina) -> i64 {
@@ -103,7 +124,7 @@ fn sincronizar_windows(registro: Registro, apagar: bool) {
 
 impl Motor {
     /// Lê do disco. Na primeira vez, migra a `agenda.json` (que fica como está). O que estava rodando quando o app
-    /// fechou vira "perdida".
+    /// fechou vira "perdida", a não ser que outra janela esteja viva na mesma pasta: aí a execução é dela.
     pub fn abrir(pasta_dados: &Path) -> Self {
         Self::abrir_com(pasta_dados, Box::new(crate::automacoes::fuso::offset_at), agora())
     }
@@ -124,11 +145,30 @@ impl Motor {
             pedidos: Vec::new(),
             cancelamentos: Vec::new(),
             perdidas_na_abertura: Vec::new(),
+            abriu_sozinho: true,
+            _presenca: None,
             leituras: 0,
         };
+        let presenca = arquivo_de_presenca(pasta_dados);
+        motor.abriu_sozinho = presenca.as_ref().is_none_or(ninguem_mais);
         motor.recarregar();
-        motor.recuperar(agora_ms);
+        if motor.abriu_sozinho {
+            motor.recuperar(agora_ms);
+        }
+        if let Some(arquivo) = &presenca {
+            if motor.abriu_sozinho {
+                let _ = arquivo.unlock();
+            }
+            // Espera, no máximo, a recuperação de quem está abrindo ao mesmo tempo.
+            let _ = arquivo.lock_shared();
+        }
+        motor._presenca = presenca;
         motor
+    }
+
+    /// Falso quando outra janela já estava viva na pasta: as execuções em aberto são dela.
+    pub fn abriu_sozinho(&self) -> bool {
+        self.abriu_sozinho
     }
 
     /// Depois de uma queda: execução que estava rodando (ou que nunca chegou a uma thread) vira "perdida".
