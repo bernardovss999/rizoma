@@ -3,14 +3,28 @@ use super::*;
 use egui_kittest::kittest::Queryable;
 
 fn app_em(page: Page, w: f32, h: f32) -> egui_kittest::Harness<'static, Desktop> {
+    app_preparado(page, w, h, |_| {})
+}
+
+/// `preparar` roda antes do primeiro quadro.
+fn app_preparado(page: Page, w: f32, h: f32, preparar: fn(&mut Desktop)) -> egui_kittest::Harness<'static, Desktop> {
     let mut harness = egui_kittest::Harness::builder().with_size(vec2(w, h)).build_eframe(move |cc| {
         let mut app = Desktop::new(cc, Err("teste de interface sem pasta local".into()), None);
         app.motion_on = false;
         app.page = page;
+        preparar(&mut app);
         app
     });
     harness.run_steps(8);
     harness
+}
+
+// v0.2.2: a seção Voz lê os microfones e o diagnóstico do Python em segundo plano. A lista fica acima dos controles e,
+// quando chegava entre um quadro e um clique, o alvo descia e o clique errava (teste instável). Quem clica na seção
+// começa com as duas leituras já feitas (vazias): nada muda de lugar nem depende dos microfones da máquina.
+fn voz_ja_lida(app: &mut Desktop) {
+    app.ag.ditado.dispositivos = Some(Vec::new());
+    app.ag.ditado.diagnostico = Some(voz::Diagnostico::default());
 }
 
 fn rascunho_do_compositor(texto: &str) -> Rascunho {
@@ -148,7 +162,8 @@ fn enviar_durante_o_ditado_espera_o_texto_entrar() {
 
 #[test]
 fn escolher_idioma_grava_nos_padroes() {
-    let mut h = app_em(Page::Settings, 1280.0, 7000.0);
+    // v0.2.2: sem isso o botão do idioma descia quando a lista de microfones chegava, no meio dos cliques.
+    let mut h = app_preparado(Page::Settings, 1280.0, 7000.0, voz_ja_lida);
     assert_eq!(h.state_mut().padroes().voice_language, "pt");
     // v0.1.7: o idioma é um seletor (o `SpeechLanguageSelect` do T3), não mais uma fileira de chips.
     h.get_by_label("Escolher o idioma do ditado").click();
@@ -186,7 +201,8 @@ fn indicador_global_aparece_quando_o_compositor_sai_da_tela() {
 // `speechModelBrowser` e `SpeechModelComparison`: selos, filtro dos baixados, ordem e a comparação.
 #[test]
 fn navegador_de_modelos_tem_selos_filtro_ordem_e_comparacao() {
-    let mut h = app_em(Page::Settings, 1280.0, 7000.0);
+    // v0.2.2: o filtro fica abaixo da lista de microfones; o mesmo risco de `escolher_idioma_grava_nos_padroes`.
+    let mut h = app_preparado(Page::Settings, 1280.0, 7000.0, voz_ja_lida);
     h.state_mut().ag.ditado.instalados = Some(Vec::new());
     h.run_steps(2);
     // Os selos (Recomendado, Mais rápido, Mais preciso) são pintados como selo, sem nó de acessibilidade; a regra deles
