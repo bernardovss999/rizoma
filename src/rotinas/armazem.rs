@@ -3,6 +3,8 @@
 //!
 //! - Uma linha que não se lê não derruba a lista nem some do arquivo (`ilegiveis`).
 //! - Um arquivo ilegível inteiro fica onde está (a tela avisa) e vira `.corrompido` antes de alguém gravar por cima.
+//! - Erro de leitura (arquivo preso por outro programa, acesso negado) não é arquivo vazio: volta como erro e nada é
+//!   gravado.
 //! - A leitura também entende a lista da `agenda.json` antiga (a migração e os arquivos escritos à mão).
 
 use super::{Execucao, Rotina};
@@ -123,36 +125,83 @@ fn interpretar(bytes: &[u8]) -> Lido {
     }
 }
 
-/// Só lê: nunca mexe no arquivo.
-pub fn ler(path: &Path) -> Dados {
-    match std::fs::read(path).map(|b| interpretar(&b)) {
-        Ok(Lido::Bom(dados)) => dados,
-        _ => Dados::default(),
+/// Os bytes do arquivo; `None` se ele não existe. Nos testes, a falha de leitura é simulada (sem depender de trava de
+/// outro programa).
+fn bytes_do_disco(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    #[cfg(test)]
+    falha_simulada::conferir(path)?;
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
+}
+
+#[cfg(test)]
+pub(crate) mod falha_simulada {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    thread_local!(static FALHA: RefCell<Option<(PathBuf, u32)>> = const { RefCell::new(None) });
+
+    /// Enquanto existe, a falha está armada (só na thread do teste).
+    pub(crate) struct Falha;
+
+    impl Drop for Falha {
+        fn drop(&mut self) {
+            FALHA.with(|f| *f.borrow_mut() = None);
+        }
+    }
+
+    /// As próximas `vezes` leituras de `path` falham com "acesso negado".
+    pub(crate) fn nas_proximas(path: &Path, vezes: u32) -> Falha {
+        FALHA.with(|f| *f.borrow_mut() = Some((path.to_owned(), vezes)));
+        Falha
+    }
+
+    pub(super) fn conferir(path: &Path) -> std::io::Result<()> {
+        FALHA.with(|f| match f.borrow_mut().as_mut() {
+            Some((alvo, vezes)) if alvo == path && *vezes > 0 => {
+                *vezes -= 1;
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            }
+            _ => Ok(()),
+        })
+    }
+}
+
+/// Só lê: nunca mexe no arquivo. Sem arquivo, vazio ou ilegível: nada. Não conseguir ler é erro.
+pub fn ler(path: &Path) -> std::io::Result<Dados> {
+    Ok(match bytes_do_disco(path)?.map(|b| interpretar(&b)) {
+        Some(Lido::Bom(dados)) => dados,
+        _ => Dados::default(),
+    })
 }
 
 /// Por que o arquivo existe e não se lê (para a tela avisar).
 pub fn erro_de_leitura(path: &Path) -> Option<String> {
-    match std::fs::read(path).map(|b| interpretar(&b)) {
-        Ok(Lido::Ilegivel(erro)) => Some(erro),
+    match bytes_do_disco(path).ok().flatten().map(|b| interpretar(&b)) {
+        Some(Lido::Ilegivel(erro)) => Some(erro),
         _ => None,
     }
 }
 
 /// Como [`ler`], e um arquivo bom com BOM (Notepad, PowerShell) é regravado sem ele.
-pub fn ler_e_arrumar(path: &Path) -> Dados {
-    let Ok(bytes) = std::fs::read(path) else { return Dados::default() };
-    let Lido::Bom(dados) = interpretar(&bytes) else { return Dados::default() };
+pub fn ler_e_arrumar(path: &Path) -> std::io::Result<Dados> {
+    let Some(bytes) = bytes_do_disco(path)? else { return Ok(Dados::default()) };
+    let Lido::Bom(dados) = interpretar(&bytes) else { return Ok(Dados::default()) };
     if let Some(util) = bytes.strip_prefix(BOM) {
         let _guarda = trava();
         let _ = crate::contratos::escrita_atomica::escrever_atomico(path, util);
     }
-    dados
+    Ok(dados)
 }
 
 /// Antes de gravar: se o que está no disco não se lê, vira `.corrompido` em vez de ser apagado.
 fn preservar_se_ilegivel(path: &Path) -> std::io::Result<()> {
-    if erro_de_leitura(path).is_none() {
+    // Sem conseguir ler o que está no disco, também não se grava por cima.
+    let Some(bytes) = bytes_do_disco(path)? else { return Ok(()) };
+    if !matches!(interpretar(&bytes), Lido::Ilegivel(_)) {
         return Ok(());
     }
     let nome = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "rotinas".into());
@@ -188,7 +237,7 @@ pub fn gravar(path: &Path, dados: &Dados) -> std::io::Result<()> {
 /// Lê, altera e grava sob a trava. Sem mudança, o arquivo não é regravado.
 pub fn atualizar<R>(path: &Path, mudar: impl FnOnce(&mut Dados) -> R) -> std::io::Result<R> {
     let _guarda = trava();
-    let mut dados = ler(path);
+    let mut dados = ler(path)?;
     let antes = dados.clone();
     let resultado = mudar(&mut dados);
     if dados != antes || !path.exists() {

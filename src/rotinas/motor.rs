@@ -111,10 +111,6 @@ impl Motor {
     /// Como [`Motor::abrir`], com o fuso e a hora escolhidos (testes).
     pub(crate) fn abrir_com(pasta_dados: &Path, fuso: Fuso, agora_ms: i64) -> Self {
         let arquivo = pasta_dados.join(armazem::ARQUIVO);
-        let antigo = pasta_dados.join(armazem::ARQUIVO_ANTIGO);
-        if !arquivo.exists() && antigo.exists() && armazem::erro_de_leitura(&antigo).is_none() {
-            let _ = armazem::gravar(&arquivo, &armazem::ler(&antigo));
-        }
         let mut motor = Self {
             pasta: pasta_dados.to_owned(),
             arquivo,
@@ -168,14 +164,28 @@ impl Motor {
         self.dados = dados;
     }
 
+    /// Primeira vez: copia a `agenda.json`. Sem conseguir lê-la, nada é gravado e a próxima releitura tenta de novo.
+    fn migrar(&self) {
+        let antigo = self.pasta.join(armazem::ARQUIVO_ANTIGO);
+        if !self.arquivo.exists()
+            && antigo.exists()
+            && armazem::erro_de_leitura(&antigo).is_none()
+            && let Ok(dados) = armazem::ler(&antigo)
+        {
+            let _ = armazem::gravar(&self.arquivo, &dados);
+        }
+    }
+
     /// Relê o arquivo se ele mudou por fora (a tela atual grava nele). Verdadeiro se releu.
     fn recarregar(&mut self) -> bool {
+        self.migrar();
         let atual = carimbo(&self.arquivo);
         if atual == self.carimbo {
             return false;
         }
+        // Sem conseguir ler, a lista fica como estava e o carimbo continua por ler.
+        let Ok(dados) = armazem::ler_e_arrumar(&self.arquivo) else { return false };
         self.carimbo = atual;
-        let dados = armazem::ler_e_arrumar(&self.arquivo);
         self.leituras += 1;
         self.guardar_cache(dados);
         true
@@ -397,6 +407,11 @@ impl Motor {
             (novos, paradas)
         });
         let Ok((novos, paradas)) = resultado else {
+            // Nada foi gravado: o disparo pendente e a abertura do app ficam para a próxima passada.
+            for id in &pendentes {
+                let _ = agenda::mark_pending(&self.pasta, id);
+            }
+            self.ao_abrir = ao_abrir;
             self.proxima_conferencia_ms = agora_ms + 5_000;
             return Vec::new();
         };

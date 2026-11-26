@@ -578,7 +578,12 @@ pub fn clip(text: &str) -> String {
 
 /// As tarefas do arquivo do motor, na ordem dele (também lê a lista da `agenda.json` antiga).
 pub fn load(path: &Path) -> Vec<Agendado> {
-    ponte::visao(&armazem::ler_e_arrumar(path))
+    try_load(path).unwrap_or_default()
+}
+
+/// Como [`load`], separando "não há tarefas" de "não consegui ler".
+pub fn try_load(path: &Path) -> std::io::Result<Vec<Agendado>> {
+    Ok(ponte::visao(&armazem::ler_e_arrumar(path)?))
 }
 
 /// Tarefas gravadas antes dos campos do T3: estado, erro, contagem e início vêm do histórico; a criação, do id
@@ -619,7 +624,7 @@ pub fn sort_for_list(list: &mut [Agendado]) {
 /// Grava a lista inteira (as linhas ilegíveis do arquivo continuam nele).
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn save(path: &Path, list: &[Agendado]) -> std::io::Result<()> {
-    let mut dados = armazem::ler(path);
+    let mut dados = armazem::ler(path)?;
     // Uma lista montada fora do motor pode vir só com o histórico: estado, contagem e criação saem dele.
     let mut list = list.to_vec();
     list.iter_mut().for_each(normalize);

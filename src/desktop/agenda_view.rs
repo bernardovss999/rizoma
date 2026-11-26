@@ -267,7 +267,8 @@ impl AgendaUi {
         {
             return list.clone();
         }
-        let list = agenda::load(path);
+        // Sem conseguir ler, fica a lista anterior e a data continua por ler: o próximo quadro tenta de novo.
+        let Ok(list) = agenda::try_load(path) else { return self.cache.as_ref().map(|(_, l)| l.clone()).unwrap_or_default() };
         // O erro de leitura fica junto, para a lista e o painel avisarem sem reler o arquivo a cada quadro.
         self.erro_leitura = crate::rotinas::armazem::erro_de_leitura(path);
         self.loads += 1;
@@ -702,3 +703,7 @@ mod automacoes_tela_e_conversa;
 pub(super) fn vazio_da_agenda(ui: &mut Ui) {
     gravuras::vazio(ui, gravuras::Placa::Mao, RichText::new("Nenhuma tarefa agendada").size(13.0).color(c_ink()));
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/leitura_com_erro_nao_esvazia_a_lista_da_tela.rs"]
+mod leitura_com_erro_nao_esvazia_a_lista_da_tela;
