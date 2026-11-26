@@ -13,6 +13,7 @@ mod explorar;
 mod nota_aberta;
 use crate::acervo::{area_name, counts, grouped, human_size, kind_name};
 use crate::busca::{Located, Origin};
+use super::visual;
 
 fn group_label(group: Group, key: &str) -> String {
     match group {
@@ -42,6 +43,9 @@ pub(super) struct Row {
     pub path: String,
     pub title: String,
     pub snippet: String,
+    /// v0.2.2: a relevância de 0 a 1 (nota do índice local dividida pela melhor da busca), para a barra do vídeo.
+    /// `None` quando a nota veio só da busca no texto completo, que não dá nota.
+    pub relevancia: Option<f32>,
 }
 
 /// Junta o ranking por relevância (índice local, melhor primeiro) com os achados da busca no texto completo, sem
@@ -56,6 +60,7 @@ pub(super) fn build_rows(found: &[Located], hits: &[(Source, Hit)], scope: u8, l
     // Cada fonte entra com no máximo `PER_SOURCE` notas: sem isso os registros do vault, que são milhares, empurram
     // todas as memórias do AI Memory para fora da lista.
     let (mut vault, mut memory) = (0usize, 0usize);
+    let melhor = found.iter().filter(|l| wanted(l.found.origin)).map(|l| l.found.score).fold(0.0_f64, f64::max);
     for l in found.iter().filter(|l| wanted(l.found.origin)) {
         let count = if l.found.origin == Origin::Obsidian { &mut vault } else { &mut memory };
         *count += 1;
@@ -64,7 +69,8 @@ pub(super) fn build_rows(found: &[Located], hits: &[(Source, Hit)], scope: u8, l
         }
         let f = &l.found;
         let snippet = if f.matched > 1 { format!("Tem {} palavras da busca.", f.matched) } else { String::new() };
-        rows.push(Row { origin: f.origin, project: l.project.clone(), path: l.note_path.clone(), title: f.title.clone(), snippet });
+        let relevancia = (melhor > 0.0).then(|| (f.score / melhor).clamp(0.0, 1.0) as f32);
+        rows.push(Row { origin: f.origin, project: l.project.clone(), path: l.note_path.clone(), title: f.title.clone(), snippet, relevancia });
     }
     for (source, hit) in hits {
         let (origin, project) = match source {
@@ -85,7 +91,7 @@ pub(super) fn build_rows(found: &[Located], hits: &[(Source, Hit)], scope: u8, l
             continue;
         }
         let title = if hit.title.is_empty() { hit.path.clone() } else { hit.title.clone() };
-        rows.push(Row { origin, project, path: hit.path.clone(), title, snippet });
+        rows.push(Row { origin, project, path: hit.path.clone(), title, snippet, relevancia: None });
     }
     rows.truncate(limit);
     rows
@@ -150,13 +156,16 @@ impl Desktop {
         content(ui, |ui| {
             let docs = self.acervo.clone().unwrap_or_default();
             let query = self.query.trim().to_owned();
-            self.memoria_search(ui);
-            ui.add_space(8.0);
             self.memoria_sources(ui, docs.len(), query.is_empty() && self.selected.is_none());
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             let width = ui.available_width();
             match self.selected.clone() {
-                Some(selected) if !preview_beside(width) => self.memoria_preview(ui, selected, true),
+                Some(selected) if !preview_beside(width) => {
+                    // Na janela estreita a nota ocupa o lugar da lista; o campo de busca continua em cima.
+                    visual::cartao_com(ui, vec2(26.0, 24.0), |ui| self.memoria_search(ui, None));
+                    ui.add_space(12.0);
+                    self.memoria_preview(ui, selected, true)
+                }
                 Some(selected) => {
                     let right = (width * 0.40).clamp(380.0, 520.0);
                     ui.horizontal_top(|ui| {
@@ -178,20 +187,13 @@ impl Desktop {
 
 }
 
-fn step(ui: &mut Ui, n: &str, title: &str, text: &str) {
-    ui.horizontal(|ui| {
-        tag(ui, n, c_destaque().gamma_multiply(0.6), DEEP);
-        ui.label(bold(title, 15.0, c_ink()));
-    });
-    ui.label(RichText::new(text).size(13.0).color(c_muted()));
-}
-
 /// De qual memória veio: Obsidian ou AI Memory.
 fn origin_tag(ui: &mut Ui, source: &Source) {
+    // v0.2.2: selo neutro (contorno e texto cinza), sem as cores das fontes.
     match source {
-        Source::Vault => tag(ui, "Obsidian", crate::tema::c_obsidian(), DEEP),
-        Source::Memory(_) => tag(ui, "AI Memory", c_destaque().gamma_multiply(0.55), DEEP),
-    }
+        Source::Vault => visual::selo(ui, "Obsidian", false),
+        Source::Memory(_) => visual::selo(ui, "AI Memory", false),
+    };
 }
 
 #[cfg(test)]
@@ -260,6 +262,20 @@ mod tests {
         let rows = build_rows(&list, &[], 0, 2 * PER_SOURCE);
         assert!(rows.iter().any(|r| r.origin == Origin::Memory), "a memória do AI Memory aparece mesmo atrás de 40 notas do vault");
         assert_eq!(rows.iter().filter(|r| r.origin == Origin::Obsidian).count(), PER_SOURCE);
+    }
+
+    /// v0.2.2: a barra de relevância do vídeo sai da nota do índice, relativa à melhor da busca; quem veio só do texto
+    /// completo fica sem barra (não há nota para mostrar).
+    #[test]
+    fn relevancia_e_relativa_a_melhor_nota_da_busca() {
+        let mut a = found(Origin::Obsidian, None, "a.md", "A", 2);
+        a.found.score = 8.0;
+        let mut b = found(Origin::Obsidian, None, "b.md", "B", 1);
+        b.found.score = 2.0;
+        let rows = build_rows(&[a, b], &[(Source::Vault, hit("C", "c.md", "trecho"))], 0, 10);
+        assert_eq!(rows[0].relevancia, Some(1.0));
+        assert_eq!(rows[1].relevancia, Some(0.25));
+        assert_eq!(rows[2].relevancia, None);
     }
 
     #[test]
