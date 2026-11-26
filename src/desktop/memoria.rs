@@ -264,6 +264,20 @@ mod tests {
         assert_eq!(rows.iter().filter(|r| r.origin == Origin::Obsidian).count(), PER_SOURCE);
     }
 
+    /// v0.2.2: a barra de relevância do vídeo sai da nota do índice, relativa à melhor da busca; quem veio só do texto
+    /// completo fica sem barra (não há nota para mostrar).
+    #[test]
+    fn relevancia_e_relativa_a_melhor_nota_da_busca() {
+        let mut a = found(Origin::Obsidian, None, "a.md", "A", 2);
+        a.found.score = 8.0;
+        let mut b = found(Origin::Obsidian, None, "b.md", "B", 1);
+        b.found.score = 2.0;
+        let rows = build_rows(&[a, b], &[(Source::Vault, hit("C", "c.md", "trecho"))], 0, 10);
+        assert_eq!(rows[0].relevancia, Some(1.0));
+        assert_eq!(rows[1].relevancia, Some(0.25));
+        assert_eq!(rows[2].relevancia, None);
+    }
+
     #[test]
     fn nota_mostra_o_texto_sem_o_cabecalho_de_propriedades() {
         assert_eq!(strip_frontmatter("---\ntitle: A\ntags: [x]\n---\n\n# Corpo\nTexto"), "# Corpo\nTexto");

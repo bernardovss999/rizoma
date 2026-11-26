@@ -568,7 +568,7 @@ impl Desktop {
                 if !nota.is_empty() {
                     nota.push_str(" · ");
                 }
-                nota.push_str(&format!("30 dias: {} de entrada · {} de saída · {} mensagens", fontes::human_tokens(u.entrada), fontes::human_tokens(u.saida), u.mensagens));
+                nota.push_str(&format!("30 dias: {} de entrada · {} de saída · {} mensagens em {} sessões", fontes::human_tokens(u.entrada), fontes::human_tokens(u.saida), u.mensagens, u.sessoes));
             }
             linhas.push(LinhaDeLimite { rotulo: "Grok".into(), janela: None, nota });
         }
@@ -708,6 +708,8 @@ fn linha_de_limite(ui: &mut Ui, l: &LinhaDeLimite, agora: i64, fuso: i64) {
         Some(r) => format!("{}: {r}% restante", l.rotulo),
         None => format!("{}: não informa limite", l.rotulo),
     };
+    // O complemento (plano e uso do Grok, créditos do Codex) também vai para a acessibilidade.
+    let rotulo_acessivel = if l.nota.is_empty() { rotulo_acessivel } else { format!("{rotulo_acessivel} · {}", l.nota) };
     resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo_acessivel));
     let estreita = largura < 560.0;
     let col_a = if estreita { (largura * 0.44).max(120.0) } else { (largura * 0.33).clamp(220.0, 330.0) };

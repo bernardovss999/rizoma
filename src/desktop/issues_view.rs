@@ -14,6 +14,8 @@ use crate::contratos::issues_servico::{self as servico, ConversaRef, Mudanca, Op
 use crate::contratos::issue_apresentacao::{self as apresentar, Glifo, Tom};
 use crate::contratos::issues_extras::{self as extras_mod, Campo};
 use std::sync::{Arc, Mutex};
+use super::visual;
+use crate::tema::c_visual;
 
 #[cfg(test)]
 #[path = "../../tests/regression/issues_remoto_github_fora_do_origin.rs"]
@@ -633,10 +635,10 @@ impl Desktop {
                     st.mostrar = servico::DEFAULT_LIST_LIMIT;
                 }
             }
-            if !st.eu.is_empty() && chip(ui, "Só minhas", st.so_minhas).on_hover_text("Abertas por você ou com você como responsável").clicked() {
+            if !st.eu.is_empty() && visual::chip_alternavel(ui, None, "Só minhas", st.so_minhas).on_hover_text("Abertas por você ou com você como responsável").clicked() {
                 st.so_minhas = !st.so_minhas;
             }
-            ui.add(egui::TextEdit::singleline(&mut st.busca).hint_text("Buscar por chave, título ou texto").desired_width(260.0));
+            visual::campo(ui, &mut st.busca, "Buscar por chave, título ou texto", 260.0, false);
         });
         ui.add_space(espaco::XS);
         if let Some(cru) = st.falha.clone() {
@@ -667,7 +669,12 @@ impl Desktop {
         let conversas = self.conversas_para_issues(&links, &list);
         let varios = visiveis.iter().any(|i| i.tracker != visiveis[0].tracker);
         let mut abrir: Option<String> = None;
-        for issue in &shown {
+        for (n_linha, issue) in shown.iter().enumerate() {
+            if n_linha > 0 {
+                // v0.2.2: as linhas separadas pelo fio da grade, como as listas em cartão do vídeo.
+                let (fio, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().line_segment([fio.left_center(), fio.right_center()], Stroke::new(1.0_f32, c_visual().grade));
+            }
             let rastreador = registro.get(&servico::key_of_issue(issue).tracker).map(|t| t.nome).unwrap_or("?");
             let pode = servico::writable(&registro, issue);
             let aberta = st.aberta.as_deref() == Some(issue.key.as_str());
@@ -678,9 +685,9 @@ impl Desktop {
                 _ => issue.key.clone(),
             };
             ui.horizontal(|ui| {
-                ui.set_min_height(altura::PADRAO);
+                ui.set_min_height(40.0);
                 glifo_do_estado(ui, apresentacao.glifo, apresentacao.tom).on_hover_text(&apresentacao.rotulo);
-                ui.label(RichText::new(numero).size(tipo::MONO).color(c_muted()).monospace());
+                ui.label(RichText::new(numero).font(font(14.0, "dm")).color(c_visual().texto_3));
                 let larga = ui.available_width() >= 560.0;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // `useRelativeTimeState`: o rótulo só redesenha quando o texto muda.
@@ -694,11 +701,11 @@ impl Desktop {
                     }
                     if larga && !aberta {
                         for r in extras.get(&issue.key).map(|e| e.labels.as_slice()).unwrap_or_default().iter().take(3) {
-                            tag(ui, r, c_card(), c_muted());
+                            visual::selo(ui, r, false);
                         }
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let titulo = RichText::new(&issue.title).size(tipo::CORPO).color(c_ink());
+                        let titulo = RichText::new(&issue.title).font(font(14.0, "medio")).color(c_visual().texto);
                         let titulo = if aberta { titulo.font(font(tipo::CORPO, "dm-bold")) } else { titulo };
                         if ui.add(egui::Label::new(titulo).truncate().sense(egui::Sense::click())).clicked() {
                             st.aberta = if aberta { None } else { Some(issue.key.clone()) };
@@ -715,7 +722,7 @@ impl Desktop {
                 ui.horizontal_wrapped(|ui| {
                     let autor = st.autores.get(&issue.key).filter(|a| !a.is_empty()).map(|a| format!(" · aberta por {a}")).unwrap_or_default();
                     ui.label(RichText::new(format!("{}{autor}", apresentacao.rotulo)).size(tipo::SECUNDARIO).color(c_muted()));
-                    if small_btn(ui, "Iniciar conversa").on_hover_text("Abre uma conversa nova com esta issue no compositor").clicked() {
+                    if visual::chip(ui, None, "Iniciar conversa").on_hover_text("Abre uma conversa nova com esta issue no compositor").clicked() {
                         let pasta = repo.filter(|r| do_github(issue) && issue.scope.eq_ignore_ascii_case(&r.nome)).map(|r| r.pasta.clone());
                         saida = Some(PedidoDaTela::Conversa(PedidoDeConversa { pasta, pedido: pedido_da_issue(issue), aviso: format!("Issue {} no compositor de uma conversa nova. Revise e envie.", issue.key) }));
                     }
@@ -733,7 +740,7 @@ impl Desktop {
                                     ui.close();
                                 }
                             });
-                        } else if small_btn(ui, "Reabrir").clicked() {
+                        } else if visual::chip(ui, None, "Reabrir").clicked() {
                             escolha = Some(OperacaoGh::Reabrir);
                         }
                         if let Some(op) = escolha {
@@ -752,7 +759,7 @@ impl Desktop {
                             }
                         }
                     }
-                    if !issue.url.is_empty() && small_btn(ui, "Abrir no navegador").on_hover_text(&issue.url).clicked() {
+                    if !issue.url.is_empty() && visual::chip(ui, None, "Abrir no navegador").on_hover_text(&issue.url).clicked() {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(&issue.url));
                     }
                 });
@@ -765,7 +772,7 @@ impl Desktop {
                         ui.add(egui::TextEdit::multiline(corpo).hint_text("Descrição").desired_rows(3).desired_width(ui.available_width().min(520.0)));
                         let mut fechar = false;
                         ui.horizontal(|ui| {
-                            let salvar = small_btn(ui, "Salvar").clicked();
+                            let salvar = visual::chip(ui, None, "Salvar").clicked();
                             if salvar && (do_github(issue) || (issue.tracker == "linear" && linear_ligado)) && !titulo.trim().is_empty() {
                                 para_gh = Some(OperacaoGh::Editar { title: titulo.clone(), body: corpo.clone() });
                             } else if salvar {
@@ -778,7 +785,7 @@ impl Desktop {
                                     Err(e) => st.nota = e.to_string(),
                                 }
                             }
-                            if small_btn(ui, "Cancelar").clicked() {
+                            if visual::chip(ui, None, "Cancelar").clicked() {
                                 fechar = true;
                             }
                         });
@@ -796,7 +803,7 @@ impl Desktop {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(href));
                             }
                         }
-                        if pode && small_btn(ui, "Editar").clicked() {
+                        if pode && visual::chip(ui, None, "Editar").clicked() {
                             st.editando = Some((issue.title.clone(), issue.body.clone()));
                         }
                     }
@@ -826,7 +833,7 @@ impl Desktop {
                         }
                         for a in &atuais {
                             let rotulo = if campo == Campo::Responsavel { format!("@{a}  ×") } else { format!("{a}  ×") };
-                            if pode && small_btn(ui, rotulo).on_hover_text("Tirar").clicked() {
+                            if pode && visual::chip(ui, None, &rotulo).on_hover_text("Tirar").clicked() {
                                 mudanca = Some((a.clone(), false));
                             }
                         }
@@ -835,7 +842,7 @@ impl Desktop {
                             let dica = if campo == Campo::Etiqueta { "etiqueta" } else { "login" };
                             let campo_txt = ui.add(egui::TextEdit::singleline(texto).hint_text(dica).desired_width(110.0));
                             let enter = campo_txt.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            if (small_btn(ui, "Acrescentar").clicked() || enter) && !texto.trim().is_empty() {
+                            if (visual::chip(ui, None, "Acrescentar").clicked() || enter) && !texto.trim().is_empty() {
                                 mudanca = Some((std::mem::take(texto), true));
                             }
                             if !possiveis.is_empty() {
@@ -870,7 +877,7 @@ impl Desktop {
                 if pode {
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut st.comentario).hint_text("Comentário").desired_width(280.0));
-                        let publicar = small_btn(ui, "Publicar").clicked();
+                        let publicar = visual::chip(ui, None, "Publicar").clicked();
                         if publicar && (do_github(issue) || (issue.tracker == "linear" && linear_ligado)) && !st.comentario.trim().is_empty() {
                             para_gh = Some(OperacaoGh::Comentar(st.comentario.clone()));
                         } else if publicar {
@@ -904,28 +911,29 @@ impl Desktop {
                         if !c.project.is_empty() {
                             ui.label(RichText::new(&c.project).size(11.5).color(c_muted()));
                         }
-                        if links.iter().any(|l| l.thread == c.id && servico::keys_equal(&l.issue, &chave)) && small_btn(ui, "Desligar").clicked() {
+                        if links.iter().any(|l| l.thread == c.id && servico::keys_equal(&l.issue, &chave)) && visual::chip(ui, None, "Desligar").clicked() {
                             mudou_links |= servico::desligar(&mut links, &c.id, &chave);
                         }
                     });
                 }
                 if let Some(atual) = self.current.clone()
                     && !ligadas.iter().any(|c| c.id == atual)
-                    && small_btn(ui, "Ligar à conversa aberta").clicked()
+                    && visual::chip(ui, None, "Ligar à conversa aberta").clicked()
                 {
                     mudou_links |= servico::ligar(&mut links, &atual, &chave, now);
                 }
             });
         }
         if let Some(fim) = proximo
-            && small_btn(ui, format!("Mostrar mais ({} restantes)", issues::list_filtered(&list, st.filtro).len().saturating_sub(fim))).clicked()
+            && visual::chip(ui, None, &format!("Mostrar mais ({} restantes)", issues::list_filtered(&list, st.filtro).len().saturating_sub(fim))).clicked()
         {
             st.mostrar += servico::DEFAULT_LIST_LIMIT;
         }
 
-        ui.add_space(espaco::S);
-        ui.separator();
-        ui.label(bold("Nova issue", tipo::CORPO, c_ink()));
+        ui.add_space(espaco::L);
+        visual::divisor(ui);
+        ui.add_space(espaco::M);
+        ui.label(RichText::new("Nova issue").font(font(16.0, "dm-bold")).color(c_visual().texto));
         let pasta_modelos = self.current.as_deref().and_then(|c| self.thread_index(c)).map(|i| self.threads[i].cwd.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| dir.to_string_lossy().into_owned());
         if st.modelos.as_ref().map(|m| m.0.as_str()) != Some(pasta_modelos.as_str()) {
             st.modelos = Some((pasta_modelos.clone(), extras_mod::modelos(std::path::Path::new(&pasta_modelos))));
@@ -936,7 +944,7 @@ impl Desktop {
                 ui.label(RichText::new("Modelo").size(12.0).color(c_muted()));
                 for m in &modelos {
                     let dica = if m.sobre.is_empty() { m.arquivo.clone() } else { m.sobre.clone() };
-                    if small_btn(ui, &m.nome).on_hover_text(dica).clicked() {
+                    if visual::chip(ui, None, &m.nome).on_hover_text(dica).clicked() {
                         if st.titulo.trim().is_empty() {
                             st.titulo = m.titulo.clone();
                         }
@@ -947,11 +955,13 @@ impl Desktop {
             });
         }
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut st.titulo).hint_text("Título").desired_width(220.0));
-            ui.add(egui::TextEdit::singleline(&mut st.url).hint_text("https://linear.app/espaço/issue/EQUIPE-1").desired_width(320.0));
+            ui.spacing_mut().item_spacing.x = espaco::S;
+            visual::campo(ui, &mut st.titulo, "Título", 220.0, false);
+            ui.add_space(6.0); // TODO v022: tirar quando o `visual::campo` deixar o cursor no fim do campo (PEDIDOS.md)
+            visual::campo(ui, &mut st.url, "https://linear.app/espaço/issue/EQUIPE-1", 320.0, false);
         });
         ui.add(egui::TextEdit::multiline(&mut st.corpo).hint_text("Descrição").desired_rows(2).desired_width(ui.available_width()));
-        if small_btn(ui, "Criar issue").clicked() {
+        if visual::botao_principal_em(ui, Some(Icon::Plus), "Criar issue", 32.0).clicked() {
             let resolvida = (!st.url.trim().is_empty()).then(|| servico::resolver_url(&st.url, &registro, &list));
             match resolvida {
                 Some(Ok(r)) if r.key.tracker == "github" => st.nota = "As issues do GitHub aparecem ao escolher o repositório.".into(),
@@ -1006,7 +1016,7 @@ impl Desktop {
                     let equipe = st.linear_equipe.trim().to_uppercase();
                     iniciar_linear(&mut st, ui.ctx(), dir, None, equipe);
                 }
-                if small_btn(ui, "Desconectar").on_hover_text("Apaga a chave do cofre deste computador.").clicked() {
+                if visual::chip(ui, None, "Desconectar").on_hover_text("Apaga a chave do cofre deste computador.").clicked() {
                     st.nota = if crate::contratos::linear_api::esquecer_chave(dir) { "Chave do Linear apagada do cofre.".into() } else { "A chave vem de LINEAR_API_KEY; tire a variável para desconectar.".into() };
                 }
             } else {
