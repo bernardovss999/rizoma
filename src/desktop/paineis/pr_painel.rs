@@ -1,6 +1,8 @@
 //! Aba de pull requests: lista com filtros/grupos/visões salvas e detalhe com Resumo, Linha do tempo, Código e Guia.
 //! Origem: PullRequestsPage, PullRequestDetailPanel e as abas de `components/pullRequest/**`. A forge é o `gh` local.
 use crate::desktop::*;
+use crate::desktop::visual;
+use crate::tema::c_visual;
 use crate::t3::paineis::forja::Acao;
 use crate::t3::paineis::pr_detalhe::{self as det, Aba, Detalhe, TipoEvento};
 use crate::t3::paineis::pr_lista::{self as lista, Checagens, Entrada, EstadoLista, Preferencias, Revisao, VisaoSalva};
@@ -278,14 +280,15 @@ fn executar(estado: &PrCompartilhado, ctx: &egui::Context, args: Vec<String>, nu
     });
 }
 
+/// O selo do estado na lista: "Aberto" em contorno, "Mesclado" na pílula branca (o estado final), como no vídeo.
 fn selo_estado(ui: &mut Ui, e: &Entrada) {
-    let (t, f) = match (e.estado, e.rascunho) {
-        (_, true) => ("Rascunho", c_card()),
-        (EstadoLista::Merged, _) => ("Mesclado", c_card()),
-        (EstadoLista::Closed, _) => ("Fechado", c_card()),
-        _ => ("Aberto", c_card()),
+    let (t, final_) = match (e.estado, e.rascunho) {
+        (EstadoLista::Merged, _) => ("Mesclado", true),
+        (_, true) => ("Rascunho", false),
+        (EstadoLista::Closed, _) => ("Fechado", false),
+        _ => ("Aberto", false),
     };
-    tag(ui, t, f, c_muted());
+    visual::selo(ui, t, final_);
 }
 
 fn texto_revisao(r: Revisao) -> Option<&'static str> {
@@ -461,28 +464,34 @@ fn desenhar_lista(ui: &mut Ui, estado: &PrCompartilhado) {
     }
 }
 
-/// Uma linha da lista (`PullRequestListRow`): número e título à esquerda; selos, autor e tamanho à direita.
+/// Uma linha da lista (`PullRequestListRow`) no desenho do vídeo: "#42" mudo e o título à esquerda; o selo do estado
+/// (Aberto em contorno, Mesclado em branco), checagens, revisão, autor e tamanho à direita.
 fn linha_do_pr(ui: &mut Ui, it: &Entrada, vinculado: bool, abrir: &mut Option<u64>, conversa: &mut Option<(u64, String)>) {
+    let v = c_visual();
     ui.horizontal(|ui| {
-        ui.set_min_height(altura::PADRAO);
+        ui.set_min_height(44.0);
         let larga = ui.available_width() >= 640.0;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = espaco::S;
             if larga {
-                ui.label(RichText::new(format!("{} · +{} −{}", it.autor, it.adicoes, it.remocoes)).size(tipo::META).color(c_muted()));
-                for r in it.rotulos.iter().take(3) {
-                    tag(ui, r, c_card(), c_muted());
-                }
+                let mut meta = vec![it.autor.clone(), format!("+{} −{}", it.adicoes, it.remocoes)];
+                meta.extend(it.rotulos.iter().take(3).cloned());
+                ui.label(RichText::new(meta.join(" · ")).font(font(12.5, "dm")).color(v.texto_2));
             }
             for t in [texto_checagens(it.checagens), texto_revisao(it.revisao)].into_iter().flatten() {
-                tag(ui, t, c_card(), c_muted());
+                ui.label(RichText::new(t).font(font(12.5, "dm")).color(v.texto_2));
             }
             selo_estado(ui, it);
             if vinculado {
-                tag(ui, "Desta conversa", c_card(), c_muted());
+                visual::selo(ui, "Desta conversa", false);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let titulo = RichText::new(format!("#{} {}", it.numero, it.titulo)).size(tipo::CORPO).color(c_ink());
-                let r = ui.add(egui::Button::new(titulo).frame(false).truncate()).on_hover_text(format!("{} · {} → {}", it.autor, it.ramo, it.base));
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(RichText::new(format!("#{}", it.numero)).font(font(14.0, "dm")).color(v.texto_3));
+                let titulo = RichText::new(format!("#{} {}", it.numero, it.titulo)).font(font(14.0, "medio")).color(v.texto);
+                // O número já está à esquerda em cinza; o botão guarda "#N título" para o rótulo acessível e os testes.
+                let r = ui.add(egui::Button::new(RichText::new(&it.titulo).font(font(14.0, "medio")).color(v.texto)).frame(false).truncate()).on_hover_text(format!("{} · {} → {}", it.autor, it.ramo, it.base));
+                let r = labeled(r, titulo.text());
                 if r.clicked() {
                     *abrir = Some(it.numero);
                 }
@@ -496,43 +505,62 @@ fn linha_do_pr(ui: &mut Ui, it: &Entrada, vinculado: bool, abrir: &mut Option<u6
             });
         });
     });
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0_f32, v.grade));
 }
 
+/// O estado do PR como o vídeo diz: o selo e se é o final (Mesclado vira a pílula branca).
+fn estado_do_detalhe(d: &Detalhe) -> (&'static str, bool) {
+    match (d.estado.as_str(), d.rascunho) {
+        ("MERGED", _) => ("Mesclado", true),
+        ("CLOSED", _) => ("Fechado", false),
+        (_, true) => ("Rascunho", false),
+        _ => ("Aberto", false),
+    }
+}
+
+/// O detalhe do PR no desenho do vídeo (q_085–091): o cartão com "#42" mudo + título e o selo do estado, o ramo em
+/// mono, o cartão "Verificações N de M" com giro/✓ por checagem e, embaixo, as ações com o botão branco "Mesclar"
+/// (que vira "✓ Mesclado" escuro). As abas Resumo, Linha do tempo, Código e Guia seguem embaixo, num segmentado.
 fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
     let mut e = travar(estado);
+    let v = c_visual();
     let mut voltar = false;
     let mut acoes: Vec<(Vec<String>, u64)> = Vec::new();
     let mut atualizar: Vec<u64> = Vec::new();
     let mut abrir_outro: Option<u64> = None;
+    // A barra de cima do detalhe: voltar à lista e os atalhos do PR.
     ui.horizontal(|ui| {
-        if ui.small_button("Voltar").clicked() {
+        ui.spacing_mut().item_spacing.x = espaco::S;
+        if visual::chip(ui, None, "Voltar").clicked() {
             voltar = true;
-        }
-        if let Some(d) = &e.detalhe {
-            ui.label(RichText::new(format!("#{}", d.numero)).size(tipo::MONO).color(c_muted()));
         }
         // `useOpenPanelPullRequestUrl`: copiar e abrir valem já antes do detalhe chegar, com o endereço ligado.
         let url = super::ajuda_pr_url::url_do_pr_no_painel(e.selecionado, e.detalhe.as_ref().map(|d| (d.numero, d.url.as_str())), &e.url_ligada);
-        if let Some(url) = url {
-            if ui.small_button("Copiar link").on_hover_text(&url).clicked() {
-                copiar(ui.ctx(), url.clone());
-                super::ajuda_anuncio::anunciar(ui.ctx(), "Link do PR copiado.");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = espaco::S;
+            if let Some(pedido) = e.detalhe.as_ref().map(|d| (d.numero, crate::t3::paineis::forja::pedido_do_pr(d.numero, &d.titulo, &d.url, &d.ramo, &d.base)))
+                && visual::chip(ui, Some(Icon::Chat), "Iniciar conversa").on_hover_text("Abre uma conversa nova com este PR no compositor").clicked()
+            {
+                e.conversa = Some(pedido);
             }
-            if ui.small_button("Abrir no GitHub").clicked() {
-                abrir_no_sistema_url(&url);
+            if let Some(url) = url {
+                if visual::chip(ui, Some(Icon::External), "Abrir no GitHub").clicked() {
+                    abrir_no_sistema_url(&url);
+                }
+                if visual::chip(ui, Some(Icon::Copy), "Copiar link").on_hover_text(&url).clicked() {
+                    copiar(ui.ctx(), url.clone());
+                    super::ajuda_anuncio::anunciar(ui.ctx(), "Link do PR copiado.");
+                }
             }
-        }
-        if let Some(pedido) = e.detalhe.as_ref().map(|d| (d.numero, crate::t3::paineis::forja::pedido_do_pr(d.numero, &d.titulo, &d.url, &d.ramo, &d.base)))
-            && ui.small_button("Iniciar conversa").on_hover_text("Abre uma conversa nova com este PR no compositor").clicked()
-        {
-            e.conversa = Some(pedido);
-        }
+        });
     });
     if voltar {
         e.selecionado = None;
         e.detalhe = None;
         return;
     }
+    ui.add_space(espaco::M);
     if e.detalhe_carregando {
         ui.spinner();
         return;
@@ -550,33 +578,6 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
         }
         return;
     };
-    // Título (editável) e base.
-    match e.novo_titulo.clone() {
-        Some(mut t) => {
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut t).desired_width(260.0));
-                if ui.small_button("Salvar título").clicked() {
-                    if let Ok(a) = det::args_titulo(d.numero, &t) {
-                        acoes.push((a, d.numero));
-                    }
-                    e.novo_titulo = None;
-                } else if ui.small_button("Cancelar").clicked() {
-                    e.novo_titulo = None;
-                } else {
-                    e.novo_titulo = Some(t);
-                }
-            });
-        }
-        None => {
-            ui.horizontal(|ui| {
-                ui.label(display(&d.titulo, tipo::TITULO_SECAO, c_ink()));
-                if ui.small_button("Editar título").clicked() {
-                    e.novo_titulo = Some(d.titulo.clone());
-                }
-            });
-        }
-    }
-    ui.label(RichText::new(format!("{} quer mesclar {} em {} · +{} −{}", d.autor, d.ramo, d.base, d.adicoes, d.remocoes)).size(tipo::META).color(c_muted()));
     // Atualiza as checagens e o estado a cada 30 s enquanto o detalhe está aberto (`usePullRequestChecksRefresh`).
     let agora = ui.input(|i| i.time);
     if e.detalhe_em == 0.0 {
@@ -587,207 +588,196 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
         atualizar.push(d.numero);
     }
     ui.ctx().request_repaint_after(std::time::Duration::from_secs(30));
-    let aba_atual = e.aba.unwrap_or(Aba::Resumo);
-    ui.horizontal_wrapped(|ui| {
-        for (a, rotulo) in det::ABAS {
-            if chip(ui, rotulo, aba_atual == a).clicked() {
-                e.aba = Some(a);
-            }
-        }
-    });
-    ui.add_space(espaco::XS);
-    let aba = e.aba.unwrap_or(Aba::Resumo);
-    // T3 #39319: setas e PageUp/PageDown rolam o PR depois de um clique no painel ou quando ele abre.
-    let id_aberto = egui::Id::new("t3-pr-detalhe-aberto");
-    let abriu = ui.data(|d| d.get_temp::<Option<u64>>(id_aberto)).flatten() != e.selecionado;
-    ui.data_mut(|d| d.insert_temp(id_aberto, e.selecionado));
-    egui::ScrollArea::vertical().id_salt("t3-pr-detalhe").auto_shrink([false, false]).show(ui, |ui| { crate::desktop::rolar_por_teclado(ui, egui::Id::new("t3-pr-detalhe"), ui.clip_rect(), abriu); match aba {
-        Aba::Resumo => {
-            ui.horizontal_wrapped(|ui| {
-                tag(ui, if d.rascunho { "Rascunho" } else { &d.estado }, c_card(), c_muted());
-                for r in &d.rotulos {
-                    if ui.small_button(format!("{r} ✕")).on_hover_text("Remover etiqueta").clicked() {
-                        acoes.push((det::args_rotulo(d.numero, r, false), d.numero));
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut e.novo_rotulo).hint_text("Nova etiqueta").desired_width(120.0));
-                if ui.small_button("Adicionar etiqueta").clicked() && !e.novo_rotulo.trim().is_empty() {
-                    acoes.push((det::args_rotulo(d.numero, e.novo_rotulo.trim(), true), d.numero));
-                    e.novo_rotulo.clear();
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Revisores:").size(tipo::META).color(c_muted()));
-                for r in &d.revisores {
-                    if ui.small_button(format!("{r} ✕")).on_hover_text("Remover revisor").clicked() {
-                        acoes.push((det::args_revisor(d.numero, r, false), d.numero));
-                    }
-                }
-                ui.add(egui::TextEdit::singleline(&mut e.novo_revisor).hint_text("login").desired_width(90.0));
-                if ui.small_button("Adicionar revisor").clicked() && !e.novo_revisor.trim().is_empty() {
-                    acoes.push((det::args_revisor(d.numero, e.novo_revisor.trim(), true), d.numero));
-                    e.novo_revisor.clear();
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Base:").size(tipo::META).color(c_muted()));
-                ui.add(egui::TextEdit::singleline(&mut e.nova_base).hint_text(d.base.as_str()).desired_width(110.0));
-                if ui.small_button("Mudar base").clicked() {
-                    match det::args_base(d.numero, e.nova_base.trim()) {
-                        Ok(a) => {
-                            acoes.push((a, d.numero));
-                            e.nova_base.clear();
-                        }
-                        Err(m) => e.resultado = m,
-                    }
-                }
-                let ligado = e.vinculos.contains(&d.numero);
-                if ui.small_button(if ligado { "Desligar da conversa" } else { "Ligar à conversa" }).clicked() {
-                    if ligado {
-                        e.vinculos.retain(|n| *n != d.numero);
-                    } else {
-                        e.vinculos.push(d.numero);
-                    }
-                    gravar_no_disco(&e);
-                }
-            });
-            let tuplas: Vec<(u64, String, String)> = e.lista.iter().map(|p| (p.numero, p.ramo.clone(), p.base.clone())).collect();
-            let pilha = det::pilha(&tuplas, d.numero);
-            if !pilha.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Pilha:").size(tipo::META).color(c_muted()));
-                    for n in &pilha {
-                        if ui.add(egui::Button::new(RichText::new(format!("#{n}")).size(tipo::META).strong()).frame(*n == d.numero)).clicked() && *n != d.numero {
-                            abrir_outro = Some(*n);
-                        }
-                    }
-                });
-            }
-            if !d.checagens.is_empty() {
-                ui.label(RichText::new(format!("Checagens: {} ok · {} falhas · {} pendentes", d.checagens.iter().filter(|c| c.1 == "sucesso").count(), d.checagens.iter().filter(|c| c.1 == "falha").count(), d.checagens.iter().filter(|c| c.1 == "pendente").count())).size(tipo::META).color(c_muted()));
-                for (nome, r) in &d.checagens {
-                    ui.label(RichText::new(format!("   {} {nome}", match r.as_str() { "sucesso" => "✓", "falha" => "✗", _ => "…" })).size(tipo::SECUNDARIO).color(c_ink()));
-                }
-            }
-            crate::desktop::pr_graphql::barra_do_pr(ui, &e.cwd, d.numero, &d.reacoes); // ENCAIXE paridade-c: reagir ao PR (T3 PullRequestReactions)
-            ui.label(RichText::new("Detalhamento das mudanças").size(tipo::META).color(c_muted()));
-            for (c, a, r) in det::detalhamento(&d.arquivos) {
-                ui.label(RichText::new(format!("{}: +{a} −{r}", det::rotulo_categoria(c))).size(tipo::SECUNDARIO).color(c_ink()));
-            }
-            ui.separator();
-            if d.corpo.trim().is_empty() {
-                ui.label(RichText::new("Sem descrição.").size(tipo::SECUNDARIO).color(c_muted()));
-            } else {
-                // T3 #41073: a descrição é Markdown, e o link de arquivo abre na aba Arquivos pela raiz do repositório do PR.
-                let mut link: Option<String> = None;
-                crate::desktop::inicio::markdown(ui, &d.corpo, &mut |href: &str| link = Some(href.to_owned()));
-                if let Some(href) = link {
-                    abrir_link_da_descricao(ui.ctx(), &e.cwd, &href);
-                }
-            }
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                if d.rascunho {
-                    if ui.small_button("Marcar como pronto").clicked() {
-                        acoes.push((det::args_rascunho(d.numero, false), d.numero));
-                    }
-                } else if d.estado == "OPEN" && ui.small_button("Voltar para rascunho").clicked() {
-                    acoes.push((det::args_rascunho(d.numero, true), d.numero));
-                }
-                let aberto = d.estado == "OPEN";
-                if ui.small_button(if aberto { "Fechar" } else { "Reabrir" }).clicked() {
-                    acoes.push((det::args_fechar_ou_reabrir(d.numero, !aberto), d.numero));
-                }
-                for (m, rotulo) in [("squash", "Mesclar (squash)"), ("merge", "Mesclar"), ("rebase", "Mesclar (rebase)")] {
-                    if aberto && !d.rascunho && ui.small_button(rotulo).clicked() {
-                        acoes.push((crate::gitops::merge_args(&d.numero.to_string(), m), d.numero));
-                    }
-                }
-            });
-        }
-        Aba::LinhaDoTempo => {
-            if d.eventos.is_empty() {
-                ui.label(RichText::new("Nada na linha do tempo ainda.").size(tipo::SECUNDARIO).color(c_muted()));
-            }
-            for ev in &d.eventos {
-                let verbo = match ev.tipo {
-                    TipoEvento::Commit => "fez commit",
-                    TipoEvento::Comentario => "comentou",
-                    TipoEvento::Aprovou => "aprovou",
-                    TipoEvento::PediuMudancas => "pediu mudanças",
-                    TipoEvento::Revisou => "revisou",
-                };
-                crate::desktop::linha_de_autor(ui, RichText::new(format!("{} {verbo} · {}", ev.autor, ev.data.get(..10).unwrap_or(&ev.data))).size(tipo::META).color(c_muted()));
-                if !ev.texto.trim().is_empty() {
-                    ui.add(egui::Label::new(RichText::new(&ev.texto).size(tipo::SECUNDARIO).color(c_ink())).wrap());
-                }
-                if ev.tipo == TipoEvento::Comentario {
-                    crate::desktop::pr_graphql::barra_do_comentario(ui, &e.cwd, d.numero, &ev.autor, &ev.data, &ev.reacoes); // ENCAIXE paridade-c
-                } else if !ev.reacoes.is_empty() {
-                    ui.label(ev.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("  "));
-                }
-                ui.add_space(espaco::XS);
-            }
-            crate::desktop::pr_graphql::conversas_de_revisao(ui, &e.cwd, d.numero); // ENCAIXE paridade-c: resolver conversa (T3 PullRequestResolveThreadButton)
-            ui.separator();
-            ui.add(egui::TextEdit::multiline(&mut e.rascunho_comentario).hint_text("Comentar neste pull request").desired_rows(3).desired_width(f32::INFINITY));
-            ui.horizontal(|ui| {
-                let corpo = e.rascunho_comentario.clone();
-                if ui.add_enabled(!corpo.trim().is_empty(), egui::Button::new("Comentar")).clicked() {
-                    acoes.push((det::args_comentar(d.numero, &corpo), d.numero));
-                    e.rascunho_comentario.clear();
-                }
-                for (acao, rotulo) in [("approve", "Aprovar"), ("request-changes", "Pedir mudanças"), ("comment", "Enviar revisão")] {
-                    if ui.small_button(rotulo).clicked() {
-                        match det::args_revisar(d.numero, acao, &corpo) {
-                            Ok(a) => {
+    let aberto = d.estado == "OPEN";
+    let mesclado = d.estado == "MERGED";
+
+    egui::ScrollArea::vertical().id_salt("t3-pr-detalhe").auto_shrink([false, false]).show(ui, |ui| {
+        // T3 #39319: setas e PageUp/PageDown rolam o PR depois de um clique no painel ou quando ele abre.
+        let id_aberto = egui::Id::new("t3-pr-detalhe-aberto");
+        let abriu = ui.data(|dd| dd.get_temp::<Option<u64>>(id_aberto)).flatten() != e.selecionado;
+        ui.data_mut(|dd| dd.insert_temp(id_aberto, e.selecionado));
+        crate::desktop::rolar_por_teclado(ui, egui::Id::new("t3-pr-detalhe"), ui.clip_rect(), abriu);
+        ui.spacing_mut().item_spacing.y = 0.0;
+
+        // --- O cartão do PR.
+        visual::cartao_com(ui, vec2(30.0, 26.0), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let largura = ui.available_width();
+            match e.novo_titulo.clone() {
+                Some(mut t) => {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = espaco::S;
+                        visual::campo(ui, &mut t, "Título do pull request", (largura - 240.0).max(160.0), false);
+                        if visual::botao_principal_em(ui, None, "Salvar título", 32.0).clicked() {
+                            if let Ok(a) = det::args_titulo(d.numero, &t) {
                                 acoes.push((a, d.numero));
-                                e.rascunho_comentario.clear();
                             }
-                            Err(m) => e.resultado = m,
+                            e.novo_titulo = None;
+                        } else if visual::botao_secundario_em(ui, None, "Cancelar", 32.0).clicked() {
+                            e.novo_titulo = None;
+                        } else {
+                            e.novo_titulo = Some(t);
                         }
+                    });
+                }
+                None => {
+                    let (selo, final_) = estado_do_detalhe(&d);
+                    let (linha, _) = ui.allocate_exact_size(vec2(largura, 32.0), Sense::hover());
+                    let p = ui.painter();
+                    icon(p, Rect::from_center_size(pos2(linha.left() + 10.0, linha.center().y), Vec2::splat(20.0)), Icon::PullRequest, v.texto);
+                    let numero = p.text(pos2(linha.left() + 30.0, linha.center().y), Align2::LEFT_CENTER, format!("#{}", d.numero), font(20.0, "dm"), v.texto_3);
+                    let selo_w = ui.painter().layout_no_wrap(selo.to_owned(), font(13.0, "dm-bold"), v.texto).size().x + 24.0;
+                    let fim_do_titulo = linha.right() - selo_w - 44.0;
+                    let clip = p.with_clip_rect(Rect::from_min_max(linha.min, pos2(fim_do_titulo, linha.bottom())));
+                    let titulo = clip.text(pos2(numero.right() + 8.0, linha.center().y), Align2::LEFT_CENTER, &d.titulo, font(20.0, "dm-bold"), v.texto);
+                    let r = ui.interact(titulo.intersect(Rect::from_min_max(linha.min, pos2(fim_do_titulo, linha.bottom()))), ui.id().with("pr-titulo"), Sense::hover());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &d.titulo));
+                    // O lápis de editar o título, logo depois dele.
+                    let lapis = Rect::from_center_size(pos2((titulo.right() + 18.0).min(fim_do_titulo + 18.0), linha.center().y), Vec2::splat(28.0));
+                    let mut filho = ui.new_child(egui::UiBuilder::new().max_rect(lapis).layout(Layout::left_to_right(Align::Center)));
+                    if super::super::pagina::botao_do_cabecalho(&mut filho, Icon::Pencil, "Editar título", false).clicked() {
+                        e.novo_titulo = Some(d.titulo.clone());
                     }
+                    visual::pintar_selo(ui.painter(), Rect::from_min_max(pos2(linha.right() - selo_w, linha.center().y - 13.0), pos2(linha.right(), linha.center().y + 13.0)), selo, final_);
+                    let r = ui.interact(Rect::from_min_max(pos2(linha.right() - selo_w, linha.top()), linha.max), ui.id().with("pr-selo"), Sense::hover());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, selo));
+                }
+            }
+            ui.add_space(10.0);
+            let arquivos = d.arquivos.len();
+            let mut ramo = format!("{} → {}", d.ramo, d.base);
+            if arquivos > 0 {
+                ramo.push_str(&format!(" · {arquivos} arquivo{}", if arquivos == 1 { "" } else { "s" }));
+            }
+            ramo.push_str(&format!(" · +{} −{}", d.adicoes, d.remocoes));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = espaco::S;
+                ui.add(egui::Label::new(RichText::new(ramo).font(visual::mono(13.5)).color(v.texto_2)).truncate());
+                if !d.autor.is_empty() {
+                    ui.label(RichText::new(format!("· {}", d.autor)).font(font(13.5, "dm")).color(v.texto_3));
                 }
             });
-        }
-        Aba::Codigo => {
-            let itens: Vec<(String, String)> = d.arquivos.iter().map(|a| (a.caminho.clone(), vistos::revisao(&format!("{}:{}:{}", a.caminho, a.adicoes, a.remocoes)))).collect();
-            ui.label(RichText::new(format!("{} de {} arquivos vistos", e.vistos.contar(&itens), itens.len())).size(tipo::META).color(c_muted()));
-            for (a, (caminho, rev)) in d.arquivos.iter().zip(&itens) {
-                let estado_v = e.vistos.estado(caminho, rev);
-                ui.horizontal(|ui| {
-                    let mut visto = estado_v == vistos::Estado::Visto;
-                    if ui.checkbox(&mut visto, "").on_hover_text("Marcar como visto").changed() {
-                        e.vistos.alternar(caminho, rev);
-                        gravar_no_disco(&e);
-                    }
-                    ui.label(RichText::new(caminho).monospace().size(tipo::MONO).color(c_ink()));
-                    ui.label(RichText::new(format!("+{} −{}", a.adicoes, a.remocoes)).size(tipo::META).color(c_muted()));
-                    if estado_v == vistos::Estado::Obsoleto {
-                        tag(ui, "Mudou depois de visto", c_card(), c_muted());
+
+            // Verificações.
+            if !d.checagens.is_empty() {
+                ui.add_space(18.0);
+                let ok = d.checagens.iter().filter(|c| c.1 == "sucesso").count();
+                let falhas = d.checagens.iter().filter(|c| c.1 == "falha").count();
+                let pendentes = d.checagens.iter().filter(|c| c.1 == "pendente").count();
+                let fundo = ui.painter().add(egui::Shape::Noop);
+                let dentro = Frame::new().inner_margin(margem(16.0, 4.0)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.set_min_width(ui.available_width());
+                    let largura = ui.available_width();
+                    let (cab, resposta) = ui.allocate_exact_size(vec2(largura, 38.0), Sense::hover());
+                    let resumo = format!("Checagens: {ok} ok · {falhas} falhas · {pendentes} pendentes");
+                    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &resumo));
+                    ui.painter().text(pos2(cab.left(), cab.center().y), Align2::LEFT_CENTER, "Verificações", font(15.0, "dm-bold"), v.texto);
+                    ui.painter().text(pos2(cab.right(), cab.center().y), Align2::RIGHT_CENTER, format!("{ok} de {}", d.checagens.len()), font(15.0, "dm"), v.texto_2);
+                    for (nome, r) in &d.checagens {
+                        let (linha, resposta) = ui.allocate_exact_size(vec2(largura, 41.0), Sense::hover());
+                        resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, nome));
+                        let p = ui.painter();
+                        p.line_segment([linha.left_top(), linha.right_top()], Stroke::new(1.0_f32, v.grade));
+                        let c = pos2(linha.left() + 9.0, linha.center().y);
+                        match r.as_str() {
+                            "sucesso" => visual::check(p, c, 16.0, v.texto),
+                            "falha" => {
+                                let s = Stroke::new(1.8_f32, v.texto_2);
+                                p.line_segment([c + vec2(-4.5, -4.5), c + vec2(4.5, 4.5)], s);
+                                p.line_segment([c + vec2(-4.5, 4.5), c + vec2(4.5, -4.5)], s);
+                            }
+                            _ => visual::giro(p, c, 6.5, v.texto_2),
+                        }
+                        let clip = p.with_clip_rect(Rect::from_min_max(linha.min, pos2(linha.right() - 90.0, linha.bottom())));
+                        clip.text(pos2(linha.left() + 26.0, linha.center().y), Align2::LEFT_CENTER, nome, visual::mono(14.0), v.texto);
+                        let direita = match r.as_str() {
+                            "falha" => "falhou",
+                            "pendente" => "rodando",
+                            _ => "",
+                        };
+                        p.text(pos2(linha.right(), linha.center().y), Align2::RIGHT_CENTER, direita, font(14.0, "dm"), v.texto_2);
                     }
                 });
-                crate::desktop::pr_diff_arquivo::diff_do_arquivo(ui, &e.cwd, d.numero, caminho); // ENCAIXE paridade-c: diff do arquivo do PR (T3 PullRequestCodeTab)
+                ui.painter().set(fundo, egui::Shape::rect_stroke(dentro.response.rect, 12, Stroke::new(1.0_f32, v.divisor), StrokeKind::Inside));
             }
-        }
-        Aba::Guia => {
-            let paradas = det::guia(&d.arquivos);
-            if paradas.is_empty() {
-                ui.label(RichText::new("Sem arquivos para guiar.").size(tipo::SECUNDARIO).color(c_muted()));
-            }
-            for (i, p) in paradas.iter().enumerate() {
-                ui.label(RichText::new(format!("{}. {} (+{} −{})", i + 1, p.titulo, p.adicoes, p.remocoes)).size(tipo::CORPO).color(c_ink()));
-                for f in &p.arquivos {
-                    ui.label(RichText::new(f).monospace().size(tipo::MONO).color(c_muted()));
+
+            // As ações: o que dá para fazer com o PR à esquerda e o "Mesclar" branco à direita.
+            ui.add_space(20.0);
+            ui.horizontal(|ui| {
+                ui.set_min_height(visual::medida::BOTAO);
+                ui.spacing_mut().item_spacing.x = espaco::S;
+                let mesclavel = match d.mesclavel.as_str() {
+                    "MERGEABLE" if aberto => "Sem conflitos com a base",
+                    "CONFLICTING" if aberto => "Tem conflitos com a base",
+                    _ => "",
+                };
+                if !mesclavel.is_empty() {
+
+                    ui.label(RichText::new(mesclavel).font(font(14.0, "dm")).color(v.texto_2));
                 }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = espaco::S;
+                    if mesclado {
+                        // "✓ Mesclado" escuro, como no fim do vídeo.
+                        let g = ui.painter().layout_no_wrap("Mesclado".into(), font(14.0, "dm-bold"), v.texto);
+                        let (r, resposta) = ui.allocate_exact_size(vec2(g.size().x + 54.0, visual::medida::BOTAO), Sense::hover());
+                        ui.painter().rect_filled(r, 19, v.elevado);
+                        visual::check(ui.painter(), pos2(r.left() + 22.0, r.center().y), 15.0, v.texto);
+                        ui.painter().galley(pos2(r.left() + 36.0, r.center().y - g.size().y / 2.0), g, v.texto);
+                        resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Mesclado"));
+                    } else if aberto && !d.rascunho {
+                        let mais = super::super::pagina::botao_do_cabecalho(ui, Icon::ChevronDown, "Outras formas de mesclar", false);
+                        egui::Popup::menu(&mais).align(egui::RectAlign::BOTTOM_END).gap(4.0).show(|ui| {
+                            ui.set_min_width(180.0);
+                            for (m, rotulo) in [("squash", "Mesclar (squash)"), ("rebase", "Mesclar (rebase)")] {
+                                if ui.button(rotulo).clicked() {
+                                    acoes.push((crate::gitops::merge_args(&d.numero.to_string(), m), d.numero));
+                                    ui.close();
+                                }
+                            }
+                        });
+                        if visual::botao_principal(ui, Some(Icon::PullRequest), "Mesclar").clicked() {
+                            acoes.push((crate::gitops::merge_args(&d.numero.to_string(), "merge"), d.numero));
+                        }
+                    }
+                    if !mesclado && visual::botao_secundario(ui, None, if aberto { "Fechar" } else { "Reabrir" }).clicked() {
+                        acoes.push((det::args_fechar_ou_reabrir(d.numero, !aberto), d.numero));
+                    }
+                    if d.rascunho {
+                        if visual::botao_secundario(ui, None, "Marcar como pronto").clicked() {
+                            acoes.push((det::args_rascunho(d.numero, false), d.numero));
+                        }
+                    } else if aberto && visual::botao_secundario(ui, None, "Voltar para rascunho").clicked() {
+                        acoes.push((det::args_rascunho(d.numero, true), d.numero));
+                    }
+                });
+            });
+        });
+
+        // --- As abas.
+        ui.add_space(espaco::L);
+        let aba_atual = e.aba.unwrap_or(Aba::Resumo);
+        let rotulos: Vec<&str> = det::ABAS.iter().map(|(_, r)| *r).collect();
+        let atual = det::ABAS.iter().position(|(a, _)| *a == aba_atual).unwrap_or(0);
+        if let Some(novo) = visual::segmentado_compacto(ui, "pr-abas", &rotulos, atual) {
+            e.aba = Some(det::ABAS[novo].0);
+        }
+        ui.add_space(espaco::M);
+        let aba = e.aba.unwrap_or(Aba::Resumo);
+        visual::cartao(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = espaco::S;
+            match aba {
+                Aba::Resumo => resumo_do_pr(ui, &mut e, &d, &mut acoes, &mut abrir_outro),
+                Aba::LinhaDoTempo => linha_do_tempo_do_pr(ui, &mut e, &d, &mut acoes),
+                Aba::Codigo => codigo_do_pr(ui, &mut e, &d),
+                Aba::Guia => guia_do_pr(ui, &d),
             }
-        }
-        }
+        });
+        ui.add_space(espaco::XL);
     });
     if !e.resultado.is_empty() {
-        ui.label(RichText::new(e.resultado.clone()).size(tipo::META).color(c_muted()));
+        ui.label(RichText::new(e.resultado.clone()).font(font(12.5, "dm")).color(v.texto_2));
     }
     drop(e);
     for (a, n) in acoes {
@@ -798,6 +788,196 @@ fn desenhar_detalhe(ui: &mut Ui, estado: &PrCompartilhado) {
     }
     if let Some(n) = abrir_outro {
         abrir_detalhe(estado, ui.ctx(), n);
+    }
+}
+
+/// Um rótulo cinza de propriedade ("Etiquetas", "Revisores", "Base"), na coluna da esquerda do Resumo.
+fn rotulo_de_propriedade(ui: &mut Ui, texto: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(88.0, visual::medida::CHIP), Sense::hover());
+    ui.painter().text(pos2(r.left(), r.center().y), Align2::LEFT_CENTER, texto, font(13.0, "dm"), c_visual().texto_2);
+}
+
+/// A aba Resumo: etiquetas, revisores, base, vínculo com a conversa, pilha, reações, detalhamento e a descrição.
+fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec<String>, u64)>, abrir_outro: &mut Option<u64>) {
+    let v = c_visual();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = espaco::S;
+        rotulo_de_propriedade(ui, "Etiquetas");
+        for r in &d.rotulos {
+            if visual::chip(ui, None, &format!("{r} ✕")).on_hover_text("Remover etiqueta").clicked() {
+                acoes.push((det::args_rotulo(d.numero, r, false), d.numero));
+            }
+        }
+        visual::campo(ui, &mut e.novo_rotulo, "Nova etiqueta", 130.0, false);
+        if visual::chip(ui, Some(Icon::Plus), "Adicionar etiqueta").clicked() && !e.novo_rotulo.trim().is_empty() {
+            acoes.push((det::args_rotulo(d.numero, e.novo_rotulo.trim(), true), d.numero));
+            e.novo_rotulo.clear();
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = espaco::S;
+        rotulo_de_propriedade(ui, "Revisores");
+        for r in &d.revisores {
+            if visual::chip(ui, None, &format!("{r} ✕")).on_hover_text("Remover revisor").clicked() {
+                acoes.push((det::args_revisor(d.numero, r, false), d.numero));
+            }
+        }
+        visual::campo(ui, &mut e.novo_revisor, "login", 110.0, false);
+        if visual::chip(ui, Some(Icon::Plus), "Adicionar revisor").clicked() && !e.novo_revisor.trim().is_empty() {
+            acoes.push((det::args_revisor(d.numero, e.novo_revisor.trim(), true), d.numero));
+            e.novo_revisor.clear();
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = espaco::S;
+        rotulo_de_propriedade(ui, "Base");
+        visual::campo(ui, &mut e.nova_base, d.base.as_str(), 130.0, true);
+        if visual::chip(ui, None, "Mudar base").clicked() {
+            match det::args_base(d.numero, e.nova_base.trim()) {
+                Ok(a) => {
+                    acoes.push((a, d.numero));
+                    e.nova_base.clear();
+                }
+                Err(m) => e.resultado = m,
+            }
+        }
+        let ligado = e.vinculos.contains(&d.numero);
+        if visual::chip_alternavel(ui, Some(Icon::Chat), if ligado { "Desligar da conversa" } else { "Ligar à conversa" }, ligado).clicked() {
+            if ligado {
+                e.vinculos.retain(|n| *n != d.numero);
+            } else {
+                e.vinculos.push(d.numero);
+            }
+            gravar_no_disco(e);
+        }
+    });
+    let tuplas: Vec<(u64, String, String)> = e.lista.iter().map(|p| (p.numero, p.ramo.clone(), p.base.clone())).collect();
+    let pilha = det::pilha(&tuplas, d.numero);
+    if !pilha.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = espaco::S;
+            rotulo_de_propriedade(ui, "Pilha");
+            for n in &pilha {
+                let rotulo = format!("#{n}");
+                let r = if *n == d.numero { visual::chip_ligado(ui, None, &rotulo) } else { visual::chip(ui, None, &rotulo) };
+                if r.clicked() && *n != d.numero {
+                    *abrir_outro = Some(*n);
+                }
+            }
+        });
+    }
+    crate::desktop::pr_graphql::barra_do_pr(ui, &e.cwd, d.numero, &d.reacoes); // ENCAIXE paridade-c: reagir ao PR (T3 PullRequestReactions)
+    let partes = det::detalhamento(&d.arquivos);
+    if !partes.is_empty() {
+        ui.add_space(espaco::S);
+        visual::divisor(ui);
+        ui.add_space(espaco::S);
+        ui.label(RichText::new("Detalhamento das mudanças").font(font(14.0, "medio")).color(v.texto));
+        for (c, a, r) in partes {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{}: +{a} −{r}", det::rotulo_categoria(c))).font(font(13.0, "dm")).color(v.texto_2));
+            });
+        }
+    }
+    ui.add_space(espaco::S);
+    visual::divisor(ui);
+    ui.add_space(espaco::S);
+    if d.corpo.trim().is_empty() {
+        ui.label(RichText::new("Sem descrição.").font(font(14.0, "dm")).color(v.texto_2));
+    } else {
+        // T3 #41073: a descrição é Markdown, e o link de arquivo abre na aba Arquivos pela raiz do repositório do PR.
+        let mut link: Option<String> = None;
+        crate::desktop::inicio::markdown(ui, &d.corpo, &mut |href: &str| link = Some(href.to_owned()));
+        if let Some(href) = link {
+            abrir_link_da_descricao(ui.ctx(), &e.cwd, &href);
+        }
+    }
+}
+
+/// A aba Linha do tempo: eventos, conversas de revisão e o campo de comentar/revisar.
+fn linha_do_tempo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec<String>, u64)>) {
+    let v = c_visual();
+    if d.eventos.is_empty() {
+        ui.label(RichText::new("Nada na linha do tempo ainda.").font(font(14.0, "dm")).color(v.texto_2));
+    }
+    for ev in &d.eventos {
+        let verbo = match ev.tipo {
+            TipoEvento::Commit => "fez commit",
+            TipoEvento::Comentario => "comentou",
+            TipoEvento::Aprovou => "aprovou",
+            TipoEvento::PediuMudancas => "pediu mudanças",
+            TipoEvento::Revisou => "revisou",
+        };
+        crate::desktop::linha_de_autor(ui, RichText::new(format!("{} {verbo} · {}", ev.autor, ev.data.get(..10).unwrap_or(&ev.data))).font(font(12.5, "dm")).color(v.texto_2));
+        if !ev.texto.trim().is_empty() {
+            ui.add(egui::Label::new(RichText::new(&ev.texto).font(font(14.0, "dm")).color(v.texto)).wrap());
+        }
+        if ev.tipo == TipoEvento::Comentario {
+            crate::desktop::pr_graphql::barra_do_comentario(ui, &e.cwd, d.numero, &ev.autor, &ev.data, &ev.reacoes); // ENCAIXE paridade-c
+        } else if !ev.reacoes.is_empty() {
+            ui.label(ev.reacoes.iter().map(|(em, n)| format!("{em} {n}")).collect::<Vec<_>>().join("  "));
+        }
+        ui.add_space(espaco::XS);
+    }
+    crate::desktop::pr_graphql::conversas_de_revisao(ui, &e.cwd, d.numero); // ENCAIXE paridade-c: resolver conversa (T3 PullRequestResolveThreadButton)
+    visual::divisor(ui);
+    ui.add(egui::TextEdit::multiline(&mut e.rascunho_comentario).hint_text("Comentar neste pull request").desired_rows(3).desired_width(f32::INFINITY));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = espaco::S;
+        let corpo = e.rascunho_comentario.clone();
+        if ui.add_enabled_ui(!corpo.trim().is_empty(), |ui| visual::botao_principal_em(ui, None, "Comentar", 32.0)).inner.clicked() {
+            acoes.push((det::args_comentar(d.numero, &corpo), d.numero));
+            e.rascunho_comentario.clear();
+        }
+        for (acao, rotulo) in [("approve", "Aprovar"), ("request-changes", "Pedir mudanças"), ("comment", "Enviar revisão")] {
+            if visual::botao_secundario_em(ui, None, rotulo, 32.0).clicked() {
+                match det::args_revisar(d.numero, acao, &corpo) {
+                    Ok(a) => {
+                        acoes.push((a, d.numero));
+                        e.rascunho_comentario.clear();
+                    }
+                    Err(m) => e.resultado = m,
+                }
+            }
+        }
+    });
+}
+
+/// A aba Código: os arquivos com a caixa "Visto" e o diff de cada um.
+fn codigo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe) {
+    let v = c_visual();
+    let itens: Vec<(String, String)> = d.arquivos.iter().map(|a| (a.caminho.clone(), vistos::revisao(&format!("{}:{}:{}", a.caminho, a.adicoes, a.remocoes)))).collect();
+    ui.label(RichText::new(format!("{} de {} arquivos vistos", e.vistos.contar(&itens), itens.len())).font(font(13.0, "dm")).color(v.texto_2));
+    for (a, (caminho, rev)) in d.arquivos.iter().zip(&itens) {
+        let estado_v = e.vistos.estado(caminho, rev);
+        ui.horizontal(|ui| {
+            let mut visto = estado_v == vistos::Estado::Visto;
+            if ui.checkbox(&mut visto, "").on_hover_text("Marcar como visto").changed() {
+                e.vistos.alternar(caminho, rev);
+                gravar_no_disco(e);
+            }
+            ui.label(RichText::new(caminho).font(visual::mono(13.5)).color(v.texto));
+            ui.label(RichText::new(format!("+{} −{}", a.adicoes, a.remocoes)).font(visual::mono(12.5)).color(v.texto_2));
+            if estado_v == vistos::Estado::Obsoleto {
+                visual::selo(ui, "Mudou depois de visto", false);
+            }
+        });
+        crate::desktop::pr_diff_arquivo::diff_do_arquivo(ui, &e.cwd, d.numero, caminho); // ENCAIXE paridade-c: diff do arquivo do PR (T3 PullRequestCodeTab)
+    }
+}
+
+/// A aba Guia: as paradas sugeridas para ler o PR.
+fn guia_do_pr(ui: &mut Ui, d: &Detalhe) {
+    let v = c_visual();
+    let paradas = det::guia(&d.arquivos);
+    if paradas.is_empty() {
+        ui.label(RichText::new("Sem arquivos para guiar.").font(font(14.0, "dm")).color(v.texto_2));
+    }
+    for (i, p) in paradas.iter().enumerate() {
+        ui.label(RichText::new(format!("{}. {} (+{} −{})", i + 1, p.titulo, p.adicoes, p.remocoes)).font(font(14.0, "medio")).color(v.texto));
+        for f in &p.arquivos {
+            ui.label(RichText::new(f).font(visual::mono(13.0)).color(v.texto_2));
+        }
     }
 }
 
