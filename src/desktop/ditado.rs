@@ -857,14 +857,10 @@ impl Desktop {
         let botao_cancelar = |ui: &mut Ui, x: f32, pedido: &mut Option<Pedido>| {
             let r_x = Rect::from_center_size(pos2(x + botao / 2.0, cy), Vec2::splat(botao));
             let resp = ui.interact(r_x, ui.id().with(("ditado-x", compacta)), Sense::click());
-            let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
-            ui.painter().circle_filled(r_x.center(), botao / 2.0, mix(super::t3::c_elevado(), c_ink(), 0.08 * hover));
-            ui.painter().circle_stroke(r_x.center(), botao / 2.0 - 0.5, Stroke::new(1.0_f32, super::t3::c_contorno()));
+            super::visual::pintar_botao_redondo(ui, &resp, r_x, Icon::Close, false);
             if resp.has_focus() {
                 ui.painter().circle_stroke(r_x.center(), botao / 2.0 + 1.0, Stroke::new(1.5_f32, c_foco()));
             }
-            let lado = if compacta { 10.0 } else { 13.0 };
-            icon(ui.painter(), Rect::from_center_size(r_x.center(), Vec2::splat(lado)), Icon::Close, if erro { c_perigo() } else { c_ink() });
             let dica_x = if erro { "Dispensar (Esc)" } else { "Cancelar o ditado (Esc)" };
             if labeled(resp, if erro { "Dispensar o erro do ditado" } else { "Cancelar o ditado" }).on_hover_text(dica_x).clicked() {
                 *pedido = Some(Pedido::Cancelar);
@@ -888,9 +884,7 @@ impl Desktop {
             x += botao + 6.0;
             let r_ok = Rect::from_center_size(pos2(x + botao / 2.0, cy), Vec2::splat(botao));
             let resp = ui.interact(r_ok, ui.id().with(("ditado-ok", compacta)), Sense::click());
-            let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
-            ui.painter().circle_filled(r_ok.center(), botao / 2.0, mix(c_ink(), c_muted(), hover * 0.25));
-            icon(ui.painter(), Rect::from_center_size(r_ok.center(), Vec2::splat(if compacta { 11.0 } else { 15.0 })), Icon::Check, c_paper());
+            super::visual::pintar_botao_redondo(ui, &resp, r_ok, Icon::Check, true);
             if labeled(resp, "Concluir o ditado").on_hover_text(format!("Concluir o ditado ({ATALHO})")).clicked() {
                 pedido = Some(Pedido::Concluir);
             }

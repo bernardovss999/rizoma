@@ -103,7 +103,7 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(19.0), Sense::hover());
-                    super::t3::icone_camadas(ui.painter(), r, c_ink());
+                    icon(ui.painter(), r, Icon::Layers, c_ink());
                     ui.label(RichText::new("Perguntar a várias IAs").font(font(tipo::TITULO_PAGINA, "dm-bold")).color(c_ink()));
                 });
                 if !pedido.trim().is_empty() {
@@ -132,7 +132,7 @@ impl Desktop {
                     }
                     let cy = rect.center().y;
                     let logo = Rect::from_center_size(pos2(rect.left() + 13.0, cy), Vec2::splat(26.0));
-                    super::t3::ladrilho_do_logo(ui.painter(), &self.logos, super::inicio::target_logo(&thread.target), logo);
+                    super::t3::ladrilho_do_logo(ui.painter(), super::inicio::target_logo(&thread.target), logo);
                     let nome = thread.target.label().to_owned();
                     ui.painter().text(pos2(logo.right() + 12.0, cy), Align2::LEFT_CENTER, &nome, font(tipo::TITULO_SECAO, "medio"), c_ink());
                     // Estado à direita (largura fixa) e a barra fina entre o nome e o estado.

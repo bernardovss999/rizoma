@@ -514,7 +514,7 @@ impl Desktop {
                     // Destino: CLI ou bot. Clicável também numa conversa aberta: aí o menu passa a conversa para outro agente.
                     let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher agente".into());
                     let lead = target.as_ref().map(|t| Lead::Logo(target_logo(t))).unwrap_or(Lead::Icon(Icon::Bot));
-                    let pill = chip_do_agente(ui, &self.logos, lead, &label);
+                    let pill = chip_do_agente(ui, lead, &label);
                     if fixed.is_none() {
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(290.0);
@@ -603,7 +603,7 @@ impl Desktop {
                         // Com o esforço junto ("Opus 5.5 · médio") a linha cheia passava de 810 px e tudo virava ícone.
                         let text = model_label;
                         // v0.2.2: o vídeo mostra agente e acesso com nome; o modelo é o primeiro a virar só ícone.
-                        let pill = chip_seletor(ui, &self.logos, Lead::Icon(Icon::Cpu), &text, 1, false);
+                        let pill = chip_seletor(ui, Lead::Icon(Icon::Cpu), &text, 1);
                         let pill = if self.t3.effort.is_empty() {
                             pill
                         } else {
@@ -660,7 +660,7 @@ impl Desktop {
                         // A conta do Claude tem seletor próprio, com o nome à vista (a instância do provedor no t3code).
                         if cli == "Claude Code" {
                             let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
-                            let pill = chip_seletor(ui, &self.logos, Lead::Icon(Icon::User), &account.name, 1, false);
+                            let pill = chip_seletor(ui, Lead::Icon(Icon::User), &account.name, 1);
                             Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                                 ui.set_min_width(300.0);
                                 grupo_menu(ui, "Conta do Claude");
@@ -680,7 +680,7 @@ impl Desktop {
                             });
                         }
                         let (mode_label, mode_icon) = rotulo_modo(&self.t3.mode);
-                        let pill = chip_seletor(ui, &self.logos, Lead::Icon(mode_icon), mode_label, 1, false);
+                        let pill = chip_seletor(ui, Lead::Icon(mode_icon), mode_label, 1);
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(300.0);
                             grupo_menu(ui, "Modo");
@@ -697,7 +697,7 @@ impl Desktop {
                             }
                         });
                         let (perm_label, perm_icon) = rotulo_acesso(if self.t3.mode == "plan" { "read" } else { &self.access });
-                        let mut pill = chip_seletor(ui, &self.logos, Lead::Icon(perm_icon), perm_label, 2, false);
+                        let mut pill = chip_seletor(ui, Lead::Icon(perm_icon), perm_label, 2);
                         if cli == "Claude Code" {
                             let nomes = self.mcp_ativos(current);
                             if !nomes.is_empty() {

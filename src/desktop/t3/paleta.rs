@@ -212,8 +212,8 @@ impl Desktop {
                             let esc = ui.painter().layout_no_wrap("Esc".to_owned(), FontId::proportional(12.0), c_muted());
                             let largura_esc = esc.size().x + 14.0;
                             let tecla = Rect::from_min_size(pos2(ui.max_rect().right() - 14.0 - largura_esc, r.center().y - 11.0), vec2(largura_esc, 22.0));
-                            ui.painter().rect_stroke(tecla, 6, Stroke::new(1.0_f32, mix(c_card(), c_ink(), 0.2)), StrokeKind::Inside);
-                            ui.painter().galley_with_override_text_color(tecla.center() - esc.size() / 2.0, esc, c_muted());
+                            crate::desktop::visual::pintar_tecla(ui.painter(), tecla, "Esc");
+                            let _ = esc;
                             ui.add_space(4.0);
                             let edit = ui.add(
                                 egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(8, 7))

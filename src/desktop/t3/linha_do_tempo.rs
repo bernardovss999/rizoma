@@ -315,7 +315,7 @@ impl Desktop {
             // superfície cheia de menta.
             // v0.2.2: o ladrilho do vídeo (logo cinza num quadrado arredondado), no lugar do disco.
             let (tile, _) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::hover());
-            super::ladrilho_do_logo(ui.painter(), &self.logos, target_logo(&thread.target), tile);
+            super::ladrilho_do_logo(ui.painter(), target_logo(&thread.target), tile);
             ui.vertical(|ui| {
                 ui.set_width(lane - AVATAR - espaco::M);
                 ui.horizontal(|ui| {

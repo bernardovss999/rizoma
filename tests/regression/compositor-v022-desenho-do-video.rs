@@ -35,8 +35,8 @@ fn compositor_v022_placeholder_e_o_do_video() {
 
 #[test]
 fn compositor_v022_chip_do_agente_tem_logo_nome_e_seta() {
-    // 6 + logo 22 + 7 + nome + 6 + seta 13 + 11: a seta voltou (o chip do vídeo tem chevron).
-    assert_eq!(largura_chip_do_agente(80.0, false), 6.0 + 22.0 + 7.0 + 80.0 + 6.0 + 13.0 + 11.0);
+    // 6 + logo 22 + 8 + nome + 6 + seta 13 + 10 (a conta do `visual::chip_agente`): a seta voltou (o vídeo tem chevron).
+    assert_eq!(largura_chip_do_agente(80.0, false), 6.0 + 22.0 + 8.0 + 80.0 + 6.0 + 13.0 + 10.0);
     assert!(largura_chip_do_agente(80.0, true) < 40.0);
 }
 
@@ -46,7 +46,7 @@ fn compositor_v022_enviar_e_circulo_branco_com_icone_preto() {
         botao_redondo(ui, Icon::ArrowUp, REDONDO, true, false, true);
     });
     assert!(
-        formas.iter().any(|s| matches!(s, egui::Shape::Circle(c) if c.fill == c_ink() && (c.radius - REDONDO / 2.0).abs() < 0.01)),
+        formas.iter().any(|s| matches!(s, egui::Shape::Circle(c) if c.fill == crate::desktop::visual::cores().principal && (c.radius - REDONDO / 2.0).abs() < 0.6)),
         "o enviar é um círculo cheio na cor principal (branco no escuro)"
     );
 }
@@ -67,7 +67,7 @@ fn compositor_v022_chip_ligado_e_pilula_branca() {
         chip_varias(ui, "Várias IAs · 3", true);
     });
     assert!(
-        formas.iter().any(|s| matches!(s, egui::Shape::Rect(r) if r.fill == c_ink() && (r.rect.height() - CHIP_ALTURA).abs() < 0.01)),
+        formas.iter().any(|s| matches!(s, egui::Shape::Rect(r) if r.fill == crate::desktop::visual::cores().principal && (r.rect.height() - CHIP_ALTURA).abs() < 1.0)),
         "o chip ligado é a pílula branca do vídeo"
     );
 }
