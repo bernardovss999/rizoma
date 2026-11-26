@@ -51,6 +51,18 @@ impl Desktop {
         self.ag.queue_edits.insert(thread.id.clone(), EdicaoDaFila { posicao, original, rascunho });
     }
 
+    /// `thread.editQueuedMessage`: abre a edição da última mensagem no próprio balão da fila, com o foco nela. O
+    /// rascunho do compositor e os anexos da mensagem ficam como estão; com uma edição já aberta, nada muda (T3
+    /// `editLatest`).
+    pub(in crate::desktop) fn editar_ultima_da_fila(&mut self, ctx: &egui::Context, index: usize) {
+        if self.conferir_edicao_da_fila(index).is_some() {
+            return;
+        }
+        let Some(ultima) = self.threads[index].queue.len().checked_sub(1) else { return };
+        self.abrir_edicao_da_fila(index, ultima);
+        ctx.memory_mut(|m| m.request_focus(campo_da_edicao(&self.threads[index].id)));
+    }
+
     /// Onde está agora a mensagem em edição na thread `index`. Se ela saiu da fila, a edição termina: o texto alterado
     /// vai para o compositor vazio da conversa aberta e, sem lugar para ele, é descartado com aviso (T3
     /// `recoverQueuedMessageEdit`).
@@ -101,7 +113,7 @@ impl Desktop {
             let balao = Frame::new().corner_radius(raio::BOLHA).inner_margin(Margin::symmetric(espaco::M as i8, espaco::S as i8)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if let Some(EdicaoDaFila { rascunho: draft, .. }) = edit {
-                    ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
+                    ui.add(egui::TextEdit::multiline(draft).id(campo_da_edicao(&id)).desired_width(f32::INFINITY).desired_rows(2));
                     // T3 #40945: editando, os anexos da mensagem continuam à vista (e continuam nela ao salvar).
                     let anexos = rotulos_dos_anexos(queued);
                     if !anexos.is_empty() {
@@ -213,6 +225,11 @@ impl Desktop {
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
         self.marcar_mensagem_da_tarefa(index, &tarefa);
     }
+}
+
+/// O campo em que a mensagem da fila é editada.
+fn campo_da_edicao(thread: &str) -> egui::Id {
+    egui::Id::new(("fila-edicao", thread))
 }
 
 /// Rótulos dos anexos de uma mensagem na fila: contextos pelo título e imagens pelo nome do arquivo.

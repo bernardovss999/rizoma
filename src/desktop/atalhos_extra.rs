@@ -285,13 +285,8 @@ impl Desktop {
                 }
             }
             "thread.editQueuedMessage" => {
-                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
-                    && self.conferir_edicao_da_fila(index).is_none()
-                    && let Some(item) = self.threads[index].queue.pop()
-                {
-                    self.composer = item.text;
-                    self.t3.focus_composer = true;
-                    self.save_threads();
+                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id)) {
+                    self.editar_ultima_da_fila(ctx, index);
                 }
             }
             "thread.settle" => {

@@ -1,7 +1,7 @@
 // Atalhos padrão do T3 que faltavam (busca no projeto, guardar rascunho, concluir/desfazer, fila, painéis, número do PR): tecla real no app inteiro.
 use crate::desktop::*;
 use eframe::egui::{self, Key, Modifiers, vec2};
-use egui_kittest::Harness;
+use egui_kittest::{Harness, kittest::Queryable};
 
 fn thread(id: &str, titulo: &str) -> crate::threads::Thread {
     let raw = serde_json::json!({
@@ -99,8 +99,13 @@ fn editar_a_ultima_mensagem_da_fila_com_alt_seta_para_cima() {
     h.state_mut().composer.clear();
     focar_compositor(&mut h);
     tecla(&mut h, Key::ArrowUp, Modifiers::ALT);
-    assert_eq!(h.state().composer, "segunda", "alt+↑: thread.editQueuedMessage");
-    assert_eq!(h.state().threads[0].queue.len(), 1);
+    // v0.2.2: a edição abre no balão da fila (como o T3); antes a mensagem ia para o compositor e saía da fila, o que
+    // apagava o rascunho e os anexos.
+    assert!(h.state().ag.queue_edits.contains_key("t1"), "alt+↑: thread.editQueuedMessage");
+    assert!(h.query_by_label("Salvar edição").is_some());
+    assert!(h.query_by(|n| n.role() == egui::accesskit::Role::MultilineTextInput && n.value().as_deref() == Some("segunda")).is_some(), "a última da fila é a editada");
+    assert!(h.state().composer.is_empty());
+    assert_eq!(h.state().threads[0].queue.len(), 2);
 }
 
 #[test]

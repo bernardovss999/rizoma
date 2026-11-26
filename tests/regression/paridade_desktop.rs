@@ -17,3 +17,5 @@ mod sem_projeto_nao_oferece_nova_worktree;
 mod leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda;
 #[path = "fila_edicao_grava_no_item_errado.rs"]
 mod fila_edicao_grava_no_item_errado;
+#[path = "alt_seta_apaga_o_rascunho_e_os_anexos.rs"]
+mod alt_seta_apaga_o_rascunho_e_os_anexos;
