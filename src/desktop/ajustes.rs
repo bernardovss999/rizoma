@@ -41,26 +41,28 @@ fn dica(texto: &str) -> RichText {
 /// Contador de linhas de um [`grupo`]: da segunda em diante cada linha abre com um fio.
 pub(super) struct Linhas(usize);
 
-/// Grupo de ajustes (`SettingsGroup` do T3): um cartão de borda fina, raio de 12 px e sem folga própria; as linhas
-/// ([`linha_controle`], [`linha_pilha`], [`linha_chave`]) levam a folga de 16 × 12 e são separadas por um fio.
+/// Grupo de ajustes. v0.2.2: o cartão do vídeo (q_093/q_095): fundo `#0e0e0e`, contorno finíssimo, raio 18 e o brilho
+/// no canto; as linhas ([`linha_controle`], [`linha_pilha`], [`linha_chave`]) levam a folga de 20 × 14 e são
+/// separadas pelo fio `#262626`. Até a v0.2.1, o `SettingsGroup` do T3 (raio 12).
 pub(super) fn grupo(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Linhas)) {
-    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CARTAO).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
+    visual::cartao_com(ui, vec2(0.0, espaco::XS), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         add(ui, &mut Linhas(0));
     });
-    ui.add_space(espaco::S);
+    ui.add_space(espaco::M);
 }
 
 /// O corpo de uma linha (`SettingsRow`): fio em cima (menos na primeira) e folga de `px-4 py-3`.
 fn linha_corpo<R>(ui: &mut Ui, linhas: &mut Linhas, add: impl FnOnce(&mut Ui) -> R) -> R {
     if linhas.0 > 0 {
         let topo = ui.cursor().top();
-        ui.painter().hline(ui.max_rect().x_range(), topo, Stroke::new(1.0_f32, c_line().gamma_multiply(0.8)));
+        // v0.2.2: o fio das listas do vídeo, recuado da borda do cartão como as linhas.
+        let x = ui.max_rect().x_range();
+        ui.painter().hline(egui::Rangef::new(x.min + espaco::L + espaco::XS, x.max - espaco::L - espaco::XS), topo, Stroke::new(1.0_f32, crate::tema::c_visual().divisor));
     }
     linhas.0 += 1;
     Frame::new()
-        .inner_margin(margem(espaco::L, espaco::M))
+        .inner_margin(margem(espaco::L + espaco::XS, espaco::M + 2.0))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = espaco::XS;
@@ -69,11 +71,12 @@ fn linha_corpo<R>(ui: &mut Ui, linhas: &mut Linhas, add: impl FnOnce(&mut Ui) ->
         .inner
 }
 
-/// Título (14, negrito) e descrição (12,5, cinza) de uma linha.
+/// Título e descrição de uma linha. v0.2.2: como as linhas do vídeo, título 15/500 e descrição 13 em texto 2.
 fn titulo_e_descricao(ui: &mut Ui, titulo: &str, descricao: &str) {
-    ui.add(egui::Label::new(bold(titulo, tipo::CORPO, c_ink())).wrap());
+    let v = crate::tema::c_visual();
+    ui.add(egui::Label::new(RichText::new(titulo).font(font(tipo::LEITURA, "medio")).color(v.texto)).wrap());
     if !descricao.is_empty() {
-        ui.add(egui::Label::new(RichText::new(descricao).size(tipo::SECUNDARIO).color(c_muted())).wrap());
+        ui.add(egui::Label::new(RichText::new(descricao).size(tipo::CONTROLE).color(v.texto_2)).wrap());
     }
 }
 
@@ -129,9 +132,10 @@ pub(super) fn linha_chave(ui: &mut Ui, linhas: &mut Linhas, titulo: &str, descri
             ui.vertical(|ui| {
                 ui.set_width(texto);
                 ui.spacing_mut().item_spacing.y = espaco::XS;
-                texto_mudo(ui, titulo, font(tipo::CORPO, "dm-bold"), c_ink(), texto);
+                let v = crate::tema::c_visual();
+                texto_mudo(ui, titulo, font(tipo::LEITURA, "medio"), v.texto, texto);
                 if !descricao.is_empty() {
-                    texto_mudo(ui, descricao, font(tipo::SECUNDARIO, "dm"), c_muted(), texto);
+                    texto_mudo(ui, descricao, font(tipo::CONTROLE, "dm"), v.texto_2, texto);
                 }
             });
             ui.allocate_ui_with_layout(vec2(CHAVE.x, altura::CONTROLE), Layout::right_to_left(Align::Center), |ui| {
@@ -141,29 +145,17 @@ pub(super) fn linha_chave(ui: &mut Ui, linhas: &mut Linhas, titulo: &str, descri
     });
 }
 
-/// Tamanho da chave: o `Switch` do T3 em `sm:` (polegar de 16 px, trilho de 30 × 18 px).
-pub(super) const CHAVE: Vec2 = vec2(30.0, 18.0);
+/// Tamanho da chave. v0.2.2: o interruptor do vídeo (50 × 28, `visual::interruptor`); até a v0.2.1, o `Switch` do T3
+/// em `sm:` (30 × 18).
+pub(super) const CHAVE: Vec2 = vec2(visual::medida::INTERRUPTOR_L, visual::medida::INTERRUPTOR_A);
 
-/// A chave liga/desliga: trilho menta quando ligada, neutro quando desligada, polegar que desliza.
+/// A chave liga/desliga. v0.2.2: o interruptor do vídeo — trilho branco e botão preto ligada, trilho `#262626` e botão
+/// cinza desligada, e o botão estica no meio do caminho. Todas as chaves do app passam por aqui.
 pub(super) fn chave(ui: &mut Ui, valor: &mut bool, rotulo: &str) -> egui::Response {
-    let (rect, mut resposta) = ui.allocate_exact_size(CHAVE, Sense::click());
-    if resposta.clicked() {
-        *valor = !*valor;
-        resposta.mark_changed();
-    }
-    let ligada = *valor;
-    resposta.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, ligada, rotulo));
-    let t = motion::toggle(ui.ctx(), resposta.id.with("chave"), ligada, 0.2);
-    let hover = motion::toggle(ui.ctx(), resposta.id.with("chave-h"), resposta.hovered(), estado::TRANSICAO);
-    let desligada = mix(c_line(), c_ink(), 0.12 + 0.08 * hover);
-    ui.painter().rect_filled(rect, 255, mix(desligada, c_destaque(), t));
+    let resposta = visual::interruptor(ui, valor, rotulo);
     if resposta.has_focus() {
-        ui.painter().rect_stroke(rect.expand(2.0), 255, Stroke::new(2.0_f32, c_foco()), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(resposta.rect.expand(2.0), 255, Stroke::new(2.0_f32, c_foco()), egui::StrokeKind::Outside);
     }
-    let polegar = CHAVE.y - 4.0;
-    let x = egui::lerp(rect.left() + 2.0 + polegar / 2.0..=rect.right() - 2.0 - polegar / 2.0, t);
-    let cor = if ligada || !crate::tema::escuro() { c_paper() } else { c_muted() };
-    ui.painter().circle_filled(pos2(x, rect.center().y), polegar / 2.0, cor);
     resposta
 }
 

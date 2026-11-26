@@ -47,8 +47,9 @@ pub(in crate::desktop) fn migalha(ui: &mut Ui, partes: &[Migalha]) -> Vec<egui::
     let ultimo = partes.len().saturating_sub(1);
     for (i, parte) in partes.iter().enumerate() {
         if i > 0 {
-            let (r, _) = ui.allocate_exact_size(vec2(18.0, altura::CONTROLE), Sense::hover());
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, "/", font(tipo::CORPO, "dm"), c_muted().gamma_multiply(0.6));
+            // v0.2.2: a seta do vídeo ("Configurações › Provedores") no lugar da barra.
+            let (r, _) = ui.allocate_exact_size(vec2(22.0, altura::CONTROLE), Sense::hover());
+            icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(icone::PEQUENO)), Icon::ChevronRight, c_muted().gamma_multiply(0.8));
         }
         let cor = if i == ultimo { c_ink() } else { c_muted() };
         match parte {
@@ -76,44 +77,24 @@ pub(in crate::desktop) fn migalha(ui: &mut Ui, partes: &[Migalha]) -> Vec<egui::
     menus
 }
 
-/// O `ToggleGroup variant="segmented"` do T3: trilho cinza de 28 px e o item escolhido numa pílula clara de 24 px.
+/// O segmentado da barra de página. v0.2.2: desenha o do vídeo (`visual::segmentado_compacto`): trilho escuro em
+/// pílula, itens de largura igual e a pílula branca que desliza em mola. Até a v0.2.1 era o `ToggleGroup` do T3
+/// (trilho cinza de 28 px e a pílula clara de 24 px que acendia no lugar).
 /// Devolve o índice clicado (diferente do atual).
 pub(in crate::desktop) fn segmentado(ui: &mut Ui, id: impl std::hash::Hash, opcoes: &[&str], atual: usize) -> Option<usize> {
-    let fonte = font(tipo::CONTROLE, "dm-bold");
-    let larguras: Vec<f32> = opcoes.iter().map(|o| ui.painter().layout_no_wrap((*o).to_owned(), fonte.clone(), c_ink()).size().x + 20.0).collect();
-    let total = larguras.iter().sum::<f32>() + 4.0;
-    let (trilho, _) = ui.allocate_exact_size(vec2(total, altura::CONTROLE), Sense::hover());
-    ui.painter().rect_filled(trilho, raio::CONTROLE, cor_do_trilho());
-    let mut x = trilho.left() + 2.0;
-    let mut escolhido = None;
-    let base = ui.id().with(("segmentado", id));
-    for (i, (opcao, largura)) in opcoes.iter().zip(&larguras).enumerate() {
-        let item = Rect::from_min_size(pos2(x, trilho.top() + 2.0), vec2(*largura, trilho.height() - 4.0));
-        x += largura;
-        let resposta = ui.interact(item, base.with(i), Sense::click());
-        let ligado = motion::toggle(ui.ctx(), base.with(("on", i)), i == atual, estado::TRANSICAO);
-        let hover = motion::toggle(ui.ctx(), base.with(("h", i)), resposta.hovered() && i != atual, estado::TRANSICAO);
-        if ligado > 0.0 {
-            ui.painter().rect_filled(item, raio::CONTROLE - 2, cor_da_pilula().gamma_multiply(ligado));
-            ui.painter().rect_stroke(item, raio::CONTROLE - 2, Stroke::new(1.0_f32, c_line().gamma_multiply(ligado * 0.8)), StrokeKind::Inside);
-        }
-        let cor = mix(c_muted(), c_ink(), ligado.max(hover * 0.7));
-        ui.painter().text(item.center(), Align2::CENTER_CENTER, *opcao, fonte.clone(), cor);
-        if labeled(resposta, opcao).clicked() && i != atual {
-            escolhido = Some(i);
-        }
-    }
-    escolhido
+    super::visual::segmentado_compacto(ui, id, opcoes, atual)
 }
 
-/// O trilho do segmentado (`bg-muted`).
+/// O trilho do segmentado (v0.2.2: o `#171717` do vídeo).
+#[allow(dead_code)]
 pub(in crate::desktop) fn cor_do_trilho() -> Color32 {
-    mix(c_paper(), c_ink(), if crate::tema::escuro() { 0.08 } else { 0.06 })
+    crate::tema::c_visual().trilho
 }
 
-/// A pílula escolhida (`bg-background` no claro; no escuro, um degrau acima do trilho, como o `input` do T3).
+/// A pílula escolhida (v0.2.2: a pílula branca do vídeo).
+#[allow(dead_code)]
 pub(in crate::desktop) fn cor_da_pilula() -> Color32 {
-    if crate::tema::escuro() { mix(c_paper(), c_ink(), 0.17) } else { c_paper() }
+    crate::tema::c_visual().principal
 }
 
 /// Botão de ícone fantasma do cabeçalho (`size="icon-sm" variant="ghost"`), 28 px.
@@ -201,7 +182,15 @@ impl Desktop {
             }
             Page::Auto | Page::Graph => self.automacoes_cabecalho(ui),
             Page::Settings => {
-                migalha(ui, &[Migalha::Texto("Configurações")]);
+                // v0.2.2 (q_093): "Configurações › Provedores", com a página aberta de Configurações.
+                // O nome da página vai só pintado: a navegação ao lado já tem um item com esse nome para leitores de
+                // tela e testes.
+                let sub: Option<String> = ui.data(|d| d.get_temp(egui::Id::new("ajustes-pagina")));
+                let nome = sub.filter(|s| super::ajustes::nucleo::pagina_valida(s)).map(|s| super::ajustes::nucleo::nome_pagina(&s)).unwrap_or("Geral");
+                migalha(ui, &[Migalha::Texto("Configurações"), Migalha::Texto("")]);
+                let g = ui.painter().layout_no_wrap(nome.to_owned(), font(tipo::CORPO, "dm-bold"), c_ink());
+                let (r, _) = ui.allocate_exact_size(vec2(g.size().x, altura::CONTROLE), Sense::hover());
+                ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, c_ink());
             }
             Page::Home => {}
         }

@@ -56,6 +56,7 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+pub(in crate::desktop) mod visual; // v0.2.2: primitivos do vídeo (cartão, segmentado, interruptor, chips, avisos…)
 /// v0.2.1: a casca de página do T3 (barra com migalha, segmentados, gravura no espaço livre).
 mod pagina;
 mod uso_pagina;
@@ -668,6 +669,10 @@ impl Desktop {
         if let Some(access) = var("RIZOMA_PREVIEW_ACCESS") {
             self.access = access;
         }
+        // v0.2.2: um aviso (toast) na captura, para conferir o desenho.
+        if let Some(texto) = var("RIZOMA_PREVIEW_AVISO") {
+            self.notice(texto, false);
+        }
     }
 
 }
@@ -752,7 +757,15 @@ impl Desktop {
         if self.feedback_fresh {
             self.feedback_at = now;
             self.feedback_fresh = false;
+            // v0.2.2: o retorno de uma ação vira o aviso do vídeo (pílula branca no pé da janela).
+            visual::avisar(ctx, &self.feedback, self.failed, now);
         }
+        // Capturas: o aviso de `RIZOMA_PREVIEW_AVISO` fica inteiro na tela até a foto (a página demora a assentar).
+        #[cfg(feature = "preview")]
+        if let Ok(texto) = std::env::var("RIZOMA_PREVIEW_AVISO") {
+            visual::avisar(ctx, &texto, false, now - 1.0);
+        }
+        visual::mostrar_aviso_do_app(ctx);
         // v0.1.6: o movimento liga ou não neste quadro: a variável de ambiente (ou os testes), o Windows pedindo menos
         // movimento e a chave "Reduzir movimento" (`movimento::preferencia`).
         let mexe = movimento::preferencia(ctx, self.motion_on, self.t3.padroes.as_ref().is_some_and(|p| p.reduzir_movimento));
@@ -1172,6 +1185,14 @@ fn visuals_for(escuro: bool) -> egui::Visuals {
     let sombra = if escuro { Color32::BLACK } else { paleta.ink };
     visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
     visuals.window_corner_radius = egui::CornerRadius::same(raio::CARTAO);
+    // v0.2.2: janelas e diálogos no cartão do vídeo (fundo `#0e0e0e`, contorno finíssimo, raio 18); menus com raio 12;
+    // campos de texto no `#151515` do vídeo.
+    let v = crate::tema::visual(escuro);
+    visuals.window_fill = v.cartao;
+    visuals.window_stroke = Stroke::new(1.0_f32, v.cartao_contorno);
+    visuals.window_corner_radius = egui::CornerRadius::same(visual::medida::CARTAO_RAIO);
+    visuals.menu_corner_radius = egui::CornerRadius::same(raio::CARTAO);
+    visuals.extreme_bg_color = v.campo;
     visuals.popup_shadow = Shadow { offset: [0, 6], blur: 18, spread: 0, color: sombra.gamma_multiply(if escuro { 0.45 } else { 0.14 }) };
     visuals.window_shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: sombra.gamma_multiply(if escuro { 0.55 } else { 0.18 }) };
     visuals

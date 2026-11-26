@@ -66,13 +66,14 @@ impl Desktop {
         let lines = crate::t3::boas_vindas::agents(&found);
         let ready = lines.iter().filter(|l| l.found).count();
         ui.add_space(14.0);
-        egui::Frame::new().fill(c_card()).stroke(egui::Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        // v0.2.2: o cartão do vídeo (brilho no canto) e a logo R em quadrado arredondado.
+        super::visual::cartao_com(ui, egui::vec2(18.0, 14.0), |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                // v0.1.6: a logo nova do Rizoma ao lado do nome (`marca::textura`).
-                if let Some(logo) = crate::marca::textura(ui.ctx()) {
-                    ui.add(egui::Image::new((logo.id(), egui::Vec2::splat(18.0))).corner_radius(4));
+                ui.spacing_mut().item_spacing.x = 8.0;
+                // v0.1.6: a logo nova do Rizoma ao lado do nome (`crate::marca::textura`, em `visual::logo_r`).
+                if crate::marca::textura(ui.ctx()).is_some() {
+                    let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::hover());
+                    super::visual::logo_r(ui.painter(), r, 1.0);
                 }
                 ui.label(RichText::new("Boas-vindas ao Rizoma").size(12.0).color(c_muted()));
             });
@@ -82,8 +83,13 @@ impl Desktop {
             for line in &lines {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 3.0, if line.found { c_sucesso() } else { c_line() });
+                    // v0.2.2: o estado pela forma (✓ achado, círculo vazio não achado), como no vídeo.
+                    let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(12.0), egui::Sense::hover());
+                    if line.found {
+                        super::visual::check(ui.painter(), dot.center(), 12.0, c_ink());
+                    } else {
+                        ui.painter().circle_stroke(dot.center(), 4.0, egui::Stroke::new(1.2_f32, c_muted()));
+                    }
                     if line.found {
                         ui.label(RichText::new(line.label).size(13.0).color(c_ink()));
                         ui.label(RichText::new("pronto").size(12.0).color(c_muted()));

@@ -80,10 +80,15 @@ pub(in crate::desktop) fn primary(ui: &mut Ui, label: impl Into<String>) -> egui
     atelier::pilula(ui, label)
 }
 
-/// Botão contornado neutro (`variant="outline"`).
+/// Botão contornado neutro (`variant="outline"`). v0.2.2: pílula do vídeo, sem fundo, contorno `#2c2c2c`; o hover
+/// acende o fundo elevado.
 pub(in crate::desktop) fn secondary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
-    animated_button(ui, bold(label, tipo::CONTROLE, c_ink()), (c_card(), c_bright()), Some((c_line(), mix(c_line(), c_ink(), 0.35))), CONTROL_RADIUS)
+    let v = crate::tema::c_visual();
+    animated_button(ui, RichText::new(label).font(font(tipo::CONTROLE, "medio")).color(v.texto), (Color32::TRANSPARENT, v.elevado), Some((v.elevado_contorno, mix(v.elevado_contorno, v.texto_3, 0.35))), RAIO_PILULA)
 }
+
+/// v0.2.2: o raio de pílula dos controles de 28 px (metade da altura).
+pub(in crate::desktop) const RAIO_PILULA: u8 = (altura::CONTROLE / 2.0) as u8;
 
 /// Botão pequeno no mesmo desenho do `secondary` (fundo de cartão, borda fina, mesmo raio e mesma altura), para os
 /// botões de uma linha de cartão. Substitui o `small_button` do egui, que saía chapado, cinza e com 17 px.
@@ -92,11 +97,13 @@ pub(in crate::desktop) fn small_btn(ui: &mut Ui, label: impl Into<String>) -> eg
     let id = ui.next_auto_id().with("botao-pequeno");
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.15);
+    // v0.2.2: a mesma pílula contornada do `secondary`.
+    let v = crate::tema::c_visual();
     let response = ui.add(
-        egui::Button::new(bold(label, tipo::CONTROLE, c_ink()))
-            .fill(mix(c_card(), c_bright(), hover))
-            .stroke(Stroke::new(1.0_f32, hover_line(hover)))
-            .corner_radius(CONTROL_RADIUS)
+        egui::Button::new(RichText::new(label).font(font(tipo::CONTROLE, "medio")).color(v.texto))
+            .fill(v.elevado.gamma_multiply(hover))
+            .stroke(Stroke::new(1.0_f32, mix(v.elevado_contorno, v.texto_3, 0.35 * hover)))
+            .corner_radius(RAIO_PILULA)
             .min_size(vec2(0.0, SMALL_BUTTON_HEIGHT)),
     );
     motion::remember_hover(&ctx, id, response.hovered());
@@ -122,9 +129,11 @@ pub(in crate::desktop) fn effort_track(ui: &mut Ui, current: &str, efforts: &[St
     let height = 28.0;
     let total = widths.iter().copied().sum::<f32>().max(40.0);
     let (rect, response) = ui.allocate_exact_size(vec2(total, height), Sense::click());
-    let r = CONTROL_RADIUS;
-    ui.painter().rect_filled(rect, r, c_bright());
-    ui.painter().rect_stroke(rect, r, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+    // v0.2.2: o trilho do segmentado do vídeo (pílula escura com contorno) e o escolhido na pílula branca.
+    let v = crate::tema::c_visual();
+    let r = RAIO_PILULA;
+    ui.painter().rect_filled(rect, r, v.trilho);
+    ui.painter().rect_stroke(rect, r, Stroke::new(1.0_f32, v.trilho_contorno), StrokeKind::Inside);
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let mut x = rect.left();
     let mut chosen = None;
@@ -132,19 +141,10 @@ pub(in crate::desktop) fn effort_track(ui: &mut Ui, current: &str, efforts: &[St
         let piece = Rect::from_min_size(pos2(x, rect.top()), vec2(width, height));
         let on = current == id;
         if on {
-            let radius = if options.len() == 1 {
-                egui::CornerRadius::same(r)
-            } else if index == 0 {
-                egui::CornerRadius { nw: r, ne: 0, sw: r, se: 0 }
-            } else if index + 1 == options.len() {
-                egui::CornerRadius { nw: 0, ne: r, sw: 0, se: r }
-            } else {
-                egui::CornerRadius::ZERO
-            };
-            // No escuro o azul-marinho sumia no fundo quase preto: o escolhido ganha o neutro claro do t3code.
-            ui.painter().rect_filled(piece, radius, if crate::tema::escuro() { mix(c_bright(), c_ink(), 0.16) } else { NAVY });
+            let pilula = piece.shrink(3.0);
+            ui.painter().rect_filled(pilula, (pilula.height() / 2.0) as u8, v.principal);
         }
-        ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { PAPER } else { c_ink() });
+        ui.painter().text(piece.center(), Align2::CENTER_CENTER, label, font_id.clone(), if on { v.sobre_principal } else { v.texto_2 });
         if response.clicked() && pointer.is_some_and(|p| piece.contains(p)) {
             chosen = Some(id.clone());
         }
@@ -194,14 +194,14 @@ pub(in crate::desktop) fn chip(ui: &mut Ui, label: &str, selected: bool) -> egui
     let ctx = ui.ctx().clone();
     let on = motion::toggle(&ctx, id.with("selected"), selected, 0.24);
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.14);
-    // Como o `toggle` do t3code: o selecionado ganha fundo neutro e borda tinta, sem cor de destaque.
-    let rest = mix(c_card(), c_bright(), hover);
-    // Mesma altura e mesmo raio dos botões da linha (antes 26 px e raio 6, desalinhado ao lado de um botão).
+    // v0.2.2: o chip do vídeo. Solto, pílula contornada (`#2a2a2a`) com rótulo em texto 2; escolhido, a pílula branca
+    // com texto preto (o "chip ligado"). Mesma altura dos botões da linha.
+    let v = crate::tema::c_visual();
     let response = ui.add(
-        egui::Button::new(bold(label, tipo::CONTROLE, mix(c_muted(), c_ink(), on.max(hover))))
-            .fill(mix(rest, mix(c_card(), c_ink(), 0.07), on))
-            .stroke(Stroke::new(1.0_f32, mix(hover_line(hover), mix(c_line(), c_ink(), 0.55), on)))
-            .corner_radius(CONTROL_RADIUS)
+        egui::Button::new(RichText::new(label).font(font(tipo::CONTROLE, "medio")).color(mix(mix(v.texto_2, v.texto, hover * 0.7), v.sobre_principal, on)))
+            .fill(mix(v.elevado.gamma_multiply(hover * 0.8), v.principal, on))
+            .stroke(Stroke::new(1.0_f32, v.campo_contorno.gamma_multiply(1.0 - on)))
+            .corner_radius(RAIO_PILULA)
             .min_size(vec2(0.0, altura::CONTROLE)),
     );
     motion::remember_hover(&ctx, id, response.hovered());
@@ -215,21 +215,19 @@ pub(in crate::desktop) fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Col
     // para a cor que se lê sobre o fundo que de fato aparece.
     let (fill, color) = crate::tema::selo(fill, color, c_card());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font(tipo::SELO, "dm-bold"), color);
-    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 2.0 * espaco::LINHA, (galley.size().y + espaco::XS).max(18.0)), Sense::hover());
-    ui.painter().rect_filled(rect, raio::SELO, fill);
+    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 2.0 * espaco::S, (galley.size().y + espaco::XS).max(18.0)), Sense::hover());
+    // v0.2.2: selo em pílula, como os do vídeo.
+    ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, fill);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
-/// Barra de uso de 0 a 100 %, com a cor subindo de menta para âmbar e coral.
+/// Barra de uso de 0 a 100 %. v0.2.2: a barra fina do vídeo (4 px, trilho `#262626`, preenchimento branco); a cor não
+/// sobe mais de menta para âmbar e coral (o número ao lado diz o quanto).
 pub(in crate::desktop) fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
-    ui.painter().rect_filled(rect, 3, c_line().gamma_multiply(0.6));
     let fraction = (pct / 100.0).clamp(0.0, 1.0) as f32;
-    let color = if pct >= 85.0 { c_perigo() } else if pct >= 60.0 { c_aviso() } else { c_sucesso() };
-    let m = motion::get(ui.ctx());
-    let shown = if m.on { ease_out_cubic(progress(m.now, m.now - 10.0, 0.6)) } else { 1.0 };
-    let filled = Rect::from_min_size(rect.min, vec2(rect.width() * fraction * shown, rect.height()));
-    ui.painter().rect_filled(filled, 3, color);
+    let barra = Rect::from_center_size(rect.center(), vec2(rect.width(), visual::medida::BARRA));
+    visual::pintar_barra_fina(ui.painter(), barra, fraction);
 }
 
 /// O corpo de uma página: uma coluna centralizada de até `largura::PAGINA`, com margem mínima de 24 px, alinhada com
@@ -302,15 +300,19 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
     let hover = motion::toggle(&ctx, id, motion::hovered_before(&ctx, id), 0.18);
     // Lugar do grão do papel (`gravuras::grao`): entre o fundo do cartão e o conteúdo.
     let mut grao = None;
-    // Cartão de grupo do t3code (`SettingsGroup`): borda de 1 px, raio de 12 px, folga de 16 × 12, sem sombra; o hover
-    // só escurece a borda.
+    // v0.2.2: o cartão do vídeo — fundo `#0e0e0e`, contorno finíssimo, raio 18 e o brilho radial no canto de cima à
+    // direita; folga de 20 × 16 (o vídeo usa 28 × 24 em cartões soltos; nas páginas de dados, mais justo). O hover só
+    // clareia o contorno. Até a v0.2.1, o `SettingsGroup` do t3code (raio 12, folga 16 × 12).
+    let v = crate::tema::c_visual();
+    let mut brilho = None;
     let response = Frame::new()
-        .fill(c_card())
-        .stroke(Stroke::new(1.0_f32, hover_line(hover * 0.6)))
-        .corner_radius(raio::CARTAO)
-        .inner_margin(margem(espaco::L, espaco::M))
+        .fill(v.cartao)
+        .stroke(Stroke::new(1.0_f32, mix(v.cartao_contorno, v.elevado_contorno, hover)))
+        .corner_radius(visual::medida::CARTAO_RAIO)
+        .inner_margin(margem(espaco::L + espaco::XS, espaco::L))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
+            brilho = Some(ui.painter().add(egui::Shape::Noop));
             grao = Some(ui.painter().add(egui::Shape::Noop));
             // Dentro de `ui.columns` o layout é justificado e o egui espaçaria as letras do texto quebrado.
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -328,8 +330,12 @@ pub(in crate::desktop) fn card_with(ui: &mut Ui, group: Option<&str>, add: impl 
             });
         })
         .response;
+    if let Some(slot) = brilho {
+        // O brilho vai no lugar guardado, atrás do conteúdo.
+        ui.painter().set(slot, visual::forma_do_brilho(response.rect, visual::medida::CARTAO_RAIO as f32, v.brilho));
+    }
     if let Some(slot) = grao {
-        gravuras::grao(ui, slot, response.rect, raio::CARTAO);
+        gravuras::grao(ui, slot, response.rect, visual::medida::CARTAO_RAIO);
     }
     motion::remember_hover(&ctx, id, response.contains_pointer());
 }
