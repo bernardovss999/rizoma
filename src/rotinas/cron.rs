@@ -41,14 +41,23 @@ impl Cron {
         Ok(cron)
     }
 
+    /// A mesma regra escrita de um jeito só. Nos campos de dia, `*` quer dizer "sem restrição" e muda a regra (um ou
+    /// o outro): um campo restrito que cobre todos os valores sai como faixa.
     pub fn canonical(&self) -> String {
+        let dia = |any: bool, flags: &[bool], min: u32, max: u32| -> String {
+            if any {
+                return "*".into();
+            }
+            let campo = canon_field(flags, min, max);
+            if campo == "*" { format!("{min}-{max}") } else { campo }
+        };
         format!(
             "{} {} {} {} {}",
             canon_field(&self.minute, 0, 59),
             canon_field(&self.hour, 0, 23),
-            if self.dom_any { "*".into() } else { canon_field(&self.dom[1..], 1, 31) },
+            dia(self.dom_any, &self.dom[1..], 1, 31),
             canon_field(&self.month[1..], 1, 12),
-            if self.dow_any { "*".into() } else { canon_field(&self.dow, 0, 6) },
+            dia(self.dow_any, &self.dow, 0, 6),
         )
     }
 

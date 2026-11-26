@@ -86,3 +86,4 @@ mod gravacao_json_com_tmp_fixo_falha_ou_corrompe;
 mod execucao_na_fila_nunca_fecha;
 mod leitura_com_erro_nao_apaga_rotinas;
 mod segredo_vaza_com_aspa_nao_fechada;
+mod cron_canonico_troca_a_regra_do_dia;
