@@ -509,8 +509,10 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.set_min_height(LINHA);
                     let row_left = ui.cursor().min.x;
-                    // Vídeo: 12 px entre os chips (8 no app); compacto, um pouco menos.
-                    ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { espaco::S };
+                    // Vídeo: 12 px entre os chips (8 no app). O mesmo em todos os níveis: com 4 no compacto, a estimativa da
+                    // linha cheia errava por 4 px × chips, a linha alternava entre os níveis a cada quadro e cada troca
+                    // descartava o quadro (a seleção e o "Copiar" da resposta se perdiam).
+                    ui.spacing_mut().item_spacing.x = espaco::S;
                     // Destino: CLI ou bot. Clicável também numa conversa aberta: aí o menu passa a conversa para outro agente.
                     let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher agente".into());
                     let lead = target.as_ref().map(|t| Lead::Logo(target_logo(t))).unwrap_or(Lead::Icon(Icon::Bot));

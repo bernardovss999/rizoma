@@ -55,20 +55,32 @@ fn rodar(h: &mut Harness<'static, Desktop>, dy: f32) {
 
 #[test]
 fn abrir_e_fechar_o_painel_mantem_o_paragrafo_lido_no_topo() {
+    // v0.2.2: o teste media o parágrafo em y = 200 da tela, que no layout antigo coincidia com o ponto de leitura (24 px
+    // abaixo do topo visível, `recuos`). Com o cabeçalho da resposta e o compositor do vídeo, os dois caíam em
+    // parágrafos vizinhos e o teste falhava sem a leitura ter saído do lugar. Agora ele mede o próprio ponto ancorado:
+    // o mesmo ponto do mesmo parágrafo tem de ficar na mesma altura da tela (tolerância de 2 px).
     let mut h = app();
     rodar(&mut h, 900.0);
-    let y = 200.0;
-    let lido = trecho_em(&h, y).expect("um parágrafo cobre o topo da leitura");
-    assert_ne!(lido, "Trecho0x0", "a roda tirou a conversa do começo");
-    let antes = topo_do(&h, &lido);
+    let ancora: crate::t3::posicao_de_leitura::Ancora = h.ctx.data(|d| d.get_temp(egui::Id::new(("posicao-de-leitura", "t1")))).expect("a leitura tem âncora");
+    let bloco = ancora.bloco.expect("âncora num parágrafo");
+    let lido = format!("Trecho1x{bloco}");
+    assert_ne!(lido, "Trecho1x0", "a roda tirou a conversa do começo");
+    let ponto = |h: &Harness<'static, Desktop>| {
+        let r = h.query_by_label_contains(&format!("{lido} ")).expect("trecho na tela").rect();
+        r.top() + ancora.fracao * r.height()
+    };
+    let antes = ponto(&h);
+    let topo_antes = topo_do(&h, &lido);
     h.state_mut().t3.diff_open = true;
     h.run_steps(12);
-    assert_eq!(trecho_em(&h, y).as_deref(), Some(lido.as_str()), "com o painel aberto o parágrafo lido continua no lugar (topo antes {antes}, depois {})", topo_do(&h, &lido));
+    let aberto = ponto(&h);
+    assert!((aberto - antes).abs() < 2.0, "com o painel aberto o ponto lido de {lido} continua no lugar: {antes} → {aberto}");
     h.state_mut().t3.diff_open = false;
     h.run_steps(12);
-    assert_eq!(trecho_em(&h, y).as_deref(), Some(lido.as_str()), "ao fechar o painel também (topo {})", topo_do(&h, &lido));
-    // A âncora é o ponto do texto no bloco (como a linha do T3): de volta à largura antiga, erra menos de uma linha.
-    assert!((topo_do(&h, &lido) - antes).abs() < 27.0, "voltou ao mesmo ponto: {antes} → {}", topo_do(&h, &lido));
+    let fechado = ponto(&h);
+    assert!((fechado - antes).abs() < 2.0, "ao fechar o painel também: {antes} → {fechado}");
+    // A âncora é o ponto do texto no bloco (como a linha do T3): de volta à largura antiga, o topo erra menos de uma linha.
+    assert!((topo_do(&h, &lido) - topo_antes).abs() < 27.0, "voltou ao mesmo ponto: {topo_antes} → {}", topo_do(&h, &lido));
 }
 
 #[test]
@@ -92,3 +104,4 @@ fn no_fim_abrir_o_painel_continua_no_fim() {
     h.run_steps(12);
     assert!(h.query_by_label_contains("Rolar até o fim").is_none(), "com o painel aberto, ainda no fim");
 }
+

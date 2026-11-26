@@ -200,23 +200,29 @@ impl Desktop {
             });
         self.estado_minimapa(ui, index, saida.inner_rect);
         let longe = saida.content_size.y - (saida.state.offset.y + saida.inner_rect.height());
-        if let Some(alvo) = leitura_alvo {
-            let mut estado = saida.state;
-            estado.offset.y = alvo;
-            estado.store(ui.ctx(), saida.id);
-            ui.ctx().request_repaint();
+        // O compositor (desenhado antes da conversa) pode pedir o descarte deste quadro quando a linha de chips muda de
+        // nível, o que acontece justamente quando a coluna muda de largura. Restaurar a leitura num quadro descartado
+        // gravava a âncora nova e o deslocamento medidos num layout que ia ser refeito: o parágrafo lido saía do lugar.
+        // Num quadro descartado, nada de leitura é gravado; o quadro refeito restaura com o layout assentado.
+        if !ui.ctx().will_discard() {
+            if let Some(alvo) = leitura_alvo {
+                let mut estado = saida.state;
+                estado.offset.y = alvo;
+                estado.store(ui.ctx(), saida.id);
+                ui.ctx().request_repaint();
+            }
+            ui.data_mut(|d| d.insert_temp(leitura_voltou, leitura_alvo.is_some()));
+            match leitura_nova.or(leitura_reserva) {
+                Some(mut ancora) => {
+                    ancora.no_fim = leitura_alvo.is_none() && longe < 4.0;
+                    ui.data_mut(|d| d.insert_temp(leitura_id, ancora));
+                }
+                None if largura_da_coluna > 0.0 => ui.data_mut(|d| d.remove::<crate::t3::posicao_de_leitura::Ancora>(leitura_id)),
+                None => {}
+            }
         }
         if falta_medir {
             ui.ctx().request_repaint();
-        }
-        ui.data_mut(|d| d.insert_temp(leitura_voltou, leitura_alvo.is_some()));
-        match leitura_nova.or(leitura_reserva) {
-            Some(mut ancora) => {
-                ancora.no_fim = leitura_alvo.is_none() && longe < 4.0;
-                ui.data_mut(|d| d.insert_temp(leitura_id, ancora));
-            }
-            None if largura_da_coluna > 0.0 => ui.data_mut(|d| d.remove::<crate::t3::posicao_de_leitura::Ancora>(leitura_id)),
-            None => {}
         }
         if longe > 240.0 {
             let pos = pos2(saida.inner_rect.center().x, saida.inner_rect.bottom() - 14.0);

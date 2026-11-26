@@ -880,7 +880,8 @@ fn painel_de_diff_le_o_diff_guardado_em_segundo_plano() {
         app.open_thread("t-diff");
         app.t3.diff_open = true;
     });
-    until(&mut h, "o arquivo do diff no painel", |h| h.query_by_label_contains("a.rs").is_some() && h.state().t3.diff_total().additions == 1);
+    // v0.2.2: o arquivo aparece na árvore e na aba do cartão do diff (desenho do vídeo); basta achar um.
+    until(&mut h, "o arquivo do diff no painel", |h| h.query_all_by_label_contains("a.rs").next().is_some() && h.state().t3.diff_total().additions == 1);
 }
 
 // ----- v0.1.4 (opus-paineis) -----

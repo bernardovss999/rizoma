@@ -13,6 +13,9 @@ fn formas(f: impl FnOnce(&mut Ui)) -> Vec<egui::Shape> {
     let ctx = egui::Context::default();
     let mut f = Some(f);
     let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))), ..Default::default() };
+    // As fontes do app (a família `medio` dos chips) entram numa passada antes do desenho.
+    crate::desktop::install_fonts(&ctx);
+    let _ = ctx.run(raw.clone(), |_| {});
     let saida = ctx.run(raw, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             if let Some(f) = f.take() {

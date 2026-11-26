@@ -30,8 +30,9 @@ fn clique_real_na_linha_do_diff_escolhe_a_linha() {
         linhas_do_arquivo(ui, &files.files[0], "teste-diff", 100);
     });
     h.run();
-    // A 1ª faixa é o cabeçalho do trecho; as linhas têm 20 px cada: a 3ª linha (+tres) começa em ~ 20 + 2*20.
-    let pos = egui::pos2(200.0, 22.0 + 2.0 * 20.0 + 10.0);
+    // A 1ª faixa é o cabeçalho do trecho (24 px); v0.2.2: as linhas passaram de 20 para 24 px (mais perto do vídeo):
+    // a 3ª linha (+tres) começa em 24 + 2*24.
+    let pos = egui::pos2(200.0, 24.0 + 2.0 * 24.0 + 10.0);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
     for pressed in [true, false] {
         h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });

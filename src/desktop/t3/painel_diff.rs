@@ -152,10 +152,9 @@ impl Desktop {
             .filter(|r| r.is_dir || crate::desktop::paineis::visible_with_hide_tests(ocultar_testes, &r.path, Some(picked.as_str())))
             .cloned()
             .collect();
-        // v0.2.2: com poucos arquivos, as abas do cartão (q_037–043) bastam para escolher; a árvore volta acima de
-        // `ARVORE_A_PARTIR_DE` arquivos, com pastas e o dobrar.
-        let com_arvore = files.len() >= ARVORE_A_PARTIR_DE;
-        if com_arvore {
+        // v0.2.2: a árvore (pastas, dobrar, menu de contexto) continua acima; as abas do cartão (q_037–043) são o atalho
+        // do vídeo para trocar de arquivo.
+        {
         super::super::dobrar_diff::botao(ui, &rows, &mut self.t3.diff.collapsed); // ENCAIXE paridade-c: diffCollapse do T3
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
         Frame::new().fill(camada(estado::HOVER * 0.6, 1.0)).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::XS, espaco::XS)).show(ui, |ui| {
@@ -249,18 +248,24 @@ impl Desktop {
                 if let Some(p) = escolhida {
                     self.t3.diff.picked = Some(p);
                 }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let contagem = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(espaco::M);
-                    self.caixa_visto_no_diff(ui, &conversa_id, file, &files); // ENCAIXE paridade-c: marcar arquivo visto no diff (T3 filesViewedStore)
-                });
+                    self.caixa_visto_no_diff(ui, &conversa_id, file, &files) // ENCAIXE paridade-c: marcar arquivo visto no diff (T3 filesViewedStore)
+                }).inner;
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("t3-diff-contagem-vistos", &conversa_id)), contagem));
             });
             let linha_y = topo + ALTURA_ABA;
             ui.painter().hline(ui.max_rect().x_range(), linha_y, Stroke::new(1.0_f32, c_line()));
             // O caminho inteiro do arquivo escolhido (a aba mostra só o nome), discreto, em mono.
             ui.add_space(espaco::S);
+            let contagem: String = ui.data(|d| d.get_temp(egui::Id::new(("t3-diff-contagem-vistos", &conversa_id)))).unwrap_or_default();
             ui.horizontal(|ui| {
                 ui.add_space(espaco::L);
-                ui.add(egui::Label::new(RichText::new(file.path()).monospace().size(tipo::META).color(c_muted())).truncate());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(espaco::M);
+                    ui.label(RichText::new(&contagem).size(tipo::META).color(c_muted()));
+                    ui.add(egui::Label::new(RichText::new(file.path()).monospace().size(tipo::META).color(c_muted())).truncate());
+                });
             });
             ui.add_space(espaco::XS);
             let lado: bool = ui.ctx().data(|d| d.get_temp(egui::Id::new("t3-diff-lado-a-lado"))).unwrap_or(false);
@@ -365,8 +370,6 @@ mod diff_escolhido_vaza_entre_conversas;
 
 /// v0.2.2: altura da faixa de abas do cartão do diff (76 px de vídeo ≈ 50; 42 no painel lateral).
 const ALTURA_ABA: f32 = 42.0;
-/// A partir de quantos arquivos a árvore aparece acima do cartão (com menos, as abas bastam).
-const ARVORE_A_PARTIR_DE: usize = 7;
 
 /// Uma aba de arquivo (q_041): ícone de arquivo, nome e `+118 −3` em mono 14; a escolhida na tinta com sublinhado
 /// branco de 2 px; as outras em cinza.

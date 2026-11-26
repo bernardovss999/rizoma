@@ -650,6 +650,16 @@ impl Desktop {
             if flags.contains("paleta") {
                 self.t3.open_palette();
             }
+            // v0.2.2 (Opus B): capturas da conversa com os passos abertos e com a pílula do ditado.
+            if flags.contains("passos") && let Some(i) = self.current.as_ref().and_then(|id| self.thread_index(id)) {
+                let id = self.threads[i].id.clone();
+                for at in 0..self.threads[i].messages.len() {
+                    self.t3.open_groups.insert(format!("{id}#{at}"));
+                }
+            }
+            if flags.contains("ditado") {
+                self.ditado_de_previa();
+            }
             self.ag.pending_open = if flags.contains("uso") {
                 Some(agentico::Overlay::Uso)
             } else if flags.contains("auto") {

@@ -431,3 +431,7 @@ fn icone_da_acao(acao: &Action, grupo: &str) -> Icon {
         Action::Recurso(_) => if grupo.contains("Bot") || grupo.contains("Rotina") { Icon::Bot } else { Icon::Bolt },
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/paleta-v022-buscar-na-memoria.rs"]
+mod paleta_v022_buscar_na_memoria;

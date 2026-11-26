@@ -78,7 +78,9 @@ pub(in crate::desktop) fn chip_do_agente(ui: &mut Ui, lead: Lead, label: &str) -
     if let (false, Lead::Logo(logo)) = (compacto, lead) {
         return visual::chip_agente(ui, logo, label);
     }
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(14.0), c_ink());
+    // A mesma fonte do `visual::chip_agente` (Inter 500): medido com outra, a economia estimada não batia com o chip
+    // desenhado e a linha alternava entre os níveis de compactação, descartando quadros (e cliques) a cada passada.
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), fonte_media(ui, 14.0), c_ink());
     let largura = largura_chip_do_agente(galley.size().x, compacto);
     if compacto {
         let economia = largura_chip_do_agente(galley.size().x, false) - largura;
@@ -100,6 +102,12 @@ pub(in crate::desktop) fn chip_do_agente(ui: &mut Ui, lead: Lead, label: &str) -
     }
     let response = labeled(response, label);
     if compacto { response.on_hover_text(label) } else { response }
+}
+
+/// Inter 500 (família `medio`) quando instalada; a proporcional quando não (contextos de teste sem as fontes).
+fn fonte_media(ui: &Ui, tamanho: f32) -> FontId {
+    let medio = egui::FontFamily::Name("medio".into());
+    if ui.ctx().fonts(|f| f.families().contains(&medio)) { FontId::new(tamanho, medio) } else { FontId::proportional(tamanho) }
 }
 
 /// Largura do chip do agente: 6 + logo 22 + 8 + nome + 6 + seta 13 + 10, a mesma conta do `visual::chip_agente`

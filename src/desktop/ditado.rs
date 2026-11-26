@@ -778,6 +778,20 @@ impl Desktop {
         ui.add_space(espaco::S);
     }
 
+    /// Só nas capturas (`RIZOMA_PREVIEW_T3=ditado`): a pílula gravando no compositor, com uma onda de exemplo e sem
+    /// abrir o microfone (os efeitos do controlador não rodam).
+    #[cfg(feature = "preview")]
+    pub(super) fn ditado_de_previa(&mut self) {
+        self.ag.ditado.alvo = Some(Alvo { dono: DONO_COMPOSITOR.into(), rotulo: "Conversa nova".into() });
+        let c = &mut self.ag.ditado.controle;
+        c.comecar(Some(Rascunho::no_fim(DONO_COMPOSITOR, "")));
+        let op = c.op();
+        c.preparado(op, Ok("pt".into()));
+        c.microfone_aberto(op, Ok(None), Some(Rascunho::no_fim(DONO_COMPOSITOR, "")));
+        self.ag.ditado.gravando_desde = Some(Instant::now());
+        self.ag.ditado.niveis = (0..BARRAS).map(|i| 0.35 + 0.6 * ((i as f32 * 0.7).sin().abs())).collect();
+    }
+
     /// O microfone do rodapé do compositor; enquanto o ditado trabalha, a pílula ocupa o lugar dele.
     pub(super) fn botao_microfone(&mut self, ui: &mut Ui) {
         self.ag.ditado.quadro_compositor = ui.ctx().cumulative_frame_nr();
@@ -1750,7 +1764,7 @@ fn onda_de_nivel(ui: &Ui, rect: Rect, niveis: &[f32], reduzido: bool) {
     let x0 = rect.center().x - usado / 2.0;
     for i in 0..n {
         let nivel = niveis.len().checked_sub(n - i).and_then(|k| niveis.get(k)).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-        let escala = if reduzido { 0.4 } else { nivel.max(0.25) };
+        let escala = if reduzido { 0.4 } else { nivel.max(0.35) };
         let x = x0 + i as f32 * (largura + folga);
         let h = rect.height() * escala;
         let barra = Rect::from_center_size(pos2(x + largura / 2.0, rect.center().y), vec2(largura, h));

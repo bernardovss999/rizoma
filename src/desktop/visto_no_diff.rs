@@ -55,9 +55,9 @@ impl Desktop {
     }
 
     /// A caixa "Visto" na ponta direita das abas de arquivo (v0.2.2, q_041): pílula de raio 8 com contorno, quadrado
-    /// de raio 5 que vira branco com ✓ preto, e o rótulo. A contagem ("2 de 3 arquivos vistos") vai na dica e no nome
-    /// acessível; "mudou depois de visto" aparece ao lado, em cinza.
-    pub(in crate::desktop) fn caixa_visto_no_diff(&mut self, ui: &mut Ui, conversa: &str, file: &FileDiff, todos: &[FileDiff]) {
+    /// de raio 5 que vira branco com ✓ preto, e o rótulo; "mudou depois de visto" aparece ao lado, em cinza. Devolve a
+    /// contagem ("2 de 3 arquivos vistos"), que o painel mostra na linha do caminho.
+    pub(in crate::desktop) fn caixa_visto_no_diff(&mut self, ui: &mut Ui, conversa: &str, file: &FileDiff, todos: &[FileDiff]) -> String {
         let mut mapa = self.vistos_do_diff(ui.ctx());
         let vistos = mapa.entry(conversa.to_owned()).or_default();
         let rev = revisao_do_arquivo(file);
@@ -80,8 +80,7 @@ impl Desktop {
         if resp.has_focus() {
             ui.painter().rect_stroke(rect.expand(1.0), 9, Stroke::new(1.5_f32, c_foco()), StrokeKind::Outside);
         }
-        let nome = format!("{ROTULO} · {contagem}");
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, marcado, &nome));
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, marcado, ROTULO));
         let resp = resp.on_hover_text(&contagem);
         let mut mudou = false;
         if resp.clicked() {
@@ -98,5 +97,6 @@ impl Desktop {
         if mudou {
             self.gravar_vistos_do_diff(ui.ctx(), mapa);
         }
+        contagem
     }
 }
