@@ -73,7 +73,9 @@ impl Desktop {
                     && let Some(ctx) = d.cb.bg.janela()
                 {
                     d.cb.bg.t3_json.enviar_ao_concluir = false;
-                    d.send(&ctx);
+                    if !d.send_many(&ctx) {
+                        d.send(&ctx);
+                    }
                 }
             },
         );

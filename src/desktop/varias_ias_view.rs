@@ -48,8 +48,22 @@ impl Desktop {
         if targets.is_empty() || self.composer.trim().is_empty() {
             return false;
         }
+        // Um `/comando` roda uma vez só e não gasta a escolha das IAs.
+        if let Some((name, arg)) = crate::t3::composer::parse_command(self.composer.trim())
+            && self.run_command(ctx, &name, &arg)
+        {
+            self.composer.clear();
+            return true;
+        }
+        if self.cb.bg.t3_json.aguardando(&self.cwd, self.t3.new_worktree) {
+            self.cb.bg.t3_json.enviar_ao_concluir = true;
+            self.notice("Lendo o t3.json do projeto…", false);
+            return true;
+        }
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         let group = varias_ias::new_group(nanos);
+        // Os anexos viram contexto uma vez, antes do laço: todas as IAs recebem os mesmos.
+        self.compositor_fundir();
         let (text, contexts, images) = (self.composer.clone(), self.contexts.clone(), self.ag.images.clone());
         let (target, model) = (self.target.clone(), self.t3.model.clone());
         let mut first = None;
@@ -193,6 +207,10 @@ impl Desktop {
         if keep {
             for &i in &members {
                 if i != index {
+                    // Arquivada não pode seguir trabalhando (e gastando) fora da vista.
+                    if self.threads[i].running() || self.runs.contains_key(&self.threads[i].id) {
+                        self.stop_run(i);
+                    }
                     self.threads[i].archived = true;
                 }
                 self.threads[i].group.clear();

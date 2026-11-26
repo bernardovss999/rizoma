@@ -35,6 +35,12 @@ mod turno_termina_com_done_na_ferramenta_ou_texto;
 #[cfg(test)]
 #[path = "../tests/regression/executor_morto_deixa_o_cli_orfao.rs"]
 mod executor_morto_deixa_o_cli_orfao;
+#[cfg(test)]
+#[path = "../tests/regression/fim_de_turno_maior_que_64kb.rs"]
+mod fim_de_turno_maior_que_64kb;
+#[cfg(test)]
+#[path = "../tests/regression/erro_do_executor_escondido.rs"]
+mod erro_do_executor_escondido;
 
 const ALIVE: Duration = Duration::from_secs(15);
 
@@ -102,20 +108,25 @@ pub fn finished(dir: &Path) -> bool {
     const JANELA: u64 = 64 * 1024;
     let Ok(mut file) = fs::File::open(dir.join("eventos.jsonl")) else { return false };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    if file.seek(SeekFrom::Start(len.saturating_sub(JANELA))).is_err() {
-        return false;
+    let mut janela = JANELA;
+    loop {
+        let inicio = len.saturating_sub(janela);
+        let mut tail = Vec::new();
+        if file.seek(SeekFrom::Start(inicio)).is_err() || file.read_to_end(&mut tail).is_err() {
+            return false;
+        }
+        let fim = tail.trim_ascii_end();
+        let corte = fim.iter().rposition(|b| *b == b'\n');
+        // A última linha é maior que a janela (um `Done` com a resposta inteira): lê mais para trás.
+        if corte.is_none() && inicio > 0 {
+            janela = janela.saturating_mul(4);
+            continue;
+        }
+        // O último evento do arquivo tem de ser mesmo um `Done` (lido como `Event`): um valor "Done" em outro evento
+        // (texto, nome de ferramenta) não encerra o turno.
+        let linha = String::from_utf8_lossy(&fim[corte.map_or(0, |i| i + 1)..]);
+        return matches!(serde_json::from_str::<Event>(linha.trim()), Ok(Event::Done { .. }));
     }
-    let mut tail = Vec::new();
-    if file.read_to_end(&mut tail).is_err() {
-        return false;
-    }
-    // O último evento do arquivo tem de ser mesmo um `Done` (lido como `Event`): um valor "Done" em outro evento
-    // (texto, nome de ferramenta) não encerra o turno.
-    String::from_utf8_lossy(&tail)
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .is_some_and(|l| matches!(serde_json::from_str::<Event>(l.trim()), Ok(Event::Done { .. })))
 }
 
 /// O nome da pasta de um turno: único a cada envio. Só `<thread>-<nº de mensagens>` repetia o nome quando a pessoa
@@ -173,6 +184,34 @@ pub fn serve(dir: &Path) -> crate::local::Result<()> {
 }
 
 pub(crate) fn serve_with(
+    dir: &Path,
+    spawn: impl FnOnce(Request) -> Result<Session, String>,
+    notify: impl Fn(&str) + Send + Sync + 'static,
+) -> crate::local::Result<()> {
+    let resultado = executar_turno(dir, spawn, notify);
+    // O executor não tem console: sem gravar a causa, a conversa só saberia que ele sumiu.
+    if let Err(erro) = &resultado {
+        registrar_falha(dir, &erro.to_string());
+    }
+    resultado
+}
+
+/// Deixa a causa em `erro.txt` e, se o arquivo de eventos aceitar, fecha o turno com ela.
+fn registrar_falha(dir: &Path, erro: &str) {
+    let _ = fs::write(dir.join("erro.txt"), erro);
+    if finished(dir) {
+        return;
+    }
+    let fim = Event::Done { ok: false, summary: format!("O executor do turno falhou: {erro}") };
+    // A linha em branco separa o fim de uma linha que tenha ficado pela metade.
+    if let Ok(linha) = serde_json::to_string(&fim)
+        && append(&dir.join("eventos.jsonl"), &format!("\n{linha}")).is_ok()
+    {
+        write_state(dir, &State { done: true, ..Default::default() });
+    }
+}
+
+fn executar_turno(
     dir: &Path,
     spawn: impl FnOnce(Request) -> Result<Session, String>,
     notify: impl Fn(&str) + Send + Sync + 'static,
@@ -445,7 +484,8 @@ pub fn attach(dir: &Path, wake: impl Fn() + Send + 'static) -> Session {
                 quiet_since = Instant::now();
             } else if !alive(&dir) && quiet_since.elapsed() > ALIVE {
                 matar_orfao(&dir);
-                let _ = tx.send(Event::Done { ok: false, summary: "O executor do turno parou sem terminar (o computador desligou ou o processo foi encerrado).".into() });
+                let causa = fs::read_to_string(dir.join("erro.txt")).ok().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "o computador desligou ou o processo foi encerrado".into());
+                let _ = tx.send(Event::Done { ok: false, summary: format!("O executor do turno parou sem terminar ({causa}).") });
                 wake();
                 return;
             }

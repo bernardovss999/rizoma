@@ -36,6 +36,17 @@ impl Desktop {
                 let Some(message) = thread.messages.last_mut().filter(|m| m.role == Role::Agent) else {
                     break;
                 };
+                // O aviso do CLI é um passo como os outros (mesma lista e mesma atividade), sem repetir.
+                let event = match event {
+                    Event::Notice(text) => {
+                        let text = text.trim().to_owned();
+                        if text.is_empty() || message.tools.iter().any(|t| t.ends_with(&text)) {
+                            continue;
+                        }
+                        Event::Tool { name: "aviso".into(), detail: text, output: String::new(), truncated: false }
+                    }
+                    outro => outro,
+                };
                 match event {
                     Event::Started { session_id } => {
                         crate::t3::paridade_b::sugestao_pedido::esquecer(&id); // ENCAIXE paridade-b: turno novo

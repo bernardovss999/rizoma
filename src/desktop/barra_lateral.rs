@@ -536,17 +536,22 @@ impl Desktop {
                     // `SidebarDraftBlock.tsx`: a conversa ainda não enviada aparece na lista, com o botão de descartar.
                     let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
                     ui.painter().rect_filled(rect, CONTROL_RADIUS, crate::tema::papeis_lateral().selecao);
-                    let preview: String = self.composer.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(28).collect();
-                    ui.painter().text(pos2(rect.left() + RECUO + 8.0, rect.center().y), Align2::LEFT_CENTER, format!("Rascunho · {preview}"), FontId::proportional(tipo::CORPO), PAPER);
                     let close = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(20.0));
+                    let ctrl = ui.input(|i| i.modifiers.command);
+                    let kbd = Rect::from_center_size(pos2(close.left() - 16.0, rect.center().y), vec2(20.0, altura::MICRO));
+                    let text_x = rect.left() + RECUO + 8.0;
+                    let right_limit = if ctrl { kbd.left() - 6.0 } else { close.left() - 6.0 };
+                    let max = (right_limit - text_x).max(1.0);
+                    let preview: String = self.composer.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
+                    let galley = ui.painter().layout_job(truncado_em_uma_linha(&format!("Rascunho · {preview}"), FontId::proportional(tipo::CORPO), PAPER, max));
+                    ui.painter().galley(pos2(text_x, rect.center().y - galley.size().y / 2.0), galley, PAPER);
                     let hit = ui.interact(close, response.id.with("descartar"), Sense::click());
                     icon(ui.painter(), close.shrink(5.0), Icon::Close, if hit.hovered() { PAPER } else { PALE });
                     if labeled(hit, "Descartar rascunho").on_hover_text("Descartar rascunho").clicked() {
                         self.composer.clear();
                     }
                     // T3 #39968: com Ctrl apertado o rascunho mostra o salto 1 (as threads começam no 2).
-                    if ui.input(|i| i.modifiers.command) {
-                        let kbd = Rect::from_center_size(pos2(close.left() - 16.0, rect.center().y), vec2(20.0, altura::MICRO));
+                    if ctrl {
                         ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.14));
                         ui.painter().text(kbd.center(), Align2::CENTER_CENTER, "1", FontId::proportional(tipo::SELO), PAPER);
                     }

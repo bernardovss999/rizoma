@@ -121,6 +121,7 @@ impl Desktop {
             return;
         }
         self.runs.remove(&thread.id);
+        self.cb.bg.abrindo.remove(&thread.id);
         if let Some(message) = self.threads[index].messages.last_mut() {
             message.ok = Some(false);
             let note = "Parado por você.";

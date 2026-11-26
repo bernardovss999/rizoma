@@ -36,19 +36,22 @@ impl Desktop {
                     return;
                 }
                 let stamp = crate::local::now_stamp();
-                let ready = self.cb.bg.wt_ready.take();
+                let usa_worktree = self.t3.new_worktree && self.oferece_worktree() && !matches!(target, Target::Bot { .. });
+                // Só a worktree criada para a pasta aberta agora vale; a de outro projeto espera lá.
+                let origem = self.cwd.clone();
+                let ready = if usa_worktree { self.cb.bg.wt_ready.take_if(|pronta| pronta.origem == origem) } else { None };
                 let id = match &ready {
-                    Some((id, _)) => id.clone(),
+                    Some(pronta) => pronta.id.clone(),
                     None => format!("t{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(), std::process::id()),
                 };
                 let mode = self.work_mode();
                 let mut cwd = self.cwd_da_thread_nova(&request, &id);
                 let mut worktree_from = String::new();
-                if self.t3.new_worktree && self.oferece_worktree() && !matches!(target, Target::Bot { .. }) {
+                if usa_worktree {
                     match ready {
-                        Some((_, path)) => {
+                        Some(pronta) => {
                             worktree_from = cwd;
-                            cwd = path;
+                            cwd = pronta.pasta;
                             self.t3.new_worktree = false;
                         }
                         None => {
@@ -60,12 +63,17 @@ impl Desktop {
                             self.cb.bg.wt_busy = true;
                             self.notice("Criando a worktree…", false);
                             let wake = ctx.clone();
-                            self.background(ctx, move || crate::worktree::create(std::path::Path::new(&cwd), &id).map(|p| (id, p.to_string_lossy().into_owned())), move |d, result| {
+                            self.background(ctx, move || crate::worktree::create(std::path::Path::new(&cwd), &id).map(|p| super::segundo_plano::WorktreePronta { id, pasta: p.to_string_lossy().into_owned(), origem }), move |d, result| {
                                 d.cb.bg.wt_busy = false;
                                 match result {
-                                    Ok(ready) => {
-                                        d.cb.bg.wt_ready = Some(ready);
-                                        d.send(&wake);
+                                    Ok(pronta) => {
+                                        let mesma_tela = d.current.is_none() && d.cwd == pronta.origem;
+                                        d.cb.bg.wt_ready = Some(pronta);
+                                        if mesma_tela {
+                                            d.send(&wake);
+                                        } else {
+                                            d.notice("A worktree ficou pronta. Volte àquele projeto e envie.", false);
+                                        }
                                     }
                                     Err(error) => d.notice(error, true),
                                 }
@@ -197,20 +205,28 @@ impl Desktop {
             .map(|message| threads::now_ms().saturating_sub(message.finished_ms));
         self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, idle_ms, ..Default::default() });
         self.threads[index].updated = stamp;
+        // A mensagem entra no disco antes do git: se ele travar na pasta (Drive), a conversa não fica vazia.
+        self.save_threads();
+        let id = self.threads[index].id.clone();
+        let turno = self.cb.bg.novo_turno(&id);
         // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code). O git da pasta (que pode estar
-        // no Drive) roda em segundo plano e o turno só começa depois dele.
+        // no Drive) roda em segundo plano, um por turno, e o turno só começa depois dele (ou do prazo dele).
         let editing = !matches!(self.threads[index].target, Target::Bot { .. }) && self.threads[index].access_kind() != "read" && self.threads[index].work_mode() != "plan";
         if editing {
-            let id = self.threads[index].id.clone();
             let reference = crate::t3::checkpoint::ref_name(&id, self.threads[index].messages.len());
             let cwd = PathBuf::from(&self.threads[index].cwd);
             let wake = ctx.clone();
             self.background(ctx, move || crate::t3::checkpoint::capture(&cwd, &reference), move |d, point| {
+                if !d.cb.bg.abrindo_ainda(&id, turno) {
+                    return; // parado enquanto o git rodava
+                }
                 let Some(index) = d.thread_index(&id) else { return };
-                if let Ok(Some(point)) = point
-                    && let Some(message) = d.threads[index].messages.last_mut()
-                {
-                    message.checkpoint = point;
+                if let Some(message) = d.threads[index].messages.last_mut() {
+                    match point {
+                        Ok(Some(point)) => message.checkpoint = point,
+                        Err(error) => message.aviso = format!("Não guardei o ponto de restauração: {error}"),
+                        Ok(None) => {}
+                    }
                 }
                 d.launch_turn(&wake, index, prompt, images, words, editing);
             });
@@ -262,35 +278,19 @@ impl Desktop {
                             .map(|l| l.data_path("turnos").join(crate::runner::nome_da_pasta(&thread.id, thread.messages.len(), crate::threads::now_ms())));
                         // Gravar o pedido e abrir o processo (com a pasta no Drive) ficam fora da thread da janela.
                         let (id, title) = (thread.id.clone(), thread.title.clone());
+                        let turno = self.cb.bg.abrindo.get(&id).copied().unwrap_or_default();
                         self.background(ctx, move || {
-                            let w = wake.clone();
-                            let started = match run_dir.as_ref().map(|dir| (dir, crate::runner::start(dir, &request, &title, move || w.request_repaint()))) {
-                                Some((dir, Ok(session))) => Ok((session, Some(dir.to_string_lossy().into_owned()))),
-                                _ => sessions::spawn(request, move || wake.request_repaint()).map(|session| (session, None)),
+                            let abrir = move || {
+                                let w = wake.clone();
+                                let started = match run_dir.as_ref().map(|dir| (dir, crate::runner::start(dir, &request, &title, move || w.request_repaint()))) {
+                                    Some((dir, Ok(session))) => Ok((session, Some(dir.to_string_lossy().into_owned()))),
+                                    _ => sessions::spawn(request, move || wake.request_repaint()).map(|session| (session, None)),
+                                };
+                                started.map_err(|error| error.to_string())
                             };
-                            started.map_err(|error| error.to_string())
-                        }, move |d, started| {
-                            let Some(index) = d.thread_index(&id) else { return };
-                            match started {
-                                Ok((session, dir)) => {
-                                    let (_, idle) = mpsc::channel();
-                                    d.runs.insert(id, Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false });
-                                    if let Some(dir) = dir
-                                        && let Some(message) = d.threads[index].messages.last_mut()
-                                    {
-                                        message.run_dir = dir;
-                                    }
-                                }
-                                Err(error) => {
-                                    if let Some(message) = d.threads[index].messages.last_mut() {
-                                        message.ok = Some(false);
-                                        message.run_errors += 1;
-                                        message.text = format!("Não consegui começar: {error}");
-                                    }
-                                }
-                            }
-                            d.save_threads();
-                        });
+                            // Abrir o processo com cwd no Drive pode não voltar. A conversa não pode ficar vazia.
+                            abrir_com_prazo(std::time::Duration::from_secs(45), abrir, |(session, _)| session.cancel())
+                        }, move |d, started| d.turno_abriu(&id, turno, started, now));
                         self.save_threads();
                         return;
                     }
@@ -298,9 +298,10 @@ impl Desktop {
                 }
             }
         };
+        self.cb.bg.abrindo.remove(&self.threads[index].id);
         match result {
             Ok(run) => {
-                self.runs.insert(thread.id.clone(), run);
+                self.runs.insert(self.threads[index].id.clone(), run);
             }
             Err(error) => {
                 if let Some(message) = self.threads[index].messages.last_mut() {
@@ -311,5 +312,63 @@ impl Desktop {
             }
         }
         self.save_threads();
+    }
+
+    /// O processo do turno abriu (ou falhou): encaixa a sessão na conversa.
+    pub(in crate::desktop) fn turno_abriu(&mut self, id: &str, turno: u64, started: Abertura, now: f64) {
+        let index = self.thread_index(id).filter(|_| self.cb.bg.abrindo_ainda(id, turno));
+        let Some(index) = index else {
+            // Parado, substituído ou apagado enquanto o CLI abria: ele não pode ficar trabalhando sem ninguém.
+            if let Ok((session, _)) = started {
+                session.cancel();
+            }
+            return;
+        };
+        self.cb.bg.abrindo.remove(id);
+        match started {
+            Ok((session, dir)) => {
+                let (_, idle) = mpsc::channel();
+                self.runs.insert(id.to_owned(), Run { events: idle, session: Some(session), started: now, restart_queue: false, pause_queue: false, verifying: false });
+                if let Some(dir) = dir
+                    && let Some(message) = self.threads[index].messages.last_mut()
+                {
+                    message.run_dir = dir;
+                }
+            }
+            Err(error) => {
+                if let Some(message) = self.threads[index].messages.last_mut() {
+                    message.ok = Some(false);
+                    message.run_errors += 1;
+                    message.text = format!("Não consegui começar: {error}");
+                }
+            }
+        }
+        self.save_threads();
+    }
+}
+
+/// A sessão aberta e a pasta do executor, ou o motivo de não ter aberto.
+pub(in crate::desktop) type Abertura = std::result::Result<(sessions::Session, Option<String>), String>;
+
+/// Roda `abrir` numa thread própria e espera no máximo `prazo`. O que só abrir depois disso vai para `descartar`.
+pub(in crate::desktop) fn abrir_com_prazo<T: Send + 'static>(
+    prazo: std::time::Duration,
+    abrir: impl FnOnce() -> std::result::Result<T, String> + Send + 'static,
+    descartar: impl FnOnce(T) + Send + 'static,
+) -> std::result::Result<T, String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(abrir());
+    });
+    match rx.recv_timeout(prazo) {
+        Ok(result) => result,
+        Err(_) => {
+            std::thread::spawn(move || {
+                if let Ok(Ok(tarde)) = rx.recv() {
+                    descartar(tarde);
+                }
+            });
+            Err(format!("a pasta não respondeu em {} s.", prazo.as_secs()))
+        }
     }
 }

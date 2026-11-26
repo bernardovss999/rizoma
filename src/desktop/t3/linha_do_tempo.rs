@@ -354,6 +354,9 @@ impl Desktop {
                         });
                     }
                 });
+                if !message.aviso.is_empty() {
+                    ui.label(RichText::new(&message.aviso).size(tipo::SECUNDARIO).color(c_aviso()));
+                }
                 for texto in &message.orientations {
                     orientacao(ui, texto, true);
                 }

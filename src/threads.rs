@@ -109,6 +109,9 @@ pub struct Message {
     /// O commit do ponto de restauração tirado antes do turno (`t3::checkpoint`). Vazio sem git ou só leitura.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub checkpoint: String,
+    /// Aviso do Rizoma sobre este turno (o ponto de restauração que falhou), à parte da resposta do agente.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub aviso: String,
     /// O turno foi desfeito pelo ponto de restauração.
     #[serde(default)]
     pub reverted: bool,

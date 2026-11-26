@@ -204,6 +204,12 @@ pub fn step_title(name: &str, detail: &str, active: bool) -> (StepKind, String) 
     if let Some(tool) = name.strip_prefix("Negado: ") {
         return (StepKind::Denied, format!("Negado: {tool}"));
     }
+    // Passos do próprio Rizoma: o texto é o título (antes das buscas por palavra, que o confundiriam).
+    if n == "gancho" || n == "aviso" {
+        let q = short(detail, 90);
+        let rotulo = if n == "gancho" { "Gancho" } else { "Aviso" };
+        return (StepKind::Other, if q.is_empty() { format!("{rotulo} do agente") } else { format!("{rotulo}: {q}") });
+    }
     if has(&["tool_search"]) {
         return (StepKind::Other, verbo("Procurando ferramentas", "Procurou ferramentas"));
     }

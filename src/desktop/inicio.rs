@@ -14,6 +14,8 @@ mod abrir_links;
 pub(in crate::desktop) use abrir_links::*;
 mod acompanhar_turnos;
 mod enviar_turno;
+#[cfg(test)]
+pub(in crate::desktop) use enviar_turno::abrir_com_prazo;
 use crate::sessions::{self, Access, Event, Provider, Request};
 use crate::t3::markdown::{self as md, Block, Inline};
 use crate::threads::{self, Message, Role};
@@ -76,8 +78,33 @@ fn hide_console(command: &mut std::process::Command) {
 #[cfg(not(windows))]
 fn hide_console(_command: &mut std::process::Command) {}
 
+#[cfg(test)]
+mod fotos_gravacao {
+    use std::cell::RefCell;
+
+    // Por thread: cada teste só vê as gravações do próprio app.
+    thread_local!(static FOTOS: RefCell<Vec<Vec<usize>>> = const { RefCell::new(Vec::new()) });
+
+    pub(in crate::desktop) fn limpar() {
+        FOTOS.with_borrow_mut(Vec::clear);
+    }
+
+    pub(in crate::desktop) fn registrar(threads: &[crate::threads::Thread]) {
+        FOTOS.with_borrow_mut(|fotos| fotos.push(threads.iter().map(|t| t.messages.len()).collect()));
+    }
+
+    pub(in crate::desktop) fn todas() -> Vec<Vec<usize>> {
+        FOTOS.with_borrow(Clone::clone)
+    }
+}
+
+#[cfg(test)]
+pub(in crate::desktop) use fotos_gravacao::{limpar as limpar_fotos_da_gravacao, todas as fotos_da_gravacao};
+
 impl Desktop {
     pub(super) fn save_threads(&mut self) {
+        #[cfg(test)]
+        fotos_gravacao::registrar(&self.threads);
         self.threads_dirty_at = None;
         self.report_thread_save_error();
         let Some(local) = &self.local else {

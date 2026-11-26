@@ -81,3 +81,5 @@ mod diff_de_um_turno_escolhido;
 mod pr_diff_do_arquivo_corta_linhas_longas;
 #[path = "pr_reacoes_e_conversas_de_revisao.rs"]
 mod pr_reacoes_e_conversas_de_revisao;
+#[path = "rascunho_na_barra_nao_vaza.rs"]
+mod rascunho_na_barra_nao_vaza;

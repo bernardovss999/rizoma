@@ -6,6 +6,12 @@ Aplicativo nativo em Rust da Sett Company: um ambiente de agentes de código ins
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.3 — 26/11/2026
+
+Correção do envio de pedidos (Perguntar a várias IAs e modo Criar) e do rascunho na barra lateral.
+
+Correções: a mensagem é gravada antes do git, e a segunda conversa de Várias IAs não fica mais vazia no disco; o git do ponto de restauração tem prazo, não segura os turnos de outras conversas e, quando falha, a conversa avisa; os ganchos do Codex que seguram o turno, as falhas deles e os avisos do CLI aparecem na conversa; a abertura do processo do agente tem prazo de 45 s; Parar durante o git ou a abertura impede o turno de começar; falha do executor mostra a causa e um fim de turno maior que 64 KB é reconhecido; em Várias IAs os anexos vão para todos os agentes, um `/comando` roda uma vez, a leitura do `t3.json` não apaga a escolha e “Continuar com esta” para os agentes arquivados; a worktree de um projeto não entra na conversa de outro; número digitado num campo de texto não marca opção de pergunta; a lista de habilidades é lida fora da janela; o rascunho longo não vaza da barra lateral.
+
 ### v0.2.2 — 26/11/2026
 
 Interface redesenhada em preto, branco e cinza, no desenho do vídeo de apresentação, e correção de bugs na fila de mensagens, no ditado, nas rotinas, no terminal e na busca.

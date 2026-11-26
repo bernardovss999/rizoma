@@ -81,6 +81,11 @@ pub(crate) fn executar_bruto(program: &str, cwd: &Path, args: &[&str], stdin: Op
     }
     cmd.current_dir(cwd).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    rodar_com_prazo(cmd, program, stdin, prazo)
+}
+
+/// A segunda metade de `executar_bruto`, para quem monta o comando com ambiente próprio (o ponto de restauração).
+pub(crate) fn rodar_com_prazo(mut cmd: Command, program: &str, stdin: Option<&str>, prazo: Duration) -> Result<(i32, String, String), String> {
     // Sem prompt no terminal (ninguém o veria). A janela de login do gerenciador de credenciais continua valendo,
     // dentro do prazo.
     cmd.env("GIT_TERMINAL_PROMPT", "0");

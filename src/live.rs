@@ -17,6 +17,12 @@ mod stop_mata_o_processo_em_vez_de_interromper_o_turno;
 #[cfg(test)]
 #[path = "../tests/regression/aprovacao_desconhecida_recebe_erro_de_protocolo.rs"]
 mod aprovacao_desconhecida_recebe_erro_de_protocolo;
+#[cfg(test)]
+#[path = "../tests/regression/criar_fica_mudo.rs"]
+mod criar_fica_mudo;
+#[cfg(test)]
+#[path = "../tests/regression/gancho_de_ferramenta_enche_a_conversa.rs"]
+mod gancho_de_ferramenta_enche_a_conversa;
 use std::{
     collections::{BTreeMap, HashSet},
     sync::{Mutex, mpsc::Sender},
@@ -183,6 +189,36 @@ impl Live {
         state.steer = Some((id, text.into()));
         Ok(())
     }
+}
+
+/// O que a pessoa vê enquanto um gancho do Codex roda ou falha. Sucesso quieto não vira passo.
+fn aviso_de_gancho(params: &Value) -> Option<Event> {
+    let run = &params["run"];
+    let status = str_of(run, "status").unwrap_or("");
+    let nome = str_of(run, "statusMessage")
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| str_of(run, "eventName"))
+        .unwrap_or("gancho");
+    let erros: Vec<&str> = run["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| matches!(e["kind"].as_str(), Some("error" | "stop" | "warning")))
+        .filter_map(|e| e["text"].as_str().filter(|t| !t.trim().is_empty()))
+        .collect();
+    let ruim = matches!(status, "failed" | "blocked" | "stopped");
+    // Só os ganchos que seguram o turno antes do modelo aparecem enquanto rodam; os de cada ferramenta encheriam a conversa.
+    let segura_o_turno = status == "running" && matches!(str_of(run, "eventName"), Some("userPromptSubmit" | "sessionStart"));
+    if !ruim && erros.is_empty() && !segura_o_turno {
+        return None;
+    }
+    let mut detail = nome.to_string();
+    if !erros.is_empty() {
+        detail = format!("{detail} — {}", erros.join(" "));
+    } else if ruim {
+        detail = format!("{detail} ({status})");
+    }
+    Some(Event::Tool { name: "gancho".into(), detail, output: String::new(), truncated: false })
 }
 
 /// A resposta "não" no formato de cada pedido do Codex que o Rizoma não mostra à pessoa.
@@ -516,6 +552,15 @@ impl Driver {
         frame: &Value,
     ) -> Result<Vec<Event>, String> {
         let params = &frame["params"];
+        // O gancho (userPromptSubmit no Drive, por exemplo) chega com turnId nulo, antes do turno existir.
+        // O filtro `belongs` abaixo jogava isso fora e a conversa ficava vazia, sem erro.
+        if method == "hook/started" || method == "hook/completed" {
+            let daqui = state.thread.is_empty() || params["threadId"].as_str().is_none_or(|id| id == state.thread);
+            if daqui && let Some(evento) = aviso_de_gancho(params) {
+                return Ok(vec![evento]);
+            }
+            return Ok(Vec::new());
+        }
         if method == "turn/started"
             && params["threadId"].as_str() == Some(state.thread.as_str())
             && state.turn.is_empty()

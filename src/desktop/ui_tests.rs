@@ -4,6 +4,27 @@
 
 use super::*;
 use crate::ledger::{Prices, Row, Tokens};
+
+#[path = "../../tests/regression/perguntar_varias_perde_a_segunda.rs"]
+mod perguntar_varias_perde_a_segunda;
+#[path = "../../tests/regression/git_travado_segura_o_turno_seguinte.rs"]
+mod git_travado_segura_o_turno_seguinte;
+#[path = "../../tests/regression/parar_antes_do_cli_abrir_nao_para.rs"]
+mod parar_antes_do_cli_abrir_nao_para;
+#[path = "../../tests/regression/aviso_do_ponto_de_restauracao_some.rs"]
+mod aviso_do_ponto_de_restauracao_some;
+#[path = "../../tests/regression/aviso_do_cli_com_titulo_errado.rs"]
+mod aviso_do_cli_com_titulo_errado;
+#[path = "../../tests/regression/varias_ias_com_t3_json_e_anexos.rs"]
+mod varias_ias_com_t3_json_e_anexos;
+#[path = "../../tests/regression/continuar_com_esta_deixa_agente_rodando.rs"]
+mod continuar_com_esta_deixa_agente_rodando;
+#[path = "../../tests/regression/worktree_de_outro_projeto.rs"]
+mod worktree_de_outro_projeto;
+#[path = "../../tests/regression/digito_no_compositor_marca_opcao.rs"]
+mod digito_no_compositor_marca_opcao;
+#[path = "../../tests/regression/habilidades_lidas_na_janela.rs"]
+mod habilidades_lidas_na_janela;
 use egui_kittest::{Harness, kittest::Queryable};
 use std::time::Duration;
 
@@ -137,7 +158,10 @@ fn git(dir: &std::path::Path, args: &[&str]) -> String {
 }
 
 fn temp_repo() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rizoma-ui-git-{}-{}", std::process::id(), crate::threads::now_ms()));
+    // O contador separa dois repositórios criados no mesmo milissegundo (testes em paralelo).
+    static SEQUENCIA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let sequencia = SEQUENCIA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rizoma-ui-git-{}-{}-{sequencia}", std::process::id(), crate::threads::now_ms()));
     std::fs::create_dir_all(&dir).unwrap();
     for args in [
         vec!["init", "-q", "-b", "main"],
@@ -152,6 +176,43 @@ fn temp_repo() -> std::path::PathBuf {
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "inicio"]);
     dir
+}
+
+/// Repositório cujo `git add` passa pelo filtro `clean` (um `git add` lento ou que falha, de verdade).
+fn repo_com_filtro(clean: &str) -> std::path::PathBuf {
+    let dir = temp_repo();
+    std::fs::write(dir.join("b.dat"), "dois\n").unwrap();
+    std::fs::write(dir.join(".gitattributes"), "*.dat filter=teste\n").unwrap();
+    git(&dir, &["config", "filter.teste.clean", clean]);
+    git(&dir, &["config", "filter.teste.required", "true"]);
+    dir
+}
+
+/// Filtro que segura o `git add` até o arquivo `liberar` existir (no máximo 2 min).
+fn filtro_preso(liberar: &std::path::Path) -> String {
+    format!("i=0; while [ ! -f '{}' ] && [ $i -lt 600 ]; do sleep 0.2; i=$((i+1)); done; cat", liberar.to_string_lossy().replace('\\', "/"))
+}
+
+/// Conversa de um CLI cujo executável não existe: o turno chega até a abertura do processo e para ali.
+fn conversa_cli(id: &str, cwd: &std::path::Path) -> Thread {
+    let raw = serde_json::json!({
+        "id": id, "title": id, "project": "rizoma", "target": {"kind": "cli", "label": "Claude Code"},
+        "cwd": cwd.to_string_lossy(), "access": "edit", "mode": "create", "messages": [],
+    });
+    serde_json::from_value(raw).unwrap()
+}
+
+fn cli_falso(label: &str) -> crate::harness::Harness {
+    crate::harness::Harness {
+        label: label.into(),
+        delivery: crate::harness::Delivery::Cli { exe: std::env::temp_dir().join("rizoma-nao-existe.exe"), style: crate::harness::Style::Claude },
+    }
+}
+
+/// Manda um pedido para a conversa `index` sem passar pelo compositor.
+fn despachar(h: &mut Harness<'static, Desktop>, index: usize) {
+    let ctx = h.ctx.clone();
+    h.state_mut().dispatch_turn(&ctx, index, "responda apenas OK".into(), Vec::new(), Vec::new());
 }
 
 #[test]

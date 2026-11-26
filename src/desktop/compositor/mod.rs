@@ -568,7 +568,7 @@ impl Desktop {
             return;
         }
         let itens = if gatilho.tipo == Gatilho::Habilidade {
-            self.listar_habilidades()
+            self.listar_habilidades(ui.ctx())
                 .into_iter()
                 .filter(|nome| gatilho.consulta.is_empty() || nome.to_lowercase().contains(&gatilho.consulta.to_lowercase()))
                 .take(8)
@@ -603,37 +603,20 @@ impl Desktop {
         }
     }
 
-    fn listar_habilidades(&mut self) -> Vec<String> {
+    /// As habilidades da pasta de trabalho. A leitura (a pasta pode estar no Drive) roda fora da janela: a lista
+    /// fica vazia até ela chegar.
+    pub(in crate::desktop) fn listar_habilidades(&mut self, ctx: &egui::Context) -> Vec<String> {
         let pasta = self.work_cwd();
-        if self.comp.habilidades_pasta == pasta {
-            return self.comp.habilidades.clone();
-        }
-        self.comp.habilidades_pasta = pasta.clone();
-        let mut nomes = Vec::new();
-        let mut raizes = vec![
-            PathBuf::from(&pasta).join(".agents").join("skills"),
-            PathBuf::from(&pasta).join(".claude").join("skills"),
-            PathBuf::from(&pasta).join("skills"),
-        ];
-        if let Some(home) = std::env::var_os("USERPROFILE") {
-            raizes.push(PathBuf::from(home).join(".agents").join("skills"));
-        }
-        for raiz in raizes {
-            let Ok(lidos) = std::fs::read_dir(&raiz) else { continue };
-            for entrada in lidos.flatten() {
-                let caminho = entrada.path();
-                if caminho.is_dir() && (caminho.join("SKILL.md").is_file() || caminho.join("skill.md").is_file()) {
-                    if let Some(nome) = caminho.file_name().map(|n| n.to_string_lossy().into_owned()) {
-                        if !nomes.contains(&nome) {
-                            nomes.push(nome);
-                        }
-                    }
+        if self.comp.habilidades_pasta != pasta {
+            self.comp.habilidades_pasta = pasta.clone();
+            self.comp.habilidades.clear();
+            self.background(ctx, move || (ler_habilidades(&pasta), pasta), |d, (nomes, pasta)| {
+                if d.comp.habilidades_pasta == pasta {
+                    d.comp.habilidades = nomes;
                 }
-            }
+            });
         }
-        nomes.sort();
-        self.comp.habilidades = nomes.clone();
-        nomes
+        self.comp.habilidades.clone()
     }
 
     /// Arrastar e Ctrl+V num campo que não é o compositor do chat (automação, esteira).
@@ -704,4 +687,32 @@ impl Desktop {
             self.comp.avisos = resultado.avisos;
         }
     }
+}
+
+/// Nomes das pastas com `SKILL.md` nas raízes de habilidades da pasta de trabalho e do usuário.
+fn ler_habilidades(pasta: &str) -> Vec<String> {
+    let mut nomes = Vec::new();
+    let mut raizes = vec![
+        PathBuf::from(pasta).join(".agents").join("skills"),
+        PathBuf::from(pasta).join(".claude").join("skills"),
+        PathBuf::from(pasta).join("skills"),
+    ];
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        raizes.push(PathBuf::from(home).join(".agents").join("skills"));
+    }
+    for raiz in raizes {
+        let Ok(lidos) = std::fs::read_dir(&raiz) else { continue };
+        for entrada in lidos.flatten() {
+            let caminho = entrada.path();
+            if caminho.is_dir()
+                && (caminho.join("SKILL.md").is_file() || caminho.join("skill.md").is_file())
+                && let Some(nome) = caminho.file_name().map(|n| n.to_string_lossy().into_owned())
+                && !nomes.contains(&nome)
+            {
+                nomes.push(nome);
+            }
+        }
+    }
+    nomes.sort();
+    nomes
 }

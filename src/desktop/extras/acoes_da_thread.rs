@@ -80,6 +80,7 @@ impl Desktop {
     // ------------------------------------------------------------------------------------------------------------
 
     /// Dá à thread o título tirado do primeiro pedido (`textgen::derive_title`), sem IA nem espera: é uma função pura.
+    /// Não grava: o envio grava a conversa já com a mensagem (nunca vazia).
     pub(in crate::desktop) fn request_title(&mut self, _ctx: &egui::Context, index: usize, message: &str) {
         if self.threads[index].titled || message.trim().chars().count() < 12 {
             return;
@@ -89,7 +90,6 @@ impl Desktop {
         {
             self.threads[index].title = title;
             self.threads[index].titled = true;
-            self.save_threads();
         }
     }
 }

@@ -12,6 +12,7 @@
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::Duration,
 };
 
 const REF_PREFIX: &str = "refs/rizoma/checkpoints";
@@ -21,6 +22,10 @@ fn git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String
 }
 
 fn git_output(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String, String> {
+    git_com_prazo(cwd, args, index, None)
+}
+
+fn git_com_prazo(cwd: &Path, args: &[&str], index: Option<&Path>, prazo_fixo: Option<Duration>) -> Result<String, String> {
     let mut command = Command::new("git");
     command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // identidade fixa: o commit do ponto não pode falhar numa máquina sem user.name
@@ -30,13 +35,22 @@ fn git_output(cwd: &Path, args: &[&str], index: Option<&Path>) -> Result<String,
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }
-    let out = crate::local::hidden(&mut command).output().map_err(|e| format!("git indisponível: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    let prazo = prazo_fixo.unwrap_or_else(|| prazo_de(args));
+    let (codigo, output, error) = crate::gitops::rodar_com_prazo(command, "git", None, prazo)?;
+    if codigo == 0 {
+        Ok(output)
     } else {
-        let error = String::from_utf8_lossy(&out.stderr);
-        let output = String::from_utf8_lossy(&out.stdout);
         Err([error.trim(), output.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"))
+    }
+}
+
+/// `git add -A` numa pasta do Drive pode não voltar: sem prazo o turno Criar fica mudo. Escrever a pasta de volta
+/// (desfazer) ganha o prazo longo, para não parar no meio.
+fn prazo_de(args: &[&str]) -> Duration {
+    match args.first() {
+        Some(&"checkout-index") => crate::gitops::PRAZO_LONGO,
+        Some(&("add" | "diff")) => crate::gitops::PRAZO_PADRAO,
+        _ => Duration::from_secs(30),
     }
 }
 
@@ -54,8 +68,16 @@ pub fn ref_name(thread: &str, turn: usize) -> String {
 /// Guarda a pasta como está (arquivos rastreados e novos não ignorados) e devolve o commit do ponto. `None` quando a
 /// pasta não é um repositório git.
 pub fn capture(cwd: &Path, reference: &str) -> Result<Option<String>, String> {
-    if git(cwd, &["rev-parse", "--is-inside-work-tree"], None).ok().as_deref() != Some("true") {
-        return Ok(None);
+    capturar(cwd, reference, None)
+}
+
+/// `capture` com um prazo próprio para a primeira pergunta ao git (os testes usam um prazo curto).
+pub(crate) fn capturar(cwd: &Path, reference: &str, prazo: Option<Duration>) -> Result<Option<String>, String> {
+    match git_com_prazo(cwd, &["rev-parse", "--is-inside-work-tree"], None, prazo) {
+        Ok(dentro) if dentro.trim() == "true" => {}
+        // O git que não respondeu não é o mesmo que uma pasta sem git: a conversa precisa dizer.
+        Err(error) if error.contains("demorou demais") => return Err(error),
+        _ => return Ok(None),
     }
     let top = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"], None)?);
     let head = git(&top, &["rev-parse", "--verify", "-q", "HEAD"], None).ok().filter(|h| !h.is_empty());
@@ -135,6 +157,10 @@ pub fn restore(cwd: &Path, commit: &str) -> Result<usize, String> {
     let _ = std::fs::remove_file(&index);
     result
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/ponto_de_restauracao_sem_resposta_do_git.rs"]
+mod ponto_de_restauracao_sem_resposta_do_git;
 
 #[cfg(test)]
 mod tests {

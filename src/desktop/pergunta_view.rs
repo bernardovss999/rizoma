@@ -84,17 +84,17 @@ impl Desktop {
                     }
                 });
             }
-            let mut foco_texto = false;
             if q.aceita_resposta_livre() {
                 let mut texto = estado.rascunho(&q.id).personalizada.clone().unwrap_or_default();
                 let edicao = ui.add(egui::TextEdit::singleline(&mut texto).hint_text("Ou escreva a sua resposta…").desired_width(f32::INFINITY));
-                foco_texto = edicao.has_focus();
                 if edicao.changed() {
                     let novo = pergunta::definir_personalizada(&q, estado.rascunho(&q.id), &texto);
                     *estado.rascunho(&q.id) = novo;
                 }
             }
-            if !foco_texto && let Some(indice) = digito_apertado(ui) && let Some(valor) = crate::t3::polimento::atalho::valor(&q.options, indice) {
+            // Com o cursor num campo de texto (o da resposta livre ou o compositor), o número é texto, não atalho.
+            let digitando = ui.memory(|m| m.focused()).is_some_and(|id| egui::TextEdit::load_state(ui.ctx(), id).is_some());
+            if !digitando && let Some(indice) = digito_apertado(ui) && let Some(valor) = crate::t3::polimento::atalho::valor(&q.options, indice) {
                 let novo = pergunta::alternar_opcao(&q, estado.rascunho(&q.id), &valor);
                 *estado.rascunho(&q.id) = novo;
             }

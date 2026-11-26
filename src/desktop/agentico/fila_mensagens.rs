@@ -237,6 +237,8 @@ impl Desktop {
                     let is_cli = run.session.is_some();
                     self.stop_run(index);
                     if is_cli { return; }
+                } else if self.cb.bg.abrindo.contains_key(&id) {
+                    self.stop_run(index);
                 }
                 self.drain_queue(ui.ctx(), &id);
             }
@@ -246,7 +248,7 @@ impl Desktop {
     /// Envia a próxima mensagem após sucesso ou após uma retomada explícita.
     pub(in crate::desktop) fn drain_queue(&mut self, ctx: &egui::Context, id: &str) {
         let Some(index) = self.threads.iter().position(|t| t.id == id) else { return };
-        if self.threads[index].queue.is_empty() || self.runs.contains_key(id) {
+        if self.threads[index].queue.is_empty() || self.runs.contains_key(id) || self.cb.bg.abrindo.contains_key(id) {
             return;
         }
         // Se o turno terminar enquanto há uma edição, espera pelo salvar ou cancelar.

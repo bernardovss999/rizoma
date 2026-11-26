@@ -16,15 +16,28 @@ pub(super) enum Dialog {
     Image,
 }
 
+/// A worktree criada para uma conversa nova.
+pub(super) struct WorktreePronta {
+    /// O id que a conversa vai usar.
+    pub id: String,
+    pub pasta: String,
+    /// A pasta do projeto de onde ela saiu.
+    pub origem: String,
+}
+
 pub(super) struct Bg {
     /// Há um diálogo aberto: evita abrir outro por cima.
     pub dialog: bool,
     /// Criando a worktree de uma conversa nova (git, em segundo plano).
     pub wt_busy: bool,
-    /// Worktree pronta (id da conversa, pasta): o envio recomeça e a usa.
-    pub wt_ready: Option<(String, String)>,
+    /// Worktree pronta: o envio recomeça e a usa.
+    pub wt_ready: Option<WorktreePronta>,
     /// T3 #41070: a leitura do `t3.json` do rascunho aberto (o modo de espaço de trabalho chega depois).
     pub t3_json: crate::contratos::rascunho_t3_json::Pendente,
+    /// Turnos ainda abrindo (ponto de restauração e processo do CLI): conversa → número do turno. Parar tira daqui,
+    /// e o que terminar depois disso não começa nem fica rodando.
+    pub abrindo: std::collections::HashMap<String, u64>,
+    turnos: u64,
     /// A janela, guardada no primeiro quadro, para acordar quem não recebe o contexto (`spawn_sem_contexto`).
     janela: Option<egui::Context>,
     tx: mpsc::Sender<Done>,
@@ -34,7 +47,7 @@ pub(super) struct Bg {
 impl Default for Bg {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { dialog: false, wt_busy: false, wt_ready: None, t3_json: Default::default(), janela: None, tx, rx }
+        Self { dialog: false, wt_busy: false, wt_ready: None, t3_json: Default::default(), abrindo: Default::default(), turnos: 0, janela: None, tx, rx }
     }
 }
 
@@ -70,6 +83,18 @@ impl Bg {
     /// A janela guardada no primeiro quadro.
     pub(super) fn janela(&self) -> Option<egui::Context> {
         self.janela.clone()
+    }
+
+    /// Anota que a conversa `id` começou um turno e devolve o número dele.
+    pub(super) fn novo_turno(&mut self, id: &str) -> u64 {
+        self.turnos += 1;
+        self.abrindo.insert(id.to_owned(), self.turnos);
+        self.turnos
+    }
+
+    /// O turno `turno` da conversa ainda é o que está abrindo (ninguém parou nem mandou outro)?
+    pub(super) fn abrindo_ainda(&self, id: &str, turno: u64) -> bool {
+        self.abrindo.get(id) == Some(&turno)
     }
 
     /// Os fechos prontos, sem esperar.
