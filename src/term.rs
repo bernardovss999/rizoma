@@ -456,7 +456,12 @@ fn cursor_report_queries(tail: &mut Vec<u8>, bytes: &[u8]) -> (usize, usize) {
             index += 1;
         }
     }
-    *tail = scan[scan.len().saturating_sub(4)..].to_vec();
+    // Só fica para a próxima leitura o começo de uma consulta ainda incompleta: uma inteira já foi contada.
+    let sobra = (1..=scan.len().min(4)).rev().find(|&n| {
+        let fim = &scan[scan.len() - n..];
+        [&b"\x1b[6n"[..], b"\x1b[?6n"].iter().any(|consulta| n < consulta.len() && consulta.starts_with(fim))
+    });
+    *tail = scan[scan.len() - sobra.unwrap_or(0)..].to_vec();
     (standard, private)
 }
 
@@ -752,3 +757,7 @@ mod tests {
         assert!(matches!(lines.last(), Some(Line::Exit(_))));
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/regression/cursor_respondido_duas_vezes.rs"]
+mod cursor_respondido_duas_vezes;

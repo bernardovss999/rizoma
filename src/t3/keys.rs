@@ -350,7 +350,7 @@ const MID_WORD: f64 = 0.3;
 const TYPO: f64 = 0.45;
 const JOINED_WORDS: f64 = 0.6;
 
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     let lower = c.to_lowercase().next().unwrap_or(c);
     match lower {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',

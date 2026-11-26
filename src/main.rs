@@ -103,7 +103,8 @@ fn main() -> local::Result<()> {
         let local = local?;
         let id = args.next().ok_or("Informe o agendamento.")?;
         agenda::mark_pending(&local.data_path(""), &id)?;
-        if agenda::app_alive(&local.data_path("")) {
+        // Depois de uma suspensão o carimbo de vida está velho com o app aberto; a trava da janela não envelhece.
+        if agenda::app_alive(&local.data_path("")) || rotinas::ha_janela_aberta(&local.data_path("")) {
             return Ok(());
         }
         return desktop::launch(Ok(local), None, "agendado").map_err(|error| error.to_string().into());

@@ -117,6 +117,11 @@ impl Desktop {
             return;
         }
         let Some(motor) = self.motor_de_rotinas() else { return };
+        // Com outra janela viva, o que está em aberto é dela: nada a adotar nem a dar como interrompido.
+        if !motor.abriu_sozinho() {
+            self.agenda.adopted = true;
+            return;
+        }
         let perdidas: Vec<String> = motor.perdidas_na_abertura().into_iter().map(|e| e.id).collect();
         let Some(path) = self.agenda_path() else { return };
         self.agenda.adopted = true;

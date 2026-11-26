@@ -272,20 +272,13 @@ impl Desktop {
             "thread.steerQueuedMessage" => {
                 if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
                     && self.runs.contains_key(&self.threads[index].id)
-                    && let Some(item) = self.threads[index].take_next_queued()
                 {
-                    self.composer = item.text;
-                    self.steer_turn(index);
-                    self.save_threads();
+                    self.orientar_com_a_fila(index);
                 }
             }
             "thread.editQueuedMessage" => {
-                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
-                    && let Some(item) = self.threads[index].queue.pop()
-                {
-                    self.composer = item.text;
-                    self.t3.focus_composer = true;
-                    self.save_threads();
+                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id)) {
+                    self.editar_ultima_da_fila(ctx, index);
                 }
             }
             "thread.settle" => {

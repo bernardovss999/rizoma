@@ -2,6 +2,9 @@
 
 use super::calendario::{DIA_MS, MIN_MS, civil, dia_da_semana};
 
+/// Até onde procurar: dois 29 de fevereiro ficam até 8 anos afastados (2096 → 2104).
+const JANELA_DIAS: i64 = 8 * 366 + 1;
+
 /// Cron simples de 5 campos: `minuto hora dia mês dia-da-semana`.
 /// Aceita `*`, listas, faixas, passos (`*/15`, `1-5`) e nomes de dia (`mon`).
 /// Dia da semana 7 é domingo. Se dia do mês e dia da semana estão os dois restritos, vale um ou o outro.
@@ -41,14 +44,23 @@ impl Cron {
         Ok(cron)
     }
 
+    /// A mesma regra escrita de um jeito só. Nos campos de dia, `*` quer dizer "sem restrição" e muda a regra (um ou
+    /// o outro): um campo restrito que cobre todos os valores sai como faixa.
     pub fn canonical(&self) -> String {
+        let dia = |any: bool, flags: &[bool], min: u32, max: u32| -> String {
+            if any {
+                return "*".into();
+            }
+            let campo = canon_field(flags, min, max);
+            if campo == "*" { format!("{min}-{max}") } else { campo }
+        };
         format!(
             "{} {} {} {} {}",
             canon_field(&self.minute, 0, 59),
             canon_field(&self.hour, 0, 23),
-            if self.dom_any { "*".into() } else { canon_field(&self.dom[1..], 1, 31) },
+            dia(self.dom_any, &self.dom[1..], 1, 31),
             canon_field(&self.month[1..], 1, 12),
-            if self.dow_any { "*".into() } else { canon_field(&self.dow, 0, 6) },
+            dia(self.dow_any, &self.dow, 0, 6),
         )
     }
 
@@ -84,7 +96,7 @@ impl Cron {
         self.scan(now_ms, offset_secs, true)
     }
 
-    /// Último minuto já começado, até 400 dias atrás.
+    /// Último minuto já começado, até 8 anos atrás.
     pub fn last_at(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
         self.scan(now_ms, offset_secs, false)
     }
@@ -92,7 +104,7 @@ impl Cron {
     fn scan(&self, now_ms: i64, offset_secs: i64, forward: bool) -> Option<i64> {
         let local_now = now_ms + offset_secs * 1000;
         let today = local_now.div_euclid(DIA_MS);
-        for step in 0..400 {
+        for step in 0..JANELA_DIAS {
             let day = if forward { today + step } else { today - step };
             let (_, month, d, ..) = civil(day * DIA_MS);
             if month == 0 || month > 12 || !self.month[month as usize] {

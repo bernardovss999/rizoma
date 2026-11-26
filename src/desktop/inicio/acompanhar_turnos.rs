@@ -64,7 +64,6 @@ impl Desktop {
                     Event::SteerRejected(_) => {
                         if let Some(text) = message.pending_orientation.take() {
                             thread.queue.insert(0, threads::Queued { text, ..Default::default() });
-                            self.ag.queue_edits.remove(&id);
                             save_now = true;
                         }
                         if let Some(run) = self.runs.get_mut(&id) {

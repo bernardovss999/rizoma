@@ -393,11 +393,16 @@ impl Thread {
 
     /// A próxima da fila na ordem de entrega do T3: conclusões e mensagens intercaladas pela hora.
     pub fn take_next_queued(&mut self) -> Option<Queued> {
+        let indice = self.indice_da_proxima_da_fila()?;
+        Some(self.queue.remove(indice))
+    }
+
+    /// A posição da próxima da fila, sem tirá-la (para quem só a tira depois de entregar).
+    pub fn indice_da_proxima_da_fila(&self) -> Option<usize> {
         let itens: Vec<crate::servico::fila::ItemFila> = self.queue.iter().enumerate().map(|(indice, item)| {
             crate::servico::fila::ItemFila { indice, automatico: item.automatic, pedido_em_ms: item.requested_at_ms, ordem: item.ordinal }
         }).collect();
-        let indice = crate::servico::fila::indice_da_proxima(&itens)?;
-        Some(self.queue.remove(indice))
+        crate::servico::fila::indice_da_proxima(&itens)
     }
 
     /// Restaurar arquivos numa worktree isolada só segue se nenhuma outra conversa viva usa a mesma pasta.

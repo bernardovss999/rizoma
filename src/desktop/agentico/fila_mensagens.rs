@@ -34,26 +34,121 @@ pub(in crate::desktop) fn pontos_do_contorno(rect: Rect, raio: f32) -> Vec<egui:
     pontos
 }
 
+/// A edição aberta de uma mensagem da fila. A mensagem é reconhecida por ela mesma, não pela posição: a fila anda
+/// (envio, orientação devolvida, automação cancelada) com a edição aberta.
+pub(in crate::desktop) struct EdicaoDaFila {
+    posicao: usize,
+    original: crate::threads::Queued,
+    rascunho: String,
+}
+
 impl Desktop {
+    /// Abre a edição da mensagem que está em `posicao` na fila da thread `index`.
+    fn abrir_edicao_da_fila(&mut self, index: usize, posicao: usize) {
+        let thread = &self.threads[index];
+        let Some(original) = thread.queue.get(posicao).cloned() else { return };
+        let rascunho = original.text.clone();
+        self.ag.queue_edits.insert(thread.id.clone(), EdicaoDaFila { posicao, original, rascunho });
+    }
+
+    /// `thread.editQueuedMessage`: abre a edição da última mensagem no próprio balão da fila, com o foco nela. O
+    /// rascunho do compositor e os anexos da mensagem ficam como estão; com uma edição já aberta, nada muda (T3
+    /// `editLatest`).
+    pub(in crate::desktop) fn editar_ultima_da_fila(&mut self, ctx: &egui::Context, index: usize) {
+        if self.conferir_edicao_da_fila(index).is_some() {
+            return;
+        }
+        let Some(ultima) = self.threads[index].queue.len().checked_sub(1) else { return };
+        self.abrir_edicao_da_fila(index, ultima);
+        ctx.memory_mut(|m| m.request_focus(campo_da_edicao(&self.threads[index].id)));
+    }
+
+    /// `thread.steerQueuedMessage`: a próxima da fila orienta o turno em andamento sem passar pelo compositor (T3
+    /// `steerNext`). A mensagem só sai da fila se a orientação for enviada; senão fica lá, com aviso.
+    pub(in crate::desktop) fn orientar_com_a_fila(&mut self, index: usize) {
+        // Com uma edição aberta na fila, os atalhos de fila não mexem nela.
+        if self.conferir_edicao_da_fila(index).is_some() {
+            self.notice("Salve ou cancele a edição da fila antes de orientar.", true);
+            return;
+        }
+        let thread = &self.threads[index];
+        let Some(posicao) = thread.indice_da_proxima_da_fila() else { return };
+        let item = &thread.queue[posicao];
+        let impedimento = if !item.contexts.is_empty() || !item.images.is_empty() {
+            Some("A orientação só leva texto: a mensagem com anexos continua na fila.")
+        } else if !item.scheduled_task.is_empty() {
+            Some("A tarefa agendada precisa de um turno próprio e continua na fila.")
+        } else if thread.messages.last().is_some_and(|m| m.pending_orientation.is_some()) {
+            // Uma por vez: a segunda tomaria o lugar da pendente, e uma recusa perderia a primeira.
+            Some("A orientação anterior ainda não foi confirmada: a mensagem continua na fila.")
+        } else {
+            None
+        };
+        if let Some(aviso) = impedimento {
+            self.notice(aviso, true);
+            return;
+        }
+        let text = item.text.trim().to_owned();
+        match self.orientar_turno(index, text) {
+            Ok(()) => {
+                self.threads[index].queue.remove(posicao);
+                self.save_threads();
+            }
+            Err(error) => self.notice(format!("{error} A mensagem continua na fila."), true),
+        }
+    }
+
+    /// Onde está agora a mensagem em edição na thread `index`. Se ela saiu da fila, a edição termina: o texto alterado
+    /// vai para o compositor vazio da conversa aberta e, sem lugar para ele, é descartado com aviso (T3
+    /// `recoverQueuedMessageEdit`).
+    pub(in crate::desktop) fn conferir_edicao_da_fila(&mut self, index: usize) -> Option<usize> {
+        let thread = &self.threads[index];
+        let edicao = self.ag.queue_edits.get_mut(&thread.id)?;
+        let achada = if thread.queue.get(edicao.posicao) == Some(&edicao.original) {
+            Some(edicao.posicao)
+        } else {
+            thread.queue.iter().position(|item| *item == edicao.original)
+        };
+        if let Some(posicao) = achada {
+            edicao.posicao = posicao;
+            return achada;
+        }
+        let id = thread.id.clone();
+        let edicao = self.ag.queue_edits.remove(&id)?;
+        if !edicao.rascunho.trim().is_empty() && edicao.rascunho != edicao.original.text {
+            if self.current.as_deref() == Some(id.as_str()) && self.composer.trim().is_empty() {
+                self.composer = edicao.rascunho;
+                self.notice("A mensagem saiu da fila. O texto que você editava foi para o compositor.", false);
+            } else {
+                self.notice("A mensagem saiu da fila e a edição não salva foi descartada.", true);
+            }
+        }
+        None
+    }
+
     /// Edita a fila sem usar o compositor nem disparar um turno.
     pub(in crate::desktop) fn queue_ui(&mut self, ui: &mut Ui, index: usize) {
+        let id = self.threads[index].id.clone();
+        let editing = self.conferir_edicao_da_fila(index).is_some();
+        // O turno acabou durante uma edição cuja mensagem já saiu da fila: a fila volta a andar.
+        if !editing && self.ag.queue_ready.remove(&id) {
+            self.drain_queue(ui.ctx(), &id);
+        }
         let thread = &self.threads[index];
         if thread.queue.is_empty() {
             return;
         }
-        let id = thread.id.clone();
         let running = self.runs.contains_key(&id);
-        let editing = self.ag.queue_edits.contains_key(&id);
         let mut action = None;
         for (i, queued) in thread.queue.iter().enumerate() {
-            let edit = self.ag.queue_edits.get_mut(&id).filter(|(row, _)| *row == i);
+            let edit = self.ag.queue_edits.get_mut(&id).filter(|edicao| edicao.posicao == i);
             // `QueuedMessage` do t3code: balão sem preenchimento, borda tracejada (`border-muted-foreground/40`), raio de
             // 16, folga de 12 × 8 e texto cinza; em edição a borda sobe para a cor de destaque.
             let editando_esta = edit.is_some();
             let balao = Frame::new().corner_radius(raio::BOLHA).inner_margin(Margin::symmetric(espaco::M as i8, espaco::S as i8)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                if let Some((_, draft)) = edit {
-                    ui.add(egui::TextEdit::multiline(draft).desired_width(f32::INFINITY).desired_rows(2));
+                if let Some(EdicaoDaFila { rascunho: draft, .. }) = edit {
+                    ui.add(egui::TextEdit::multiline(draft).id(campo_da_edicao(&id)).desired_width(f32::INFINITY).desired_rows(2));
                     // T3 #40945: editando, os anexos da mensagem continuam à vista (e continuam nela ao salvar).
                     let anexos = rotulos_dos_anexos(queued);
                     if !anexos.is_empty() {
@@ -118,14 +213,13 @@ impl Desktop {
         }
         let Some(action) = action else { return };
         match action {
-            QueueAction::Edit(i) => {
-                self.ag.queue_edits.insert(id, (i, self.threads[index].queue[i].text.clone()));
-            }
+            QueueAction::Edit(i) => self.abrir_edicao_da_fila(index, i),
             QueueAction::SaveEdit | QueueAction::CancelEdit => {
-                if let Some((i, draft)) = self.ag.queue_edits.remove(&id)
+                let posicao = self.conferir_edicao_da_fila(index);
+                if let (Some(edicao), Some(i)) = (self.ag.queue_edits.remove(&id), posicao)
                     && matches!(action, QueueAction::SaveEdit)
                 {
-                    let text = draft.trim();
+                    let text = edicao.rascunho.trim();
                     self.threads[index].queue[i].text = if text.is_empty() { "Leia os anexos.".into() } else { text.into() };
                     self.save_threads();
                 }
@@ -156,7 +250,7 @@ impl Desktop {
             return;
         }
         // Se o turno terminar enquanto há uma edição, espera pelo salvar ou cancelar.
-        if self.ag.queue_edits.contains_key(id) {
+        if self.conferir_edicao_da_fila(index).is_some() {
             self.ag.queue_ready.insert(id.to_owned());
             return;
         }
@@ -166,6 +260,11 @@ impl Desktop {
         self.dispatch_turn(ctx, index, next.text, next.contexts, next.images);
         self.marcar_mensagem_da_tarefa(index, &tarefa);
     }
+}
+
+/// O campo em que a mensagem da fila é editada.
+fn campo_da_edicao(thread: &str) -> egui::Id {
+    egui::Id::new(("fila-edicao", thread))
 }
 
 /// Rótulos dos anexos de uma mensagem na fila: contextos pelo título e imagens pelo nome do arquivo.

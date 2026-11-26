@@ -84,3 +84,8 @@ mod t3_json_com_comentario_nao_quebra;
 mod lista_aberta_segura_a_ordem_ao_fixar_item;
 mod gravacao_json_com_tmp_fixo_falha_ou_corrompe;
 mod execucao_na_fila_nunca_fecha;
+mod leitura_com_erro_nao_apaga_rotinas;
+mod segredo_vaza_com_aspa_nao_fechada;
+mod cron_canonico_troca_a_regra_do_dia;
+mod cron_29_de_fevereiro_sem_proxima;
+mod segunda_janela_marca_execucao_viva_como_perdida;

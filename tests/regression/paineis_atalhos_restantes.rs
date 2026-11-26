@@ -1,7 +1,7 @@
 // Atalhos padrão do T3 que faltavam (busca no projeto, guardar rascunho, concluir/desfazer, fila, painéis, número do PR): tecla real no app inteiro.
 use crate::desktop::*;
 use eframe::egui::{self, Key, Modifiers, vec2};
-use egui_kittest::Harness;
+use egui_kittest::{Harness, kittest::Queryable};
 
 fn thread(id: &str, titulo: &str) -> crate::threads::Thread {
     let raw = serde_json::json!({
@@ -99,8 +99,13 @@ fn editar_a_ultima_mensagem_da_fila_com_alt_seta_para_cima() {
     h.state_mut().composer.clear();
     focar_compositor(&mut h);
     tecla(&mut h, Key::ArrowUp, Modifiers::ALT);
-    assert_eq!(h.state().composer, "segunda", "alt+↑: thread.editQueuedMessage");
-    assert_eq!(h.state().threads[0].queue.len(), 1);
+    // v0.2.2: a edição abre no balão da fila (como o T3); antes a mensagem ia para o compositor e saía da fila, o que
+    // apagava o rascunho e os anexos.
+    assert!(h.state().ag.queue_edits.contains_key("t1"), "alt+↑: thread.editQueuedMessage");
+    assert!(h.query_by_label("Salvar edição").is_some());
+    assert!(h.query_by(|n| n.role() == egui::accesskit::Role::MultilineTextInput && n.value().as_deref() == Some("segunda")).is_some(), "a última da fila é a editada");
+    assert!(h.state().composer.is_empty());
+    assert_eq!(h.state().threads[0].queue.len(), 2);
 }
 
 #[test]
@@ -271,17 +276,34 @@ fn com_turno_rodando(h: &mut Harness<'static, Desktop>) -> std::sync::mpsc::Send
     tx
 }
 
-// thread.steerQueuedMessage (mod+shift+enter): com o turno rodando, a próxima da fila vai para o compositor para orientar o agente.
+// thread.steerQueuedMessage (mod+shift+enter): com o turno rodando, a próxima da fila orienta o agente.
 #[test]
 fn mod_shift_enter_pega_a_proxima_da_fila_para_orientar() {
     let mut h = app();
     let _tx = com_turno_rodando(&mut h);
+    // v0.2.2: a mensagem não passa mais pelo compositor (apagava o rascunho) e só sai da fila se for enviada, por isso
+    // o turno precisa de uma sessão que aceite orientação.
+    let pasta = std::env::temp_dir().join(format!("rizoma-atalho-orientar-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    std::fs::write(pasta.join("estado.json"), r#"{"approval":null,"can_steer":true,"done":false}"#).unwrap();
+    let session = crate::runner::attach(&pasta, || {});
+    let limite = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !session.can_steer() && std::time::Instant::now() < limite {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.state_mut().runs.get_mut("t1").unwrap().session = Some(session);
+    h.state_mut().threads[0].messages.push(crate::threads::Message { role: crate::threads::Role::Agent, ..Default::default() });
     h.state_mut().threads[0].queue.push(crate::threads::Queued { text: "primeira".into(), ..Default::default() });
     h.state_mut().threads[0].queue.push(crate::threads::Queued { text: "segunda".into(), ..Default::default() });
     h.state_mut().composer.clear();
     tecla(&mut h, Key::Enter, mod_mais(Modifiers::SHIFT));
-    assert_eq!(h.state().composer, "primeira");
-    assert_eq!(h.state().threads[0].queue.len(), 1);
+    let orientacao = h.state().threads[0].messages.last().unwrap().pending_orientation.clone();
+    let (composer, restantes) = (h.state().composer.clone(), h.state().threads[0].queue.len());
+    drop(h);
+    let _ = std::fs::remove_dir_all(&pasta);
+    assert_eq!(orientacao.as_deref(), Some("primeira"));
+    assert!(composer.is_empty());
+    assert_eq!(restantes, 1);
 }
 
 // composer.sendAlternate (mod+enter): só vale com o compositor focado e o turno rodando; sem turno, a tecla não orienta.

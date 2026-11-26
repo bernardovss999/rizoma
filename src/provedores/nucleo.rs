@@ -193,7 +193,10 @@ fn redige_segredos_json(texto: &str) -> String {
                         saida.push_str("[REDACTED]");
                         let mut k = j + 1;
                         while k < chars.len() && chars[k] != fecha { k += 1; }
-                        if k < chars.len() { saida.push(fecha); i = k + 1; continue; }
+                        // Uma aspa colada numa palavra abre outra coisa (linha cortada no meio do valor): não fecha.
+                        if k < chars.len() && !chars.get(k + 1).is_some_and(|c| c.is_alphanumeric()) { saida.push(fecha); i = k + 1; continue; }
+                        // Sem fecho, não há como saber onde o segredo acaba: nada depois dele sai.
+                        break;
                     }
                 }
             }
