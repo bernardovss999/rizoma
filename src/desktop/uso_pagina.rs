@@ -355,7 +355,7 @@ impl Desktop {
         } else {
             (fontes::human_tokens(r.total.total()), format!("tokens em {dias} dias · lidos ao vivo, sem gastar cota"))
         };
-        numero_enorme(ui, &numero, &explicacao);
+        visual::numero_grande_em(ui, &numero, &explicacao, 56.0);
         ui.add_space(18.0);
         let serie: Vec<(String, f64)> = r.dias.iter().map(|(dia, valores)| (dia.clone(), valores.iter().map(|(_, t, c)| if custo { *c } else { *t as f64 }).sum())).collect();
         grafico_de_linha(ui, ("uso-grafico", custo, dias), &serie, custo);
@@ -633,28 +633,6 @@ fn rotulo_de_minutos(minutos: Option<u32>) -> String {
         Some(m) => format!("{m} min"),
         None => "Janela".into(),
     }
-}
-
-/// O número enorme do vídeo ("3,2 bi" em 86 px de vídeo → 56 no app, espaçamento −3 %) com a explicação em 14 texto 2 na
-/// linha de base.
-// TODO v022: trocar pelo primitivo (`numero_grande` com tamanho, pedido em ops/fundacao/PEDIDOS.md).
-fn numero_enorme(ui: &mut Ui, numero: &str, explicacao: &str) {
-    let v = c_visual();
-    let fonte = font(56.0, "dm-bold");
-    let mut job = egui::text::LayoutJob::default();
-    job.append(numero, 0.0, egui::TextFormat { font_id: fonte.clone(), color: v.texto, extra_letter_spacing: -1.6, ..Default::default() });
-    let g = ui.painter().layout_job(job);
-    let e = ui.painter().layout_no_wrap(explicacao.to_owned(), font(14.0, "dm"), v.texto_2);
-    let largura = ui.available_width();
-    let (r, resposta) = ui.allocate_exact_size(vec2(largura, g.size().y), Sense::hover());
-    let rotulo = format!("{numero} {explicacao}");
-    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &rotulo));
-    // A base do número fica a ~80 % da altura da linha; a explicação senta nela.
-    let base = r.top() + g.size().y * 0.80;
-    let x = r.left() + g.size().x + 14.0;
-    ui.painter().galley(r.min, g, v.texto);
-    let clip = ui.painter().with_clip_rect(r);
-    clip.galley(pos2(x, base - e.size().y * 0.80), e, v.texto_2);
 }
 
 /// "Semana" → "semana" (o rótulo vai depois do provedor: "Claude Code · semana", como no vídeo).

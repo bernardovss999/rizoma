@@ -957,7 +957,6 @@ impl Desktop {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = espaco::S;
             visual::campo(ui, &mut st.titulo, "Título", 220.0, false);
-            ui.add_space(6.0); // TODO v022: tirar quando o `visual::campo` deixar o cursor no fim do campo (PEDIDOS.md)
             visual::campo(ui, &mut st.url, "https://linear.app/espaço/issue/EQUIPE-1", 320.0, false);
         });
         ui.add(egui::TextEdit::multiline(&mut st.corpo).hint_text("Descrição").desired_rows(2).desired_width(ui.available_width()));

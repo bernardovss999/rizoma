@@ -836,7 +836,6 @@ fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec
             }
         }
         visual::campo(ui, &mut e.novo_rotulo, "Nova etiqueta", 130.0, false);
-        ui.add_space(6.0); // TODO v022: tirar quando o `visual::campo` deixar o cursor no fim do campo (PEDIDOS.md)
         if visual::chip(ui, Some(Icon::Plus), "Adicionar etiqueta").clicked() && !e.novo_rotulo.trim().is_empty() {
             acoes.push((det::args_rotulo(d.numero, e.novo_rotulo.trim(), true), d.numero));
             e.novo_rotulo.clear();
@@ -851,7 +850,6 @@ fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec
             }
         }
         visual::campo(ui, &mut e.novo_revisor, "login", 110.0, false);
-        ui.add_space(6.0); // TODO v022: idem
         if visual::chip(ui, Some(Icon::Plus), "Adicionar revisor").clicked() && !e.novo_revisor.trim().is_empty() {
             acoes.push((det::args_revisor(d.numero, e.novo_revisor.trim(), true), d.numero));
             e.novo_revisor.clear();
@@ -861,7 +859,6 @@ fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec
         ui.spacing_mut().item_spacing.x = espaco::S;
         rotulo_de_propriedade(ui, "Base");
         visual::campo(ui, &mut e.nova_base, d.base.as_str(), 130.0, true);
-        ui.add_space(6.0); // TODO v022: idem
         if visual::chip(ui, None, "Mudar base").clicked() {
             match det::args_base(d.numero, e.nova_base.trim()) {
                 Ok(a) => {

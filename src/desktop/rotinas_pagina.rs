@@ -294,21 +294,6 @@ fn sinal_do_estado(pintor: &egui::Painter, centro: egui::Pos2, raio: f32, e: Est
     }
 }
 
-/// Botão redondo fantasma de 28 px com um chevron para a esquerda ou para a direita (o mês do calendário).
-// TODO v022: trocar pelo primitivo (pedido em ops/fundacao/PEDIDOS.md: `Icon::ChevronLeft` ou botão de seta).
-fn botao_de_seta(ui: &mut Ui, esquerda: bool, dica: &str) -> egui::Response {
-    let v = c_visual();
-    let (rect, resposta) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), estado::TRANSICAO);
-    ui.painter().circle_filled(rect.center(), 14.0, v.elevado.gamma_multiply(hover));
-    let c = rect.center();
-    let d = if esquerda { 1.5 } else { -1.5 };
-    let s = Stroke::new(1.8_f32, mix(v.texto_2, v.texto, hover));
-    ui.painter().line_segment([pos2(c.x + d, c.y - 4.5), pos2(c.x - d - (if esquerda { 3.0 } else { -3.0 }), c.y)], s);
-    ui.painter().line_segment([pos2(c.x - d - (if esquerda { 3.0 } else { -3.0 }), c.y), pos2(c.x + d, c.y + 4.5)], s);
-    labeled(resposta.on_hover_text(dica), dica)
-}
-
 fn chave_escolhida() -> egui::Id {
     egui::Id::new("rotina-escolhida")
 }
@@ -711,10 +696,10 @@ impl Desktop {
             let t = ui.painter().text(pos2(topo.left() + 32.0, topo.center().y), Align2::LEFT_CENTER, &titulo, font(20.0, "dm-bold"), v.texto);
             let mut filho = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(t.right() + 10.0, topo.top()), pos2(t.right() + 80.0, topo.bottom()))).layout(Layout::left_to_right(Align::Center)));
             filho.spacing_mut().item_spacing.x = 2.0;
-            if botao_de_seta(&mut filho, true, "Mês anterior").clicked() {
+            if visual::botao_redondo_fantasma(&mut filho, Icon::ChevronLeft, "Mês anterior", 28.0).clicked() {
                 novo_mes = Some(if mes == 1 { (ano - 1, 12) } else { (ano, mes - 1) });
             }
-            if (ano, mes) != (hoje_a, hoje_m) && botao_de_seta(&mut filho, false, "Próximo mês").clicked() {
+            if (ano, mes) != (hoje_a, hoje_m) && visual::botao_redondo_fantasma(&mut filho, Icon::ChevronRight, "Próximo mês", 28.0).clicked() {
                 novo_mes = Some(if mes == 12 { (ano + 1, 1) } else { (ano, mes + 1) });
             }
             let mut job = egui::text::LayoutJob::default();
