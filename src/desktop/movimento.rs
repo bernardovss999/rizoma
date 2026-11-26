@@ -30,7 +30,7 @@ mod texto;
 mod toque;
 
 #[allow(unused_imports)]
-pub(in crate::desktop) use animador::{animar, animar_mola, em_movimento, empurrar, pular_para, valor_de};
+pub(in crate::desktop) use animador::{animar, animar_mola, em_movimento, empurrar, pular_mola, pular_para, valor_de};
 #[allow(unused_imports)]
 pub(in crate::desktop) use curvas::{Curva, Mola, Transicao, entra_sai, mola, sai};
 #[allow(unused_imports)]

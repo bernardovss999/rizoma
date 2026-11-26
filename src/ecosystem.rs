@@ -47,6 +47,11 @@ const LOGO_FILES: [(Logo, &[u8]); 8] = [
 
 pub type Logos = HashMap<Logo, TextureHandle>;
 
+/// v0.2.2: os bytes do PNG de um logo (para o logo em cinza de `desktop::visual`). `None` para a inicial.
+pub fn bytes_do_logo(logo: Logo) -> Option<&'static [u8]> {
+    LOGO_FILES.iter().find(|(l, _)| *l == logo).map(|(_, b)| *b)
+}
+
 pub fn load_logos(ctx: &egui::Context) -> Logos {
     LOGO_FILES
         .iter()
