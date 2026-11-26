@@ -6,6 +6,14 @@ Aplicativo nativo em Rust da Sett Company: um ambiente de agentes de código ins
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.2 — 26/11/2026
+
+Interface redesenhada em preto, branco e cinza, no desenho do vídeo de apresentação, e correção de bugs na fila de mensagens, no ditado, nas rotinas, no terminal e na busca.
+
+Interface: cartões escuros com brilho no canto, botões, chips, selos e segmentados em pílula com o escolhido em branco, estado indicado pela forma e logos dos provedores em cinza; barra superior com a navegação em pílula deslizante; novo compositor, pílula de ditado e cartão de Várias IAs; passos do agente, painel de diff com abas por arquivo e caixa Visto, terminal e paleta (com busca na memória) no mesmo desenho; Uso com limites em barras finas e gráfico de linha; rotina em cartão com escolha do gatilho e calendário de execuções; Pull requests, Issues e Memória refeitos; Configurações com interruptores e lista de provedores; avisos em pílula branca.
+
+Correções: a edição de uma mensagem da fila segue a mensagem, sem gravar em outra nem travar a fila; Alt+↑ e Ctrl+Shift+Enter não apagam o rascunho, os anexos nem a mensagem que não foi enviada; o campo de grafias erradas do ditado aceita espaço e vírgula; o trecho da busca na barra lateral contém o termo; erro de leitura não apaga as rotinas; abrir uma segunda janela não marca como perdidas as execuções em andamento; o cron preserva a regra do dia e encontra a próxima execução em 29 de fevereiro; o terminal responde uma vez à consulta de cursor; a redação de segredos cobre valor com aspa não fechada; a faixa de escopos do diff cabe no painel.
+
 ### v0.2.1 — 25/11/2026
 
 Interface unificada em todas as telas, motor próprio de rotinas em Rust e correção de Pull requests e Issues.
