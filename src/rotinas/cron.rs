@@ -2,6 +2,9 @@
 
 use super::calendario::{DIA_MS, MIN_MS, civil, dia_da_semana};
 
+/// Até onde procurar: dois 29 de fevereiro ficam até 8 anos afastados (2096 → 2104).
+const JANELA_DIAS: i64 = 8 * 366 + 1;
+
 /// Cron simples de 5 campos: `minuto hora dia mês dia-da-semana`.
 /// Aceita `*`, listas, faixas, passos (`*/15`, `1-5`) e nomes de dia (`mon`).
 /// Dia da semana 7 é domingo. Se dia do mês e dia da semana estão os dois restritos, vale um ou o outro.
@@ -93,7 +96,7 @@ impl Cron {
         self.scan(now_ms, offset_secs, true)
     }
 
-    /// Último minuto já começado, até 400 dias atrás.
+    /// Último minuto já começado, até 8 anos atrás.
     pub fn last_at(&self, now_ms: i64, offset_secs: i64) -> Option<i64> {
         self.scan(now_ms, offset_secs, false)
     }
@@ -101,7 +104,7 @@ impl Cron {
     fn scan(&self, now_ms: i64, offset_secs: i64, forward: bool) -> Option<i64> {
         let local_now = now_ms + offset_secs * 1000;
         let today = local_now.div_euclid(DIA_MS);
-        for step in 0..400 {
+        for step in 0..JANELA_DIAS {
             let day = if forward { today + step } else { today - step };
             let (_, month, d, ..) = civil(day * DIA_MS);
             if month == 0 || month > 12 || !self.month[month as usize] {
