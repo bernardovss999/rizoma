@@ -1640,6 +1640,11 @@ impl Desktop {
     }
 }
 
+/// As grafias erradas escritas num campo só, separadas por vírgula.
+fn separar_grafias(texto: &str) -> Vec<String> {
+    texto.split(',').map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned).collect()
+}
+
 /// Um dicionário editável (pessoal ou do projeto): campo para acrescentar termos separados por vírgula e, em cada
 /// termo, as grafias erradas que viram ele.
 fn dicionario_ui(ui: &mut Ui, sal: &str, lista: &mut Vec<limpeza::Termo>) {
@@ -1665,11 +1670,25 @@ fn dicionario_ui(ui: &mut Ui, sal: &str, lista: &mut Vec<limpeza::Termo>) {
     for (i, termo) in lista.iter_mut().enumerate() {
         ui.horizontal_wrapped(|ui| {
             ui.label(bold(&termo.termo, tipo::CONTROLE, c_ink()));
-            let mut apelidos = termo.apelidos.join(", ");
+            // O texto digitado fica à parte enquanto o campo tem o foco: refazê-lo da lista a cada quadro apagava o
+            // espaço e a vírgula recém-digitados. Se a lista mudar por fora, vale a lista.
+            let chave = Id::new(("ditado-grafias", sal, i, &termo.termo));
+            let mut apelidos = ui
+                .data_mut(|d| d.get_temp::<String>(chave))
+                .filter(|cru| separar_grafias(cru) == termo.apelidos)
+                .unwrap_or_else(|| termo.apelidos.join(", "));
             let r = ui.add_sized(vec2(220.0, altura::PEQUENO), egui::TextEdit::singleline(&mut apelidos).hint_text("Grafias erradas, separadas por vírgula"));
             if r.changed() {
-                termo.apelidos = apelidos.split(',').map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect();
+                termo.apelidos = separar_grafias(&apelidos);
             }
+            let focado = r.has_focus(); // fora do `data_mut`: perguntar o foco lá dentro trava o contexto do egui
+            ui.data_mut(|d| {
+                if focado {
+                    d.insert_temp(chave, apelidos);
+                } else {
+                    d.remove_temp::<String>(chave);
+                }
+            });
             if labeled(botao_icone(ui, Icon::Close, altura::PEQUENO, true), &format!("Remover {}", termo.termo)).clicked() {
                 remover = Some(i);
             }
@@ -1849,6 +1868,10 @@ fn lista_de_microfones(ui: &mut Ui, ordem: &[microfones::Entrada], dispositivos:
     });
     nova
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/grafias_erradas_apaga_espaco_e_virgula.rs"]
+mod grafias_erradas_apaga_espaco_e_virgula;
 
 #[cfg(test)]
 #[path = "../../tests/regression/ditado-interface-do-t3.rs"]
