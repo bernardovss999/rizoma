@@ -80,7 +80,7 @@ pub(super) struct Agentic {
     limits_note: HashMap<String, String>,
     loading: HashSet<String>,
     channel: Option<(mpsc::Sender<UsageMsg>, mpsc::Receiver<UsageMsg>)>,
-    pub(super) queue_edits: HashMap<String, (usize, String)>,
+    pub(super) queue_edits: HashMap<String, fila_mensagens::EdicaoDaFila>,
     queue_ready: HashSet<String>,
     files: HashMap<String, Arc<Vec<String>>>,
     files_loading: HashSet<String>,

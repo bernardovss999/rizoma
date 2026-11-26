@@ -15,3 +15,5 @@ mod rtf_na_aba_arquivos_mostra_o_documento;
 mod sem_projeto_nao_oferece_nova_worktree;
 #[path = "leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda.rs"]
 mod leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda;
+#[path = "fila_edicao_grava_no_item_errado.rs"]
+mod fila_edicao_grava_no_item_errado;

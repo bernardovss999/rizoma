@@ -272,8 +272,13 @@ impl Desktop {
             "thread.steerQueuedMessage" => {
                 if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
                     && self.runs.contains_key(&self.threads[index].id)
-                    && let Some(item) = self.threads[index].take_next_queued()
                 {
+                    // Com uma edição aberta na fila, os atalhos de fila não mexem nela.
+                    if self.conferir_edicao_da_fila(index).is_some() {
+                        self.notice("Salve ou cancele a edição da fila antes de orientar.", true);
+                        return;
+                    }
+                    let Some(item) = self.threads[index].take_next_queued() else { return };
                     self.composer = item.text;
                     self.steer_turn(index);
                     self.save_threads();
@@ -281,6 +286,7 @@ impl Desktop {
             }
             "thread.editQueuedMessage" => {
                 if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id))
+                    && self.conferir_edicao_da_fila(index).is_none()
                     && let Some(item) = self.threads[index].queue.pop()
                 {
                     self.composer = item.text;
