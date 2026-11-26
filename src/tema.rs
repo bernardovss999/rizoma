@@ -54,15 +54,17 @@ pub const SETT_TEXTO_2_CLARO: Color32 = Color32::from_rgb(0x4a, 0x5d, 0x66);
 pub const SETT_TEXTO_2_ESCURO: Color32 = Color32::from_rgb(0xb5, 0xc4, 0xc9);
 
 // Cores de estado do t3code (`apps/web/src/index.css`): o site da Sett não tem sucesso, perigo nem aviso.
-/// emerald-700 / emerald-400 (`--success-foreground`, index.css:1164 e 1217; `--diff-addition-foreground`, :2332).
-const SUCESSO_CLARO: Color32 = Color32::from_rgb(22, 120, 70);
-const SUCESSO_ESCURO: Color32 = Color32::from_rgb(120, 200, 150);
+/// v0.2.2 (vídeo: "nada de verde de sucesso; estado se diz pela forma"): sucesso é a própria tinta do texto. O ✓, o
+/// giro e o ponto dizem o estado; a cor só destaca (branco no escuro, preto no claro).
+const SUCESSO_CLARO: Color32 = Color32::from_rgb(23, 23, 23);
+const SUCESSO_ESCURO: Color32 = Color32::from_rgb(245, 245, 245);
 /// red-700 / red-400 (`--error-foreground`, index.css:1149 e 1210; `--diff-deletion-foreground`, :2333).
 const PERIGO_CLARO: Color32 = Color32::from_rgb(190, 40, 40);
 const PERIGO_ESCURO: Color32 = Color32::from_rgb(240, 120, 120);
-/// amber-700 / amber-400 (`--warning-foreground`, index.css:1166 e 1218).
-const AVISO_CLARO: Color32 = Color32::from_rgb(150, 90, 10);
-const AVISO_ESCURO: Color32 = Color32::from_rgb(230, 190, 110);
+/// v0.2.2: o aviso também deixa o âmbar: um cinza entre o texto e o texto 2 (o vídeo é só preto, branco e cinza; o
+/// vermelho fica só para erro de verdade e ação destrutiva).
+const AVISO_CLARO: Color32 = Color32::from_rgb(64, 64, 64);
+const AVISO_ESCURO: Color32 = Color32::from_rgb(212, 212, 212);
 
 /// v0.1.7 (pedido do Bernardo: "só preto, branco e cinza"): o claro neutro do T3 (`--background` zinc-25, `--card`
 /// branco, `--foreground` zinc-900, `--muted-foreground` zinc-500, `--border` zinc-200), sem tinta azulada.
@@ -75,11 +77,12 @@ pub const CLARA: Paleta = Paleta {
     muted: Color32::from_rgb(110, 110, 110),
 };
 
-/// v0.1.7: o escuro neutro do T3 (`--background` #000, `--card` neutral-950 com 3 % de branco, `--foreground`
-/// neutral-100, `--muted-foreground` neutral-400, `--border` branco a 8 %), sem o tom de azul-petróleo da Sett.
+/// v0.1.7: o escuro neutro do T3 (`--background` #000, `--foreground` neutral-100, `--muted-foreground` neutral-400,
+/// `--border` branco a 8 %), sem o tom de azul-petróleo da Sett. v0.2.2: o cartão é o `#0e0e0e` do vídeo (a forma
+/// `gray(14)` de `cena.js`).
 pub const ESCURA: Paleta = Paleta {
     paper: Color32::from_rgb(0, 0, 0),
-    card: Color32::from_rgb(17, 17, 17),
+    card: Color32::from_rgb(14, 14, 14),
     bright: Color32::from_rgb(26, 26, 26),
     line: Color32::from_rgb(38, 38, 38),
     ink: Color32::from_rgb(245, 245, 245),
@@ -217,6 +220,114 @@ pub fn papeis_lateral() -> Papeis {
     papeis(true)
 }
 
+/// v0.2.2: as cores do vídeo promocional (`ops/DESIGN-v022.md`, medidas de `video-apresentacao/v2/index.html`), por
+/// papel, para os primitivos de `desktop::visual`. O escuro é o do vídeo; o claro é a mesma lógica invertida (o vídeo
+/// mostra a Memória no claro: fundo `#fcfcfc`, cartão branco, campo `#f0f0f0`, principal `#171717` com texto branco).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Visual {
+    /// Fundo da janela.
+    pub fundo: Color32,
+    /// Cartão (superfície de conteúdo).
+    pub cartao: Color32,
+    /// Contorno finíssimo do cartão (branco a 13 % no escuro).
+    pub cartao_contorno: Color32,
+    /// Intensidade do brilho radial no canto de cima à direita (0 no claro, como no vídeo).
+    pub brilho: f32,
+    /// Elevado: chip escolhido, botão redondo, item em hover.
+    pub elevado: Color32,
+    pub elevado_contorno: Color32,
+    /// Trilho do segmentado.
+    pub trilho: Color32,
+    pub trilho_contorno: Color32,
+    /// Campo de texto.
+    pub campo: Color32,
+    pub campo_contorno: Color32,
+    /// Divisor e trilho de barra.
+    pub divisor: Color32,
+    /// Grade de gráfico.
+    pub grade: Color32,
+    pub texto: Color32,
+    /// Metadado, rótulo.
+    pub texto_2: Color32,
+    /// Mudo.
+    pub texto_3: Color32,
+    pub placeholder: Color32,
+    /// O destaque: pílula branca (no claro, preta).
+    pub principal: Color32,
+    pub sobre_principal: Color32,
+    /// Contorno do selo neutro e da tecla.
+    pub selo_contorno: Color32,
+    /// Item escolhido de lista (paleta, menu).
+    pub escolhido: Color32,
+    /// Interruptor desligado: trilho e botão.
+    pub interruptor_trilho: Color32,
+    pub interruptor_botao: Color32,
+    /// Complemento do aviso (toast), sobre o principal.
+    pub aviso_complemento: Color32,
+}
+
+pub const VISUAL_ESCURO: Visual = Visual {
+    fundo: Color32::from_rgb(0, 0, 0),
+    cartao: Color32::from_rgb(14, 14, 14),
+    cartao_contorno: Color32::from_rgb(36, 36, 36),
+    brilho: 0.09,
+    elevado: Color32::from_rgb(26, 26, 26),
+    elevado_contorno: Color32::from_rgb(44, 44, 44),
+    trilho: Color32::from_rgb(23, 23, 23),
+    trilho_contorno: Color32::from_rgb(38, 38, 38),
+    campo: Color32::from_rgb(21, 21, 21),
+    campo_contorno: Color32::from_rgb(42, 42, 42),
+    divisor: Color32::from_rgb(38, 38, 38),
+    grade: Color32::from_rgb(31, 31, 31),
+    texto: Color32::from_rgb(245, 245, 245),
+    texto_2: Color32::from_rgb(163, 163, 163),
+    texto_3: Color32::from_rgb(143, 143, 143),
+    placeholder: Color32::from_rgb(110, 110, 110),
+    principal: Color32::from_rgb(245, 245, 245),
+    sobre_principal: Color32::from_rgb(10, 10, 10),
+    selo_contorno: Color32::from_rgb(58, 58, 58),
+    escolhido: Color32::from_rgb(30, 30, 30),
+    interruptor_trilho: Color32::from_rgb(38, 38, 38),
+    interruptor_botao: Color32::from_rgb(163, 163, 163),
+    aviso_complemento: Color32::from_rgb(90, 90, 90),
+};
+
+pub const VISUAL_CLARO: Visual = Visual {
+    fundo: Color32::from_rgb(252, 252, 252),
+    cartao: Color32::WHITE,
+    cartao_contorno: Color32::from_rgb(229, 229, 229),
+    brilho: 0.0,
+    elevado: Color32::from_rgb(245, 245, 245),
+    elevado_contorno: Color32::from_rgb(224, 224, 224),
+    trilho: Color32::from_rgb(240, 240, 240),
+    trilho_contorno: Color32::from_rgb(229, 229, 229),
+    campo: Color32::from_rgb(240, 240, 240),
+    campo_contorno: Color32::from_rgb(224, 224, 224),
+    divisor: Color32::from_rgb(229, 229, 229),
+    grade: Color32::from_rgb(238, 238, 238),
+    texto: Color32::from_rgb(23, 23, 23),
+    // `#6e6e6e` do vídeo um tico mais escuro: 4,5:1 também sobre o trilho e o campo cinza-claro.
+    texto_2: Color32::from_rgb(107, 107, 107),
+    texto_3: Color32::from_rgb(112, 112, 112),
+    placeholder: Color32::from_rgb(150, 150, 150),
+    principal: Color32::from_rgb(23, 23, 23),
+    sobre_principal: Color32::WHITE,
+    selo_contorno: Color32::from_rgb(200, 200, 200),
+    escolhido: Color32::from_rgb(238, 238, 238),
+    interruptor_trilho: Color32::from_rgb(224, 224, 224),
+    interruptor_botao: Color32::WHITE,
+    aviso_complemento: Color32::from_rgb(200, 200, 200),
+};
+
+pub fn visual(escuro: bool) -> Visual {
+    if escuro { VISUAL_ESCURO } else { VISUAL_CLARO }
+}
+
+/// As cores do vídeo no tema de agora.
+pub fn c_visual() -> Visual {
+    visual(escuro())
+}
+
 /// O tema de uma instalação nova e de um valor ausente ou inválido.
 pub const PADRAO: &str = "dark";
 
@@ -347,10 +458,11 @@ pub struct Apoio {
 pub fn apoio(escuro: bool) -> Apoio {
     let rgb = Color32::from_rgb;
     if escuro {
-        // Diff em verde e vermelho discretos; link na cor do texto (o sublinhado diferencia).
-        Apoio { bubble: rgb(26, 26, 26), add_fg: SUCESSO_ESCURO, del_fg: PERIGO_ESCURO, add_bg: rgb(18, 40, 28), del_bg: rgb(45, 20, 20), link: ESCURA.ink, obsidian: rgb(38, 38, 38) }
+        // v0.2.2: a linha adicionada do vídeo (branco a 8 % sobre o cartão, sinal em branco); a removida segue em
+        // vermelho discreto. Link na cor do texto (o sublinhado diferencia).
+        Apoio { bubble: rgb(26, 26, 26), add_fg: SUCESSO_ESCURO, del_fg: PERIGO_ESCURO, add_bg: rgb(33, 33, 33), del_bg: rgb(45, 20, 20), link: ESCURA.ink, obsidian: rgb(38, 38, 38) }
     } else {
-        Apoio { bubble: rgb(240, 240, 240), add_fg: SUCESSO_CLARO, del_fg: PERIGO_CLARO, add_bg: rgb(225, 243, 232), del_bg: rgb(250, 228, 228), link: CLARA.ink, obsidian: rgb(235, 235, 235) }
+        Apoio { bubble: rgb(240, 240, 240), add_fg: SUCESSO_CLARO, del_fg: PERIGO_CLARO, add_bg: rgb(236, 236, 236), del_bg: rgb(250, 228, 228), link: CLARA.ink, obsidian: rgb(235, 235, 235) }
     }
 }
 
@@ -604,5 +716,36 @@ mod tests {
         assert!(contraste(ESCURA.ink, papeis(true).selecao) >= 7.0, "a seleção cinza lê");
         assert!(contraste(ESCURA.ink, sobre(mint.gamma_multiply(0.22), ESCURA.card)) >= 7.0);
         assert!(contraste(CLARA.ink, sobre(mint.gamma_multiply(0.45), CLARA.card)) >= 7.0, "no claro continua");
+    }
+
+    // v0.2.2: as cores do vídeo (`ops/DESIGN-v022.md`) batem com o CSS que gerou o vídeo e leem (WCAG) nos dois temas.
+    #[test]
+    fn visual_do_video_bate_com_o_css_e_le_nos_dois_temas() {
+        let v = VISUAL_ESCURO;
+        let rgb = Color32::from_rgb;
+        assert_eq!((v.fundo, v.cartao, v.texto, v.texto_2, v.texto_3), (rgb(0, 0, 0), rgb(14, 14, 14), rgb(245, 245, 245), rgb(163, 163, 163), rgb(143, 143, 143)));
+        assert_eq!((v.principal, v.sobre_principal), (rgb(245, 245, 245), rgb(10, 10, 10)), ".btn-c.w do vídeo");
+        assert_eq!((v.trilho, v.trilho_contorno, v.campo, v.campo_contorno), (rgb(23, 23, 23), rgb(38, 38, 38), rgb(21, 21, 21), rgb(42, 42, 42)));
+        assert_eq!(ESCURA.card, v.cartao, "o cartão das telas antigas é o do vídeo");
+        let cinza = |c: Color32| c.r() == c.g() && c.g() == c.b();
+        for escuro in [false, true] {
+            let v = visual(escuro);
+            let t = if escuro { "escuro" } else { "claro" };
+            for cor in [v.fundo, v.cartao, v.cartao_contorno, v.elevado, v.elevado_contorno, v.trilho, v.trilho_contorno, v.campo, v.campo_contorno, v.divisor, v.grade, v.texto, v.texto_2, v.texto_3, v.placeholder, v.principal, v.sobre_principal, v.selo_contorno, v.escolhido, v.interruptor_trilho, v.interruptor_botao, v.aviso_complemento] {
+                assert!(cinza(cor), "{t}: {cor:?} não é cinza");
+            }
+            for (nome, fundo) in [("fundo", v.fundo), ("cartão", v.cartao), ("elevado", v.elevado), ("trilho", v.trilho), ("escolhido", v.escolhido)] {
+                assert!(contraste(v.texto, fundo) >= 7.0, "{t}: texto sobre {nome}");
+                assert!(contraste(v.texto_2, fundo) >= 4.5, "{t}: texto 2 sobre {nome} = {:.2}", contraste(v.texto_2, fundo));
+            }
+            for (nome, fundo) in [("fundo", v.fundo), ("cartão", v.cartao)] {
+                assert!(contraste(v.texto_3, fundo) >= 4.5, "{t}: texto 3 sobre {nome} = {:.2}", contraste(v.texto_3, fundo));
+            }
+            assert!(contraste(v.texto, v.campo) >= 7.0, "{t}: texto no campo");
+            assert!(contraste(v.sobre_principal, v.principal) >= 7.0, "{t}: texto da pílula principal");
+            assert!(contraste(v.aviso_complemento, v.principal) >= 4.5, "{t}: complemento do aviso = {:.2}", contraste(v.aviso_complemento, v.principal));
+            // O interruptor ligado se distingue do fundo (3:1, WCAG 1.4.11) pelo trilho principal.
+            assert!(contraste(v.principal, v.cartao) >= 3.0 && contraste(v.interruptor_botao, v.interruptor_trilho) >= 1.2, "{t}: interruptor");
+        }
     }
 }

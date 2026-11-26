@@ -97,6 +97,15 @@ pub fn animar_mola(ctx: &Context, id: Id, alvo: f32, omega: f32, zeta: f32) -> f
     x
 }
 
+/// v0.2.2: põe a mola de `id` parada em `valor` (a pílula que reaparece já no lugar, sem deslizar de onde sumiu).
+pub fn pular_mola(ctx: &Context, id: Id, valor: f32) {
+    let agora = ctx.input(|i| i.time);
+    ctx.data_mut(|d| {
+        let (omega, zeta) = d.get_temp::<MolaNoTempo>(id).map(|m| (m.mola.omega, m.mola.zeta)).unwrap_or((20.0, 1.0));
+        d.insert_temp(id, MolaNoTempo { mola: Mola::nova(valor, omega, zeta), quando: agora });
+    });
+}
+
 /// Dá um empurrão (velocidade) na mola de `id`: o pulo curto do orbe quando chega novidade.
 pub fn empurrar(ctx: &Context, id: Id, velocidade: f32) {
     if reduzido(ctx) {

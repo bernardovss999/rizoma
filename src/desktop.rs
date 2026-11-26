@@ -56,6 +56,7 @@ mod dados_vivos;
 mod cabecalho_rodape;
 mod dialogos;
 mod componentes;
+pub(in crate::desktop) mod visual; // v0.2.2: primitivos do vídeo (cartão, segmentado, interruptor, chips, avisos…)
 /// v0.2.1: a casca de página do T3 (barra com migalha, segmentados, gravura no espaço livre).
 mod pagina;
 mod uso_pagina;
