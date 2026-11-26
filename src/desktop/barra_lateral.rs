@@ -440,7 +440,9 @@ impl Desktop {
         let atalho = self.t3.keys.label_for("commandPalette.toggle");
         let largura_kbd = ui.painter().layout_no_wrap(atalho.clone(), FontId::proportional(12.0), PALE).size().x + 14.0;
         let kbd = Rect::from_center_size(pos2(rect.right() - 8.0 - largura_kbd / 2.0, rect.center().y), vec2(largura_kbd, visual::medida::TECLA));
-        visual::pintar_tecla(ui.painter(), kbd, &atalho);
+        // A barra é escura nos dois temas: a tecla usa as cores do escuro.
+        ui.painter().rect_stroke(kbd, visual::medida::TECLA_RAIO, Stroke::new(1.0_f32, vl.selo_contorno), StrokeKind::Inside);
+        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, &atalho, FontId::proportional(12.0), vl.texto_2);
         if response.on_hover_text("Buscar threads, projetos e comandos").clicked() {
             self.t3.palette = Some(Palette { query: String::new(), index: 0, focus: true });
         }
@@ -980,14 +982,16 @@ impl Desktop {
             if super::desfazer_aviso::expirou(&notice, now) { // ENCAIXE paridade-c: showThreadUndoNotice
                 self.t3.side.undo = None;
             } else {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO), Sense::hover());
-                ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.07));
-                ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, super::desfazer_aviso::resumo(&notice), FontId::proportional(tipo::SECUNDARIO), PAPER);
+                // v0.2.2: o aviso do vídeo — pílula branca com texto preto; o atalho de desfazer em negrito.
+                let vl = crate::tema::VISUAL_ESCURO;
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO + 4.0), Sense::hover());
+                ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, vl.principal);
+                ui.painter().text(pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, super::desfazer_aviso::resumo(&notice), FontId::proportional(tipo::SECUNDARIO), vl.sobre_principal);
                 let rotulo_desfazer = super::desfazer_aviso::rotulo_botao(&self.t3.keys.label_for("thread.undo"));
                 let largura_desfazer = ui.painter().layout_no_wrap(rotulo_desfazer.clone(), font(tipo::SECUNDARIO, "dm-bold"), PAPER).size().x + 16.0;
-                let button = Rect::from_center_size(pos2(rect.right() - 6.0 - largura_desfazer / 2.0, rect.center().y), vec2(largura_desfazer, altura::PEQUENO));
+                let button = Rect::from_center_size(pos2(rect.right() - 8.0 - largura_desfazer / 2.0, rect.center().y), vec2(largura_desfazer, altura::PEQUENO));
                 let hit = ui.interact(button, ui.id().with("desfazer"), Sense::click());
-                ui.painter().text(button.center(), Align2::CENTER_CENTER, &rotulo_desfazer, font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { PAPER } else { PALE });
+                ui.painter().text(button.center(), Align2::CENTER_CENTER, &rotulo_desfazer, font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { vl.sobre_principal } else { vl.aviso_complemento });
                 if labeled(hit, &rotulo_desfazer).clicked() {
                     self.undo_last(ui.ctx());
                 }
