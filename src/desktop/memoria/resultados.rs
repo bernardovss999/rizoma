@@ -49,8 +49,8 @@ impl Desktop {
             ui.add_space(espaco::S);
             ui.label(RichText::new("Nenhum resultado").font(font(16.0, "dm-bold")).color(v.texto));
             ui.add_space(espaco::XS);
-            ui.label(RichText::new(hint).font(font(13.0, "dm")).color(v.texto_2));
-            ui.add_space(espaco::S);
+            // A gravura do capítulo III (os olhos) no espaço livre do vazio, nunca atrás do texto.
+            gravuras::vazio(ui, gravuras::Placa::Olhos, RichText::new(hint).font(font(13.0, "dm")).color(v.texto_2));
             return;
         }
         let since = self.hits_at;
