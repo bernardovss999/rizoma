@@ -228,14 +228,33 @@ pub(in crate::desktop) fn textos_da_contagem(adicoes: u32, remocoes: u32) -> (St
     (format!("+{}", diff::compact_count(adicoes as u64)), format!("−{}", diff::compact_count(remocoes as u64)))
 }
 
-/// `+N −N` em verde e vermelho (`DiffStatLabel`, layout "inline"), na altura da linha.
+/// `+N −N` (`DiffStatLabel`, layout "inline"), na altura da linha.
+/// v0.2.2: monocromático como no vídeo: `+N` na tinta, `−N` em cinza (sem verde/vermelho).
 pub(in crate::desktop) fn contagem_mais_menos(ui: &mut Ui, adicoes: u32, remocoes: u32, tamanho: f32) {
     let (mais, menos) = textos_da_contagem(adicoes, remocoes);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = espaco::XS;
-        ui.label(RichText::new(mais).monospace().size(tamanho).color(crate::tema::c_add_fg()));
-        ui.label(RichText::new(menos).monospace().size(tamanho).color(crate::tema::c_del_fg()));
+        ui.label(RichText::new(mais).monospace().size(tamanho).color(cor_mais()));
+        ui.label(RichText::new(menos).monospace().size(tamanho).color(cor_menos()));
     });
+}
+
+/// v0.2.2: cor do `+N` e da linha somada (a tinta) e do `−N` e da linha removida (cinza).
+pub(in crate::desktop) fn cor_mais() -> Color32 {
+    c_ink()
+}
+
+pub(in crate::desktop) fn cor_menos() -> Color32 {
+    c_muted()
+}
+
+/// v0.2.2: fundo da linha somada (branco 8 % no escuro) e da removida (um véu mais fraco), sem verde nem vermelho.
+pub(in crate::desktop) fn fundo_somada() -> Color32 {
+    c_ink().gamma_multiply(0.08)
+}
+
+pub(in crate::desktop) fn fundo_removida() -> Color32 {
+    c_ink().gamma_multiply(0.03)
 }
 
 pub(in crate::desktop) fn largura_da_contagem(ui: &Ui, adicoes: u32, remocoes: u32) -> f32 {
@@ -249,8 +268,8 @@ pub(in crate::desktop) fn largura_da_contagem(ui: &Ui, adicoes: u32, remocoes: u
 pub(in crate::desktop) fn pintar_contagem(ui: &Ui, direita: egui::Pos2, adicoes: u32, remocoes: u32) {
     let (mais, menos) = textos_da_contagem(adicoes, remocoes);
     let fonte = FontId::monospace(tipo::SELO);
-    let del = ui.painter().text(direita, Align2::RIGHT_CENTER, menos, fonte.clone(), crate::tema::c_del_fg());
-    ui.painter().text(pos2(del.left() - espaco::S, direita.y), Align2::RIGHT_CENTER, mais, fonte, crate::tema::c_add_fg());
+    let del = ui.painter().text(direita, Align2::RIGHT_CENTER, menos, fonte.clone(), cor_menos());
+    ui.painter().text(pos2(del.left() - espaco::S, direita.y), Align2::RIGHT_CENTER, mais, fonte, cor_mais());
 }
 
 /// Cabeçalho do cartão de um arquivo: ícone, caminho e a contagem do arquivo à direita.
@@ -291,8 +310,11 @@ pub(in crate::desktop) fn rotulo_para_leitor_de_tela(kind: LineKind, texto: &str
     }
 }
 
-/// Altura fixa de uma linha do diff (a virtualização depende dela).
-const ALTURA_DA_LINHA: f32 = 20.0;
+/// Altura fixa de uma linha do diff (a virtualização depende dela). v0.2.2: 24, mais perto das linhas de 46 px de
+/// vídeo (≈ 30) sem perder densidade.
+const ALTURA_DA_LINHA: f32 = 24.0;
+/// v0.2.2: fonte mono do diff (23 px de vídeo ≈ 15; 13 cabe no painel lateral).
+const MONO_DO_DIFF: f32 = 13.0;
 
 /// Quantas linhas de diff foram de fato desenhadas no último quadro (os testes provam que só as à vista são).
 pub(in crate::desktop) static LINHAS_DESENHADAS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -312,7 +334,7 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
     LINHAS_DESENHADAS.store(0, std::sync::atomic::Ordering::Relaxed);
     egui::ScrollArea::both().id_salt(id).auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        let mono = FontId::monospace(tipo::MONO);
+        let mono = FontId::monospace(MONO_DO_DIFF);
         // A faixa visível (com folga): o que cai fora dela só reserva a altura.
         let clip = ui.clip_rect();
         let (topo_visivel, fim_visivel) = (clip.top() - 400.0, clip.bottom() + 400.0);
@@ -354,9 +376,11 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                     let shift = ui.input(|i| i.modifiers.shift);
                     escolher_linha(ui.ctx(), &caminho, n, shift);
                 }
+                // v0.2.2: o diff do vídeo (q_041): linha somada com fundo branco 8 % e `+` branco; removida com véu fraco
+                // e `−` cinza; nada de verde ou vermelho.
                 let (bg, sign, color) = match line.kind {
-                    LineKind::Add => (crate::tema::c_add_bg(), "+", crate::tema::c_add_fg()),
-                    LineKind::Del => (crate::tema::c_del_bg(), "−", crate::tema::c_del_fg()),
+                    LineKind::Add => (fundo_somada(), "+", cor_mais()),
+                    LineKind::Del => (fundo_removida(), "−", cor_menos()),
                     LineKind::Context => (Color32::TRANSPARENT, "", c_muted()),
                 };
                 let rotulo = rotulo_para_leitor_de_tela(line.kind, &line.text);
@@ -368,11 +392,10 @@ pub(in crate::desktop) fn linhas_do_arquivo(ui: &mut Ui, file: &FileDiff, id: im
                 }
                 if bg != Color32::TRANSPARENT {
                     ui.painter().rect_filled(rect, 0, bg);
-                    let faixa = Rect::from_min_size(rect.min, vec2(52.0, rect.height()));
-                    ui.painter().rect_filled(faixa, 0, bg);
                 }
                 let number = line.new_no.or(line.old_no).map(|n| n.to_string()).unwrap_or_default();
-                ui.painter().text(pos2(rect.left() + 46.0, rect.center().y), Align2::RIGHT_CENTER, number, FontId::monospace(tipo::META), c_muted());
+                // Número da linha em cinza escuro (`#5a5a5a` no vídeo); nas somadas, o sinal ganha a tinta.
+                ui.painter().text(pos2(rect.left() + 46.0, rect.center().y), Align2::RIGHT_CENTER, number, FontId::monospace(tipo::META), mix(c_muted(), c_card(), 0.35));
                 ui.painter().text(pos2(rect.left() + 64.0, rect.center().y), Align2::CENTER_CENTER, sign, mono.clone(), color);
                 ui.painter().galley(pos2(rect.left() + 80.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
             }

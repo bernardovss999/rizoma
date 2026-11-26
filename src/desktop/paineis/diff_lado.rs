@@ -8,8 +8,9 @@ use crate::t3::diff::{FileDiff, LineKind};
 
 fn cor_da_celula(tipo: Lado) -> (Color32, Color32) {
     match tipo {
-        Lado::Add => (crate::tema::c_add_bg(), crate::tema::c_add_fg()),
-        Lado::Del => (crate::tema::c_del_bg(), crate::tema::c_del_fg()),
+        // v0.2.2: monocromático, como o diff do vídeo.
+        Lado::Add => (crate::desktop::commits::fundo_somada(), crate::desktop::commits::cor_mais()),
+        Lado::Del => (crate::desktop::commits::fundo_removida(), crate::desktop::commits::cor_menos()),
         Lado::Ctx => (Color32::TRANSPARENT, c_ink()),
     }
 }

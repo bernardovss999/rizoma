@@ -34,9 +34,9 @@ pub fn members<T>(threads: &[T], group: &str, group_of: impl Fn(&T) -> &str) -> 
     threads.iter().enumerate().filter(|(_, t)| group_of(t) == group).map(|(i, _)| i).collect()
 }
 
-/// O rótulo do botão no compositor.
+/// O rótulo do botão no compositor (v0.2.2: "Várias IAs · 3", como no vídeo).
 pub fn button_label(selected: usize) -> String {
-    if selected >= 2 { format!("{selected} IAs") } else { "Várias IAs".into() }
+    if selected >= 2 { format!("Várias IAs · {selected}") } else { "Várias IAs".into() }
 }
 
 pub fn new_group(nanos: u128) -> String {
@@ -72,6 +72,7 @@ mod tests {
         assert_eq!(members(&threads, "g1", |t| t), vec![0, 2]);
         assert!(members(&threads, "", |t| t).is_empty());
         assert_eq!(button_label(0), "Várias IAs");
-        assert_eq!(button_label(3), "3 IAs");
+        // v0.2.2: o rótulo do vídeo ("Várias IAs · 3").
+        assert_eq!(button_label(3), "Várias IAs · 3");
     }
 }

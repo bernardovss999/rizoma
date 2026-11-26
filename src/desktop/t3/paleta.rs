@@ -81,6 +81,10 @@ impl Desktop {
             items.push(("Adicionar projeto", format!("Criar repositório novo {name}"), "escolher a pasta".to_owned(), Action::NewRepo(name)));
         }
         items.extend(self.recurso_palette_items().into_iter().map(|(group, title, hint, recurso)| (group, title, hint, Action::Recurso(recurso))));
+        // v0.2.2: como no vídeo (q_077), a busca digitada também vira "Buscar na memória: “…”", categoria Memória.
+        if typed.chars().count() >= 2 && !typed.starts_with('?') && !typed.starts_with('@') {
+            items.push(("Memória", format!("Buscar na memória: “{typed}”"), "Memória".to_owned(), Action::BuscarMemoria(typed.to_owned())));
+        }
         items
     }
 
@@ -183,29 +187,40 @@ impl Desktop {
             ui.painter().rect_filled(rect, 0, (if crate::tema::escuro() { Color32::BLACK.gamma_multiply(0.45) } else { DEEP.gamma_multiply(0.35) }).gamma_multiply(foco));
             response.clicked()
         });
-        let width = 580.0_f32.min(screen.width() - 40.0);
+        // v0.2.2: a paleta do vídeo (q_075–079): 600 de largura, raio 16, campo de 60 com divisor e "Esc".
+        let width = 600.0_f32.min(screen.width() - 40.0);
         egui::Area::new(Id::new("t3-paleta"))
             .order(egui::Order::Tooltip)
             .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + (screen.height() * 0.12).max(70.0) + 10.0 * (1.0 - foco)))
             .show(ctx, |ui| {
                 ui.multiply_opacity(foco);
-                Frame::new()
+                let cartao = Frame::new()
                     .fill(c_card())
-                    .stroke(Stroke::new(1.0_f32, c_line()))
-                    .corner_radius(12)
+                    .stroke(Stroke::new(1.0_f32, mix(c_card(), c_ink(), 0.13)))
+                    .corner_radius(16)
                     .shadow(Shadow { offset: [0, 14], blur: 36, spread: 0, color: if crate::tema::escuro() { Color32::BLACK.gamma_multiply(0.5) } else { c_ink().gamma_multiply(0.22) } })
-                    .inner_margin(Margin::same(10))
+                    .inner_margin(Margin { left: 8, right: 8, top: 0, bottom: 8 })
                     .show(ui, |ui| {
-                        ui.set_width(width - 20.0);
+                        ui.set_width(width - 16.0);
+                        let topo = ui.cursor().top();
                         ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                            icon(ui.painter(), r.shrink(2.0), Icon::Search, c_muted());
+                            ui.set_min_height(60.0);
+                            ui.add_space(12.0);
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(19.0), Sense::hover());
+                            icon(ui.painter(), r, Icon::Search, c_muted());
+                            // A tecla "Esc" na ponta direita (tecla do vídeo: 22 de altura, raio 6, contorno `#3a3a3a`).
+                            let esc = ui.painter().layout_no_wrap("Esc".to_owned(), FontId::proportional(12.0), c_muted());
+                            let largura_esc = esc.size().x + 14.0;
+                            let tecla = Rect::from_min_size(pos2(ui.max_rect().right() - 14.0 - largura_esc, r.center().y - 11.0), vec2(largura_esc, 22.0));
+                            ui.painter().rect_stroke(tecla, 6, Stroke::new(1.0_f32, mix(c_card(), c_ink(), 0.2)), StrokeKind::Inside);
+                            ui.painter().galley_with_override_text_color(tecla.center() - esc.size() / 2.0, esc, c_muted());
+                            ui.add_space(4.0);
                             let edit = ui.add(
-                                egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(10, 7))
+                                egui::TextEdit::singleline(&mut palette.query).margin(Margin::symmetric(8, 7))
                                     .frame(false)
-                                    .font(FontId::proportional(16.5))
+                                    .font(FontId::proportional(19.0))
                                     .hint_text(if content_mode { "Buscar texto nos arquivos do projeto…" } else if files_mode { "Buscar arquivos do projeto…" } else { "Buscar comandos, projetos e threads…" })
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(ui.available_width() - largura_esc - 26.0),
                             );
                             if palette.focus {
                                 edit.request_focus();
@@ -215,7 +230,10 @@ impl Desktop {
                                 palette.index = 0;
                             }
                         });
-                        ui.separator();
+                        // Divisor de ponta a ponta embaixo do campo.
+                        let x = ui.max_rect().x_range();
+                        ui.painter().hline(egui::Rangef::new(x.min - 8.0, x.max + 8.0), topo + 60.0, Stroke::new(1.0_f32, c_line()));
+                        ui.add_space(8.0);
                         egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                             let lugar_do_destaque = ui.painter().add(egui::Shape::Noop);
                             let mut destaque: Option<Rect> = None;
@@ -228,15 +246,20 @@ impl Desktop {
                                 if *item_group != group && palette.query.trim().is_empty() {
                                     group = item_group;
                                     ui.add_space(4.0);
-                                    ui.label(bold(group, 12.0, c_muted()));
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(14.0);
+                                        ui.label(RichText::new(group).font(font(tipo::META, "medio")).color(c_muted()));
+                                    });
                                 }
-                                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+                                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LINHA_DA_PALETA), Sense::click());
                                 let active = position == palette.index;
                                 if active {
                                     destaque = Some(rect);
                                 } else if response.hovered() {
-                                    ui.painter().rect_filled(rect, 8, c_ink().gamma_multiply(0.05));
+                                    ui.painter().rect_filled(rect, 10, c_ink().gamma_multiply(0.04));
                                 }
+                                let acao = &all[*index].3;
+                                icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0 + 8.0, rect.center().y), Vec2::splat(icone::PADRAO)), icone_da_acao(acao, item_group), c_muted());
                                 if active && (up || down) {
                                     ui.scroll_to_rect(rect, None);
                                 }
@@ -246,14 +269,15 @@ impl Desktop {
                                     let mut job = egui::text::LayoutJob::default();
                                     for (i, c) in label.chars().enumerate() {
                                         let cor = if marcas.is_empty() || marcas.contains(&i) { c_ink() } else { c_muted() };
-                                        job.append(c.encode_utf8(&mut [0; 4]), 0.0, egui::TextFormat::simple(FontId::proportional(14.5), cor));
+                                        job.append(c.encode_utf8(&mut [0; 4]), 0.0, egui::TextFormat::simple(FontId::proportional(15.0), cor));
                                     }
                                     let galley = ui.painter().layout_job(job);
-                                    ui.painter().galley(pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
+                                    ui.painter().galley(pos2(rect.left() + TEXTO_DA_PALETA, rect.center().y - galley.size().y / 2.0), galley, c_ink());
                                 } else {
-                                    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.5), c_ink());
+                                    ui.painter().with_clip_rect(rect.shrink2(vec2(12.0, 0.0))).text(pos2(rect.left() + TEXTO_DA_PALETA, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(15.0), c_ink());
                                 }
-                                ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.0), c_muted());
+                                // A categoria à direita, apagada, como "Bots e automações" no vídeo.
+                                ui.painter().text(pos2(rect.right() - 14.0, rect.center().y), Align2::RIGHT_CENTER, hint, FontId::proportional(12.5), super::c_placeholder());
                                 if response.clicked() {
                                     chosen = Some(*index);
                                 }
@@ -266,13 +290,18 @@ impl Desktop {
                                     movimento::pular_para(ui.ctx(), id, alvo.top() - topo);
                                 }
                                 let y = topo + movimento::animar(ui.ctx(), id, alvo.top() - topo, 0.18, movimento::Curva::Gaveta);
-                                let cor = c_selecao();
-                                ui.painter().set(lugar_do_destaque, egui::Shape::rect_filled(Rect::from_min_size(pos2(alvo.left(), y), alvo.size()), 8, cor));
+                                // O escolhido com o fundo `#1e1e1e` do vídeo (raio 10).
+                                let cor = mix(c_card(), c_ink(), 0.075);
+                                ui.painter().set(lugar_do_destaque, egui::Shape::rect_filled(Rect::from_min_size(pos2(alvo.left(), y), alvo.size()), 10, cor));
                             }
                         });
-                        ui.separator();
-                        ui.label(RichText::new("↑ ↓ navegar  ·  Enter escolher  ·  Esc fechar").size(12.0).color(c_muted()));
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new("↑ ↓ navegar  ·  Enter escolher").size(tipo::META).color(super::c_placeholder()));
+                        });
                     });
+                super::brilho_do_canto(ui.painter(), cartao.response.rect, 16.0);
             });
         if backdrop.inner {
             close = true;
@@ -373,3 +402,32 @@ impl Desktop {
 #[cfg(test)]
 #[path = "../../../tests/regression/paleta-navegacao-sem-projeto-e-recentes.rs"]
 mod regressao_paleta;
+
+/// v0.2.2: altura de uma linha da paleta (68 px de vídeo ≈ 45; 40 no app) e onde o texto começa (depois do ícone).
+const LINHA_DA_PALETA: f32 = 40.0;
+const TEXTO_DA_PALETA: f32 = 46.0;
+
+/// v0.2.2: o ícone de cada linha da paleta, como no vídeo (livro para a memória, relógio para rotinas, + para novo…).
+fn icone_da_acao(acao: &Action, grupo: &str) -> Icon {
+    match acao {
+        Action::NewThread | Action::Target(_) | Action::Project(_) | Action::NewRepo(_) => Icon::Plus,
+        Action::OpenThread(_) => Icon::Chat,
+        Action::ToggleDiff => Icon::Branch,
+        Action::ToggleTerminal => Icon::Terminal,
+        Action::ToggleSidebar => Icon::Sidebar,
+        Action::Shortcuts => Icon::Code,
+        Action::Go(1) | Action::BuscarMemoria(_) => Icon::Memory,
+        Action::Go(3) | Action::Go(9) => Icon::Calendar,
+        Action::Go(4) => Icon::Bars,
+        Action::Go(5) | Action::Theme(_) | Action::ProjectSettings(_) => Icon::Gear,
+        Action::Go(6) | Action::Go(7) | Action::Go(8) => Icon::Undo2,
+        Action::Go(_) => Icon::Globe,
+        Action::PinProject(_) => Icon::Pin,
+        Action::File(_) => Icon::File,
+        Action::CopyConversation => Icon::Copy,
+        Action::RestartSession => Icon::Refresh,
+        Action::PaletteQuery(_) => Icon::Search,
+        Action::AddFolder | Action::CloneRepo(_) => Icon::FolderOpen,
+        Action::Recurso(_) => if grupo.contains("Bot") || grupo.contains("Rotina") { Icon::Bot } else { Icon::Bolt },
+    }
+}

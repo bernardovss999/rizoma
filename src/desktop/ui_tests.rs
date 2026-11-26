@@ -718,7 +718,8 @@ fn perguntar_a_varias_ias_cria_uma_conversa_por_agente_no_mesmo_grupo() {
     });
     h.run_steps(2);
     let names: Vec<String> = h.state().harnesses.iter().map(|x| x.label.clone()).collect();
-    assert!(h.query_by_label("2 IAs").is_some(), "botão não achado; harnesses={names:?} current={:?}", h.state().current);
+    // v0.2.2: o chip do vídeo diz "Várias IAs · 2" (antes "2 IAs").
+    assert!(h.query_by_label("Várias IAs · 2").is_some(), "botão não achado; harnesses={names:?} current={:?}", h.state().current);
     h.get_by_label("Enviar").click();
     h.run_steps(6);
     let threads = &h.state().threads;

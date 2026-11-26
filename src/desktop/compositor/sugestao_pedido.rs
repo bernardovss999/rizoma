@@ -65,7 +65,7 @@ impl Desktop {
 
     /// A dica medida na largura do campo, com o botão "⇥ Tab" depois do texto quando há sugestão.
     fn sugestao_layout(ui: &Ui, dica: &str, largura: f32, com_botao: bool) -> (std::sync::Arc<egui::Galley>, Option<Rect>, f32) {
-        let fonte = FontId::proportional(tipo::LEITURA);
+        let fonte = FontId::proportional(super::TEXTO_DO_CAMPO);
         let galeria = ui.fonts(|f| f.layout(dica.to_owned(), fonte.clone(), c_muted(), largura.max(1.0)));
         let linha = ui.fonts(|f| f.row_height(&fonte));
         if !com_botao {
@@ -93,7 +93,7 @@ impl Desktop {
         }
         let largura = ui.available_width() - FOLGA.x * 2.0;
         let (_, _, altura) = Self::sugestao_layout(ui, dica, largura, sugestao);
-        let linha = ui.fonts(|f| f.row_height(&FontId::proportional(tipo::LEITURA)));
+        let linha = ui.fonts(|f| f.row_height(&FontId::proportional(super::TEXTO_DO_CAMPO)));
         sp::linhas_para_dica(altura, linha, 2)
     }
 

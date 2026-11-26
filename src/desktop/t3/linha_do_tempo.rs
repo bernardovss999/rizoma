@@ -313,14 +313,14 @@ impl Desktop {
             // Quem respondeu (o Rizoma conversa com vários agentes): logo do agente num disco neutro de 28 px. O T3 não
             // tem avatar; aqui ele fica, mas discreto: o disco menta de 36 px disputava com o botão de enviar, a única
             // superfície cheia de menta.
+            // v0.2.2: o ladrilho do vídeo (logo cinza num quadrado arredondado), no lugar do disco.
             let (tile, _) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::hover());
-            ui.painter().circle_filled(tile.center(), AVATAR / 2.0, c_bright());
-            ui.painter().circle_stroke(tile.center(), AVATAR / 2.0 - 0.5, Stroke::new(1.0_f32, c_line()));
-            crate::desktop::icones::logo(ui.painter(), &self.logos, target_logo(&thread.target), tile.shrink(6.0), 1.0);
+            super::ladrilho_do_logo(ui.painter(), &self.logos, target_logo(&thread.target), tile);
             ui.vertical(|ui| {
                 ui.set_width(lane - AVATAR - espaco::M);
                 ui.horizontal(|ui| {
-                    ui.label(bold(thread.target.label(), tipo::CORPO, c_ink()));
+                    ui.set_min_height(AVATAR);
+                    ui.label(RichText::new(thread.target.label()).font(font(tipo::TITULO_SECAO, "dm-bold")).color(c_ink()));
                     if let Some(origem) = crate::t3::selecao::rotulo_de_origem(crate::threads::Role::Agent, None) {
                         ui.label(RichText::new(origem).size(tipo::META).color(c_muted()));
                     }
@@ -336,6 +336,16 @@ impl Desktop {
                     }
                     if message.reverted {
                         tag(ui, "desfeito", c_aviso().gamma_multiply(0.25), DEEP);
+                    }
+                    // v0.2.2: "◌ Rodando há 23s" à direita do nome, como no vídeo (q_033–035).
+                    if live {
+                        let secs = running.unwrap_or(0.0) as u64;
+                        super::super::relogio::a_cada(ui.ctx(), super::super::relogio::SEGUNDO, stamp_ms(&crate::local::now_stamp()) as i64);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(format!("Rodando há {}", elapsed_label(secs))).size(tipo::CORPO).color(c_muted()));
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(icone::PADRAO), Sense::hover());
+                            super::giro(ui, r.center(), icone::PADRAO, c_muted());
+                        });
                     }
                 });
                 for texto in &message.orientations {
@@ -355,13 +365,8 @@ impl Desktop {
                 if self.t3.rec.tools.shows_group(steps, live, ok_do_grupo) {
                     let open = if live { !self.t3.closed_groups.contains(&key) } else { self.t3.open_groups.contains(&key) };
                     let label = if live {
-                        let secs = running.unwrap_or(0.0) as u64;
-                        super::super::relogio::a_cada(ui.ctx(), super::super::relogio::SEGUNDO, stamp_ms(&crate::local::now_stamp()) as i64); // ENCAIXE paridade-c: useNowSecond
-                        if steps > 0 {
-                            format!("Trabalhando há {} · {}", elapsed_label(secs), passos(steps))
-                        } else {
-                            format!("Trabalhando há {}", elapsed_label(secs))
-                        }
+                        // v0.2.2: o tempo foi para o cabeçalho ("Rodando há 23s"); aqui fica só a contagem de passos.
+                        if steps > 0 { passos(steps) } else { "Começando…".to_owned() }
                     } else {
                         let tipos: Vec<_> = message.tools.iter().map(|t| { let (n, d) = t.split_once(" · ").unwrap_or((t.as_str(), "")); step_title(n, d, false).0 }).collect();
                         let resumo = crate::t3::conversa_extras::resumo_agrupado(&tipos);
@@ -469,19 +474,26 @@ impl Desktop {
                     // Cartão de arquivos alterados (`ChangedFilesTree` do t3code): raio de 8, cabeçalho de 13 px em
                     // negrito, linhas de 28 px com o caminho em mono.
                     ui.add_space(espaco::LINHA);
-                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(CONTROL_RADIUS).inner_margin(margem(espaco::M, espaco::S)).show(ui, |ui| {
+                    // v0.2.2: o rodapé do vídeo (q_035): ícone de arquivo, "3 arquivos alterados" em 500, "+134" em branco e
+                    // "−3" em cinza (sem verde/vermelho) e "Ver diff ›" à direita.
+                    let cartao = Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, super::c_contorno())).corner_radius(raio::CARTAO).inner_margin(margem(espaco::L, espaco::S)).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
+                            ui.set_min_height(altura::PADRAO);
+                            ui.spacing_mut().item_spacing.x = espaco::S;
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(icone::PADRAO), Sense::hover());
-                            icon(ui.painter(), r, Icon::File, c_muted());
-                            ui.label(bold(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }, tipo::CONTROLE, c_ink()));
+                            icon(ui.painter(), r, Icon::File, c_ink());
+                            ui.label(RichText::new(if paths.len() == 1 { "1 arquivo alterado".to_owned() } else { format!("{} arquivos alterados", paths.len()) }).font(font(tipo::CORPO, "medio")).color(c_ink()));
                             let total = diff_total;
                             if !total.is_zero() {
                                 // ENCAIXE: o cabeçalho do cartão usa o +1.2k compacto.
-                                stat_text(ui, total.additions, total.deletions, tipo::META);
+                                let (mais, menos) = crate::t3::markdown_conversa::rotulo_diff(total.additions as u64, total.deletions as u64);
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new(mais).monospace().size(tipo::SECUNDARIO + 0.5).color(c_ink()));
+                                ui.label(RichText::new(menos).monospace().size(tipo::SECUNDARIO + 0.5).color(c_muted()));
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if !files.is_empty() && ghost_button(ui, Icon::Branch, "Abrir diff").clicked() {
+                                if !files.is_empty() && super::link_ver_diff(ui).clicked() {
                                     self.t3.diff_open = true;
                                     self.t3.diff.live = false;
                                     crate::desktop::diff_turno::escolher(ui.ctx(), &thread.id, Some(at)); // ENCAIXE paridade-c: abre o diff deste turno
@@ -525,8 +537,9 @@ impl Desktop {
                             }
                             ui.painter().text(pos2(x + 16.0, rect.center().y), Align2::LEFT_CENTER, nome, FontId::monospace(tipo::MONO), if linha.is_dir { c_muted() } else { c_ink() });
                             if let Some(stat) = linha.stat {
-                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", diff::compact_count(stat.deletions as u64)), FontId::monospace(tipo::META), crate::tema::c_del_fg());
-                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", diff::compact_count(stat.additions as u64)), FontId::monospace(tipo::META), crate::tema::c_add_fg());
+                                // v0.2.2: monocromático, como no vídeo.
+                                let del = ui.painter().text(pos2(rect.right() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("−{}", diff::compact_count(stat.deletions as u64)), FontId::monospace(tipo::META), c_muted());
+                                ui.painter().text(pos2(del.left() - 8.0, rect.center().y), Align2::RIGHT_CENTER, format!("+{}", diff::compact_count(stat.additions as u64)), FontId::monospace(tipo::META), c_ink());
                             }
                             if response.clicked() {
                                 if linha.is_dir {
@@ -546,6 +559,7 @@ impl Desktop {
                             ui.label(RichText::new(format!("mais {} no diff completo", linhas.len() - 80)).size(tipo::SECUNDARIO).color(c_muted()));
                         }
                     });
+                    super::brilho_do_canto(ui.painter(), cartao.response.rect, raio::CARTAO as f32);
                 }
                 if message.ok.is_some() {
                     ui.add_space(espaco::XXS);

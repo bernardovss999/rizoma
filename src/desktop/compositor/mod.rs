@@ -13,6 +13,9 @@ use eframe::egui::{self, Color32, FontId, Id, Key, Modifiers, Rect, RichText, Se
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// v0.2.2: tamanho do texto do compositor (30 px de vídeo seriam 20; 16 mantém prompts longos legíveis).
+const TEXTO_DO_CAMPO: f32 = 16.0;
+
 mod sugestao_pedido; // ENCAIXE paridade-b: sugestão do próximo pedido (T3 #28047, #39488, #40654, #40841)
 
 #[derive(Default)]
@@ -480,10 +483,11 @@ impl Desktop {
             .interactive(!congelado)
             .id(id)
             .frame(false)
-            .hint_text(RichText::new(dica).color(c_muted()))
+            // v0.2.2: o campo do vídeo: texto um pouco maior e placeholder mais apagado (`#6e6e6e`).
+            .hint_text(RichText::new(dica).color(super::t3::c_placeholder()))
             .desired_rows(linhas)
             .desired_width(f32::INFINITY)
-            .font(FontId::proportional(tipo::LEITURA))
+            .font(FontId::proportional(TEXTO_DO_CAMPO))
             .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
         if rtl {
             campo = campo.horizontal_align(egui::Align::Max);
