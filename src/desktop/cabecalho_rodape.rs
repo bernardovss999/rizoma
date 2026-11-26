@@ -7,54 +7,56 @@ use super::*;
 const FOLGA_DO_ESTADO: f32 = 260.0;
 
 impl Desktop {
-    /// Barra de cima no ritmo do t3code (`--workspace-topbar-height`, controles de 28 px): marca pequena à esquerda,
-    /// abas num grupo segmentado neutro no centro. Sem pílulas em menta nem anel pulsando.
+    /// Barra de cima. v0.2.2 (vídeo): o wordmark "rizoma." com o ponto redondo à esquerda; a navegação no centro é um
+    /// segmentado de pílula (trilho escuro, contorno finíssimo) com a pílula branca que desliza em mola até a aba nova;
+    /// Configurações é um botão redondo à direita. Até a v0.2.1, grupo cinza com a aba acesa em cartão escuro.
     pub(in crate::desktop) fn header(&mut self, ui: &mut Ui) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
-        let painter = ui.painter();
-        painter.text(pos2(rect.left() + 24.0, rect.center().y - 1.0), Align2::LEFT_CENTER, "rizoma", font(20.0, "space"), c_ink());
-        let word_width = painter.layout_no_wrap("rizoma".into(), font(20.0, "space"), c_ink()).size().x;
-        // O ponto menta é a assinatura da marca: fica, parado e pequeno.
-        painter.circle_filled(pos2(rect.left() + 28.0 + word_width, rect.center().y + 5.0), 3.0, c_destaque());
+        let v = crate::tema::c_visual();
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::BARRA), Sense::hover());
+        let marca = visual::wordmark(ui.painter(), pos2(rect.left() + 24.0, rect.center().y - 1.0), 20.0, v.texto);
         let wide = rect.width() >= 1040.0;
-        let text_font = font(13.0, "dm-bold");
-        let widths: Vec<f32> = NAV.iter().map(|(_, label)| painter.layout_no_wrap((*label).to_owned(), text_font.clone(), c_ink()).size().x + if wide { 28.0 } else { 20.0 }).collect();
-        let gap = 2.0;
-        let total: f32 = widths.iter().sum::<f32>() + gap * (NAV.len() as f32 - 1.0);
-        let mut x = (rect.center().x - total / 2.0).max(rect.left() + 48.0 + word_width);
-        let group = Rect::from_min_size(pos2(x - 3.0, rect.center().y - 16.0), vec2(total + 6.0, 32.0));
-        ui.painter().rect_filled(group, CONTROL_RADIUS + 1, mix(c_paper(), c_ink(), 0.05));
+        let text_font = font(13.0, "medio");
+        let folga = if wide { 16.0 } else { 11.0 };
+        let widths: Vec<f32> = NAV.iter().map(|(_, label)| ui.painter().layout_no_wrap((*label).to_owned(), text_font.clone(), v.texto).size().x + 2.0 * folga).collect();
+        let total: f32 = widths.iter().sum::<f32>();
+        let borda = visual::medida::SEGMENTADO_FOLGA;
+        let x0 = (rect.center().x - total / 2.0).max(marca.right() + 24.0);
+        let trilho = Rect::from_min_size(pos2(x0 - borda, rect.center().y - visual::medida::SEGMENTADO_COMPACTO / 2.0), vec2(total + 2.0 * borda, visual::medida::SEGMENTADO_COMPACTO));
+        let raio_trilho = (trilho.height() / 2.0) as u8;
+        ui.painter().rect_filled(trilho, raio_trilho, v.trilho);
+        ui.painter().rect_stroke(trilho, raio_trilho, Stroke::new(1.0_f32, v.trilho_contorno), StrokeKind::Inside);
         let mut clicked = None;
         let mut pilulas = [Rect::NOTHING; NAV.len()];
+        let mut x = x0;
         for (index, pill) in pilulas.iter_mut().enumerate() {
-            *pill = Rect::from_min_size(pos2(x, rect.center().y - 13.0), vec2(widths[index], 26.0));
-            x += widths[index] + gap;
+            *pill = Rect::from_min_size(pos2(x, trilho.top() + borda), vec2(widths[index], trilho.height() - 2.0 * borda));
+            x += widths[index];
         }
-        self.aba_acesa(ui, &pilulas);
+        let acesa = self.aba_acesa(ui, &pilulas);
         for (index, (page, label)) in NAV.into_iter().enumerate() {
             let pill = pilulas[index];
-            let response = ui.interact(pill, ui.id().with(("nav", index)), Sense::click());
-            let on = motion::toggle(ui.ctx(), ui.id().with(("nav-on", index)), nav_page(self.page) == page, 0.22);
+            let response = ui.interact(pill, ui.id().with(("nav", index)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let hover = motion::toggle(ui.ctx(), ui.id().with(("nav-hover", index)), response.hovered() && nav_page(self.page) != page, 0.14);
-            if hover > 0.0 {
-                ui.painter().rect_filled(pill, CONTROL_RADIUS - 2, c_card().gamma_multiply(hover * 0.5));
-            }
-            ui.painter().text(pill.center(), Align2::CENTER_CENTER, label, text_font.clone(), mix(c_muted(), c_ink(), on.max(hover)));
+            // Quanto da pílula branca cobre a aba (o rótulo escurece enquanto ela passa por cima).
+            let cobre = acesa.map(|(l, r, presenca)| ((r.min(pill.right()) - l.max(pill.left())) / pill.width()).clamp(0.0, 1.0) * presenca).unwrap_or(0.0);
+            let cor = mix(mix(v.texto_2, v.texto, hover * 0.8), v.sobre_principal, cobre);
+            ui.painter().text(pill.center(), Align2::CENTER_CENTER, label, text_font.clone(), cor);
             if response.clicked() {
                 clicked = Some(page);
             }
         }
-        // Configurações como botão de ícone do t3code (`icon` de 32 px, fantasma): ligado fica como a aba acesa (fundo
-        // de cartão e borda fina), sem o círculo menta, que disputava com o botão de enviar.
+        // Configurações: botão redondo de 32 (`.btn-c` do vídeo); ligado, fica elevado com o contorno.
         let gear = Rect::from_center_size(pos2(rect.right() - 36.0, rect.center().y), Vec2::splat(altura::PADRAO));
         let gear_response = labeled(ui.interact(gear, ui.id().with("ajustes"), Sense::click()), "Configurações").on_hover_text("Configurações (Ctrl+,)");
         let on = self.page == Page::Settings;
         let hover = motion::toggle(ui.ctx(), ui.id().with("ajustes-hover"), gear_response.hovered() && !on, estado::TRANSICAO);
-        ui.painter().rect_filled(gear, CONTROL_RADIUS, if on { c_card() } else { camada(estado::HOVER, hover) });
-        if on {
-            ui.painter().rect_stroke(gear, CONTROL_RADIUS, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+        let ligado = motion::toggle(ui.ctx(), ui.id().with("ajustes-on"), on, 0.2);
+        let fundo = mix(v.elevado.gamma_multiply(hover), v.elevado, ligado);
+        ui.painter().circle_filled(gear.center(), gear.width() / 2.0, fundo);
+        if ligado > 0.0 {
+            ui.painter().circle_stroke(gear.center(), gear.width() / 2.0 - 0.5, Stroke::new(1.0_f32, v.elevado_contorno.gamma_multiply(ligado)));
         }
-        icon(ui.painter(), Rect::from_center_size(gear.center(), Vec2::splat(icone::PADRAO + 2.0)), Icon::Gear, if on { c_ink() } else { mix(c_muted(), c_ink(), 0.55 + 0.45 * hover) });
+        icon(ui.painter(), Rect::from_center_size(gear.center(), Vec2::splat(icone::PADRAO + 1.0)), Icon::Gear, mix(mix(v.texto_2, v.texto, hover), v.texto, ligado));
         if gear_response.clicked() {
             clicked = Some(Page::Settings);
         }
@@ -65,36 +67,38 @@ impl Desktop {
         }
     }
 
-    /// v0.1.6: a aba acesa é uma pílula só, que desliza na curva da gaveta até a aba nova, em vez de cada aba acender e
-    /// apagar no lugar (`movimento`). Fora das abas (Configurações), ela some em fade; ao voltar, nasce já na aba certa.
-    /// Mudança só de lugar (a janela mudou de tamanho) acompanha na hora, sem rastro.
-    fn aba_acesa(&self, ui: &Ui, pilulas: &[Rect; NAV.len()]) {
+    /// A pílula branca da aba acesa: uma só, que desliza em mola até a aba nova (a borda da frente corre, a de trás
+    /// segue, como o segmentado do vídeo). Fora das abas (Configurações), some em fade; ao voltar, nasce já na aba certa.
+    /// Devolve as bordas pintadas e a presença, para o rótulo de cada aba trocar de cor enquanto ela passa.
+    fn aba_acesa(&self, ui: &Ui, pilulas: &[Rect; NAV.len()]) -> Option<(f32, f32, f32)> {
         let ctx = ui.ctx();
         let id = ui.id().with("nav-acesa");
-        let (id_x, id_w) = (id.with("x"), id.with("w"));
         let acesa = NAV.iter().position(|(page, _)| *page == nav_page(self.page));
-        let antes: Option<Option<usize>> = ui.data(|d| d.get_temp(id));
-        ui.data_mut(|d| d.insert_temp(id, acesa));
         let presenca = movimento::animar(ctx, id.with("presenca"), if acesa.is_some() { 1.0 } else { 0.0 }, 0.22, movimento::Curva::Sai);
-        let (x, w) = match acesa {
+        // As bordas em px a partir do começo do trilho: a janela que muda de tamanho não faz a pílula deslizar.
+        let base = pilulas[0].left();
+        let (l, r) = match acesa {
             Some(i) => {
-                let alvo = pilulas[i];
-                let nasce = antes.is_none() || presenca < 0.02;
-                let mesma = antes == Some(Some(i)) && !movimento::em_movimento(ctx, id_x);
-                if nasce || mesma {
-                    movimento::pular_para(ctx, id_x, alvo.left());
-                    movimento::pular_para(ctx, id_w, alvo.width());
+                let (al, ar) = (pilulas[i].left() - base, pilulas[i].right() - base);
+                let antes: Option<usize> = ui.data(|d| d.get_temp(id.with("aba")));
+                if antes.is_none() || presenca < 0.02 {
+                    visual::pular_bordas(ctx, id, al, ar);
                 }
-                (movimento::animar(ctx, id_x, alvo.left(), 0.32, movimento::Curva::Gaveta), movimento::animar(ctx, id_w, alvo.width(), 0.32, movimento::Curva::Gaveta))
+                ui.data_mut(|d| d.insert_temp(id.with("aba"), i));
+                visual::bordas_em_mola(ctx, id, al, ar)
             }
-            None => (movimento::valor_de(ctx, id_x).unwrap_or(0.0), movimento::valor_de(ctx, id_w).unwrap_or(0.0)),
+            None => {
+                let ultima: Option<usize> = ui.data(|d| d.get_temp(id.with("aba")));
+                let i = ultima.unwrap_or(0).min(NAV.len() - 1);
+                (pilulas[i].left() - base, pilulas[i].right() - base)
+            }
         };
-        if presenca <= 0.01 || w <= 0.0 {
-            return;
+        if presenca <= 0.01 {
+            return None;
         }
-        let pill = Rect::from_min_size(pos2(x, pilulas[0].top()), vec2(w, pilulas[0].height()));
-        ui.painter().rect_filled(pill, CONTROL_RADIUS - 2, c_card().gamma_multiply(presenca));
-        ui.painter().rect_stroke(pill, CONTROL_RADIUS - 2, Stroke::new(1.0_f32, c_line().gamma_multiply(presenca)), StrokeKind::Inside);
+        let pill = Rect::from_min_max(pos2(base + l, pilulas[0].top()), pos2(base + r, pilulas[0].bottom()));
+        ui.painter().rect_filled(pill, (pill.height() / 2.0) as u8, crate::tema::c_visual().principal.gamma_multiply(presenca));
+        Some((pill.left(), pill.right(), presenca))
     }
 
     pub(in crate::desktop) fn project_picker(&mut self, ui: &mut Ui) {

@@ -429,15 +429,18 @@ impl Desktop {
         // Busca: abre a paleta de comandos.
         // Como a barra lateral do t3code (`SidebarThreadHeader`): busca e "nova thread" de 32 px, discretas, em linha,
         // sem bloco colorido; a tecla de atalho num `kbd` de 20 px.
-        let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click());
+        // v0.2.2: o campo do vídeo (`#151515`, contorno `#2a2a2a`, raio 10) e a tecla com contorno.
+        let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO + 2.0), Sense::click());
         let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
-        ui.painter().rect_filled(rect, CONTROL_RADIUS, PAPER.gamma_multiply(0.04 + 0.05 * hover));
-        ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, PALE.gamma_multiply(0.22)), StrokeKind::Inside);
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), Icon::Search, PALE);
-        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(tipo::CONTROLE + 0.5), SIDE_MUTED);
-        let kbd = Rect::from_center_size(pos2(rect.right() - 30.0, rect.center().y), vec2(46.0, altura::MICRO));
-        ui.painter().rect_filled(kbd, raio::SELO, PAPER.gamma_multiply(0.08));
-        ui.painter().text(kbd.center(), Align2::CENTER_CENTER, self.t3.keys.label_for("commandPalette.toggle"), FontId::proportional(tipo::SELO), PALE);
+        let vl = crate::tema::VISUAL_ESCURO;
+        ui.painter().rect_filled(rect, 10, vl.campo);
+        ui.painter().rect_stroke(rect, 10, Stroke::new(1.0_f32, mix(vl.campo_contorno, vl.selo_contorno, hover)), StrokeKind::Inside);
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), Icon::Search, vl.texto_3);
+        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, "Buscar", FontId::proportional(tipo::CORPO), vl.texto_3);
+        let atalho = self.t3.keys.label_for("commandPalette.toggle");
+        let largura_kbd = ui.painter().layout_no_wrap(atalho.clone(), FontId::proportional(12.0), PALE).size().x + 14.0;
+        let kbd = Rect::from_center_size(pos2(rect.right() - 8.0 - largura_kbd / 2.0, rect.center().y), vec2(largura_kbd, visual::medida::TECLA));
+        visual::pintar_tecla(ui.painter(), kbd, &atalho);
         if response.on_hover_text("Buscar threads, projetos e comandos").clicked() {
             self.t3.palette = Some(Palette { query: String::new(), index: 0, focus: true });
         }

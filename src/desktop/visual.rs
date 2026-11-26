@@ -117,6 +117,11 @@ pub(in crate::desktop) fn brilho_no_canto(painter: &Painter, rect: Rect, raio: f
     }
 }
 
+/// O brilho do canto como forma, para pôr num lugar guardado (`Shape::Noop` sem brilho).
+pub(in crate::desktop) fn forma_do_brilho(rect: Rect, raio: f32, intensidade: f32) -> Shape {
+    malha_do_brilho(rect, raio, intensidade).map(Shape::mesh).unwrap_or(Shape::Noop)
+}
+
 /// O mesh do brilho do canto (`None` sem brilho, como no claro).
 fn malha_do_brilho(rect: Rect, raio: f32, intensidade: f32) -> Option<Mesh> {
     if intensidade <= 0.001 || rect.width() < 4.0 || rect.height() < 4.0 {
@@ -516,6 +521,25 @@ pub(in crate::desktop) fn pintar_botao_redondo(ui: &Ui, resposta: &Response, rec
     icon(p, Rect::from_center_size(centro, Vec2::splat(lado)), icone, tinta.gamma_multiply(alfa));
 }
 
+/// O botão redondo fantasma (sem fundo; o hover acende o círculo elevado), para setas e ações discretas de uma barra
+/// ("‹ mês anterior", "›"). `tamanho` 28 numa barra de cartão.
+pub(in crate::desktop) fn botao_redondo_fantasma(ui: &mut Ui, icone: Icon, dica: &str, tamanho: f32) -> Response {
+    let v = c_visual();
+    let (rect, resposta) = ui.allocate_exact_size(Vec2::splat(tamanho), Sense::click());
+    let desenho = movimento::apertar_ate(ui, &resposta, rect, 0.94);
+    let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), estado::TRANSICAO);
+    let alfa = alfa_do_ui(ui);
+    let p = ui.painter();
+    p.circle_filled(desenho.center(), desenho.width() / 2.0, v.elevado.gamma_multiply(hover * alfa));
+    if hover > 0.0 {
+        p.circle_stroke(desenho.center(), desenho.width() / 2.0 - 0.5, Stroke::new(1.0_f32, v.elevado_contorno.gamma_multiply(hover * alfa)));
+    }
+    let lado = (tamanho * 0.5).clamp(12.0, 16.0);
+    icon(p, Rect::from_center_size(desenho.center(), Vec2::splat(lado)), icone, mix(v.texto_2, v.texto, hover).gamma_multiply(alfa));
+    let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
+    labeled(resposta.on_hover_text(dica), dica)
+}
+
 /// Desenha um botão em pílula (principal branco ou contornado).
 fn botao_pilula(ui: &mut Ui, icone: Option<Icon>, rotulo: &str, altura: f32, principal: bool) -> Response {
     let v = c_visual();
@@ -614,6 +638,8 @@ pub(in crate::desktop) fn campo(ui: &mut Ui, texto: &mut String, dica: &str, lar
         .margin(Margin::ZERO)
         .desired_width(dentro.width());
     let resposta = ui.put(dentro, edit);
+    // O `put` deixa o cursor no fim do retângulo recuado: devolve-o ao fim do campo inteiro (o vizinho não encosta).
+    ui.advance_cursor_after_rect(rect);
     let foco = motion::toggle(ui.ctx(), resposta.id.with("foco"), resposta.has_focus(), estado::TRANSICAO);
     let contorno = mix(v.campo_contorno, v.texto_3, foco);
     ui.painter().set(
@@ -719,6 +745,13 @@ pub(in crate::desktop) fn largura_do_aviso(ctx: &egui::Context, aviso: &Aviso, m
     (w + 23.0).min(max)
 }
 
+/// Uma linha só, cortada com "…" em `largura`.
+pub(in crate::desktop) fn uma_linha(painter: &Painter, texto: &str, fonte: FontId, cor: Color32, largura: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(texto.to_owned(), fonte, cor);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(largura.max(10.0));
+    painter.layout_job(job)
+}
+
 /// Pinta o aviso do vídeo em `rect` (pílula branca de 64, círculo preto de 28 com o ícone branco, título 16/600 preto,
 /// complemento `#5a5a5a`, "agora" à direita em `#8f8f8f`). `alfa` para a entrada e a saída.
 pub(in crate::desktop) fn pintar_aviso(p: &Painter, rect: Rect, aviso: &Aviso, alfa: f32) {
@@ -738,8 +771,7 @@ pub(in crate::desktop) fn pintar_aviso(p: &Painter, rect: Rect, aviso: &Aviso, a
         direita = limite - g.size().x - 28.0;
         p.galley(pos2(limite - g.size().x, rect.center().y - g.size().y / 2.0), g, v.texto_3);
     }
-    let corta = |t: &str, f: FontId, cor: Color32, largura: f32| p.layout(t.to_owned(), f, cor, largura.max(10.0));
-    let gt = corta(&aviso.titulo, negrito(16.0), v.sobre_principal.gamma_multiply(alfa), direita - x);
+    let gt = uma_linha(p, &aviso.titulo, negrito(16.0), v.sobre_principal.gamma_multiply(alfa), direita - x);
     let alto = gt.size().y;
     p.galley(pos2(x, rect.center().y - alto / 2.0), gt.clone(), v.sobre_principal);
     x += gt.size().x + 7.0;
@@ -755,8 +787,46 @@ pub(in crate::desktop) fn aviso(ui: &mut Ui, aviso: &Aviso) -> Response {
     let largura = largura_do_aviso(ui.ctx(), aviso, ui.available_width());
     let (rect, resposta) = ui.allocate_exact_size(vec2(largura, medida::AVISO), Sense::click());
     pintar_aviso(ui.painter(), rect, aviso, 1.0);
-    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{} · {}", aviso.titulo, aviso.complemento)));
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, rotulo_do_aviso(aviso)));
     resposta
+}
+
+/// O nome do aviso para leitores de tela: o título e o complemento.
+fn rotulo_do_aviso(aviso: &Aviso) -> String {
+    if aviso.complemento.is_empty() { aviso.titulo.clone() } else { format!("{} · {}", aviso.titulo, aviso.complemento) }
+}
+
+/// Quanto tempo o aviso do app fica (s): mais para erro, que a pessoa precisa ler.
+pub(in crate::desktop) const AVISO_DURACAO: f64 = 4.0;
+pub(in crate::desktop) const AVISO_DURACAO_ERRO: f64 = 6.0;
+
+fn id_do_aviso_do_app() -> Id {
+    Id::new("visual-aviso-do-app")
+}
+
+/// O aviso do app: o retorno de uma ação (`Desktop::notice`) vira a pílula branca do vídeo no pé da janela. Erro leva o
+/// ícone de alerta e fica mais tempo. Texto vazio não avisa.
+pub(in crate::desktop) fn avisar(ctx: &egui::Context, texto: &str, erro: bool, agora: f64) {
+    let texto = texto.trim();
+    if texto.is_empty() {
+        return;
+    }
+    let aviso = Aviso { icone: if erro { Icon::Alert } else { Icon::Check }, titulo: texto.to_owned(), complemento: String::new(), quando: "agora".into() };
+    let duracao = if erro { AVISO_DURACAO_ERRO } else { AVISO_DURACAO };
+    ctx.data_mut(|d| d.insert_temp(id_do_aviso_do_app(), (aviso, agora, duracao)));
+}
+
+/// Desenha o aviso do app enquanto ele vale (chamar uma vez por quadro).
+pub(in crate::desktop) fn mostrar_aviso_do_app(ctx: &egui::Context) {
+    let Some((aviso, desde, duracao)) = ctx.data(|d| d.get_temp::<(Aviso, f64, f64)>(id_do_aviso_do_app())) else { return };
+    if !mostrar_aviso(ctx, "app", &aviso, desde, duracao) {
+        ctx.data_mut(|d| d.remove::<(Aviso, f64, f64)>(id_do_aviso_do_app()));
+    }
+}
+
+/// O aviso do app está na tela?
+pub(in crate::desktop) fn aviso_do_app_na_tela(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<(Aviso, f64, f64)>(id_do_aviso_do_app())).is_some()
 }
 
 /// Quanto o aviso aparece em `agora` (0 a 1): entra em 0,28 s, fica `duracao` s e sai em 0,22 s.
@@ -770,9 +840,10 @@ pub(in crate::desktop) fn presenca_do_aviso(agora: f64, desde: f64, duracao: f64
     entra.min(sai)
 }
 
-/// Mostra o aviso flutuando no pé da janela, centrado, por `duracao` segundos desde `desde` (relógio do egui). Entra
-/// subindo 12 px com fade e sai em fade. Devolve `false` quando já sumiu (quem chamou pode esquecê-lo). Clicar nele o
-/// dispensa (devolve `false` no mesmo quadro).
+/// Mostra o aviso flutuando no alto da janela, centrado logo abaixo da barra de cima, por `duracao` segundos desde
+/// `desde` (relógio do egui). Entra descendo 12 px com fade e sai em fade. Devolve `false` quando já sumiu (quem chamou
+/// pode esquecê-lo). Fica no alto, e não no pé como no vídeo, para nunca cobrir o compositor; é só desenho (não segura
+/// cliques nem cria rótulo de acessibilidade: quem avisa deixa o texto também num lugar fixo, como o rodapé).
 pub(in crate::desktop) fn mostrar_aviso(ctx: &egui::Context, id: impl std::hash::Hash, aviso: &Aviso, desde: f64, duracao: f64) -> bool {
     let agora = ctx.input(|i| i.time);
     let reduzido = movimento::reduzido(ctx);
@@ -782,19 +853,20 @@ pub(in crate::desktop) fn mostrar_aviso(ctx: &egui::Context, id: impl std::hash:
     }
     let tela = ctx.screen_rect();
     let largura = largura_do_aviso(ctx, aviso, (tela.width() - 48.0).max(200.0));
-    let dy = 12.0 * (1.0 - alfa);
-    let rect = Rect::from_center_size(pos2(tela.center().x, tela.bottom() - 40.0 - medida::AVISO / 2.0 + dy), vec2(largura, medida::AVISO));
-    let mut dispensado = false;
-    egui::Area::new(Id::new(("visual-aviso", id))).order(egui::Order::Foreground).fixed_pos(rect.min).interactable(true).show(ctx, |ui| {
-        let (r, resposta) = ui.allocate_exact_size(rect.size(), Sense::click());
-        pintar_aviso(ui.painter(), r, aviso, alfa);
-        resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{} · {}", aviso.titulo, aviso.complemento)));
-        dispensado = resposta.clicked();
-    });
-    if !reduzido {
+    let dy = -12.0 * (1.0 - alfa);
+    let rect = Rect::from_center_size(pos2(tela.center().x, tela.top() + altura::BARRA + 14.0 + medida::AVISO / 2.0 + dy), vec2(largura, medida::AVISO));
+    // Só pintado, numa camada por cima de tudo: não registra controle nenhum (cliques e rótulos ficam com o que está
+    // embaixo). O texto continua no rodapé, para leitores de tela.
+    let dispensado = false;
+    let pintor = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new(("visual-aviso", id))));
+    pintar_aviso(&pintor, rect, aviso, alfa);
+    // Só pede quadros seguidos enquanto entra ou sai; parado na tela, acorda só na hora de sair (o app parado não gasta
+    // CPU por causa do aviso).
+    let dt = agora - desde;
+    if !reduzido && (dt < 0.3 || dt >= duracao) {
         ctx.request_repaint();
     } else {
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64((desde + duracao - agora).max(0.05)));
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((duracao - dt).max(0.016)));
     }
     !dispensado
 }
@@ -961,10 +1033,17 @@ pub(in crate::desktop) fn wordmark(painter: &Painter, pos: Pos2, tamanho: f32, c
 /// O número grande do vídeo ("3,2 bi"): 40/600 com a explicação ao lado em 14 texto 2, na linha de base. (O vídeo
 /// usa 56; 40 cabe nas telas de dados sem dominar.)
 pub(in crate::desktop) fn numero_grande(ui: &mut Ui, numero: &str, explicacao: &str) {
+    numero_grande_em(ui, numero, explicacao, 40.0)
+}
+
+/// O número grande em outro tamanho (56 = o "enorme" do Uso no vídeo), com o espaçamento de −3 % do vídeo.
+pub(in crate::desktop) fn numero_grande_em(ui: &mut Ui, numero: &str, explicacao: &str, tamanho: f32) {
     let v = c_visual();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        let n = ui.label(RichText::new(numero).font(negrito(40.0)).color(v.texto));
+        let mut job = egui::text::LayoutJob::default();
+        job.append(numero, 0.0, egui::TextFormat { font_id: negrito(tamanho), color: v.texto, extra_letter_spacing: -0.03 * tamanho, ..Default::default() });
+        let n = ui.label(job);
         if !explicacao.is_empty() {
             let g = galeria(ui, explicacao, normal(14.0), v.texto_2);
             let (r, _) = ui.allocate_exact_size(vec2(g.size().x, n.rect.height()), Sense::hover());
@@ -999,6 +1078,10 @@ pub(in crate::desktop) fn linha_de_lista(ui: &mut Ui, rotulo: &str, meta: &str, 
 pub(in crate::desktop) fn cores() -> Visual {
     c_visual()
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/campo-do-visual-sobrepoe-o-vizinho.rs"]
+mod campo_do_visual_sobrepoe_o_vizinho;
 
 #[cfg(test)]
 mod tests {
@@ -1104,6 +1187,7 @@ mod tests {
                         chip_agente(ui, Logo::Claude, "Claude Code");
                         botao_redondo(ui, Icon::Mic, "Ditar", medida::REDONDO, false);
                         botao_redondo(ui, Icon::ArrowUp, "Enviar", medida::REDONDO, true);
+                        botao_redondo_fantasma(ui, Icon::ChevronLeft, "Mês anterior", 28.0);
                     });
                     ui.horizontal(|ui| {
                         botao_principal(ui, Some(Icon::PullRequest), "Mesclar");

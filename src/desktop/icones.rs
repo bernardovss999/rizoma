@@ -89,6 +89,8 @@ pub enum Icon {
     Keyboard,
     /// v0.2.2 (vídeo): `sliders-vertical` (ajustes).
     Sliders,
+    /// v0.2.2: `chevron-left` (mês anterior no calendário; pedido do Opus C).
+    ChevronLeft,
 }
 
 impl Icon {
@@ -142,6 +144,7 @@ fn lucide(icon: Icon) -> &'static [El] {
         // chevron-down / chevron-right
         Icon::ChevronDown => &[P("m6 9 6 6 6-6")],
         Icon::ChevronRight => &[P("m9 18 6-6-6-6")],
+        Icon::ChevronLeft => &[P("m15 18-6-6 6-6")],
         // chart-no-axes-column
         Icon::Bars => &[P("M18 20V10"), P("M12 20V4"), P("M6 20v-6")],
         // settings
@@ -681,7 +684,7 @@ mod tests {
     use super::*;
     use eframe::egui::{self, pos2};
 
-    const TODOS: [Icon; 62] = [
+    const TODOS: [Icon; 63] = [
         Icon::Search, Icon::Plus, Icon::Folder, Icon::Chat, Icon::ChevronDown, Icon::ChevronRight, Icon::Bars, Icon::Gear,
         Icon::Branch, Icon::Terminal, Icon::External, Icon::Clip, Icon::Send, Icon::Stop, Icon::Copy, Icon::Check,
         Icon::Close, Icon::File, Icon::Pencil, Icon::Eye, Icon::Globe, Icon::Wrench, Icon::Bolt,
@@ -691,6 +694,7 @@ mod tests {
         Icon::PullRequest, Icon::Browser, Icon::Device, Icon::Computer, Icon::Code, Icon::Undo2,
         // v0.2.2: os ícones novos do vídeo.
         Icon::Gauge, Icon::Layers, Icon::Users, Icon::CircleDot, Icon::ArrowUpRight, Icon::Keyboard, Icon::Sliders,
+        Icon::ChevronLeft,
     ];
 
     /// Todo ícone desenha alguma coisa e fica dentro do quadrado pedido (com a folga do traço).

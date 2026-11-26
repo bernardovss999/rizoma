@@ -13,7 +13,14 @@ pub(super) fn desenhar(app: &mut Desktop, ui: &mut Ui) {
         let mut p = app.padroes();
         let before = p.clone();
         let travadas = politica(app);
-        let mut pagina: String = ui.data(|d| d.get_temp(egui::Id::new("ajustes-pagina"))).unwrap_or_else(|| "geral".into());
+        let mut pagina: String = ui.data(|d| d.get_temp(egui::Id::new("ajustes-pagina"))).unwrap_or_else(|| {
+            // Capturas: `RIZOMA_PREVIEW_AJUSTES=provedores` abre direto numa página de Configurações.
+            #[cfg(feature = "preview")]
+            if let Ok(pg) = std::env::var("RIZOMA_PREVIEW_AJUSTES") {
+                return pg;
+            }
+            "geral".into()
+        });
         let mut busca: String = ui.data(|d| d.get_temp(egui::Id::new("ajustes-busca"))).unwrap_or_default();
         if !nucleo::pagina_valida(&pagina) {
             pagina = "geral".into();
@@ -26,13 +33,15 @@ pub(super) fn desenhar(app: &mut Desktop, ui: &mut Ui) {
             ui.spacing_mut().item_spacing.x = espaco::L;
             ui.vertical(|ui| {
                 ui.set_width(188.0);
-                ui.add(egui::TextEdit::singleline(&mut busca).hint_text(dica("Buscar configuração")).desired_width(180.0));
+                // v0.2.2: o campo do vídeo e a navegação em linhas de 32 px, a escolhida no fundo `#1e1e1e`.
+                visual::campo(ui, &mut busca, "Buscar configuração", 188.0, false);
                 for (grupo_nome, ids) in nucleo::GRUPOS {
-                    ui.add_space(espaco::S);
-                    ui.label(RichText::new(*grupo_nome).size(tipo::SELO).color(c_muted()));
+                    ui.add_space(espaco::M);
+                    ui.label(RichText::new(*grupo_nome).size(tipo::META).color(crate::tema::c_visual().texto_3));
+                    ui.add_space(espaco::XXS);
                     for id in *ids {
                         let selecionada = pagina == *id && busca.trim().is_empty();
-                        if ui.selectable_label(selecionada, nome_pagina(id)).clicked() {
+                        if item_da_navegacao(ui, nome_pagina(id), selecionada).clicked() {
                             pagina = (*id).to_owned();
                             busca.clear();
                         }
@@ -108,6 +117,21 @@ pub(super) fn desenhar(app: &mut Desktop, ui: &mut Ui) {
             ui.ctx().request_repaint();
         }
     });
+}
+
+/// Um item da navegação de Configurações: linha de 32 px, raio 10; a escolhida no fundo `#1e1e1e` com o texto claro,
+/// as outras em texto 2 que clareia no hover.
+fn item_da_navegacao(ui: &mut Ui, rotulo: &str, escolhido: bool) -> egui::Response {
+    let v = crate::tema::c_visual();
+    let (rect, resposta) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO), Sense::click());
+    let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered() && !escolhido, estado::TRANSICAO);
+    let on = motion::toggle(ui.ctx(), resposta.id.with("on"), escolhido, estado::TRANSICAO);
+    ui.painter().rect_filled(rect, 10, mix(v.escolhido.gamma_multiply(hover * 0.6), v.escolhido, on));
+    let fonte = if escolhido { font(tipo::CORPO, "medio") } else { font(tipo::CORPO, "dm") };
+    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, rotulo, fonte, mix(mix(v.texto_2, v.texto, hover), v.texto, on));
+    let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, escolhido, rotulo));
+    resposta
 }
 
 fn politica(app: &Desktop) -> Vec<String> {
@@ -372,45 +396,57 @@ fn voz(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes) {
     app.secao_voz(ui, p);
 }
 
+/// Configurações › Provedores no desenho do vídeo (q_093/q_095): um cartão com uma linha por CLI — logo em cinza, nome
+/// e conta, a chave "Usar nas conversas novas" e o selo do estado ("Em uso" na pílula branca quando pronto) — e, no pé,
+/// o "Modo rápido". Clicar na linha abre os detalhes (executável e versão anunciada), que antes ficavam sempre abertos,
+/// um cartão por CLI. As contas do Claude vêm logo abaixo, no cartão delas.
 fn provedores(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[String]) {
     section_title(ui, "Provedores", "Cada CLI: instalação, login, versão e atualização. Tudo local, sem conta na nuvem.");
     app.read_provider_versions(ui.ctx());
     let versions = app.provedores_versao.clone().unwrap_or_default();
-    // v0.2.1: as contas do Claude moraram na gaveta de Uso; agora ficam aqui, como as contas do T3 em Provedores.
-    grupo(ui, |ui, _| {
-        let selecionada = app.current_account();
-        app.accounts_list(ui, &selecionada);
-    });
+    let aberto_id = egui::Id::new("ajustes-provedor-aberto");
+    let mut aberto: Option<String> = ui.data(|d| d.get_temp(aberto_id)).flatten();
     let mut avisos = Vec::new();
-    for cli in harness::CLIS {
-        let found = app.harnesses.iter().find(|h| h.label == cli).and_then(|h| match &h.delivery {
-            harness::Delivery::Cli { exe, .. } => Some(exe.display().to_string()),
-            _ => None,
-        });
-        let account = app.provider_account(cli);
-        let instalado = found.is_some();
-        let autenticado = account == "conta lida neste computador";
-        let ligado = !p.extras.provedores_desligados.iter().any(|n| n == cli);
-        let vista = nucleo::VistaProvedor { ligado, instalado, autenticado, driver: cli, conta: &account };
-        let (titulo_status, detalhe_status) = nucleo::resumo_do_provedor(&vista);
-        let versao = versions.get(cli).map(|s| s.as_str()).unwrap_or(if instalado { "lendo a versão…" } else { "" });
-        let anunciada = p.extras.versoes_anunciadas.get(cli).cloned().unwrap_or_default();
-        if let Some(texto) = nucleo::texto_de_atualizacao(cli, versao, &anunciada) {
-            avisos.push(texto);
-        }
-        let detalhe = if versao.is_empty() { detalhe_status } else { format!("{detalhe_status} · {versao}") };
-        grupo(ui, |ui, l| {
-            linha_controle(ui, l, cli, &detalhe, 120.0, |ui| {
-                tag(ui, titulo_status, c_line().gamma_multiply(0.65), c_ink());
+    let destino_atual: Option<String> = match &app.target {
+        Some(crate::threads::Target::Cli { label }) => Some(label.clone()),
+        Some(crate::threads::Target::Agent { cli, .. }) => Some(cli.clone()),
+        _ => None,
+    };
+    grupo(ui, |ui, l| {
+        for cli in harness::CLIS {
+            let found = app.harnesses.iter().find(|h| h.label == cli).and_then(|h| match &h.delivery {
+                harness::Delivery::Cli { exe, .. } => Some(exe.display().to_string()),
+                _ => None,
             });
+            let account = app.provider_account(cli);
+            let instalado = found.is_some();
+            let autenticado = account == "conta lida neste computador";
+            let ligado = !p.extras.provedores_desligados.iter().any(|n| n == cli);
+            let vista = nucleo::VistaProvedor { ligado, instalado, autenticado, driver: cli, conta: &account };
+            let (titulo_status, detalhe_status) = nucleo::resumo_do_provedor(&vista);
+            let versao = versions.get(cli).map(|s| s.as_str()).unwrap_or(if instalado { "lendo a versão…" } else { "" });
+            let anunciada = p.extras.versoes_anunciadas.get(cli).cloned().unwrap_or_default();
+            if let Some(texto) = nucleo::texto_de_atualizacao(cli, versao, &anunciada) {
+                avisos.push(texto);
+            }
+            let detalhe = if versao.is_empty() { detalhe_status } else { format!("{detalhe_status} · {versao}") };
+            // "Em uso" (a pílula branca do vídeo) é o CLI das conversas novas, pronto para rodar; os outros dizem o estado.
+            let em_uso = ligado && instalado && autenticado && destino_atual.as_deref() == Some(cli);
+            let selo = if em_uso { "Em uso" } else { titulo_status };
             let mut ativo = ligado;
-            linha_chave(ui, l, "Usar nas conversas novas", "Desligar deixa o CLI instalado e fora do destino padrão.", &format!("Usar {cli}"), &mut ativo);
+            let esta_aberto = aberto.as_deref() == Some(cli);
+            if linha_de_provedor(ui, l, cli, &detalhe, selo, em_uso, esta_aberto, &mut ativo) {
+                aberto = if esta_aberto { None } else { Some(cli.to_owned()) };
+            }
             if ativo != ligado && nucleo::pode_alterar(travadas, "provedores") {
                 if ativo {
                     p.extras.provedores_desligados.retain(|n| n != cli);
                 } else if !p.extras.provedores_desligados.iter().any(|n| n == cli) {
                     p.extras.provedores_desligados.push(cli.to_owned());
                 }
+            }
+            if !esta_aberto {
+                continue;
             }
             let caminho = found.clone().unwrap_or_else(|| "Sem executável. Informe o caminho abaixo.".into());
             linha_pilha(ui, l, "Executável", &caminho, |ui| {
@@ -429,7 +465,7 @@ fn provedores(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[Strin
                 if let Some(path) = p.exe_paths.get(cli) {
                     let existe = std::path::Path::new(path).is_file();
                     let note = if existe { "Caminho escolhido por você." } else { "Esse arquivo não existe; o Rizoma ignora o caminho." };
-                    ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(if existe { c_sucesso() } else { c_perigo() }));
+                    ui.label(RichText::new(note).size(tipo::SECUNDARIO).color(if existe { c_muted() } else { c_perigo() }));
                 }
                 ui.data_mut(|d| d.insert_temp(id, draft));
             });
@@ -448,14 +484,80 @@ fn provedores(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes, travadas: &[Strin
                 });
             });
             ui.data_mut(|d| d.insert_temp(anuncio_id, anuncio));
+        }
+        // O "Modo rápido" do vídeo: o mesmo ajuste do seletor de modelo (`modo_rapido_ui`), aqui à vista.
+        linha_modo_rapido(ui, l, &mut p.extras.modo_rapido);
+    });
+    ui.data_mut(|d| d.insert_temp(aberto_id, aberto));
+    // v0.2.1: as contas do Claude moraram na gaveta de Uso; agora ficam aqui, como as contas do T3 em Provedores.
+    grupo(ui, |ui, _| {
+        Frame::new().inner_margin(margem(espaco::L + espaco::XS, espaco::M)).show(ui, |ui| {
+            let selecionada = app.current_account();
+            app.accounts_list(ui, &selecionada);
         });
-    }
+    });
     if !avisos.is_empty() {
         section_title(ui, "Atualizações", "Um CLI instalado está atrás da versão que você anotou.");
         for texto in avisos {
             ui.label(RichText::new(texto).size(tipo::SECUNDARIO).color(c_ink()));
         }
     }
+}
+
+/// Uma linha de provedor (q_095): logo cinza de 26, nome 15/500 e a conta em texto 2; à direita o selo do estado, a
+/// chave "Usar nas conversas novas" (rótulo `Usar {cli}`) e a seta dos detalhes. Devolve `true` quando a linha foi
+/// clicada (abrir ou fechar os detalhes).
+#[allow(clippy::too_many_arguments)]
+fn linha_de_provedor(ui: &mut Ui, l: &mut super::Linhas, cli: &str, detalhe: &str, selo: &str, em_uso: bool, aberto: bool, ativo: &mut bool) -> bool {
+    super::linha_corpo(ui, l, |ui| {
+        let v = crate::tema::c_visual();
+        let (rect, resposta) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+        let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
+        resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, cli));
+        let logo = crate::ecosystem::harness_logo(cli);
+        visual::logo_cinza(ui.painter(), logo, Rect::from_min_size(pos2(rect.left(), rect.center().y - 13.0), Vec2::splat(26.0)), 1.0);
+        // A direita: seta, chave e selo, da borda para dentro.
+        let mut direita = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::right_to_left(Align::Center)));
+        direita.spacing_mut().item_spacing.x = espaco::M;
+        let (seta, _) = direita.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        let giro = motion::toggle(ui.ctx(), resposta.id.with("seta"), aberto, estado::TRANSICAO);
+        icon(direita.painter(), seta, if giro > 0.5 { Icon::ChevronDown } else { Icon::ChevronRight }, v.texto_3);
+        super::chave(&mut direita, ativo, &format!("Usar {cli}")).on_hover_text("Usar nas conversas novas");
+        visual::selo(&mut direita, selo, em_uso);
+        let limite = direita.min_rect().left() - espaco::L;
+        let x = rect.left() + 26.0 + 14.0;
+        let largura = (limite - x).max(60.0);
+        let nome = ui.painter().layout_no_wrap(cli.to_owned(), font(tipo::LEITURA, "medio"), v.texto);
+        let conta = ui.painter().layout(detalhe.to_owned(), font(tipo::CONTROLE, "dm"), v.texto_2, largura);
+        let alto = nome.size().y + 2.0 + conta.size().y.min(18.0);
+        let topo = rect.center().y - alto / 2.0;
+        let pintor = ui.painter().with_clip_rect(Rect::from_min_max(pos2(x, rect.top()), pos2(limite, rect.bottom())));
+        pintor.galley(pos2(x, topo), nome.clone(), v.texto);
+        pintor.galley(pos2(x, topo + nome.size().y + 2.0), conta, v.texto_2);
+        resposta.clicked()
+    })
+}
+
+/// A linha "Modo rápido" do vídeo: ícone de medidor, título e a frase, e o interruptor.
+fn linha_modo_rapido(ui: &mut Ui, l: &mut super::Linhas, ligado: &mut bool) {
+    super::linha_corpo(ui, l, |ui| {
+        let v = crate::tema::c_visual();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            let (r, _) = ui.allocate_exact_size(vec2(26.0, 40.0), Sense::hover());
+            icon(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(19.0)), Icon::Gauge, v.texto);
+            let texto = (ui.available_width() - super::CHAVE.x - espaco::XXL).max(120.0);
+            ui.vertical(|ui| {
+                ui.set_width(texto);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new("Modo rápido").font(font(tipo::LEITURA, "medio")).color(v.texto));
+                ui.add(egui::Label::new(RichText::new("Vale para todo o Rizoma, nos modelos do Claude que oferecem.").size(tipo::CONTROLE).color(v.texto_2)).wrap());
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                super::chave(ui, ligado, "Modo rápido");
+            });
+        });
+    });
 }
 
 fn modelos(app: &mut Desktop, ui: &mut Ui, p: &mut Padroes) {

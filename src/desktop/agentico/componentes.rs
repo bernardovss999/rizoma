@@ -111,9 +111,11 @@ pub(in crate::desktop) fn divider(ui: &mut Ui) {
 /// Contorno de botão em pílula (desenho), com ícone e rótulo, ou só um ícone no centro.
 pub(in crate::desktop) fn draw_outline(ui: &Ui, rect: Rect, hovered: bool, lead: Option<Icon>, label: &str, center: Option<Icon>) {
     let h = motion::toggle(ui.ctx(), ui.id().with(("contorno", rect.min.x as i32, rect.min.y as i32)), hovered, 0.12);
-    // `Button variant="outline"` do t3code: raio de 8 px, branco, borda neutra que escurece no hover.
-    ui.painter().rect_filled(rect, CONTROL_RADIUS as f32, mix(c_bright(), mix(c_card(), c_ink(), 0.04), h));
-    ui.painter().rect_stroke(rect, CONTROL_RADIUS as f32, Stroke::new(1.0_f32, hover_line(h)), StrokeKind::Inside);
+    // v0.2.2: a pílula contornada do vídeo (sem fundo, contorno `#2c2c2c`; o hover acende o fundo elevado).
+    let v = crate::tema::c_visual();
+    let raio = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, raio, v.elevado.gamma_multiply(h));
+    ui.painter().rect_stroke(rect, raio, Stroke::new(1.0_f32, mix(v.elevado_contorno, v.texto_3, 0.35 * h)), StrokeKind::Inside);
     if let Some(which) = center {
         icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(14.0)), which, c_ink());
         return;
@@ -123,7 +125,7 @@ pub(in crate::desktop) fn draw_outline(ui: &Ui, rect: Rect, hovered: bool, lead:
         icon(ui.painter(), Rect::from_center_size(pos2(x + 6.0, rect.center().y), Vec2::splat(13.0)), which, c_ink());
         x += 20.0;
     }
-    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), c_ink());
+    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font(13.0, "medio"), c_ink());
 }
 
 /// Botão em pílula branca com contorno (Atualizar agora, Adicionar conta, Abrir a aba inteira).
@@ -141,9 +143,11 @@ pub(in crate::desktop) fn mint_button(ui: &mut Ui, lead: Icon, label: &str) -> e
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
     let press = if response.is_pointer_button_down_on() { 0.97 } else { 1.0 };
     let r = Rect::from_center_size(rect.center(), rect.size() * press);
-    ui.painter().rect_filled(r, CONTROL_RADIUS, mix(c_destaque(), c_destaque_hover(), h));
-    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, DEEP);
-    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), DEEP);
+    // v0.2.2: o botão principal do vídeo, pílula branca com texto preto.
+    let v = crate::tema::c_visual();
+    ui.painter().rect_filled(r, r.height() / 2.0, mix(v.principal, v.texto_2, 0.12 * h));
+    icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(13.0)), lead, v.sobre_principal);
+    ui.painter().text(pos2(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0, "dm-bold"), v.sobre_principal);
     labeled(response, label)
 }
 
@@ -154,10 +158,13 @@ pub(in crate::desktop) fn select_box(ui: &mut Ui, logos: &Logos, logo: Option<cr
     let w = (galley.size().x + lead + 44.0).max(min_width);
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, c_bright());
-    ui.painter().rect_stroke(rect, CONTROL_RADIUS, Stroke::new(1.0_f32, hover_line(h)), StrokeKind::Inside);
+    // v0.2.2: o campo do vídeo (`#151515`, contorno `#2a2a2a`, raio 10) e o logo em cinza.
+    let v = crate::tema::c_visual();
+    ui.painter().rect_filled(rect, visual::medida::CAMPO_RAIO, v.campo);
+    ui.painter().rect_stroke(rect, visual::medida::CAMPO_RAIO, Stroke::new(1.0_f32, mix(v.campo_contorno, v.texto_3, 0.5 * h)), StrokeKind::Inside);
     if let Some(logo) = logo {
-        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), 1.0);
+        let _ = logos;
+        visual::logo_cinza(ui.painter(), logo, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(18.0)), 1.0);
     }
     ui.painter().galley(pos2(rect.left() + 14.0 + lead, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(11.0)), Icon::ChevronDown, c_muted());
@@ -173,7 +180,8 @@ pub(in crate::desktop) fn menu_row(ui: &mut Ui, logos: &Logos, logo: Option<crat
     ui.painter().rect_filled(rect, CONTROL_RADIUS - 2, fill);
     let mut x = rect.left() + 10.0;
     if let Some(logo) = logo {
-        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), 1.0);
+        let _ = logos;
+        visual::logo_cinza(ui.painter(), logo, Rect::from_center_size(pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), 1.0);
         x += 26.0;
     }
     ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), c_ink());
@@ -205,9 +213,10 @@ pub(in crate::desktop) fn removable_chip(ui: &mut Ui, which: Icon, label: &str, 
     let galley = ui.painter().layout_no_wrap(text, font(tipo::SECUNDARIO, "dm-bold"), c_ink());
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 52.0, altura::PEQUENO), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    // Ficha de contexto do t3code (`ContextChip`): 24 px, raio de 6, superfície neutra, borda fina.
-    ui.painter().rect_filled(rect, raio::LINHA, mix(mix(c_card(), c_ink(), 0.05), mix(c_card(), c_ink(), 0.09), h));
-    ui.painter().rect_stroke(rect, raio::LINHA, Stroke::new(1.0_f32, c_line().gamma_multiply(0.7)), StrokeKind::Inside);
+    // Ficha de contexto: 24 px, superfície neutra, borda fina. v0.2.2: em pílula, como os chips do vídeo.
+    let raio = (rect.height() / 2.0) as u8;
+    ui.painter().rect_filled(rect, raio, mix(mix(c_card(), c_ink(), 0.05), mix(c_card(), c_ink(), 0.09), h));
+    ui.painter().rect_stroke(rect, raio, Stroke::new(1.0_f32, c_line().gamma_multiply(0.7)), StrokeKind::Inside);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(12.0)), which, c_ink());
     ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
     let x = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(10.0));
@@ -224,7 +233,8 @@ pub(in crate::desktop) fn close_button(ui: &mut Ui) -> egui::Response {
     // `Button variant="ghost" size="icon-sm"` do t3code: quadrado de 28 px, fundo só no hover.
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let h = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, c_ink().gamma_multiply(0.07 * h));
+    // v0.2.2: botão só de ícone é um círculo.
+    ui.painter().circle_filled(rect.center(), rect.width() / 2.0, c_ink().gamma_multiply(0.07 * h));
     icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), Icon::Close, mix(c_muted(), c_ink(), h));
     response
 }
