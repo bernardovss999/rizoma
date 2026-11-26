@@ -63,6 +63,41 @@ impl Desktop {
         ctx.memory_mut(|m| m.request_focus(campo_da_edicao(&self.threads[index].id)));
     }
 
+    /// `thread.steerQueuedMessage`: a próxima da fila orienta o turno em andamento sem passar pelo compositor (T3
+    /// `steerNext`). A mensagem só sai da fila se a orientação for enviada; senão fica lá, com aviso.
+    pub(in crate::desktop) fn orientar_com_a_fila(&mut self, index: usize) {
+        // Com uma edição aberta na fila, os atalhos de fila não mexem nela.
+        if self.conferir_edicao_da_fila(index).is_some() {
+            self.notice("Salve ou cancele a edição da fila antes de orientar.", true);
+            return;
+        }
+        let thread = &self.threads[index];
+        let Some(posicao) = thread.indice_da_proxima_da_fila() else { return };
+        let item = &thread.queue[posicao];
+        let impedimento = if !item.contexts.is_empty() || !item.images.is_empty() {
+            Some("A orientação só leva texto: a mensagem com anexos continua na fila.")
+        } else if !item.scheduled_task.is_empty() {
+            Some("A tarefa agendada precisa de um turno próprio e continua na fila.")
+        } else if thread.messages.last().is_some_and(|m| m.pending_orientation.is_some()) {
+            // Uma por vez: a segunda tomaria o lugar da pendente, e uma recusa perderia a primeira.
+            Some("A orientação anterior ainda não foi confirmada: a mensagem continua na fila.")
+        } else {
+            None
+        };
+        if let Some(aviso) = impedimento {
+            self.notice(aviso, true);
+            return;
+        }
+        let text = item.text.trim().to_owned();
+        match self.orientar_turno(index, text) {
+            Ok(()) => {
+                self.threads[index].queue.remove(posicao);
+                self.save_threads();
+            }
+            Err(error) => self.notice(format!("{error} A mensagem continua na fila."), true),
+        }
+    }
+
     /// Onde está agora a mensagem em edição na thread `index`. Se ela saiu da fila, a edição termina: o texto alterado
     /// vai para o compositor vazio da conversa aberta e, sem lugar para ele, é descartado com aviso (T3
     /// `recoverQueuedMessageEdit`).

@@ -132,20 +132,27 @@ impl Desktop {
     }
 
     pub(in crate::desktop) fn steer_turn(&mut self, index: usize) {
-        let text = self.composer.trim().to_owned();
-        let thread = &self.threads[index];
-        let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) else { return; };
-        match session.steer(&text) {
+        if self.runs.get(&self.threads[index].id).is_none_or(|run| run.session.is_none()) {
+            return;
+        }
+        match self.orientar_turno(index, self.composer.trim().to_owned()) {
             Ok(()) => {
-                if let Some(message) = self.threads[index].messages.last_mut() {
-                    message.pending_orientation = Some(text);
-                }
                 self.composer.clear();
                 self.save_threads();
                 self.t3.focus_composer = true;
             }
             Err(error) => self.notice(error, true),
         }
+    }
+
+    /// Manda `text` como orientação do turno em andamento e a deixa pendente até o provedor confirmar.
+    pub(in crate::desktop) fn orientar_turno(&mut self, index: usize, text: String) -> std::result::Result<(), String> {
+        let session = self.runs.get(&self.threads[index].id).and_then(|run| run.session.as_ref()).ok_or("Este turno não aceita orientação agora.")?;
+        session.steer(&text)?;
+        if let Some(message) = self.threads[index].messages.last_mut() {
+            message.pending_orientation = Some(text);
+        }
+        Ok(())
     }
 
     /// Manda um pedido para a thread `index`: grava a mensagem, tira o ponto de restauração (com edição e git) e

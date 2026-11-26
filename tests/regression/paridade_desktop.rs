@@ -19,3 +19,5 @@ mod leitura_fica_no_lugar_ao_abrir_o_painel_pela_roda;
 mod fila_edicao_grava_no_item_errado;
 #[path = "alt_seta_apaga_o_rascunho_e_os_anexos.rs"]
 mod alt_seta_apaga_o_rascunho_e_os_anexos;
+#[path = "orientar_com_a_fila_perde_rascunho_e_item.rs"]
+mod orientar_com_a_fila_perde_rascunho_e_item;
