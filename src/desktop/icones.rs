@@ -75,6 +75,20 @@ pub enum Icon {
     Code,
     /// undo-2 (redefinir um ajuste; ENCAIXE paridade-c, T3 #30925)
     Undo2,
+    /// v0.2.2 (vídeo): `gauge` (Uso, Modo rápido).
+    Gauge,
+    /// v0.2.2 (vídeo): `layers` (Várias IAs).
+    Layers,
+    /// v0.2.2 (vídeo): `users` (subagentes).
+    Users,
+    /// v0.2.2 (vídeo): `circle-dot` (issue).
+    CircleDot,
+    /// v0.2.2 (vídeo): `arrow-up-right` (levar para o Início).
+    ArrowUpRight,
+    /// v0.2.2 (vídeo): `keyboard` (atalhos).
+    Keyboard,
+    /// v0.2.2 (vídeo): `sliders-vertical` (ajustes).
+    Sliders,
 }
 
 impl Icon {
@@ -257,6 +271,24 @@ fn lucide(icon: Icon) -> &'static [El] {
         // code
         Icon::Code => &[P("m16 18 6-6-6-6"), P("m8 6-6 6 6 6")],
         Icon::Undo2 => &[P("M9 14 4 9l5-5"), P("M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11")],
+        // gauge
+        Icon::Gauge => &[P("m12 14 4-4"), P("M3.34 19a10 10 0 1 1 17.32 0")],
+        // layers
+        Icon::Layers => &[
+            P("M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"),
+            P("M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"),
+            P("M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"),
+        ],
+        // users
+        Icon::Users => &[P("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"), C(9.0, 7.0, 4.0), P("M22 21v-2a4 4 0 0 0-3-3.87"), P("M16 3.13a4 4 0 0 1 0 7.75")],
+        // circle-dot
+        Icon::CircleDot => &[C(12.0, 12.0, 10.0), C(12.0, 12.0, 1.0)],
+        // arrow-up-right
+        Icon::ArrowUpRight => &[P("M7 7h10v10"), P("M7 17 17 7")],
+        // keyboard
+        Icon::Keyboard => &[P("M10 8h.01"), P("M12 12h.01"), P("M14 8h.01"), P("M16 12h.01"), P("M18 8h.01"), P("M6 8h.01"), P("M7 16h10"), P("M8 12h.01"), R(2.0, 4.0, 20.0, 16.0, 2.0)],
+        // sliders-vertical
+        Icon::Sliders => &[P("M10 8h4"), P("M12 21v-9"), P("M12 8V3"), P("M17 16h4"), P("M19 12V3"), P("M19 21v-5"), P("M3 14h4"), P("M5 10V3"), P("M5 21v-7")],
     }
 }
 
@@ -649,7 +681,7 @@ mod tests {
     use super::*;
     use eframe::egui::{self, pos2};
 
-    const TODOS: [Icon; 55] = [
+    const TODOS: [Icon; 62] = [
         Icon::Search, Icon::Plus, Icon::Folder, Icon::Chat, Icon::ChevronDown, Icon::ChevronRight, Icon::Bars, Icon::Gear,
         Icon::Branch, Icon::Terminal, Icon::External, Icon::Clip, Icon::Send, Icon::Stop, Icon::Copy, Icon::Check,
         Icon::Close, Icon::File, Icon::Pencil, Icon::Eye, Icon::Globe, Icon::Wrench, Icon::Bolt,
@@ -657,6 +689,8 @@ mod tests {
         Icon::Pin, Icon::Archive, Icon::Sort, Icon::Mic, Icon::User, Icon::Plug, Icon::Cpu, Icon::LockOpen,
         Icon::Shield, Icon::ListChecks, Icon::SquarePen, Icon::Bot, Icon::FolderOpen, Icon::ArrowUp, Icon::Clip, Icon::ArrowDown, Icon::Alert, Icon::Pause, Icon::Grip,
         Icon::PullRequest, Icon::Browser, Icon::Device, Icon::Computer, Icon::Code, Icon::Undo2,
+        // v0.2.2: os ícones novos do vídeo.
+        Icon::Gauge, Icon::Layers, Icon::Users, Icon::CircleDot, Icon::ArrowUpRight, Icon::Keyboard, Icon::Sliders,
     ];
 
     /// Todo ícone desenha alguma coisa e fica dentro do quadrado pedido (com a folga do traço).
