@@ -291,6 +291,19 @@ impl Desktop {
         let repo = repos.as_deref().and_then(|r| self.repo_na_tela(r));
         // v0.2.1 (design): a mesma barra de 48 px das outras páginas, presa no alto; o conteúdo vem embaixo.
         self.cabecalho_da_forja(ui, tela, repos.as_deref().unwrap_or_default(), repo.as_ref());
+        // Só nas capturas de comparação com o vídeo (q_085–091), build `--features preview`: um PR de exemplo, sem `gh`
+        // (`RIZOMA_PREVIEW_PR_EXEMPLO=aberto|mesclado`). O app de verdade nunca passa por aqui.
+        #[cfg(feature = "preview")]
+        if tela == Tela::Prs
+            && let Ok(qual) = std::env::var("RIZOMA_PREVIEW_PR_EXEMPLO")
+        {
+            let estado = pr_painel::estado_pr_da_tela(&ctx);
+            pr_painel::semear_exemplo_da_captura(&estado, qual == "mesclado");
+            egui::Frame::new().inner_margin(Margin { left: espaco::XL as i8, right: espaco::XL as i8, top: espaco::M as i8, bottom: espaco::S as i8 }).show(ui, |ui| {
+                pr_painel::desenhar(ui, &estado, "exemplo-da-captura", false);
+            });
+            return;
+        }
         egui::Frame::new().inner_margin(Margin { left: espaco::XL as i8, right: espaco::XL as i8, top: espaco::M as i8, bottom: espaco::S as i8 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if !self.forja.aviso.is_empty() {

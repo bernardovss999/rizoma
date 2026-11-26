@@ -309,6 +309,33 @@ fn texto_checagens(c: Checagens) -> Option<&'static str> {
     }
 }
 
+/// Só nas capturas de comparação com o vídeo (`--features preview`, `RIZOMA_PREVIEW_PR_EXEMPLO`): o PR do quadro q_085–091,
+/// aberto com as verificações rodando ou mesclado com as três concluídas. Nunca entra no app de verdade.
+#[cfg(feature = "preview")]
+pub(in crate::desktop) fn semear_exemplo_da_captura(estado: &PrCompartilhado, mesclado: bool) {
+    let mut e = travar(estado);
+    if e.detalhe.is_some() {
+        return;
+    }
+    let resultado = if mesclado { "sucesso" } else { "pendente" };
+    let arquivos = [("src/rotinas/cron.rs", 118, 0), ("src/rotinas/mod.rs", 12, 3), ("src/desktop/rotinas_pagina.rs", 4, 0)];
+    *e = EstadoPr { cwd: "exemplo-da-captura".into(), pedido: "exemplo-da-captura".into(), carregado_do_disco: true, na_tela: true, selecionado: Some(42), detalhe_em: 1.0e12, ..Default::default() };
+    e.detalhe = Some(Detalhe {
+        numero: 42,
+        titulo: "Gatilho por cron nas rotinas".into(),
+        estado: if mesclado { "MERGED".into() } else { "OPEN".into() },
+        autor: "bernardovss999".into(),
+        base: "main".into(),
+        ramo: "rotinas-cron".into(),
+        adicoes: 134,
+        remocoes: 3,
+        mesclavel: "MERGEABLE".into(),
+        arquivos: arquivos.iter().map(|(c, a, r)| det::Arquivo { caminho: (*c).into(), adicoes: *a, remocoes: *r }).collect(),
+        checagens: ["cargo test", "cargo clippy", "build Windows (x86_64)"].iter().map(|n| ((*n).to_owned(), resultado.to_owned())).collect(),
+        ..Default::default()
+    });
+}
+
 /// Desenha a aba. `buscar` liga a consulta ao `gh` (desligada nos testes, que preenchem o estado direto).
 pub(in crate::desktop) fn desenhar(ui: &mut Ui, estado: &PrCompartilhado, cwd: &str, buscar: bool) {
     {
@@ -809,6 +836,7 @@ fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec
             }
         }
         visual::campo(ui, &mut e.novo_rotulo, "Nova etiqueta", 130.0, false);
+        ui.add_space(6.0); // TODO v022: tirar quando o `visual::campo` deixar o cursor no fim do campo (PEDIDOS.md)
         if visual::chip(ui, Some(Icon::Plus), "Adicionar etiqueta").clicked() && !e.novo_rotulo.trim().is_empty() {
             acoes.push((det::args_rotulo(d.numero, e.novo_rotulo.trim(), true), d.numero));
             e.novo_rotulo.clear();
@@ -823,6 +851,7 @@ fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec
             }
         }
         visual::campo(ui, &mut e.novo_revisor, "login", 110.0, false);
+        ui.add_space(6.0); // TODO v022: idem
         if visual::chip(ui, Some(Icon::Plus), "Adicionar revisor").clicked() && !e.novo_revisor.trim().is_empty() {
             acoes.push((det::args_revisor(d.numero, e.novo_revisor.trim(), true), d.numero));
             e.novo_revisor.clear();
@@ -832,6 +861,7 @@ fn resumo_do_pr(ui: &mut Ui, e: &mut EstadoPr, d: &Detalhe, acoes: &mut Vec<(Vec
         ui.spacing_mut().item_spacing.x = espaco::S;
         rotulo_de_propriedade(ui, "Base");
         visual::campo(ui, &mut e.nova_base, d.base.as_str(), 130.0, true);
+        ui.add_space(6.0); // TODO v022: idem
         if visual::chip(ui, None, "Mudar base").clicked() {
             match det::args_base(d.numero, e.nova_base.trim()) {
                 Ok(a) => {
