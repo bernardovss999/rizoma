@@ -28,7 +28,8 @@ pub(in crate::desktop) fn pill_button(ui: &mut Ui, which: Icon, label: &str, act
     let rect = movimento::apertar(ui, &response, rect);
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
     let fundo = if active { camada(estado::SELECIONADO, 1.0 + 0.4 * hover) } else { camada(estado::HOVER, hover) };
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
+    // v0.2.2: pílula (raio = metade da altura), como os controles do vídeo.
+    ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, fundo);
     let cor = if active { c_ink() } else { mix(c_muted(), c_ink(), 0.6 + 0.4 * hover) };
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PEQUENO)), which, cor);
     ui.painter().galley_with_override_text_color(pos2(rect.left() + 29.0, rect.center().y - galley.size().y / 2.0), galley, cor);
@@ -46,10 +47,12 @@ pub(in crate::desktop) fn dropdown_pill(ui: &mut Ui, logos: &Logos, logo: Option
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered() && enabled, estado::TRANSICAO);
     // Controles do compositor do t3code: botão fantasma, o hover só acende um fundo neutro.
     let apertado = response.is_pointer_button_down_on() && enabled;
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, if apertado { camada(estado::PRESSIONADO, 1.0) } else { camada(estado::HOVER, hover) });
+    ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, if apertado { camada(estado::PRESSIONADO, 1.0) } else { camada(estado::HOVER, hover) });
     let mut x = rect.left() + 9.0;
     if let Some(logo) = logo {
-        crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(icone::PADRAO)), 1.0);
+        // v0.2.2: logos de provedor em cinza (o `grayscale(1)` do vídeo).
+        let _ = logos;
+        visual::logo_cinza(ui.painter(), logo, Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(icone::PADRAO + 1.0)), 1.0);
         x += lead;
     } else if let Some(which) = which {
         icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), Vec2::splat(icone::PEQUENO)), which, c_muted());
@@ -115,12 +118,16 @@ pub(in crate::desktop) fn seletor(ui: &mut Ui, logos: &Logos, lead: Lead, label:
     // `hover:bg-accent data-pressed:bg-accent`; apertado (sem menu aberto), a camada de pressionado.
     let apertado = response.is_pointer_button_down_on() && !aberto;
     let fundo = if apertado { camada(estado::PRESSIONADO, 1.0) } else { camada(estado::HOVER, hover) };
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
+    ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, fundo);
     let x_icone = if compacto { rect.center().x } else { rect.left() + 8.0 + 9.0 };
     let centro = pos2(x_icone, rect.center().y);
     match lead {
         // `size-4` (16 px) para o logo e para o ícone.
-        Lead::Logo(logo) => crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(centro, Vec2::splat(icone::PADRAO)), 1.0),
+        // v0.2.2: o logo do agente em cinza, como o chip do agente do vídeo.
+        Lead::Logo(logo) => {
+            let _ = logos;
+            visual::logo_cinza(ui.painter(), logo, Rect::from_center_size(centro, Vec2::splat(icone::PADRAO + 2.0)), 1.0)
+        }
         Lead::Icon(which) => icon(ui.painter(), Rect::from_center_size(centro, Vec2::splat(icone::PADRAO)), which, mix(c_muted(), c_ink(), 0.35 + 0.5 * hover)),
     }
     // O nome em tinta (como o `text-foreground/80` do T3), que sobe para a tinta cheia no hover.
@@ -157,7 +164,10 @@ pub(in crate::desktop) fn item_menu(ui: &mut Ui, logos: &Logos, lead: Option<Lea
     if let Some(lead) = lead {
         let centro = pos2(x + 8.0, rect.top() + 16.0);
         match lead {
-            Lead::Logo(logo) => crate::desktop::icones::logo(ui.painter(), logos, logo, Rect::from_center_size(centro, Vec2::splat(17.0)), if ativo { 1.0 } else { 0.5 }),
+            Lead::Logo(logo) => {
+                let _ = logos;
+                visual::logo_cinza(ui.painter(), logo, Rect::from_center_size(centro, Vec2::splat(18.0)), if ativo { 1.0 } else { 0.5 })
+            }
             Lead::Icon(which) => icon(ui.painter(), Rect::from_center_size(centro, Vec2::splat(15.0)), which, if marcado { c_ink() } else { c_muted() }),
         }
         x += 26.0;
@@ -262,7 +272,10 @@ pub(in crate::desktop) fn botao_icone_fantasma(ui: &mut Ui, which: Icon, size: f
     } else {
         camada(estado::HOVER, hover)
     };
-    ui.painter().rect_filled(rect, CONTROL_RADIUS, fundo);
+    // v0.2.2: botão só de ícone é um círculo (vídeo); em repouso, fantasma, sem forma nenhuma.
+    if fundo.a() > 0 {
+        ui.painter().circle_filled(rect.center(), rect.width().min(rect.height()) / 2.0, fundo);
+    }
     let cor = if enabled { mix(c_muted(), c_ink(), if ligado { 1.0 } else { 0.35 + 0.65 * hover }) } else { c_muted().gamma_multiply(estado::DESABILITADO) };
     icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(icone::PADRAO)), which, cor);
     labeled(response, which.name())
@@ -280,7 +293,7 @@ pub(in crate::desktop) fn ghost_button_rotulado(ui: &mut Ui, which: Icon, label:
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, altura::PEQUENO), Sense::click());
     let rect = movimento::apertar(ui, &response, rect);
     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), estado::TRANSICAO);
-    ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, hover));
+    ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, camada(estado::HOVER, hover));
     let color = mix(c_muted(), c_ink(), hover);
     icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(icone::MINI)), which, color);
     ui.painter().galley_with_override_text_color(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
