@@ -669,6 +669,10 @@ impl Desktop {
         if let Some(access) = var("RIZOMA_PREVIEW_ACCESS") {
             self.access = access;
         }
+        // v0.2.2: um aviso (toast) na captura, para conferir o desenho.
+        if let Some(texto) = var("RIZOMA_PREVIEW_AVISO") {
+            self.notice(texto, false);
+        }
     }
 
 }
@@ -755,6 +759,11 @@ impl Desktop {
             self.feedback_fresh = false;
             // v0.2.2: o retorno de uma ação vira o aviso do vídeo (pílula branca no pé da janela).
             visual::avisar(ctx, &self.feedback, self.failed, now);
+        }
+        // Capturas: o aviso de `RIZOMA_PREVIEW_AVISO` fica inteiro na tela até a foto (a página demora a assentar).
+        #[cfg(feature = "preview")]
+        if let Ok(texto) = std::env::var("RIZOMA_PREVIEW_AVISO") {
+            visual::avisar(ctx, &texto, false, now - 1.0);
         }
         visual::mostrar_aviso_do_app(ctx);
         // v0.1.6: o movimento liga ou não neste quadro: a variável de ambiente (ou os testes), o Windows pedindo menos
