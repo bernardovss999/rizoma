@@ -1,53 +1,56 @@
-//! Os resultados das duas fontes juntos, cada um com o selo da origem.
+//! Os resultados das duas fontes juntos. v0.2.2: no desenho do vídeo (q_081–083) — o campo de busca e os resultados
+//! no mesmo cartão; cada resultado com o título em negrito, o caminho em cinza embaixo e a barra de relevância à
+//! direita. Antes (até a v0.2.1) cada resultado era uma caixa com o selo colorido da origem.
 
 use super::*;
+use crate::desktop::visual;
+use crate::tema::c_visual;
 
 impl Desktop {
-    /// Resultados quando há busca; explicação, recentes e exploração quando não há.
+    /// O cartão da busca (campo e resultados) e, sem busca, a explicação, os recentes e a exploração embaixo.
     pub(in crate::desktop) fn memoria_body(&mut self, ui: &mut Ui, query: &str, docs: &[crate::acervo::Doc]) {
+        let rows = if query.is_empty() {
+            None
+        } else {
+            let found = self.live_found(query);
+            Some((found.is_some(), build_rows(found.as_deref().unwrap_or(&[]), self.hits.as_deref().unwrap_or(&[]), self.mem_scope, 2 * PER_SOURCE)))
+        };
+        ui.spacing_mut().item_spacing.y = 0.0;
+        visual::cartao_com(ui, vec2(26.0, 24.0), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            self.memoria_search(ui, rows.as_ref().map(|(_, r)| r.len()));
+            if let Some((indexado, rows)) = &rows {
+                ui.add_space(12.0);
+                self.memoria_results(ui, *indexado, rows);
+            }
+        });
+        ui.add_space(espaco::L);
         if query.is_empty() {
             self.memoria_empty(ui, docs);
-        } else {
-            self.memoria_results(ui, query);
+            ui.add_space(10.0);
         }
-        ui.add_space(10.0);
         self.memoria_explore(ui, docs);
     }
 
-    pub(in crate::desktop) fn memoria_results(&mut self, ui: &mut Ui, query: &str) {
-        let found = self.live_found(query);
-        let rows = build_rows(found.as_deref().unwrap_or(&[]), self.hits.as_deref().unwrap_or(&[]), self.mem_scope, 2 * PER_SOURCE);
-        let loading = self.pending.is_some();
-        ui.horizontal_wrapped(|ui| {
-            if rows.is_empty() {
-                ui.label(bold("Nenhum resultado", 16.0, c_ink()));
-            } else {
-                let vault = rows.iter().filter(|r| r.origin == Origin::Obsidian).count();
-                ui.label(bold(format!("{} resultados · {vault} no Obsidian · {} no AI Memory", rows.len(), rows.len() - vault), 15.0, c_ink()));
-            }
-            if loading {
-                ui.spinner();
-            }
-            if small_btn(ui, "Limpar busca").clicked() {
-                self.query.clear();
-                self.acervo_filter.text.clear();
-                self.hits = None;
-            }
-        });
-        ui.add_space(4.0);
-        if found.is_none() && rows.is_empty() {
+    pub(in crate::desktop) fn memoria_results(&mut self, ui: &mut Ui, indexado: bool, rows: &[Row]) {
+        let v = c_visual();
+        if !indexado && rows.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Montando o índice das notas. Os resultados aparecem em instantes; Enter busca já.").color(c_muted()));
+                ui.label(RichText::new("Montando o índice das notas. Os resultados aparecem em instantes; Enter busca já.").font(font(13.0, "dm")).color(v.texto_2));
             });
             return;
         }
         if rows.is_empty() {
             let hint = match self.mem_scope {
-                1 | 2 => "Nada nessa fonte. Tente “Obsidian e AI Memory”, menos palavras ou outra grafia.",
+                1 | 2 => "Nada nessa fonte. Tente “Tudo”, menos palavras ou outra grafia.",
                 _ => "Nenhuma nota tem essas palavras. Tente menos palavras ou um sinônimo. Acentos e plural não importam.",
             };
-            gravuras::vazio(ui, gravuras::Placa::Olhos, RichText::new(hint).color(c_muted()));
+            ui.add_space(espaco::S);
+            ui.label(RichText::new("Nenhum resultado").font(font(16.0, "dm-bold")).color(v.texto));
+            ui.add_space(espaco::XS);
+            ui.label(RichText::new(hint).font(font(13.0, "dm")).color(v.texto_2));
+            ui.add_space(espaco::S);
             return;
         }
         let since = self.hits_at;
@@ -66,35 +69,49 @@ impl Desktop {
         }
     }
 
-    /// Uma linha de resultado. Devolve se foi clicada.
+    /// Uma linha de resultado como no vídeo: título em 16/600, embaixo o caminho (e o trecho achado) em cinza, a
+    /// origem discreta e a barra de relevância à direita. A nota aberta fica com o fundo elevado. Devolve se foi
+    /// clicada.
     pub(in crate::desktop) fn memoria_row(&self, ui: &mut Ui, index: usize, row: &Row, selected: bool) -> bool {
-        let frame = Frame::new()
-            .fill(if selected { c_selecao() } else { c_card() })
-            .stroke(Stroke::new(1.0_f32, if selected { c_foco() } else { c_line() }))
-            .corner_radius(10)
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let source = match row.origin {
-                        Origin::Obsidian => Source::Vault,
-                        Origin::Memory => Source::Memory(String::new()),
-                    };
-                    origin_tag(ui, &source);
-                    if let Some(project) = &row.project {
-                        let title = self.projects.iter().find(|p| p.id == *project).map(|p| p.title.clone()).unwrap_or_else(|| project.clone());
-                        ui.label(RichText::new(title).size(12.5).color(c_destaque_texto()));
-                    }
-                    ui.add(egui::Label::new(RichText::new(&row.path).size(12.0).color(c_muted())).truncate());
-                });
-                ui.add(egui::Label::new(bold(&row.title, 15.5, c_ink())).truncate());
-                if !row.snippet.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(&row.snippet).size(13.0).color(c_muted())).truncate());
-                }
-            });
-        let response = ui.interact(frame.response.rect, ui.id().with(("mem-linha", index)), Sense::click());
-        ui.add_space(4.0);
-        response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+        let v = c_visual();
+        let largura = ui.available_width();
+        let (linha, resposta) = ui.allocate_exact_size(vec2(largura, 64.0), Sense::click());
+        let hover = motion::toggle(ui.ctx(), resposta.id.with("h"), resposta.hovered(), estado::TRANSICAO);
+        let on = motion::toggle(ui.ctx(), resposta.id.with(("on", index)), selected, estado::TRANSICAO);
+        let pintor = ui.painter();
+        let fundo = linha.expand2(vec2(10.0, -2.0));
+        let realce = (on + hover * 0.6).min(1.0);
+        if realce > 0.0 {
+            pintor.rect_filled(fundo, 12, v.elevado.gamma_multiply(realce));
+        }
+        let barra_w = 80.0;
+        let direita = linha.right() - 6.0;
+        let fim_texto = direita - barra_w - 28.0;
+        let clip = pintor.with_clip_rect(Rect::from_min_max(linha.min, pos2(fim_texto, linha.bottom())));
+        clip.text(pos2(linha.left() + 6.0, linha.top() + 22.0), Align2::LEFT_CENTER, &row.title, font(16.0, "dm-bold"), v.texto);
+        let origem = match row.origin {
+            Origin::Obsidian => "Obsidian".to_owned(),
+            Origin::Memory => match &row.project {
+                Some(p) => format!("AI Memory · {}", self.projects.iter().find(|x| x.id == *p).map(|x| x.title.clone()).unwrap_or_else(|| p.clone())),
+                None => "AI Memory".to_owned(),
+            },
+        };
+        let mut baixo = Vec::new();
+        if row.origin == Origin::Memory {
+            baixo.push(origem.clone());
+        }
+        baixo.push(row.path.clone());
+        if !row.snippet.is_empty() {
+            baixo.push(row.snippet.clone());
+        }
+        clip.text(pos2(linha.left() + 6.0, linha.top() + 46.0), Align2::LEFT_CENTER, baixo.join(" · "), font(13.0, "dm"), v.texto_2);
+        if let Some(r) = row.relevancia {
+            let barra = Rect::from_min_size(pos2(direita - barra_w, linha.center().y - 2.0), vec2(barra_w, 4.0));
+            visual::pintar_barra_fina(pintor, barra, r);
+        }
+        let rotulo = format!("{} · {origem} · {}", row.title, row.path);
+        let resposta = resposta.on_hover_text(&origem);
+        labeled(resposta, &rotulo).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
     /// Abre a nota do resultado ao lado (leitura em segundo plano).
