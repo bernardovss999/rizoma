@@ -223,9 +223,9 @@ pub(super) struct AgendaUi {
     /// Os testes sem pasta local ligam a conferência do motor aqui.
     pub conferir_sem_local: bool,
     pub form: Option<Form>,
-    note: String,
+    pub(in crate::desktop) note: String,
     /// A lista lida e a data do arquivo: o painel aberto não relê o arquivo a cada quadro.
-    cache: Option<(Option<std::time::SystemTime>, Vec<Agendado>)>,
+    pub(in crate::desktop) cache: Option<(Option<std::time::SystemTime>, Vec<Agendado>)>,
     pub loads: usize,
     /// Pasta da agenda nos testes de interface (o app de teste roda sem pasta local).
     pub dir_override: Option<PathBuf>,
