@@ -1944,7 +1944,8 @@ const UNTRACKED_LIMIT: usize = 200;
 
 fn git(cwd: &Path, args: &[&str]) -> Option<(i32, String)> {
     // A porta única de git do núcleo (`gitops`): `core.quotepath=false`, sem prompt de credencial e com prazo.
-    let (codigo, saida, _) = crate::gitops::executar_bruto("git", cwd, args, None, Duration::from_secs(60)).ok()?;
+    let args = [&crate::gitops::DIFF_SEM_REGRAVAR[..], args].concat();
+    let (codigo, saida, _) = crate::gitops::executar_bruto("git", cwd, &args, None, Duration::from_secs(60)).ok()?;
     Some((codigo, saida))
 }
 

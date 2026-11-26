@@ -22,6 +22,10 @@ use crate::local::hidden;
 
 const PATCH_LIMIT: usize = 120_000;
 
+/// v0.2.3: o `git diff` da pasta regrava o índice mesmo com `GIT_OPTIONAL_LOCKS=0`; as leituras do app passam isto
+/// antes do `diff` para não disputar o `index.lock` com o commit.
+pub(crate) const DIFF_SEM_REGRAVAR: [&str; 2] = ["-c", "diff.autoRefreshIndex=false"];
+
 /// T3 #41200 (`serverGitConfigEnv`): os `git` do próprio Rizoma não disparam a manutenção automática
 /// (`gc --auto` que falha repete a cada busca e deixa um `tmp_pack_*` inteiro para trás) e não abrem
 /// repositório bare implícito. Vai por `GIT_CONFIG_COUNT`/`KEY`/`VALUE`, somando ao que já veio do ambiente.

@@ -19,7 +19,7 @@ const LIMITE_NOVOS: usize = 200;
 
 fn git(cwd: &Path, args: &[&str]) -> Option<(i32, String)> {
     let mut comando = Command::new("git");
-    comando.arg("-c").arg("core.quotepath=false").args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    comando.arg("-c").arg("core.quotepath=false").args(crate::gitops::DIFF_SEM_REGRAVAR).args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let saida = crate::local::hidden(&mut comando).output().ok()?;
     Some((saida.status.code()?, String::from_utf8_lossy(&saida.stdout).into_owned()))
 }

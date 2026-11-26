@@ -222,6 +222,8 @@ pub fn hidden(command: &mut Command) -> &mut Command {
         for (chave, valor) in crate::gitops::config_git_do_rizoma(&herdado) {
             command.env(chave, valor);
         }
+        // v0.2.3: um `status` em segundo plano regravava o índice e o Commit do painel falhava com "index.lock: File exists".
+        command.env("GIT_OPTIONAL_LOCKS", "0");
     }
     command
 }

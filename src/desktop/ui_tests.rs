@@ -25,6 +25,8 @@ mod worktree_de_outro_projeto;
 mod digito_no_compositor_marca_opcao;
 #[path = "../../tests/regression/habilidades_lidas_na_janela.rs"]
 mod habilidades_lidas_na_janela;
+#[path = "../../tests/regression/leitura_do_git_trava_o_commit.rs"]
+mod leitura_do_git_trava_o_commit;
 use egui_kittest::{Harness, kittest::Queryable};
 use std::time::Duration;
 
