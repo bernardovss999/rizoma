@@ -6,12 +6,17 @@ impl Desktop {
     pub(in crate::desktop) fn graph_page(&mut self, ui: &mut Ui) {
         masthead_placa(ui, "Agentes", "", "", gravuras::Placa::Rede);
         content(ui, |ui| {
-            // v0.2.1: sem os chips de seção (estão no segmentado da barra) e sem o selo "ao vivo".
+            // v0.2.2: os agentes e as ferramentas em cartões do vídeo (logo em cinza, linhas com divisor, chips).
+            ui.spacing_mut().item_spacing.y = 0.0;
             self.agentes_do_rizoma(ui);
-            ui.add_space(espaco::XL);
-            super::pagina::secao(ui, "Ferramentas");
-            ui.add_space(espaco::S);
-            self.lista_de_ferramentas(ui);
+            ui.add_space(espaco::L);
+            super::visual::cartao(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                super::visual::titulo_de_cartao(ui, None, "Ferramentas", Some("Os CLIs e apps de agente deste computador."));
+                ui.add_space(espaco::M);
+                self.lista_de_ferramentas(ui);
+            });
+            ui.add_space(espaco::XXL);
         });
     }
 
@@ -67,14 +72,15 @@ impl Desktop {
             return;
         }
         let modelos = self.cli_models.clone();
-        for h in &harnesses {
+        let v = crate::tema::c_visual();
+        for (i, h) in harnesses.iter().enumerate() {
+            if i > 0 {
+                super::visual::divisor(ui);
+            }
             let largura = ui.available_width();
-            let (linha, resposta) = ui.allocate_exact_size(vec2(largura, 48.0), Sense::hover());
-            let hover = motion::toggle(&ctx, resposta.id.with("h"), resposta.hovered(), estado::TRANSICAO);
-            ui.painter().rect_filled(linha, raio::LINHA, camada(estado::HOVER, hover));
-            ui.painter().line_segment([pos2(linha.left(), linha.bottom()), pos2(linha.right(), linha.bottom())], Stroke::new(1.0_f32, c_line().gamma_multiply(0.5)));
-            icones::logo(ui.painter(), &self.logos, crate::ecosystem::harness_logo(&h.label), Rect::from_center_size(pos2(linha.left() + 18.0, linha.center().y), Vec2::splat(icone::PADRAO + 2.0)), 1.0);
-            ui.painter().text(pos2(linha.left() + 40.0, linha.top() + 16.0), Align2::LEFT_CENTER, &h.label, font(tipo::CORPO, "dm-bold"), c_ink());
+            let (linha, _) = ui.allocate_exact_size(vec2(largura, 56.0), Sense::hover());
+            super::visual::logo_cinza(ui.painter(), crate::ecosystem::harness_logo(&h.label), Rect::from_center_size(pos2(linha.left() + 11.0, linha.center().y), Vec2::splat(super::visual::medida::LOGO)), 1.0);
+            ui.painter().text(pos2(linha.left() + 36.0, linha.top() + 19.0), Align2::LEFT_CENTER, &h.label, font(15.0, "medio"), v.texto);
             let tipo_txt = match &h.delivery {
                 harness::Delivery::Cli { .. } => "CLI de agente",
                 harness::Delivery::App(_) => "App de desktop",
@@ -90,12 +96,13 @@ impl Desktop {
                 sub.push_str(&format!(" · {versao}"));
             }
             let clip = ui.painter().with_clip_rect(Rect::from_min_max(linha.min, pos2(linha.right() - 220.0, linha.bottom())));
-            clip.text(pos2(linha.left() + 40.0, linha.top() + 33.0), Align2::LEFT_CENTER, sub, font(tipo::META, "dm"), c_muted());
-            let mut botoes = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(linha.right() - 220.0, linha.top()), pos2(linha.right() - 10.0, linha.bottom()))).layout(Layout::right_to_left(Align::Center)));
-            if super::pagina::botao_texto(&mut botoes, None, "Abrir", false).clicked() {
+            clip.text(pos2(linha.left() + 36.0, linha.top() + 38.0), Align2::LEFT_CENTER, sub, font(12.5, "dm"), v.texto_2);
+            let mut botoes = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(linha.right() - 220.0, linha.top()), linha.max)).layout(Layout::right_to_left(Align::Center)));
+            botoes.spacing_mut().item_spacing.x = espaco::S;
+            if super::visual::chip(&mut botoes, Some(Icon::External), "Abrir").clicked() {
                 self.open_harness(&ctx, &h.label);
             }
-            if inicio::provider_of(&h.label).is_some() && super::pagina::botao_texto(&mut botoes, None, "Conversar", false).clicked() {
+            if inicio::provider_of(&h.label).is_some() && super::visual::chip(&mut botoes, Some(Icon::Chat), "Conversar").clicked() {
                 self.talk_to(Target::Cli { label: h.label.clone() });
             }
         }

@@ -198,14 +198,25 @@ pub(in crate::desktop) fn com_virgula(quando: &str) -> String {
     }
 }
 
-/// O começo da instrução numa linha só, para o subtítulo do cartão ("cargo test").
-fn resumo_da_instrucao(texto: &str) -> String {
+/// O começo da instrução numa linha só, para o subtítulo do cartão ("cargo test"): a primeira frase, cortada numa
+/// palavra inteira se passar de 40 letras.
+pub(in crate::desktop) fn resumo_da_instrucao(texto: &str) -> String {
     let linha = texto.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-    let mut curto: String = linha.chars().take(48).collect();
-    if linha.chars().count() > 48 {
-        curto = curto.trim_end().to_owned() + "…";
+    let frase = linha.split_once(". ").map_or(linha, |(a, _)| a).trim_end_matches('.');
+    if frase.chars().count() <= 40 {
+        return frase.to_owned();
     }
-    curto
+    let mut curto = String::new();
+    for palavra in frase.split_whitespace() {
+        if curto.chars().count() + palavra.chars().count() + 1 > 40 {
+            break;
+        }
+        if !curto.is_empty() {
+            curto.push(' ');
+        }
+        curto.push_str(palavra);
+    }
+    curto.trim_end_matches([',', ';', ':']).to_owned() + "…"
 }
 
 /// O mês do calendário: quantas casas vazias antes do dia 1 (domingo = 0) e quantos dias.
@@ -370,6 +381,11 @@ impl Desktop {
         let proximas: std::collections::HashMap<String, Option<i64>> = rotinas.iter().map(|r| (r.id.clone(), self.proxima_de(&r.id, agora))).collect();
         let lista = filtrar(&rotinas, filtro, &rodando, &|id| proximas.get(id).copied().flatten());
         let mut escolhida: Option<String> = ctx.data(|d| d.get_temp(chave_escolhida()));
+        // Só nas capturas (`--features preview`): a rotina escolhida pelo id (`RIZOMA_PREVIEW_ROTINA`).
+        #[cfg(feature = "preview")]
+        if escolhida.is_none() {
+            escolhida = std::env::var("RIZOMA_PREVIEW_ROTINA").ok();
+        }
         if escolhida.as_ref().is_none_or(|id| !rotinas.iter().any(|r| &r.id == id)) {
             escolhida = lista.first().or(rotinas.first()).map(|r| r.id.clone());
         }
@@ -751,10 +767,10 @@ impl Desktop {
                 if let Some(execs) = execs {
                     // Um ponto por execução (até três; mais que isso vira "+N").
                     let n = execs.len().min(3);
-                    let passo = 12.0;
+                    let passo = 15.0;
                     let x0 = cel.center().x - passo * (n as f32 - 1.0) / 2.0;
                     for (k, e) in execs.iter().take(3).enumerate() {
-                        sinal_do_estado(ui.painter(), pos2(x0 + passo * k as f32, cel.bottom() - 16.0), 4.0, e.estado);
+                        sinal_do_estado(ui.painter(), pos2(x0 + passo * k as f32, cel.bottom() - 16.0), 5.0, e.estado);
                     }
                     if execs.len() > 3 {
                         ui.painter().text(pos2(x0 + passo * 3.0 - 2.0, cel.bottom() - 16.0), Align2::LEFT_CENTER, format!("+{}", execs.len() - 3), font(10.5, "dm"), v.texto_2);
@@ -912,6 +928,15 @@ mod testes_v022 {
         assert_eq!(frase_do_cron("0 7 * * 1").as_deref(), Some("Toda segunda às 7h"));
         assert_eq!(frase_do_cron("*/15 * * * *").as_deref(), Some("A cada 15 min"));
         assert_eq!(frase_do_cron("0 9 *"), None, "inválido não vira frase");
+    }
+
+    #[test]
+    fn subtitulo_pega_a_primeira_frase_e_corta_em_palavra_inteira() {
+        assert_eq!(resumo_da_instrucao("Rode a suíte de testes do projeto. Se algo falhar, explique."), "Rode a suíte de testes do projeto");
+        assert_eq!(resumo_da_instrucao("cargo test"), "cargo test");
+        assert_eq!(resumo_da_instrucao("Revise as mudanças do último dia neste projeto (git log e diff)"), "Revise as mudanças do último dia neste…");
+        assert_eq!(resumo_da_instrucao("  
+"), "");
     }
 
     #[test]
