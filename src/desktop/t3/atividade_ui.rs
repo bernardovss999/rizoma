@@ -10,7 +10,7 @@ use crate::t3::timeline::{StepKind, step_title};
 pub(in crate::desktop) fn icone_egui(icone: IconePasso) -> Icon {
     match icone {
         IconePasso::Terminal => Icon::Terminal,
-        IconePasso::Olho => Icon::Eye,
+        IconePasso::Olho => Icon::File, // v0.2.2: "Leu …" com o ícone de arquivo do vídeo.
         IconePasso::Lapis => Icon::Pencil,
         IconePasso::Busca => Icon::Search,
         IconePasso::Globo => Icon::Globe,
@@ -37,6 +37,13 @@ pub(in crate::desktop) fn passo_expande(tipo: StepKind, titulo_mostrado: &str, d
     tipo != StepKind::Note || falhou || titulo_mostrado.trim() != detalhe.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// v0.2.2: linha de um passo (66 px de vídeo ≈ 44; 34 mantém conversas longas legíveis).
+const PASSO_ALTURA: f32 = 34.0;
+/// Centro da coluna de estado (✓, giro ou ✕), do ícone do passo e início do texto.
+const PASSO_ESTADO: f32 = 10.0;
+const PASSO_ICONE: f32 = 36.0;
+const PASSO_TEXTO: f32 = 54.0;
+
 impl Desktop {
     pub(in crate::desktop) fn passo_de_atividade(&mut self, ui: &mut Ui, chave: &str, indice: usize, linha: &str, registro: Option<&Passo>, ativo: bool, diff_turno: &str) {
         let (nome, detalhe_linha) = linha.split_once(" · ").unwrap_or((linha, ""));
@@ -44,22 +51,37 @@ impl Desktop {
         let (tipo, mut titulo) = step_title(nome, detalhe, ativo);
         let falhou = registro.is_some_and(|p| p.failed) || nome.starts_with("Negado:");
         let icone = icone_egui(atividade_blocos::icone_do_passo(nome, tipo));
-        let cor = if falhou { c_perigo() } else if ativo { c_ink() } else { c_muted() };
+        // v0.2.2: "Criou …" com o + do vídeo; "Editou …" segue com o lápis.
+        let icone = if titulo.starts_with("Criou") || titulo.starts_with("Criando") { Icon::Plus } else { icone };
+        // v0.2.2: os passos do vídeo (q_029–035): texto claro (`#d4d4d4`), ícone cinza e, à esquerda, o estado pela forma.
+        let cor = if falhou { c_perigo() } else if ativo { c_ink() } else { mix(c_muted(), c_ink(), 0.6) };
         let passo_id = Id::new(("passo-aberto", chave, indice));
         let aberto: bool = ui.data(|d| d.get_temp(passo_id)).unwrap_or(false);
-        let max = ui.available_width() - 44.0;
+        let max = ui.available_width() - PASSO_TEXTO - 8.0;
         while titulo.chars().count() > 8 && ui.painter().layout_no_wrap(titulo.clone(), FontId::proportional(tipo::CORPO), cor).size().x > max {
             titulo = format!("{}…", titulo.chars().take(titulo.chars().count().saturating_sub(4)).collect::<String>().trim_end());
         }
         let expande = passo_expande(tipo, &titulo, detalhe, falhou);
         let aberto = aberto && expande;
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PEQUENO), if expande { Sense::click() } else { Sense::hover() });
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), PASSO_ALTURA), if expande { Sense::click() } else { Sense::hover() });
         if response.clicked() {
             ui.data_mut(|d| d.insert_temp(passo_id, !aberto));
         }
         response.widget_info(|| egui::WidgetInfo::labeled(if expande { egui::WidgetType::Button } else { egui::WidgetType::Label }, true, &titulo));
-        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(icone::PADRAO)), icone, cor);
-        ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, titulo, FontId::proportional(tipo::CORPO), cor);
+        if expande && response.hovered() {
+            ui.painter().rect_filled(rect, raio::LINHA, camada(estado::HOVER, 1.0));
+        }
+        let estado_centro = pos2(rect.left() + PASSO_ESTADO, rect.center().y);
+        let lado = icone::PADRAO;
+        if falhou {
+            icon(ui.painter(), Rect::from_center_size(estado_centro, Vec2::splat(lado)), Icon::Close, c_perigo());
+        } else if ativo {
+            super::giro(ui, estado_centro, lado, c_muted());
+        } else {
+            icon(ui.painter(), Rect::from_center_size(estado_centro, Vec2::splat(lado)), Icon::Check, c_ink());
+        }
+        icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + PASSO_ICONE, rect.center().y), Vec2::splat(lado)), icone, c_muted());
+        ui.painter().text(pos2(rect.left() + PASSO_TEXTO, rect.center().y), Align2::LEFT_CENTER, titulo, FontId::proportional(tipo::LEITURA), cor);
         if falhou {
             ui.label(RichText::new(atividade_blocos::FALHA_DA_FERRAMENTA).size(tipo::SECUNDARIO).color(c_perigo()));
         }
@@ -104,9 +126,9 @@ impl Desktop {
                 ui.add_space(espaco::XXS);
                 for linha in diff.lines().take(24) {
                     let cor = if linha.starts_with('+') {
-                        crate::tema::c_add_fg()
+                        crate::desktop::commits::cor_mais() // v0.2.2: monocromático
                     } else if linha.starts_with('-') {
-                        crate::tema::c_del_fg()
+                        crate::desktop::commits::cor_menos()
                     } else {
                         c_muted()
                     };

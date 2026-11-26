@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 
 pub(in crate::desktop) const ROTULO: &str = "Visto";
 pub(in crate::desktop) const MUDOU: &str = "Mudou depois de visto";
+/// Lado do quadrado do "Visto" (26 px de vídeo).
+const CAIXA: f32 = 17.0;
 
 type Mapa = BTreeMap<String, Vistos>;
 
@@ -52,35 +54,49 @@ impl Desktop {
         }
     }
 
-    /// A linha "Visto" embaixo do cabeçalho do arquivo, com a contagem do diff inteiro.
-    pub(in crate::desktop) fn linha_visto_no_diff(&mut self, ui: &mut Ui, conversa: &str, file: &FileDiff, todos: &[FileDiff]) {
+    /// A caixa "Visto" na ponta direita das abas de arquivo (v0.2.2, q_041): pílula de raio 8 com contorno, quadrado
+    /// de raio 5 que vira branco com ✓ preto, e o rótulo; "mudou depois de visto" aparece ao lado, em cinza. Devolve a
+    /// contagem ("2 de 3 arquivos vistos"), que o painel mostra na linha do caminho.
+    pub(in crate::desktop) fn caixa_visto_no_diff(&mut self, ui: &mut Ui, conversa: &str, file: &FileDiff, todos: &[FileDiff]) -> String {
         let mut mapa = self.vistos_do_diff(ui.ctx());
         let vistos = mapa.entry(conversa.to_owned()).or_default();
         let rev = revisao_do_arquivo(file);
         let estado = vistos.estado(file.path(), &rev);
         let itens: Vec<(String, String)> = todos.iter().map(|f| (f.path().to_owned(), revisao_do_arquivo(f))).collect();
+        let contagem = format!("{} de {} arquivos vistos", vistos.contar(&itens), itens.len());
+        let fonte = FontId::proportional(tipo::CORPO);
+        let galley = ui.painter().layout_no_wrap(ROTULO.to_owned(), fonte, c_ink());
+        let (rect, resp) = ui.allocate_exact_size(vec2(8.0 + CAIXA + 8.0 + galley.size().x + 12.0, 32.0), Sense::click());
+        let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
+        let marcado = estado == Estado::Visto;
+        let liga = motion::toggle(ui.ctx(), resp.id.with("v"), marcado, 0.16);
+        ui.painter().rect(rect, 8, camada(estado::HOVER, hover), Stroke::new(1.0_f32, super::t3::c_contorno()), StrokeKind::Inside);
+        let caixa = Rect::from_center_size(pos2(rect.left() + 8.0 + CAIXA / 2.0, rect.center().y), Vec2::splat(CAIXA));
+        ui.painter().rect(caixa, 5, c_ink().gamma_multiply(liga), Stroke::new(1.5_f32, mix(mix(c_muted(), c_card(), 0.35), c_ink(), liga)), StrokeKind::Inside);
+        if liga > 0.01 {
+            icon(ui.painter(), Rect::from_center_size(caixa.center(), Vec2::splat(12.0 * (0.5 + 0.5 * liga))), Icon::Check, c_paper().gamma_multiply(liga));
+        }
+        ui.painter().galley_with_override_text_color(pos2(caixa.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, c_ink());
+        if resp.has_focus() {
+            ui.painter().rect_stroke(rect.expand(1.0), 9, Stroke::new(1.5_f32, c_foco()), StrokeKind::Outside);
+        }
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, marcado, ROTULO));
+        let resp = resp.on_hover_text(&contagem);
         let mut mudou = false;
-        ui.horizontal(|ui| {
-            ui.add_space(espaco::M);
-            let mut visto = estado == Estado::Visto;
-            if ui.checkbox(&mut visto, ROTULO).changed() {
-                vistos.alternar(file.path(), &rev);
-                if estado == Estado::Obsoleto {
-                    // Obsoleto: o clique marca de novo na revisão atual.
-                    vistos.marcar(file.path(), &rev);
-                }
-                mudou = true;
-            }
+        if resp.clicked() {
+            vistos.alternar(file.path(), &rev);
             if estado == Estado::Obsoleto {
-                ui.label(RichText::new(MUDOU).size(tipo::META).color(c_aviso()));
+                // Obsoleto: o clique marca de novo na revisão atual.
+                vistos.marcar(file.path(), &rev);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(espaco::M);
-                ui.label(RichText::new(format!("{} de {} arquivos vistos", vistos.contar(&itens), itens.len())).size(tipo::META).color(c_muted()));
-            });
-        });
+            mudou = true;
+        }
+        if estado == Estado::Obsoleto {
+            ui.label(RichText::new(MUDOU).size(tipo::META).color(c_muted()));
+        }
         if mudou {
             self.gravar_vistos_do_diff(ui.ctx(), mapa);
         }
+        contagem
     }
 }

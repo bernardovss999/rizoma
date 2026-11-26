@@ -38,6 +38,8 @@ mod nova_conversa;
 mod projetos_inicio;
 mod botoes;
 pub(in crate::desktop) use botoes::*;
+mod rodape_compositor;
+pub(in crate::desktop) use rodape_compositor::*;
 mod acoes_e_atalhos;
 mod conversa;
 mod estado_ui;
@@ -62,8 +64,6 @@ const HEADER_MORE: f32 = altura::CONTROLE;
 /// Altura e fonte das pílulas do cabeçalho e do compositor (`size="sm"` do t3code: 28 px, 13 px).
 const PILL_HEIGHT: f32 = altura::CONTROLE;
 const PILL_FONT: f32 = tipo::CONTROLE;
-/// Diâmetro do botão de enviar e de parar do compositor (o `ComposerPrimaryActions` do t3code tem 32–36 px).
-const ENVIAR: f32 = 36.0;
 
 /// As ações do cabeçalho da conversa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,6 +370,8 @@ pub(super) enum Action {
     AddFolder,
     CloneRepo(String),
     NewRepo(String),
+    /// v0.2.2: "Buscar na memória: “…”" da paleta (q_077): abre a Memória com a busca pronta.
+    BuscarMemoria(String),
 }
 
 /// `aaaa-mm-dd hh:mm:ss` em milissegundos (relógio local; só serve para diferenças).
@@ -454,14 +456,8 @@ impl Desktop {
         // v0.1.6, capítulo I ("a página assenta, a pílula respira"): na conversa nova, depois que a página assenta, a
         // borda do compositor respira duas vezes e para; escrever para na hora (`movimento::respiro`).
         let respiro = movimento::respiro(ui.ctx(), Id::new("t3-compositor-respiro"), self.page_at, current.is_none() && self.composer.trim().is_empty());
-        let composer_rect = Frame::new()
-            .fill(c_card())
-            .stroke(Stroke::new(1.0_f32, mix(c_line(), c_ink(), 0.4 * respiro)))
-            // `--shadow-composer` do t3code: sombra curta, quase só a borda; raio de 16 px como o `ComposerSurface`.
-            .corner_radius(raio::BOLHA)
-            .shadow(Shadow { offset: [0, 1], blur: 3, spread: 0, color: c_ink().gamma_multiply(0.06) })
-            // Folga do `ComposerSurface`: 16 px à esquerda (o texto), 8 à direita e embaixo (o rodapé de controles).
-            .inner_margin(Margin { left: espaco::L as i8, right: espaco::S as i8, top: (espaco::M + espaco::XXS) as i8, bottom: espaco::S as i8 })
+        // v0.2.2: o cartão do vídeo (q_017–023): fundo do cartão, contorno finíssimo, raio 18 e brilho no canto.
+        let composer_rect = moldura_do_compositor(respiro)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if !self.contexts.is_empty() {
@@ -473,11 +469,8 @@ impl Desktop {
                     self.pergunta_painel(ui, index);
                 }
                 self.related_ui(ui);
-                let hint = match &target {
-                    Some(t) if running => format!("{} está trabalhando… Enter põe na fila", t.label()),
-                    Some(t) => format!("Escreva para {}… @ arquivos, $ habilidades, / comandos", t.label()),
-                    None => "Escolha um destino abaixo…".into(),
-                };
+                // v0.2.2: o texto do vídeo; @ arquivos, $ habilidades e / comandos continuam (e aparecem no menu ao digitar).
+                let hint = dica_do_compositor(target.as_ref().filter(|_| running).map(|t| t.label()), target.is_some());
                 self.edit_banner(ui);
                 self.chips_do_compositor(ui);
                 let picked = self.menu_keys(ui);
@@ -497,7 +490,7 @@ impl Desktop {
                 let (apertou_enter, shift, ctrl, alt) = ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.shift, i.modifiers.command, i.modifiers.alt));
                 let intencao = crate::t3::editor_rico::intencao_de_envio(apertou_enter, shift, ctrl, alt, running, current.is_none());
                 let enter = !menu_open && edit.has_focus() && intencao.is_some();
-                ui.add_space(6.0);
+                ui.add_space(espaco::S);
                 // Os seletores mostram ícone e nome. Em janela estreita encolhem por etapas (modo, acesso e conta viram
                 // só ícone; depois agente e modelo), medindo a linha no quadro anterior: assim o clipe e o microfone
                 // nunca cobrem um seletor (janela de 1024 px com o diff aberto).
@@ -514,12 +507,16 @@ impl Desktop {
                     d.insert_temp(Id::new(super::t3::botoes::ECONOMIA).with(2u8), 0.0f32);
                 });
                 ui.horizontal(|ui| {
+                    ui.set_min_height(LINHA);
                     let row_left = ui.cursor().min.x;
-                    ui.spacing_mut().item_spacing.x = if compact { 2.0 } else { 4.0 };
+                    // Vídeo: 12 px entre os chips (8 no app). O mesmo em todos os níveis: com 4 no compacto, a estimativa da
+                    // linha cheia errava por 4 px × chips, a linha alternava entre os níveis a cada quadro e cada troca
+                    // descartava o quadro (a seleção e o "Copiar" da resposta se perdiam).
+                    ui.spacing_mut().item_spacing.x = espaco::S;
                     // Destino: CLI ou bot. Clicável também numa conversa aberta: aí o menu passa a conversa para outro agente.
                     let label = target.as_ref().map(|t| t.label().to_owned()).unwrap_or_else(|| "Escolher agente".into());
                     let lead = target.as_ref().map(|t| Lead::Logo(target_logo(t))).unwrap_or(Lead::Icon(Icon::Bot));
-                    let pill = seletor(ui, &self.logos, lead, &label, 2);
+                    let pill = chip_do_agente(ui, lead, &label);
                     if fixed.is_none() {
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(290.0);
@@ -607,7 +604,8 @@ impl Desktop {
                         // Só o nome do modelo, como o `ProviderModelPicker` do t3code: o esforço fica no menu e na dica.
                         // Com o esforço junto ("Opus 5.5 · médio") a linha cheia passava de 810 px e tudo virava ícone.
                         let text = model_label;
-                        let pill = seletor(ui, &self.logos, Lead::Icon(Icon::Cpu), &text, 2);
+                        // v0.2.2: o vídeo mostra agente e acesso com nome; o modelo é o primeiro a virar só ícone.
+                        let pill = chip_seletor(ui, Lead::Icon(Icon::Cpu), &text, 1);
                         let pill = if self.t3.effort.is_empty() {
                             pill
                         } else {
@@ -664,7 +662,7 @@ impl Desktop {
                         // A conta do Claude tem seletor próprio, com o nome à vista (a instância do provedor no t3code).
                         if cli == "Claude Code" {
                             let account = self.account_of(&current.map(|i| self.threads[i].account.clone()).unwrap_or_default());
-                            let pill = seletor(ui, &self.logos, Lead::Icon(Icon::User), &account.name, 1);
+                            let pill = chip_seletor(ui, Lead::Icon(Icon::User), &account.name, 1);
                             Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                                 ui.set_min_width(300.0);
                                 grupo_menu(ui, "Conta do Claude");
@@ -684,7 +682,7 @@ impl Desktop {
                             });
                         }
                         let (mode_label, mode_icon) = rotulo_modo(&self.t3.mode);
-                        let pill = seletor(ui, &self.logos, Lead::Icon(mode_icon), mode_label, 1);
+                        let pill = chip_seletor(ui, Lead::Icon(mode_icon), mode_label, 1);
                         Popup::menu(&pill).align(RectAlign::TOP_START).gap(6.0).show(|ui| {
                             ui.set_min_width(300.0);
                             grupo_menu(ui, "Modo");
@@ -701,7 +699,7 @@ impl Desktop {
                             }
                         });
                         let (perm_label, perm_icon) = rotulo_acesso(if self.t3.mode == "plan" { "read" } else { &self.access });
-                        let mut pill = seletor(ui, &self.logos, Lead::Icon(perm_icon), perm_label, 1);
+                        let mut pill = chip_seletor(ui, Lead::Icon(perm_icon), perm_label, 2);
                         if cli == "Claude Code" {
                             let nomes = self.mcp_ativos(current);
                             if !nomes.is_empty() {
@@ -742,6 +740,10 @@ impl Desktop {
                             self.verification_menu(ui, current, running);
                         });
                     }
+                    // v0.2.2: "Várias IAs" é um chip da esquerda, logo depois do acesso, como no vídeo.
+                    if current.is_none() {
+                        self.many_button(ui);
+                    }
                     let left_used = ui.cursor().min.x - row_left;
                     let right_used = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // Mede pelo cursor (que anda para a esquerda), não por `min_rect`: este ocupava a sobra da linha e
@@ -750,10 +752,11 @@ impl Desktop {
                         // Grupo da direita do `ComposerFooterControls` do t3code: botões de 32 px a 4 px um do outro e o
                         // enviar redondo de 36 px na ponta (era 40, com o clipe de 34 e o microfone de 36 desalinhados).
                         // Os 10 px poupados fazem agente e modelo caberem com nome na janela mínima.
-                        ui.spacing_mut().item_spacing.x = espaco::XS;
+                        ui.spacing_mut().item_spacing.x = espaco::S;
                         let has_text = !self.composer.trim().is_empty() || !self.contexts.is_empty() || self.compositor_tem_anexo();
                         if running && !has_text {
-                            if round_button(ui, Icon::Stop, ENVIAR, c_perigo(), crate::tema::texto_legivel(Color32::WHITE, c_perigo()), true).on_hover_text("Parar").clicked()
+                            // v0.2.2: parar não é ação destrutiva; fica no círculo branco do vídeo, com o quadrado preto.
+                            if botao_redondo(ui, Icon::Stop, REDONDO, true, false, true).on_hover_text("Parar").clicked()
                                 && let Some(index) = current
                             {
                                 self.stop_run(index);
@@ -761,7 +764,7 @@ impl Desktop {
                         } else {
                             let ready = (has_text || self.ditado_bloqueia_envio()) && target.is_some(); // ENCAIXE o-voz-ui
                             let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
-                            let clicked = round_button(ui, Icon::Send, ENVIAR, c_destaque(), c_sobre_destaque(), ready).on_hover_text(tip).clicked();
+                            let clicked = botao_redondo(ui, Icon::ArrowUp, REDONDO, true, false, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready && !self.ditado_enviar_depois(ui.ctx()) {
                                 let fundo = matches!(intencao, Some(crate::t3::editor_rico::IntencaoEnvio::Fundo));
                                 if self.apply_edit(ui.ctx()) && !self.send_many(ui.ctx()) { // ENCAIXE interface: a edição inválida não envia
@@ -783,12 +786,9 @@ impl Desktop {
                         {
                             self.steer_turn(index);
                         }
-                        if current.is_none() {
-                            self.many_button(ui);
-                        }
                         let open = self.ag.overlay == Some(super::agentico::Overlay::Anexo);
                         // Clipe de papel (Lucide `Paperclip`) em botão fantasma, como o anexo do compositor do t3code.
-                        let clip = round_button(ui, Icon::Clip, altura::PADRAO, if open { c_destaque() } else { c_ink().gamma_multiply(0.06) }, if open { c_sobre_destaque() } else { c_ink() }, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
+                        let clip = botao_redondo(ui, Icon::Clip, REDONDO, false, open, true).on_hover_text("Anexar: arquivo da pasta, nota do Obsidian, AI Memory ou imagem");
                         self.ag.clip_rect = Some(clip.rect);
                         if clip.clicked() {
                             self.open_overlay(ui.ctx(), super::agentico::Overlay::Anexo);
@@ -834,6 +834,7 @@ impl Desktop {
                     self.agent_card(ui);
                 }
             });
+        brilho_do_canto(ui.painter(), composer_rect.response.rect, RAIO_CARTAO as f32);
         self.ag.composer_rect = Some(composer_rect.response.rect);
     }
 

@@ -19,8 +19,8 @@ impl Desktop {
         }
         let chosen = varias_ias::targets(&self.t3.varias, &labels).len();
         let text = varias_ias::button_label(chosen);
-        let (fill, ink) = many_colors(chosen);
-        let pill = ui.add(egui::Button::new(bold(&text, 12.5, ink)).fill(fill).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(18))
+        // v0.2.2: chip do vídeo: contorno quando desligado, pílula branca "Várias IAs · 3" quando há escolha.
+        let pill = super::t3::chip_varias(ui, &text, chosen >= 2)
             .on_hover_text("Perguntar a várias IAs: o mesmo pedido vai em paralelo para 2 ou 3 agentes, cada um na sua conversa.");
         Popup::menu(&pill).align(RectAlign::TOP_END).gap(6.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_min_width(240.0);
@@ -80,7 +80,9 @@ impl Desktop {
         true
     }
 
-    /// Abas no topo de uma conversa do grupo: cada agente com o estado dele; "Continuar com esta" arquiva as outras.
+    /// "Perguntar a várias IAs" no topo de uma conversa do grupo (v0.2.2, q_025–029): cartão com o título, o pedido
+    /// entre aspas e uma linha por agente (logo, nome, barra fina e o estado: giro "Rodando", ✓ "Pronto · 38s" ou ✕).
+    /// Clicar numa linha abre a resposta daquele agente; "Continuar com esta" arquiva as outras.
     pub(super) fn group_tabs(&mut self, ui: &mut Ui, index: usize) {
         let group = self.threads[index].group.clone();
         let members = varias_ias::members(&self.threads, &group, |t| t.group.as_str());
@@ -89,28 +91,102 @@ impl Desktop {
         }
         let mut open = None;
         let mut keep = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            ui.label(RichText::new("Mesmo pedido em").size(12.5).color(c_muted()));
-            for &i in &members {
-                let thread = &self.threads[i];
-                let state = if self.runs.contains_key(&thread.id) || thread.running() {
-                    "rodando"
-                } else if thread.messages.last().is_some_and(|m| m.ok == Some(false)) {
-                    "com erro"
-                } else {
-                    "pronta"
-                };
-                let text = format!("{} · {state}", thread.target.label());
-                if chip(ui, &text, i == index).clicked() && i != index {
-                    open = Some(thread.id.clone());
+        let agora = motion::get(ui.ctx()).now;
+        let pedido = self.threads[index].messages.iter().find(|m| m.role == crate::threads::Role::User).map(|m| crate::t3::selecao::texto_da_bolha(&m.text)).unwrap_or_default();
+        let cartao = Frame::new()
+            .fill(c_card())
+            .stroke(Stroke::new(1.0_f32, super::t3::c_contorno()))
+            .corner_radius(super::t3::RAIO_CARTAO)
+            .inner_margin(Margin { left: 20, right: 20, top: 18, bottom: 10 })
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(19.0), Sense::hover());
+                    icon(ui.painter(), r, Icon::Layers, c_ink());
+                    ui.label(RichText::new("Perguntar a várias IAs").font(font(tipo::TITULO_PAGINA, "dm-bold")).color(c_ink()));
+                });
+                if !pedido.trim().is_empty() {
+                    ui.add_space(2.0);
+                    let linha = pedido.lines().next().unwrap_or_default();
+                    ui.add(egui::Label::new(RichText::new(format!("“{}”", linha.trim())).size(tipo::CORPO).color(c_muted())).truncate());
                 }
-            }
-            if small_btn(ui, "Continuar com esta").on_hover_text("Arquiva as outras respostas deste pedido e segue só nesta conversa.").clicked() {
-                keep = true;
-            }
-        });
-        ui.add_space(6.0);
+                ui.add_space(espaco::M);
+                for &i in &members {
+                    let thread = &self.threads[i];
+                    let rodando = self.runs.get(&thread.id).map(|r| r.started);
+                    let ultima = thread.messages.iter().rev().find(|m| m.role == crate::threads::Role::Agent);
+                    let estado = if rodando.is_some() || thread.running() {
+                        Estado::Rodando
+                    } else if ultima.is_some_and(|m| m.ok == Some(false)) {
+                        Estado::Erro
+                    } else {
+                        Estado::Pronto(ultima.map(|m| m.secs).unwrap_or(0.0))
+                    };
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), LINHA), Sense::click());
+                    ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0_f32, c_line()));
+                    let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
+                    let aberta = i == index;
+                    if aberta || hover > 0.0 {
+                        ui.painter().rect_filled(rect.shrink2(vec2(-8.0, 1.0)), 10, camada(estado::HOVER, if aberta { 1.0 } else { hover }));
+                    }
+                    let cy = rect.center().y;
+                    let logo = Rect::from_center_size(pos2(rect.left() + 13.0, cy), Vec2::splat(26.0));
+                    super::t3::ladrilho_do_logo(ui.painter(), super::inicio::target_logo(&thread.target), logo);
+                    let nome = thread.target.label().to_owned();
+                    ui.painter().text(pos2(logo.right() + 12.0, cy), Align2::LEFT_CENTER, &nome, font(tipo::TITULO_SECAO, "medio"), c_ink());
+                    // Estado à direita (largura fixa) e a barra fina entre o nome e o estado.
+                    let largura_estado = 150.0;
+                    let barra = Rect::from_min_max(pos2(rect.left() + 26.0 + 12.0 + 150.0, cy - 2.0), pos2(rect.right() - largura_estado - 24.0, cy + 2.0));
+                    if barra.width() > 40.0 {
+                        ui.painter().rect_filled(barra, 2, c_line());
+                        match estado {
+                            Estado::Pronto(_) => {
+                                ui.painter().rect_filled(barra, 2, c_ink());
+                            }
+                            Estado::Erro => {}
+                            Estado::Rodando => {
+                                // Sem progresso de verdade para mostrar: um trecho branco que corre, sem número inventado.
+                                let t = if self.motion_on { (agora as f32 * 0.55).fract() } else { 0.35 };
+                                let w = barra.width() * 0.28;
+                                let x0 = barra.left() - w + (barra.width() + w) * t;
+                                let trecho = Rect::from_min_max(pos2(x0.max(barra.left()), barra.top()), pos2((x0 + w).min(barra.right()), barra.bottom()));
+                                if trecho.width() > 0.0 {
+                                    ui.painter().rect_filled(trecho, 2, c_ink());
+                                }
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+                            }
+                        }
+                    }
+                    let direita = pos2(rect.right() - 4.0, cy);
+                    let (icone_x, texto, cor) = match estado {
+                        Estado::Rodando => (None, "Rodando".to_owned(), c_muted()),
+                        Estado::Pronto(secs) if secs > 0.0 => (Some(Icon::Check), format!("Pronto · {}", crate::t3::timeline::duration_label((secs * 1000.0) as u64)), c_ink()),
+                        Estado::Pronto(_) => (Some(Icon::Check), "Pronto".to_owned(), c_ink()),
+                        Estado::Erro => (Some(Icon::Close), "Com erro".to_owned(), c_perigo()),
+                    };
+                    let r_texto = ui.painter().text(direita, Align2::RIGHT_CENTER, &texto, FontId::proportional(tipo::CORPO), cor);
+                    let centro_icone = pos2(r_texto.left() - 8.0 - 8.0, cy);
+                    match icone_x {
+                        Some(qual) => icon(ui.painter(), Rect::from_center_size(centro_icone, Vec2::splat(icone::PADRAO)), qual, cor),
+                        None => super::t3::giro(ui, centro_icone, icone::PADRAO, c_muted()),
+                    }
+                    let rotulo = format!("{nome} · {texto}");
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, aberta, &rotulo));
+                    if resp.on_hover_text(if aberta { "Resposta aberta" } else { "Abrir esta resposta" }).clicked() && !aberta {
+                        open = Some(thread.id.clone());
+                    }
+                }
+                ui.add_space(espaco::XS);
+                // Numa faixa da altura do botão: solto na coluna, o `right_to_left` centrava na altura da rolagem.
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), altura::CONTROLE), Layout::right_to_left(Align::Center), |ui| {
+                    if small_btn(ui, "Continuar com esta").on_hover_text("Arquiva as outras respostas deste pedido e segue só nesta conversa.").clicked() {
+                        keep = true;
+                    }
+                });
+            });
+        super::t3::brilho_do_canto(ui.painter(), cartao.response.rect, super::t3::RAIO_CARTAO as f32);
+        ui.add_space(espaco::L);
         if let Some(id) = open {
             self.open_thread(&id);
         }
@@ -127,10 +203,22 @@ impl Desktop {
     }
 }
 
+/// v0.2.2: o estado de cada agente no cartão "Perguntar a várias IAs".
+#[derive(Clone, Copy)]
+enum Estado {
+    Rodando,
+    Pronto(f32),
+    Erro,
+}
+
+/// Altura de uma linha do cartão (100 px de vídeo ≈ 66; 48 na coluna da conversa).
+const LINHA: f32 = 48.0;
+
 /// Fundo e texto do botão "Várias IAs". O fundo era `Color32::WHITE` fixo com o texto do tema: no escuro o texto
-/// claro ficava quase invisível sobre o branco. Agora o fundo acompanha o tema (e o texto sobre a menta é escuro).
+/// claro ficava quase invisível sobre o branco. Agora o fundo acompanha o tema.
+/// v0.2.2: as cores vêm do chip do vídeo (`cores_do_chip`): pílula branca com texto preto quando ligado.
 fn many_colors(chosen: usize) -> (Color32, Color32) {
-    if chosen >= 2 { (c_destaque(), c_sobre_destaque()) } else { (c_card(), c_ink()) }
+    super::t3::cores_do_chip(chosen >= 2)
 }
 
 #[cfg(test)]

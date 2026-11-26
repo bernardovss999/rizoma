@@ -3,7 +3,7 @@
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT (apps/web/src/components/DiffPanel.tsx).
 
 use super::*;
-use crate::desktop::commits::{LIMITE_DE_LINHAS, cabecalho_do_arquivo, contagem_mais_menos, largura_da_contagem, linhas_do_arquivo, pintar_contagem};
+use crate::desktop::commits::{LIMITE_DE_LINHAS, cor_mais, cor_menos, largura_da_contagem, linhas_do_arquivo, pintar_contagem, textos_da_contagem};
 
 impl Desktop {
     /// O diff de uma resposta e o total dele, lidos uma vez por versão do texto (não a cada quadro).
@@ -70,14 +70,20 @@ impl Desktop {
                     self.refresh_live_diff(ui.ctx(), &cwd);
                 }
                 if !total.is_zero() {
-                    Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::S + espaco::XXS, espaco::XXS)).show(ui, |ui| {
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| contagem_mais_menos(ui, total.additions, total.deletions, tipo::SECUNDARIO));
+                    // v0.2.2: pílula só do tamanho do texto (antes o `left_to_right` esticava a caixa pela linha inteira).
+                    Frame::new().stroke(Stroke::new(1.0_f32, super::c_contorno())).corner_radius(12).inner_margin(margem(espaco::S + espaco::XXS, espaco::XXS)).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = espaco::XS;
+                        let (mais, menos) = textos_da_contagem(total.additions, total.deletions);
+                        // Da direita para a esquerda: o primeiro rótulo fica na ponta, então "−" vem antes de "+".
+                        ui.label(RichText::new(menos).monospace().size(tipo::SECUNDARIO).color(cor_menos()));
+                        ui.label(RichText::new(mais).monospace().size(tipo::SECUNDARIO).color(cor_mais()));
                     });
                 }
             });
         });
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = espaco::LINHA;
+        // v0.2.2: a faixa de escopos quebra linha no painel estreito (antes empurrava o painel para fora da janela).
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(espaco::LINHA, espaco::LINHA);
             crate::desktop::diff_turno::chip_turno(ui, &self.threads[index].id, &self.threads[index].messages, &mut self.t3.diff.live, &mut self.t3.commits.open); // ENCAIXE paridade-c
             if chip(ui, "Pasta agora", self.t3.diff.live && !self.t3.commits.open && !crate::desktop::diff_ramo::ativo(ui.ctx())).on_hover_text("O que mudou na pasta em relação ao último commit do git.").clicked() {
                 self.t3.diff.live = true;
@@ -146,6 +152,9 @@ impl Desktop {
             .filter(|r| r.is_dir || crate::desktop::paineis::visible_with_hide_tests(ocultar_testes, &r.path, Some(picked.as_str())))
             .cloned()
             .collect();
+        // v0.2.2: a árvore (pastas, dobrar, menu de contexto) continua acima; as abas do cartão (q_037–043) são o atalho
+        // do vídeo para trocar de arquivo.
+        {
         super::super::dobrar_diff::botao(ui, &rows, &mut self.t3.diff.collapsed); // ENCAIXE paridade-c: diffCollapse do T3
         let visible: Vec<diff::TreeRow> = diff::visible_rows(&rows, &self.t3.diff.collapsed).into_iter().cloned().collect();
         Frame::new().fill(camada(estado::HOVER * 0.6, 1.0)).corner_radius(raio::CONTROLE).inner_margin(margem(espaco::XS, espaco::XS)).show(ui, |ui| {
@@ -205,15 +214,60 @@ impl Desktop {
             });
         });
         ui.add_space(espaco::LINHA);
+        }
         // O diff do arquivo escolhido, empilhado (uma coluna), como o padrão do t3code.
         let Some(file) = files.iter().find(|f| f.path() == picked) else {
             return;
         };
         let conversa_id = self.threads[index].id.clone();
-        self.linha_visto_no_diff(ui, &conversa_id, file, &files); // ENCAIXE paridade-c: marcar arquivo visto no diff (T3 filesViewedStore)
-        Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::CONTROLE).show(ui, |ui| {
+        // v0.2.2: o cartão do diff do vídeo: abas mono com sublinhado branco, "Visto" na ponta e as linhas embaixo.
+        let visiveis: Vec<FileDiff> = files.iter().filter(|f| crate::desktop::paineis::visible_with_hide_tests(ocultar_testes, f.path(), Some(picked.as_str()))).cloned().collect();
+        let cartao = Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, super::c_contorno())).corner_radius(raio::CARTAO).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            cabecalho_do_arquivo(ui, file);
+            let largura = ui.available_width();
+            let topo = ui.cursor().top();
+            ui.horizontal(|ui| {
+                ui.set_min_height(ALTURA_ABA);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let livre = (largura - 130.0).max(80.0);
+                let escolhida = ui.allocate_ui_with_layout(vec2(livre, ALTURA_ABA), Layout::left_to_right(Align::Center), |ui| {
+                    egui::ScrollArea::horizontal().id_salt(("t3-diff-abas", &conversa_id)).auto_shrink([true, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            ui.add_space(espaco::S);
+                            let mut nova = None;
+                            for f in &visiveis {
+                                if aba_de_arquivo(ui, f, f.path() == picked).clicked() {
+                                    nova = Some(f.path().to_owned());
+                                }
+                            }
+                            nova
+                        }).inner
+                    }).inner
+                }).inner;
+                if let Some(p) = escolhida {
+                    self.t3.diff.picked = Some(p);
+                }
+                let contagem = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(espaco::M);
+                    self.caixa_visto_no_diff(ui, &conversa_id, file, &files) // ENCAIXE paridade-c: marcar arquivo visto no diff (T3 filesViewedStore)
+                }).inner;
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("t3-diff-contagem-vistos", &conversa_id)), contagem));
+            });
+            let linha_y = topo + ALTURA_ABA;
+            ui.painter().hline(ui.max_rect().x_range(), linha_y, Stroke::new(1.0_f32, c_line()));
+            // O caminho inteiro do arquivo escolhido (a aba mostra só o nome), discreto, em mono.
+            ui.add_space(espaco::S);
+            let contagem: String = ui.data(|d| d.get_temp(egui::Id::new(("t3-diff-contagem-vistos", &conversa_id)))).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.add_space(espaco::L);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(espaco::M);
+                    ui.label(RichText::new(&contagem).size(tipo::META).color(c_muted()));
+                    ui.add(egui::Label::new(RichText::new(file.path()).monospace().size(tipo::META).color(c_muted())).truncate());
+                });
+            });
+            ui.add_space(espaco::XS);
             let lado: bool = ui.ctx().data(|d| d.get_temp(egui::Id::new("t3-diff-lado-a-lado"))).unwrap_or(false);
             if lado {
                 crate::desktop::paineis::linhas_lado_a_lado(ui, file, ("t3-diff-lado", &picked), LIMITE_DE_LINHAS);
@@ -221,6 +275,7 @@ impl Desktop {
                 linhas_do_arquivo(ui, file, ("t3-diff-linhas", &picked), LIMITE_DE_LINHAS);
             }
         });
+        super::brilho_do_canto(ui.painter(), cartao.response.rect, raio::CARTAO as f32);
         if let Some(prompt) = crate::desktop::paineis::caixa_de_comentario(ui, &cwd, &picked) {
             if !self.composer.is_empty() {
                 self.composer.push_str("\n\n");
@@ -312,3 +367,40 @@ mod diff_pasta_agora_fica_velho_no_fim_do_turno;
 #[cfg(test)]
 #[path = "../../../tests/regression/diff_escolhido_vaza_entre_conversas.rs"]
 mod diff_escolhido_vaza_entre_conversas;
+
+/// v0.2.2: altura da faixa de abas do cartão do diff (76 px de vídeo ≈ 50; 42 no painel lateral).
+const ALTURA_ABA: f32 = 42.0;
+
+/// Uma aba de arquivo (q_041): ícone de arquivo, nome e `+118 −3` em mono 14; a escolhida na tinta com sublinhado
+/// branco de 2 px; as outras em cinza.
+fn aba_de_arquivo(ui: &mut Ui, file: &FileDiff, escolhida: bool) -> egui::Response {
+    let nome = file.path().rsplit(['/', '\\']).next().unwrap_or(file.path()).to_owned();
+    let contagem = if file.binary || (file.additions == 0 && file.deletions == 0) {
+        String::new()
+    } else if file.deletions == 0 {
+        format!(" +{}", diff::compact_count(file.additions as u64))
+    } else if file.additions == 0 {
+        format!(" −{}", diff::compact_count(file.deletions as u64))
+    } else {
+        format!(" +{} −{}", diff::compact_count(file.additions as u64), diff::compact_count(file.deletions as u64))
+    };
+    let fonte = FontId::monospace(tipo::CORPO - 0.5);
+    let galley = ui.painter().layout_no_wrap(format!("{nome}{contagem}"), fonte, c_ink());
+    let (rect, resp) = ui.allocate_exact_size(vec2(11.0 + icone::PEQUENO + 7.0 + galley.size().x + 11.0, ALTURA_ABA), Sense::click());
+    let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), estado::TRANSICAO);
+    let liga = motion::toggle(ui.ctx(), resp.id.with("on"), escolhida, 0.16);
+    let tinta = mix(mix(c_muted(), c_ink(), 0.5 * hover), c_ink(), liga);
+    icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 11.0 + icone::PEQUENO / 2.0, rect.center().y), Vec2::splat(icone::PEQUENO)), Icon::File, tinta);
+    ui.painter().galley_with_override_text_color(pos2(rect.left() + 11.0 + icone::PEQUENO + 7.0, rect.center().y - galley.size().y / 2.0), galley, tinta);
+    if liga > 0.01 {
+        let meio = rect.center().x;
+        let meia = rect.width() / 2.0 * liga;
+        ui.painter().rect_filled(Rect::from_min_max(pos2(meio - meia, rect.bottom() - 2.0), pos2(meio + meia, rect.bottom())), 1, c_ink());
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, escolhida, file.path()));
+    resp.on_hover_text(file.path())
+}
+
+#[cfg(test)]
+#[path = "../../../tests/regression/diff-faixa-de-escopos-estoura-o-painel.rs"]
+mod diff_faixa_de_escopos_estoura_o_painel;

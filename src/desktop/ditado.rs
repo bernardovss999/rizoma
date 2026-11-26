@@ -42,6 +42,14 @@ pub(super) const NOME_MIC: &str = "Ditar por voz";
 /// persistente do T3).
 pub(super) const DONO_COMPOSITOR: &str = "compositor";
 const BARRAS: usize = 24;
+/// v0.2.2: a pílula do vídeo dentro do compositor (64 px de vídeo cabem na linha de 36 do rodapé).
+const PILULA_ALTURA: f32 = 36.0;
+/// Botões ✕ e ✓ da pílula (44 px de vídeo).
+const PILULA_BOTAO: f32 = 28.0;
+/// Largura da onda de barrinhas.
+const PILULA_ONDA: f32 = 140.0;
+/// Ponto de gravação (14 px de vídeo).
+const PONTO: f32 = 9.0;
 /// O teste de microfone grava dez segundos.
 const TESTE_S: f32 = 10.0;
 
@@ -770,6 +778,20 @@ impl Desktop {
         ui.add_space(espaco::S);
     }
 
+    /// Só nas capturas (`RIZOMA_PREVIEW_T3=ditado`): a pílula gravando no compositor, com uma onda de exemplo e sem
+    /// abrir o microfone (os efeitos do controlador não rodam).
+    #[cfg(feature = "preview")]
+    pub(super) fn ditado_de_previa(&mut self) {
+        self.ag.ditado.alvo = Some(Alvo { dono: DONO_COMPOSITOR.into(), rotulo: "Conversa nova".into() });
+        let c = &mut self.ag.ditado.controle;
+        c.comecar(Some(Rascunho::no_fim(DONO_COMPOSITOR, "")));
+        let op = c.op();
+        c.preparado(op, Ok("pt".into()));
+        c.microfone_aberto(op, Ok(None), Some(Rascunho::no_fim(DONO_COMPOSITOR, "")));
+        self.ag.ditado.gravando_desde = Some(Instant::now());
+        self.ag.ditado.niveis = (0..BARRAS).map(|i| 0.35 + 0.6 * ((i as f32 * 0.7).sin().abs())).collect();
+    }
+
     /// O microfone do rodapé do compositor; enquanto o ditado trabalha, a pílula ocupa o lugar dele.
     pub(super) fn botao_microfone(&mut self, ui: &mut Ui) {
         self.ag.ditado.quadro_compositor = ui.ctx().cumulative_frame_nr();
@@ -782,7 +804,8 @@ impl Desktop {
             return;
         }
         let ocupado = estado.ativo() && !meu;
-        let r = botao_icone(ui, Icon::Mic, altura::PADRAO, !ocupado);
+        // v0.2.2: o microfone do vídeo, em botão redondo escuro com contorno.
+        let r = super::t3::botao_redondo(ui, Icon::Mic, super::t3::REDONDO, false, false, !ocupado);
         let r = labeled(r, NOME_MIC).on_hover_text(dica_do_microfone(ocupado));
         if r.clicked() && !ocupado {
             let alvo = Alvo { dono: DONO_COMPOSITOR.into(), rotulo: self.rotulo_do_compositor() };
@@ -810,9 +833,13 @@ impl Desktop {
     }
 
     /// A cápsula de cada fase (`ComposerSpeechRecordingPill` e `VoiceInputErrorPill`).
+    /// v0.2.2: o desenho do vídeo (q_021): pílula preta com contorno fino; gravando, ponto branco, tempo tabular, onda
+    /// de barrinhas brancas, ✕ redondo escuro e ✓ redondo branco à direita. As outras fases usam a mesma cápsula, com
+    /// o ✕ sempre na ponta direita.
     fn pilula(&mut self, ui: &mut Ui, estado: &Estado, compacta: bool) -> Option<Pedido> {
-        let h = if compacta { altura::PEQUENO } else { altura::PADRAO };
-        let botao = if compacta { altura::PEQUENO } else { altura::CONTROLE };
+        let h = if compacta { altura::PEQUENO } else { PILULA_ALTURA };
+        let botao = if compacta { altura::MICRO } else { PILULA_BOTAO };
+        let folga = (h - botao) / 2.0;
         let erro = estado.fase == Fase::Erro;
         let gravando = estado.fase == Fase::Gravando;
         let texto = if erro { estado.codigo.map(|c| c.rotulo()).unwrap_or("O ditado falhou").to_owned() } else { frase_da_fase(estado).unwrap_or_default() };
@@ -820,56 +847,76 @@ impl Desktop {
         let galeria = |s: &str, tam: f32, cor: Color32, ui: &Ui| ui.painter().layout_no_wrap(s.to_owned(), FontId::proportional(tam), cor);
         let largura_texto = galeria(&texto, tipo::CONTROLE, c_muted(), ui).size().x.min(220.0);
         let largura_acao = acao.map(|a| galeria(a, tipo::CONTROLE, c_ink(), ui).size().x + 20.0).unwrap_or(0.0);
-        let miolo = if gravando { 8.0 + 6.0 + 52.0 + 6.0 + 64.0 } else if erro { 14.0 + 6.0 + largura_texto } else { 16.0 + 8.0 + largura_texto + 10.0 };
-        let fim = if gravando { botao } else if estado.fase == Fase::Limpando { galeria("Pular", tipo::CONTROLE, c_ink(), ui).size().x + 20.0 } else if erro { largura_acao.max(6.0) } else { 0.0 };
-        let largura = 2.0 + botao + 6.0 + miolo + 6.0 + fim + 2.0;
+        let largura_pular = galeria("Pular", tipo::CONTROLE, c_ink(), ui).size().x + 20.0;
+        let onda_largura = if compacta { 48.0 } else { PILULA_ONDA };
+        let (fonte_tempo, largura_tempo) = if compacta { (tipo::META, 30.0) } else { (tipo::CORPO, 36.0) };
+        // Recuo esquerdo de 32 px de vídeo (≈ 14) antes do ponto; à direita, os botões a `folga` da borda.
+        let inicio = if compacta { 8.0 } else { 14.0 };
+        let miolo = if gravando {
+            PONTO + 9.0 + largura_tempo + 8.0 + onda_largura + 8.0 + botao + 6.0 + botao
+        } else if erro {
+            14.0 + 6.0 + largura_texto + 6.0 + if acao.is_some() { largura_acao + 6.0 } else { 0.0 } + 2.0 + botao
+        } else {
+            16.0 + 8.0 + largura_texto + 8.0 + if estado.fase == Fase::Limpando { largura_pular + 6.0 } else { 0.0 } + botao
+        };
+        let largura = inicio + miolo + folga;
         let (rect, _) = ui.allocate_exact_size(vec2(largura, h), Sense::hover());
-        let raio = if compacta { raio::LINHA } else { (h / 2.0) as u8 };
-        let (fundo, borda) = if erro { (mix(c_card(), c_perigo(), 0.06), mix(c_line(), c_perigo(), 0.35)) } else { (mix(c_card(), c_ink(), 0.035), c_line()) };
-        ui.painter().rect(rect, raio, fundo, Stroke::new(1.0_f32, borda), StrokeKind::Inside);
+        let raio = (h / 2.0) as u8;
+        // Preta de verdade (o vídeo põe a ilha em `#000` sobre o cartão), contorno fino; o erro só tinge a borda.
+        let borda = if erro { mix(c_line(), c_perigo(), 0.45) } else { mix(c_card(), c_ink(), 0.14) };
+        ui.painter().rect(rect, raio, c_paper(), Stroke::new(1.0_f32, borda), StrokeKind::Inside);
         let mut pedido = None;
-        let mut x = rect.left() + 2.0;
+        let mut x = rect.left() + inicio;
         let cy = rect.center().y;
-        // Cancelar / dispensar.
-        let r_x = Rect::from_center_size(pos2(x + botao / 2.0, cy), Vec2::splat(botao));
-        let resp = ui.interact(r_x, ui.id().with(("ditado-x", compacta)), Sense::click());
-        pintar_botao_fantasma(ui, &resp, r_x, Icon::Close, if erro { c_perigo() } else { c_ink() }, compacta);
-        let dica_x = if erro { "Dispensar (Esc)" } else { "Cancelar o ditado (Esc)" };
-        if labeled(resp, if erro { "Dispensar o erro do ditado" } else { "Cancelar o ditado" }).on_hover_text(dica_x).clicked() {
-            pedido = Some(Pedido::Cancelar);
-        }
-        x += botao + 6.0;
+        let botao_cancelar = |ui: &mut Ui, x: f32, pedido: &mut Option<Pedido>| {
+            let r_x = Rect::from_center_size(pos2(x + botao / 2.0, cy), Vec2::splat(botao));
+            let resp = ui.interact(r_x, ui.id().with(("ditado-x", compacta)), Sense::click());
+            super::visual::pintar_botao_redondo(ui, &resp, r_x, Icon::Close, false);
+            if resp.has_focus() {
+                ui.painter().circle_stroke(r_x.center(), botao / 2.0 + 1.0, Stroke::new(1.5_f32, c_foco()));
+            }
+            let dica_x = if erro { "Dispensar (Esc)" } else { "Cancelar o ditado (Esc)" };
+            if labeled(resp, if erro { "Dispensar o erro do ditado" } else { "Cancelar o ditado" }).on_hover_text(dica_x).clicked() {
+                *pedido = Some(Pedido::Cancelar);
+            }
+        };
         if gravando {
-            ui.painter().circle_filled(pos2(x + 4.0, cy), 4.0, c_perigo());
-            x += 8.0 + 6.0;
-            let s = self.ag.ditado.gravando_desde.map(|t| t.elapsed().as_secs()).unwrap_or(0);
-            ui.painter().text(pos2(x, cy), Align2::LEFT_CENTER, format!("{} / {}", tempo(s), tempo(controle::LIMITE_GRAVACAO_S)), FontId::proportional(tipo::META), c_muted());
-            x += 52.0 + 6.0;
-            let onda = Rect::from_min_size(pos2(x, cy - 8.0), vec2(64.0, 16.0));
+            // O ponto acende e apaga devagar enquanto grava, como no vídeo.
+            let s = self.ag.ditado.gravando_desde.map(|t| t.elapsed().as_secs_f32()).unwrap_or(0.0);
+            let pulso = if self.motion_on { 0.55 + 0.45 * (s * std::f32::consts::PI).cos().abs() } else { 1.0 };
+            ui.painter().circle_filled(pos2(x + PONTO / 2.0, cy), PONTO / 2.0, c_ink().gamma_multiply(pulso));
+            x += PONTO + 9.0;
+            let r_tempo = Rect::from_min_size(pos2(x, cy - 10.0), vec2(largura_tempo, 20.0));
+            ui.painter().text(pos2(x, cy), Align2::LEFT_CENTER, tempo(s as u64), FontId::proportional(fonte_tempo), c_ink());
+            ui.interact(r_tempo, ui.id().with(("ditado-tempo", compacta)), Sense::hover())
+                .on_hover_text(format!("Até {} por gravação", tempo(controle::LIMITE_GRAVACAO_S)));
+            x += largura_tempo + 8.0;
+            let onda = Rect::from_min_size(pos2(x, cy - h * 0.3), vec2(onda_largura, h * 0.6));
             onda_de_nivel(ui, onda, &self.ag.ditado.niveis, !self.motion_on);
-            x += 64.0 + 6.0;
+            x += onda_largura + 8.0;
+            botao_cancelar(ui, x, &mut pedido);
+            x += botao + 6.0;
             let r_ok = Rect::from_center_size(pos2(x + botao / 2.0, cy), Vec2::splat(botao));
             let resp = ui.interact(r_ok, ui.id().with(("ditado-ok", compacta)), Sense::click());
-            let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
-            ui.painter().circle_filled(r_ok.center(), botao / 2.0, mix(c_ink(), c_muted(), hover * 0.25));
-            icon(ui.painter(), Rect::from_center_size(r_ok.center(), Vec2::splat(if compacta { 12.0 } else { 14.0 })), Icon::Check, c_card());
+            super::visual::pintar_botao_redondo(ui, &resp, r_ok, Icon::Check, true);
             if labeled(resp, "Concluir o ditado").on_hover_text(format!("Concluir o ditado ({ATALHO})")).clicked() {
                 pedido = Some(Pedido::Concluir);
             }
+            ui.ctx().request_repaint_after(Duration::from_millis(80));
         } else if erro {
             icon(ui.painter(), Rect::from_center_size(pos2(x + 7.0, cy), Vec2::splat(14.0)), Icon::Alert, c_perigo());
             x += 14.0 + 6.0;
             let r_txt = Rect::from_min_size(pos2(x, cy - 9.0), vec2(largura_texto, 18.0));
-            ui.painter().with_clip_rect(r_txt).text(pos2(x, cy), Align2::LEFT_CENTER, &texto, FontId::proportional(tipo::CONTROLE), c_perigo());
+            ui.painter().with_clip_rect(r_txt).text(pos2(x, cy), Align2::LEFT_CENTER, &texto, FontId::proportional(tipo::CONTROLE), c_ink());
             let completo = estado.erro.clone().unwrap_or_default();
             labeled(ui.interact(r_txt, ui.id().with(("ditado-erro", compacta)), Sense::hover()), &texto).on_hover_text(completo);
             x += largura_texto + 6.0;
             if let Some(a) = acao {
-                let r_a = Rect::from_min_size(pos2(x, cy - (botao - 4.0) / 2.0), vec2(largura_acao, botao - 4.0));
+                let r_a = Rect::from_min_size(pos2(x, cy - botao / 2.0), vec2(largura_acao, botao));
                 let resp = ui.interact(r_a, ui.id().with(("ditado-acao", compacta)), Sense::click());
                 let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
-                ui.painter().rect(r_a, raio::CONTROLE, mix(c_card(), c_bright(), hover), Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
-                ui.painter().text(r_a.center(), Align2::CENTER_CENTER, a, FontId::proportional(tipo::CONTROLE), c_ink());
+                ui.painter().rect(r_a, (botao / 2.0) as u8, mix(c_ink(), c_muted(), 0.25 * hover), Stroke::NONE, StrokeKind::Inside);
+                ui.painter().text(r_a.center(), Align2::CENTER_CENTER, a, FontId::proportional(tipo::CONTROLE), c_paper());
                 // O nome acessível do T3 (`aria-label`): "Open voice settings", "Retry transcription", "Record again".
                 let nome = match estado.acao {
                     Some(AcaoErro::Configuracoes) => "Abrir as configurações de voz",
@@ -879,24 +926,29 @@ impl Desktop {
                 if labeled(resp, nome).clicked() {
                     pedido = Some(Pedido::Acao);
                 }
+                x += largura_acao + 6.0;
             }
+            x += 2.0;
+            botao_cancelar(ui, x, &mut pedido);
         } else {
-            egui::Spinner::new().size(14.0).color(c_muted()).paint_at(ui, Rect::from_center_size(pos2(x + 8.0, cy), Vec2::splat(14.0)));
+            super::t3::giro(ui, pos2(x + 8.0, cy), 14.0, c_muted());
             x += 16.0 + 8.0;
             let r_txt = Rect::from_min_size(pos2(x, cy - 9.0), vec2(largura_texto, 18.0));
             ui.painter().with_clip_rect(r_txt).text(pos2(x, cy), Align2::LEFT_CENTER, &texto, FontId::proportional(tipo::CONTROLE), c_muted());
             labeled(ui.interact(r_txt, ui.id().with(("ditado-fase", compacta)), Sense::hover()), &texto);
-            x += largura_texto + 10.0;
+            x += largura_texto + 8.0;
             if estado.fase == Fase::Limpando {
-                let r_p = Rect::from_min_size(pos2(x, cy - (botao - 4.0) / 2.0), vec2(fim, botao - 4.0));
+                let r_p = Rect::from_min_size(pos2(x, cy - botao / 2.0), vec2(largura_pular, botao));
                 let resp = ui.interact(r_p, ui.id().with(("ditado-pular", compacta)), Sense::click());
                 let hover = motion::toggle(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
-                ui.painter().rect_filled(r_p, raio::CONTROLE, camada(estado::HOVER, hover));
+                ui.painter().rect(r_p, (botao / 2.0) as u8, mix(c_paper(), c_ink(), 0.06 * hover), Stroke::new(1.0_f32, super::t3::c_contorno()), StrokeKind::Inside);
                 ui.painter().text(r_p.center(), Align2::CENTER_CENTER, "Pular", FontId::proportional(tipo::CONTROLE), c_ink());
                 if labeled(resp, "Pular a limpeza").clicked() {
                     pedido = Some(Pedido::Pular);
                 }
+                x += largura_pular + 6.0;
             }
+            botao_cancelar(ui, x, &mut pedido);
             ui.ctx().request_repaint_after(Duration::from_millis(80));
         }
         pedido
@@ -1701,19 +1753,22 @@ fn pintar_botao_fantasma(ui: &Ui, resp: &egui::Response, rect: Rect, qual: Icon,
     icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(lado)), qual, cor);
 }
 
-/// A onda de 24 barras do nível (`VoiceWaveform`): a mais nova à direita, altura `max(0,2; nível)` e opacidade
+/// A onda de barras do nível (`VoiceWaveform`): a mais nova à direita, altura `max(0,2; nível)` e opacidade
 /// `0,3 + nível × 0,55`; com movimento reduzido, todas em 0,4.
+/// v0.2.2: as barrinhas do vídeo: 3 px de largura, pontas redondas, brancas, 3 px de intervalo, centradas na faixa.
 fn onda_de_nivel(ui: &Ui, rect: Rect, niveis: &[f32], reduzido: bool) {
-    let (largura, folga) = (2.0, 2.0);
+    let (largura, folga) = (3.0, 3.0);
     let cabe = ((rect.width() + folga) / (largura + folga)).floor() as usize;
     let n = cabe.min(BARRAS);
+    let usado = n as f32 * (largura + folga) - folga;
+    let x0 = rect.center().x - usado / 2.0;
     for i in 0..n {
         let nivel = niveis.len().checked_sub(n - i).and_then(|k| niveis.get(k)).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-        let escala = if reduzido { 0.4 } else { nivel.max(0.2) };
-        let x = rect.right() - (n - i) as f32 * (largura + folga) + folga;
+        let escala = if reduzido { 0.4 } else { nivel.max(0.35) };
+        let x = x0 + i as f32 * (largura + folga);
         let h = rect.height() * escala;
         let barra = Rect::from_center_size(pos2(x + largura / 2.0, rect.center().y), vec2(largura, h));
-        ui.painter().rect_filled(barra, 1, c_ink().gamma_multiply(0.3 + nivel * 0.55));
+        ui.painter().rect_filled(barra, 2, c_ink().gamma_multiply(0.45 + nivel * 0.55));
     }
 }
 

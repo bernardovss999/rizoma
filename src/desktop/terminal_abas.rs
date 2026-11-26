@@ -119,6 +119,9 @@ impl Abas {
     }
 }
 
+/// v0.2.2: altura da faixa de abas do terminal (64 px de vídeo ≈ 42).
+const ALTURA_ABA: f32 = 40.0;
+
 impl Desktop {
     /// Abre o shell da aba `id` fora da thread da janela.
     fn abas_start(&mut self, ctx: &egui::Context, id: u64) {
@@ -172,60 +175,74 @@ impl Desktop {
         let mut chosen_shell = None;
         let running = self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended;
         let active_shell = self.t3.abas.tabs[active].shell.clone();
+        // v0.2.2: as abas do terminal do vídeo (q_045–049): faixa de 40 px, aba escolhida na tinta com sublinhado
+        // branco de 2 px, as outras em cinza sem fundo, "+" cinza e um divisor fino embaixo. As ações viram chips
+        // discretos de contorno à direita.
+        let faixa_topo = ui.cursor().top();
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let (r, title) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-            icon(ui.painter(), r, Icon::Terminal, PAPER);
+            ui.set_min_height(ALTURA_ABA);
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let tabs_width = (ui.available_width() - 400.0).max(120.0);
+            let (_, title) = ui.allocate_exact_size(vec2(0.0, ALTURA_ABA), Sense::hover());
             title.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Terminal"));
-            let tabs_width = (ui.available_width() - 410.0).max(120.0);
-            ui.allocate_ui_with_layout(vec2(tabs_width, 26.0), Layout::left_to_right(Align::Center), |ui| {
-                egui::ScrollArea::horizontal().id_salt("t3-abas").auto_shrink([true, false]).show(ui, |ui| {
+            ui.allocate_ui_with_layout(vec2(tabs_width, ALTURA_ABA), Layout::left_to_right(Align::Center), |ui| {
+                egui::ScrollArea::horizontal().id_salt("t3-abas").auto_shrink([true, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().item_spacing.x = 2.0;
                         for (index, tab) in self.t3.abas.tabs.iter().enumerate() {
                             let selected = index == active;
-                            let galley = ui.painter().layout_no_wrap(tab.title.clone(), font(12.5, "dm-bold"), PAPER);
-                            let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 44.0, 24.0), Sense::click());
+                            let galley = ui.painter().layout_no_wrap(tab.title.clone(), FontId::proportional(tipo::CORPO), c_ink());
+                            let (rect, response) = ui.allocate_exact_size(vec2(12.0 + 16.0 + 7.0 + galley.size().x + 8.0 + 16.0 + 6.0, ALTURA_ABA), Sense::click());
                             response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &tab.title));
                             let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                            ui.painter().rect_filled(rect, 8, PAPER.gamma_multiply(if selected { 0.16 } else { 0.04 + 0.06 * hover }));
-            let dot = if tab.ended { crate::tema::papeis_lateral().perigo } else if tab.session.is_some() { crate::tema::papeis_lateral().destaque } else { SIDE_MUTED };
-                            ui.painter().circle_filled(pos2(rect.left() + 11.0, rect.center().y), 3.0, dot);
-                            ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, if selected { PAPER } else { SIDE_MUTED });
-                            let close = Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), Vec2::splat(16.0));
+                            let liga = motion::toggle(ui.ctx(), response.id.with("on"), selected, 0.16);
+                            let tinta = mix(mix(c_muted(), c_ink(), 0.5 * hover), c_ink(), liga);
+                            // O estado pela forma: o ícone do terminal; a aba encerrada ganha um ponto vermelho discreto.
+                            icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 12.0 + 8.0, rect.center().y), Vec2::splat(icone::PADRAO)), Icon::Terminal, tinta);
+                            if tab.ended {
+                                ui.painter().circle_filled(pos2(rect.left() + 12.0 + 15.0, rect.center().y - 6.0), 2.5, crate::tema::papeis_lateral().perigo);
+                            }
+                            ui.painter().galley_with_override_text_color(pos2(rect.left() + 12.0 + 16.0 + 7.0, rect.center().y - galley.size().y / 2.0), galley, tinta);
+                            if liga > 0.01 {
+                                let meia = rect.width() / 2.0 * liga;
+                                ui.painter().rect_filled(Rect::from_min_max(pos2(rect.center().x - meia, rect.bottom() - 2.0), pos2(rect.center().x + meia, rect.bottom())), 1, c_ink());
+                            }
+                            let close = Rect::from_center_size(pos2(rect.right() - 6.0 - 8.0, rect.center().y), Vec2::splat(16.0));
                             let close_response = ui.interact(close, response.id.with("x"), Sense::click());
-                            icon(ui.painter(), close.shrink(4.0), Icon::Close, if close_response.hovered() { PAPER } else { SIDE_MUTED });
+                            let mostra_x = hover.max(liga) * 0.7;
+                            icon(ui.painter(), close.shrink(4.0), Icon::Close, if close_response.hovered() { c_ink() } else { c_muted().gamma_multiply(mostra_x) });
                             if close_response.on_hover_text("Fechar esta aba").clicked() { close_tab = Some(index); }
                             else if response.clicked() { select = Some(index); }
                         }
-                        let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                        let (rect, response) = ui.allocate_exact_size(vec2(30.0, ALTURA_ABA), Sense::click());
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Nova aba de terminal"));
-                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "+", font(16.0, "dm-bold"), if response.hovered() { PAPER } else { SIDE_MUTED });
+                        let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
+                        icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(icone::PADRAO)), Icon::Plus, mix(c_muted(), c_ink(), hover));
                         if response.on_hover_text("Nova aba de terminal").clicked() { new_tab = true; }
                     });
                 });
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.menu_button(format!("{} ▾", active_shell.label()), |ui| {
+                ui.menu_button(RichText::new(active_shell.label()).size(tipo::SECUNDARIO).color(c_muted()), |ui| {
                     for shell in [crate::term::ShellChoice::PowerShell, crate::term::ShellChoice::Cmd, crate::term::ShellChoice::Bash] {
                         if ui.selectable_label(active_shell == shell, shell.label()).clicked() { chosen_shell = Some(shell); }
                     }
                 });
                 for (label, id) in [("Fechar", 0), ("Limpar", 1), (if running { "Ctrl+C" } else { "Reiniciar" }, 2), (if dividido { "Unir" } else { "Dividir" }, 3)] {
-                    let galley = ui.painter().layout_no_wrap(label.to_owned(), font(12.5, "dm-bold"), PAPER);
-                    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(22.0, 10.0), Sense::click());
+                    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(tipo::SECUNDARIO), c_ink());
+                    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, 26.0), Sense::click());
                     let hover = motion::toggle(ui.ctx(), response.id.with("h"), response.hovered(), 0.12);
-                    ui.painter().rect_filled(rect, 9, PAPER.gamma_multiply(0.06 + 0.08 * hover));
-                    ui.painter().rect_stroke(rect, 9, Stroke::new(1.0_f32, PALE.gamma_multiply(0.35)), StrokeKind::Inside);
-                    let tint = if id == 2 && running { crate::tema::papeis_lateral().perigo } else { PAPER };
-                    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, tint);
-                    if response.clicked() {
+                    ui.painter().rect(rect, 13, camada(estado::HOVER, hover), Stroke::new(1.0_f32, super::t3::c_contorno()), StrokeKind::Inside);
+                    ui.painter().galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, mix(c_muted(), c_ink(), hover));
+                    if labeled(response, label).clicked() {
                         match id { 0 => close_all = true, 1 => clear = true, 3 => toggle_split = true, _ if running => interrupt = true, _ => restart = true }
                     }
                 }
             });
         });
+        let linha_y = faixa_topo + ALTURA_ABA;
+        ui.painter().hline(ui.max_rect().x_range(), linha_y, Stroke::new(1.0_f32, c_line()));
         ui.add_space(4.0);
 
         self.terminal_paineis(ui, active, cwd, interrupt);
@@ -276,7 +293,8 @@ impl Desktop {
         let output_height = (ui.available_height() - 34.0).max(50.0);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), output_height), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Tela do terminal"));
-        ui.painter().rect_filled(rect, 4, Color32::from_rgb(10, 10, 10)); // ENCAIXE o-voz-ui: preto neutro.
+        // v0.2.2: o corpo do terminal do vídeo é o próprio cartão (sem caixa preta dentro dele).
+        ui.painter().rect_filled(rect, 4, c_card());
         if response.clicked() { response.request_focus(); }
         if response.has_focus() { super::atalhos_extra::marcar_terminal_focado(ui.ctx(), true); }
         if self.t3.abas.focus && self.t3.abas.tabs[active].session.is_some() && !self.t3.abas.tabs[active].ended {
@@ -284,10 +302,11 @@ impl Desktop {
             self.t3.abas.focus = false;
         }
 
-        let font_size = 13.0;
+        // v0.2.2: mono 14 com entrelinha mais solta (o vídeo usa 16/28; 1,45 ainda serve a programas de tela cheia).
+        let font_size = 14.0;
         let font_id = FontId::monospace(font_size);
         let char_width = ui.painter().layout_no_wrap("M".to_owned(), font_id.clone(), PAPER).size().x.max(1.0);
-        let line_height = font_size * 1.3;
+        let line_height = font_size * 1.45;
         let cols = ((rect.width() - 14.0) / char_width).floor().clamp(2.0, 300.0) as u16;
         let rows = ((rect.height() - 12.0) / line_height).floor().clamp(2.0, 150.0) as u16;
         let mut paste = None;
