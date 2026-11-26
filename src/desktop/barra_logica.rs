@@ -3,7 +3,7 @@
 //! busca (`searchSidebarThreads`), ordenação (`sortThreadsForSidebar`) e idade (`relative_time`).
 //! Sem egui: tudo aqui roda em teste.
 
-use crate::t3::keys::{fold_query, rank};
+use crate::t3::keys::{fold, fold_query, rank};
 use crate::t3::timeline::relative_time;
 use crate::threads::{Role, Thread};
 
@@ -296,11 +296,11 @@ pub fn snippet(thread: &Thread, query: &str) -> Option<String> {
         return None;
     }
     for message in &thread.messages {
-        let text = message.text.replace('\n', " ");
-        let hay = fold_query(&text);
+        // A posição é achada e cortada no mesmo texto, letra por letra, com os espaços juntados como os da busca.
+        let chars: Vec<char> = message.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
+        let hay: String = chars.iter().map(|c| fold(*c)).collect();
         let Some(byte) = hay.find(&folded) else { continue };
         let at = hay[..byte].chars().count();
-        let chars: Vec<char> = text.chars().collect();
         let start = at.saturating_sub(14).min(chars.len());
         let end = (at + folded.chars().count() + 30).min(chars.len());
         let body: String = chars[start..end].iter().collect();
@@ -436,6 +436,9 @@ pub fn fallback_after_delete(order: &[String], deleted: &[String], current: &str
     let keep = |id: &&String| !deleted.contains(id);
     order[at + 1..].iter().find(keep).or_else(|| order[..at].iter().rev().find(keep)).cloned()
 }
+#[cfg(test)]
+#[path = "../../tests/regression/trecho_da_busca_deslocado.rs"]
+mod trecho_da_busca_deslocado;
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-secoes-adiadas-e-projetos-fixados.rs"]
 mod secoes;
