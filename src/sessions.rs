@@ -62,6 +62,10 @@ mod live;
 #[cfg(test)]
 #[path = "../tests/regression/turno_aceito_sem_validar.rs"]
 mod turno_aceito_sem_validar;
+
+#[cfg(test)]
+#[path = "../tests/regression/claude_recebia_modelo_do_codex.rs"]
+mod claude_recebia_modelo_do_codex;
 pub use live::Approval;
 
 use crate::local::{Result as Res, hidden};
@@ -475,7 +479,7 @@ pub fn build_args(req: &Request) -> Vec<OsString> {
                 (false, Access::Approve) => add(&["--permission-mode", "default", "--permission-prompt-tool", "stdio", "--permission-prompts", "host"]),
                 (false, Access::Full) => add(&["--permission-mode", "bypassPermissions"]),
             }
-            if let Some(model) = &req.model {
+            if let Some(model) = req.model.as_deref().filter(|model| !model.starts_with("gpt-")) {
                 add(&["--model", model]);
             }
             if let Some(effort) = effort {
