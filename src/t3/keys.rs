@@ -47,7 +47,7 @@ pub const DEFAULTS: &[Binding] = &[
     b("mod+k", "commandPalette.toggle", "!terminalFocus", "Paleta de comandos"),
     b("mod+p", "filePicker.toggle", "!terminalFocus", "Abrir arquivo"),
     b("mod+u", "usage.open", "!terminalFocus", "Uso e limites"),
-    b("mod+enter", "composer.sendAlternate", "composerFocus && turnRunning", "Enviar enquanto o agente trabalha"),
+    b("mod+enter", "composer.sendAlternate", "composerFocus && turnRunning", "Pôr na fila enquanto o agente trabalha"),
     b("mod+n", "chat.new", "!terminalFocus", "Nova thread"),
     b("mod+shift+o", "chat.new", "!terminalFocus", "Nova thread"),
     b("mod+f", "chat.find", "!terminalFocus", "Buscar na conversa"),

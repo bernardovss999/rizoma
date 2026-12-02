@@ -382,7 +382,8 @@ impl Desktop {
                 scope = Some(String::new());
             }
             let mut ids: Vec<String> = Vec::new();
-            for thread in self.threads.iter().filter(|t| !t.archived) {
+            for thread in self.threads.iter().filter(|t| !t.archived && !t.project.is_empty()) {
+                // O vazio é o próprio "Todos os projetos" do filtro.
                 if !ids.contains(&thread.project) {
                     ids.push(thread.project.clone());
                 }
@@ -560,7 +561,7 @@ impl Desktop {
                 for (project, list) in groups {
                     let title = self.t3.project_titles.get(&project).cloned()
                         .or_else(|| self.projects.iter().find(|p| p.id == project).map(|p| p.title.clone()))
-                        .unwrap_or_else(|| project.clone());
+                        .unwrap_or_else(|| crate::threads::rotulo_do_projeto(&project).to_owned());
                     let closed = self.t3.collapsed.contains(&project);
                     // Pasta de projeto do t3code (`SidebarProjectFolderHeader`): 32 px, ícone de 16, nome de 14 px.
                     let (rect, response) = ui.allocate_exact_size(vec2(width, altura::PADRAO), Sense::click_and_drag());
@@ -575,7 +576,7 @@ impl Desktop {
                         pos2(rect.right() - 51.0, rect.bottom() - 5.0),
                     );
                     let target = RenameTarget::Project(project.clone());
-                    let editing = !self.t3.project_title_busy && sidebar_name(
+                    let editing = !project.is_empty() && !self.t3.project_title_busy && sidebar_name(
                         ui, &response, name_rect, target.clone(), &title,
                         &mut self.t3.rename, &mut accepted_name,
                     );
@@ -595,11 +596,11 @@ impl Desktop {
                             pin_project = Some(project.clone());
                             ui.close();
                         }
-                        if ui.add_enabled(!self.t3.project_title_busy, egui::Button::new("Renomear")).clicked() {
+                        if !project.is_empty() && ui.add_enabled(!self.t3.project_title_busy, egui::Button::new("Renomear")).clicked() {
                             self.t3.rename = Some(Rename::start(target, &title));
                             ui.close();
                         }
-                        if ui.button("Configurações do projeto").clicked() {
+                        if !project.is_empty() && ui.button("Configurações do projeto").clicked() {
                             action = Some(Action::ProjectSettings(project.clone()));
                             ui.close();
                         }
@@ -702,7 +703,7 @@ impl Desktop {
                         let response = response.on_hover_ui(|ui| {
                             ui.set_max_width(280.0);
                             ui.label(bold(&thread.title, 13.5, c_ink()));
-                            ui.label(RichText::new(format!("{}  ·  {}", thread.project, thread.target.label())).size(tipo::META).color(c_muted()));
+                            ui.label(RichText::new(format!("{}  ·  {}", crate::threads::rotulo_do_projeto(&thread.project), thread.target.label())).size(tipo::META).color(c_muted()));
                             if let Some(pasta) = crate::t3::paridade_b::worktree_rotulo::linha_do_cartao(&thread.cwd, &thread.worktree_from) { ui.label(RichText::new(format!("Worktree · {pasta}")).size(tipo::META).color(c_muted())).on_hover_text(&thread.cwd); } // ENCAIXE paridade-b: T3 #40736
                             if let Some(last) = thread.messages.iter().rev().find(|m| !m.text.trim().is_empty()) {
                                 let preview: String = last.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();

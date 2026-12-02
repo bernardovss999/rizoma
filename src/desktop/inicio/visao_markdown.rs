@@ -223,6 +223,9 @@ fn imagem_ui(ui: &mut Ui, alt: &str, url: &str, on_link: &mut dyn FnMut(&str)) {
             let tam = vec2(largura, natural.y * largura / natural.x.max(1.0));
             let resposta = ui.add(egui::Image::new((t.id(), tam)).corner_radius(raio::CONTROLE).sense(Sense::click())).on_hover_text(if alt.is_empty() { url } else { alt });
             ui.painter().rect_stroke(resposta.rect, raio::CONTROLE, Stroke::new(1.0_f32, c_line()), StrokeKind::Inside);
+            if let Some(p) = &caminho {
+                crate::desktop::compositor::copiar_imagem(ui, &resposta, std::path::Path::new(p));
+            }
             if resposta.clicked() {
                 super::markdown_vista::ampliar(ui, url, alt);
             }

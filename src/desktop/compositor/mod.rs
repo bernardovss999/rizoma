@@ -46,7 +46,80 @@ pub(super) struct Estado {
 }
 
 /// O quanto o Ctrl+V espera pela área de transferência e pelos caminhos colados antes de seguir como texto comum.
-const PRAZO_DO_COLAR: std::time::Duration = std::time::Duration::from_millis(150);
+/// Uma captura de tela grande leva mais de 150 ms para virar PNG, e sumia.
+const PRAZO_DO_COLAR: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Se a pessoa pediu para colar neste quadro. O egui-winit engole o apertar do Ctrl+V: com texto na área de
+/// transferência manda só `Event::Paste`; sem texto (imagem, arquivo copiado) não manda nada, e o único sinal é o
+/// soltar de um V que nunca foi apertado. A resposta vale para todos os campos do mesmo quadro.
+fn pediu_colar(ctx: &egui::Context) -> bool {
+    #[derive(Clone, Default)]
+    struct Tecla {
+        quadro: Option<u64>,
+        apertada: bool,
+        colou: bool,
+        pediu: bool,
+    }
+    let id = Id::new("pediu-colar");
+    let quadro = Some(ctx.cumulative_pass_nr());
+    let mut t: Tecla = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    if t.quadro != quadro {
+        t.quadro = quadro;
+        t.pediu = false;
+        ctx.input(|i| {
+            for evento in &i.events {
+                match evento {
+                    egui::Event::Paste(_) if i.modifiers.command => {
+                        t.pediu = true;
+                        t.colou = true;
+                    }
+                    egui::Event::Key { key: Key::V, pressed: true, modifiers, .. } => {
+                        t.apertada = true;
+                        t.pediu |= modifiers.command;
+                    }
+                    egui::Event::Key { key: Key::V, pressed: false, .. } => {
+                        t.pediu |= !t.apertada && !t.colou;
+                        t.apertada = false;
+                        t.colou = false;
+                    }
+                    egui::Event::WindowFocused(false) => {
+                        t.apertada = false;
+                        t.colou = false;
+                    }
+                    _ => {}
+                }
+            }
+        });
+        ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    }
+    t.pediu
+}
+
+/// Ctrl+C com o ponteiro sobre uma imagem, ou "Copiar imagem" no botão direito, põe a imagem na área de transferência.
+pub(in crate::desktop) fn copiar_imagem(ui: &Ui, resposta: &egui::Response, caminho: &std::path::Path) {
+    let ctrl_c = resposta.contains_pointer()
+        && ui.input_mut(|i| {
+            let antes = i.events.len();
+            // O Copy é da imagem: não pode copiar também o texto selecionado no campo.
+            i.events.retain(|e| !matches!(e, egui::Event::Copy));
+            i.events.len() != antes
+        });
+    let mut menu = false;
+    resposta.interact(Sense::click()).context_menu(|ui| {
+        if ui.button("Copiar imagem").clicked() {
+            menu = true;
+            ui.close();
+        }
+    });
+    if (ctrl_c || menu)
+        && let Ok(imagem) = image::open(caminho)
+    {
+        let rgba = imagem.to_rgba8();
+        // Os bytes seguem como estão (sem pré-multiplicar): é o que a área de transferência espera.
+        let tamanho = [rgba.width() as usize, rgba.height() as usize];
+        ui.ctx().copy_image(egui::ColorImage::from_rgba_premultiplied(tamanho, rgba.as_raw()));
+    }
+}
 
 /// Quanto tempo a digitação precisa ficar parada para o rascunho ir para o disco.
 const ESPERA_DO_RASCUNHO: std::time::Duration = std::time::Duration::from_millis(500);
@@ -250,7 +323,7 @@ impl Desktop {
         };
         let mut caminhos: Vec<PathBuf> = soltos.into_iter().filter_map(|f| f.path).collect();
         let mut png = None;
-        let quer_colar = focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command);
+        let quer_colar = pediu_colar(ui.ctx()) && focado;
         if quer_colar {
             // A área de transferência e o `is_file` dos caminhos colados rodam numa thread, com prazo curto: em caminho
             // de rede ou no Drive o pior caso é um colar de texto comum, não a janela congelada.
@@ -388,6 +461,8 @@ impl Desktop {
         ui.painter().text(pos2(rect.left() + 58.0, rect.bottom() - 18.0), egui::Align2::LEFT_TOP, "Imagem", FontId::proportional(tipo::META), c_muted());
         icon(ui.painter(), Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(12.0)), Icon::Close, c_muted());
         let clicou = resposta.clicked() && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.x > rect.right() - 28.0);
+        copiar_imagem(ui, &resposta, std::path::Path::new(caminho));
+        let resposta = super::labeled(resposta, &format!("Imagem anexada {nome}"));
         crate::desktop::dica_de_caminho(resposta, caminho);
         clicou
     }
@@ -634,7 +709,7 @@ impl Desktop {
         let soltos = ui.input(|i| i.raw.dropped_files.clone());
         let mut caminhos: Vec<PathBuf> = Vec::new();
         caminhos.extend(soltos.into_iter().filter_map(|f| f.path));
-        if focado && ui.input(|i| i.key_pressed(Key::V) && i.modifiers.command) {
+        if pediu_colar(ui.ctx()) && focado {
             let decidido = super::carga_bg::com_prazo(PRAZO_DO_COLAR, || {
                 let area = anexos::ler_area();
                 let lista: Vec<String> = area.caminhos.iter().map(|p| p.display().to_string()).collect();

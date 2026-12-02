@@ -11,6 +11,8 @@ mod perguntar_varias_perde_a_segunda;
 mod git_travado_segura_o_turno_seguinte;
 #[path = "../../tests/regression/parar_antes_do_cli_abrir_nao_para.rs"]
 mod parar_antes_do_cli_abrir_nao_para;
+#[path = "../../tests/regression/turno_espera_o_ponto_de_restauracao_sem_fim.rs"]
+mod turno_espera_o_ponto_de_restauracao_sem_fim;
 #[path = "../../tests/regression/aviso_do_ponto_de_restauracao_some.rs"]
 mod aviso_do_ponto_de_restauracao_some;
 #[path = "../../tests/regression/aviso_do_cli_com_titulo_errado.rs"]

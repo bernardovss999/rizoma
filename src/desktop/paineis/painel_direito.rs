@@ -758,7 +758,8 @@ impl Desktop {
                     if let Some(t) = &textura {
                         let tam = t.size_vec2();
                         let escala = (ui.available_width() / tam.x).min(1.0);
-                        ui.add(egui::Image::new((t.id(), tam * escala)));
+                        let resposta = ui.add(egui::Image::new((t.id(), tam * escala)));
+                        crate::desktop::compositor::copiar_imagem(ui, &resposta, &caminho);
                     }
                 }
                 Ok(texto) if tipo_arq == super::arquivos_extra::Visualizacao::Markdown => {

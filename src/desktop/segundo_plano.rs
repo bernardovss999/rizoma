@@ -25,6 +25,9 @@ pub(super) struct WorktreePronta {
     pub origem: String,
 }
 
+/// O turno do modo Criar espera o ponto de restauração no máximo isto. No Drive o `git add` pode levar minutos.
+pub(super) const ESPERA_DO_PONTO: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub(super) struct Bg {
     /// Há um diálogo aberto: evita abrir outro por cima.
     pub dialog: bool,
@@ -37,6 +40,8 @@ pub(super) struct Bg {
     /// Turnos ainda abrindo (ponto de restauração e processo do CLI): conversa → número do turno. Parar tira daqui,
     /// e o que terminar depois disso não começa nem fica rodando.
     pub abrindo: std::collections::HashMap<String, u64>,
+    /// Quanto o turno espera o ponto de restauração antes de começar sem ele.
+    pub espera_do_ponto: std::time::Duration,
     turnos: u64,
     /// A janela, guardada no primeiro quadro, para acordar quem não recebe o contexto (`spawn_sem_contexto`).
     janela: Option<egui::Context>,
@@ -47,7 +52,7 @@ pub(super) struct Bg {
 impl Default for Bg {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { dialog: false, wt_busy: false, wt_ready: None, t3_json: Default::default(), abrindo: Default::default(), turnos: 0, janela: None, tx, rx }
+        Self { dialog: false, wt_busy: false, wt_ready: None, t3_json: Default::default(), abrindo: Default::default(), espera_do_ponto: ESPERA_DO_PONTO, turnos: 0, janela: None, tx, rx }
     }
 }
 

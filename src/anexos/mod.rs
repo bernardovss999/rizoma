@@ -151,7 +151,15 @@ pub struct ConteudoArea {
     pub imagem_png: Option<Vec<u8>>,
 }
 
+/// Nos testes, a área de transferência é de mentira (a de verdade é da pessoa).
+#[cfg(test)]
+pub(crate) static AREA_DE_TESTE: std::sync::Mutex<Option<ConteudoArea>> = std::sync::Mutex::new(None);
+
 pub fn ler_area() -> ConteudoArea {
+    #[cfg(test)]
+    if let Some(area) = AREA_DE_TESTE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return area;
+    }
     area::ler()
 }
 

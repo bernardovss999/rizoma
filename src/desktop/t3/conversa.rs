@@ -52,7 +52,7 @@ impl Desktop {
                         ui.set_max_width(title_room);
                         // Título da conversa: o degrau de leitura em negrito (fora do teto de `bold`, que é dos cartões).
                         ui.add(egui::Label::new(RichText::new(&thread.title).font(font(tipo::LEITURA, "dm-bold")).color(c_ink())).truncate());
-                        let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| thread.project.clone());
+                        let project = self.projects.iter().find(|p| p.id == thread.project).map(|p| p.title.clone()).unwrap_or_else(|| crate::threads::rotulo_do_projeto(&thread.project).to_owned());
                         // `WorkspaceBreadcrumb.tsx`: o projeto é um link que mostra a barra lateral com o grupo aberto.
                         let mut parts: Vec<String> = Vec::new();
                         match &thread.target {

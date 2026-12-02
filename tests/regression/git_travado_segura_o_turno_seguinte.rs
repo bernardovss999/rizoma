@@ -10,6 +10,9 @@ fn git_preso_numa_conversa_nao_segura_o_turno_da_outra() {
         app.harnesses = vec![cli_falso("Claude Code")];
         app.threads.push(conversa_cli("t-preso", &preso));
         app.threads.push(conversa_cli("t-livre", &livre));
+        // Desde a 0.2.4 o turno desiste do ponto depois de alguns segundos; aqui ele precisa seguir esperando para o
+        // teste ver que a outra conversa anda enquanto esta está presa.
+        app.cb.bg.espera_do_ponto = Duration::from_secs(300);
     });
     despachar(&mut h, 0);
     despachar(&mut h, 1);

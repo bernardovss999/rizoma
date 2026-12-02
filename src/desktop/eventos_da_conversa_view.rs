@@ -191,6 +191,7 @@ impl Desktop {
             let tam = vec2(largura, natural.y * largura / natural.x.max(1.0));
             let resposta = ui.add(egui::Image::new((t.id(), tam)).corner_radius(raio::CONTROLE).sense(Sense::hover()));
             ui.painter().rect_stroke(resposta.rect, raio::CONTROLE, Stroke::new(1.0_f32, c_line()), egui::StrokeKind::Inside);
+            super::compositor::copiar_imagem(ui, &resposta, &absoluto);
             resposta.on_hover_text(caminho);
         } else {
             ui.label(RichText::new(caminho).size(tipo::SECUNDARIO).color(c_ink()));

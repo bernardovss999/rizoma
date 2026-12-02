@@ -225,11 +225,8 @@ impl Desktop {
                 let novo = if self.t3.mode == "plan" { "create" } else { "plan" };
                 self.set_mode(novo);
             }
-            "composer.sendAlternate" => {
-                if let Some(index) = self.current.as_deref().and_then(|id| self.thread_index(id)) {
-                    self.steer_turn(index);
-                }
-            }
+            // Enter direciona o turno; o envio alternativo põe a mensagem na fila.
+            "composer.sendAlternate" => self.send(ctx),
             "modelPicker.previousProvider" | "modelPicker.nextProvider" => self.trocar_provedor(comando == "modelPicker.nextProvider"),
             "usage.period.day" => self.ex.period = 0,
             "usage.period.week" => self.ex.period = 1,

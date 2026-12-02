@@ -117,13 +117,15 @@ impl Desktop {
 
     fn miniatura_da_selecao(&mut self, ui: &mut Ui, caminho: &str) {
         if let Some(textura) = textura_do_anexo(ui, caminho) {
-            ui.add(egui::Image::from_texture(&textura).fit_to_exact_size(vec2(48.0, 48.0)));
+            let resposta = ui.add(egui::Image::from_texture(&textura).fit_to_exact_size(vec2(48.0, 48.0)));
+            super::compositor::copiar_imagem(ui, &resposta, std::path::Path::new(caminho));
         }
     }
 
     fn miniatura_larga(&mut self, ui: &mut Ui, caminho: &str) {
         if let Some(textura) = textura_do_anexo(ui, caminho) {
-            ui.add(egui::Image::from_texture(&textura).max_size(vec2(320.0, 220.0)));
+            let resposta = ui.add(egui::Image::from_texture(&textura).max_size(vec2(320.0, 220.0)));
+            super::compositor::copiar_imagem(ui, &resposta, std::path::Path::new(caminho));
         }
     }
 

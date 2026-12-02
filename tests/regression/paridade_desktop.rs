@@ -21,3 +21,9 @@ mod fila_edicao_grava_no_item_errado;
 mod alt_seta_apaga_o_rascunho_e_os_anexos;
 #[path = "orientar_com_a_fila_perde_rascunho_e_item.rs"]
 mod orientar_com_a_fila_perde_rascunho_e_item;
+#[path = "sem_projeto_aparece_como_o_projeto_anterior.rs"]
+mod sem_projeto_aparece_como_o_projeto_anterior;
+#[path = "enter_durante_o_turno_so_enfileira.rs"]
+mod enter_durante_o_turno_so_enfileira;
+#[path = "ctrl_v_de_imagem_nao_anexa.rs"]
+mod ctrl_v_de_imagem_nao_anexa;

@@ -40,6 +40,11 @@ impl Desktop {
         self.t3.foco.sem_projeto = Some(self.cwd.clone());
     }
 
+    /// O projeto de uma thread nova: nenhum quando a pessoa escolheu "Sem projeto".
+    pub(super) fn projeto_da_thread_nova(&self) -> String {
+        if self.sem_projeto_ativo() { String::new() } else { self.project.clone() }
+    }
+
     /// A pasta de trabalho de uma thread nova: a pasta escolhida, ou uma pasta própria se a pessoa escolheu "Sem projeto".
     pub(super) fn cwd_da_thread_nova(&self, request: &str, id: &str) -> String {
         if self.sem_projeto_ativo()

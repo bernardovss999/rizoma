@@ -114,7 +114,8 @@ impl Desktop {
                     let t = shown(0.0);
                     let chamada = [("Em que vamos ", false), ("trabalhar", true), ("?", false)];
                     atelier::pintar_titulo(ui.painter(), pos2(rect.center().x, rect.center().y + 6.0 * (1.0 - t)), Align2::CENTER_CENTER, &chamada, atelier::TITULO, t);
-                    let project = self.projects.iter().find(|p| p.id == self.project).map(|p| p.title.clone()).unwrap_or_else(|| self.project.clone());
+                    let id = self.projeto_da_thread_nova();
+                    let project = self.projects.iter().find(|p| p.id == id).map(|p| p.title.clone()).unwrap_or_else(|| crate::threads::rotulo_do_projeto(&id).to_owned());
                     ui.vertical_centered(|ui| {
                         ui.label(RichText::new(project.clone()).size(tipo::CONTROLE).color(c_muted()));
                     });
@@ -136,8 +137,9 @@ impl Desktop {
                             let busca = campo_de_busca(ui, "t3-busca-projeto", ordem.len(), "Buscar projeto");
                             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                                 for (id, titulo) in ordem.into_iter().filter(|(_, t)| casa_busca(&busca, t, "")) {
-                                    if linha_de_escolha(ui, &titulo, None, self.project == id).clicked() {
+                                    if linha_de_escolha(ui, &titulo, None, !self.sem_projeto_ativo() && self.project == id).clicked() {
                                         self.project = id;
+                                        self.t3.foco.sem_projeto = None;
                                         self.apply_project_defaults();
                                         ui.close();
                                     }
@@ -183,13 +185,17 @@ impl Desktop {
                                         let on = !self.sem_projeto_ativo() && chave_pasta(&pasta.caminho) == atual;
                                         if linha_de_escolha(ui, &pasta.nome, Some(&pasta.caminho), on).clicked() {
                                             self.cwd = pasta.caminho;
+                                            self.t3.foco.sem_projeto = None;
                                             ui.close();
                                         }
                                     }
                                 });
                                 ui.separator();
                                 if linha_de_escolha(ui, "Escolher outra pasta…", None, false).clicked() {
-                                    self.pick_in_background(ui.ctx(), super::segundo_plano::Dialog::Folder, |d, path| d.cwd = path);
+                                    self.pick_in_background(ui.ctx(), super::segundo_plano::Dialog::Folder, |d, path| {
+                                        d.t3.foco.sem_projeto = None;
+                                        d.cwd = path;
+                                    });
                                     ui.close();
                                 }
                             });

@@ -34,7 +34,7 @@ pub(in crate::desktop) fn cartao_de(thread: &Thread) -> Cartao {
         .unwrap_or_default();
     Cartao {
         titulo: thread.title.clone(),
-        origem: format!("{}  ·  {}", thread.project, thread.target.label()),
+        origem: format!("{}  ·  {}", crate::threads::rotulo_do_projeto(&thread.project), thread.target.label()),
         ramo: thread.worktree_from.trim().to_owned(),
         previa,
     }

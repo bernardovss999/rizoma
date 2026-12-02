@@ -13,7 +13,10 @@ impl Desktop {
         if let Some(thread) = self.threads.iter().find(|t| t.id == id) {
             self.access = thread.access_kind().to_owned();
             self.edit = self.access != "read";
-            self.project = thread.project.clone();
+            // Conversa sem projeto não troca o projeto escolhido: a próxima nova não nasce com um nome vazio.
+            if !thread.project.is_empty() {
+                self.project = thread.project.clone();
+            }
             self.t3.effort = thread.effort.clone();
             self.t3.mode = thread.work_mode().to_owned();
             self.t3.plan = self.t3.mode == "plan";
@@ -116,8 +119,13 @@ impl Desktop {
                 self.new_thread();
             }
             Action::Project(id) => {
+                let sem_projeto = id.is_empty();
                 self.project = id;
+                self.t3.foco.sem_projeto = None;
                 self.new_thread();
+                if sem_projeto {
+                    self.escolher_sem_projeto();
+                }
             }
             Action::Recurso(recurso) => self.run_recurso(ctx, recurso),
             Action::PinProject(id) => {

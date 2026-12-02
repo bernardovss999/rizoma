@@ -945,7 +945,7 @@ fn arquivadas(app: &Desktop, ui: &mut Ui) {
         for i in idxs {
             let t = &app.threads[i];
             let titulo = if t.title.trim().is_empty() { "Conversa sem título" } else { t.title.as_str() };
-            linha_pilha(ui, l, titulo, &t.project, |_| {});
+            linha_pilha(ui, l, titulo, crate::threads::rotulo_do_projeto(&t.project), |_| {});
         }
     });
 }

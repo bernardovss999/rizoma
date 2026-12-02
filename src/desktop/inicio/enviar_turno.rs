@@ -85,7 +85,7 @@ impl Desktop {
                 self.threads.push(Thread {
                     id: id.clone(),
                     title: threads::title_from(&request),
-                    project: self.project.clone(),
+                    project: self.projeto_da_thread_nova(),
                     target,
                     cwd,
                     worktree_from,
@@ -137,6 +137,19 @@ impl Desktop {
             return;
         }
         self.dispatch_turn(ctx, index, request, contexts, images);
+    }
+
+    /// Se o que está no compositor pode direcionar o turno da thread `index` agora: só texto, com o provedor aceitando
+    /// e sem outra orientação esperando resposta. O resto vai para a fila.
+    pub(in crate::desktop) fn pode_orientar(&self, index: usize) -> bool {
+        let thread = &self.threads[index];
+        self.runs.get(&thread.id).and_then(|run| run.session.as_ref()).is_some_and(|s| s.can_steer())
+            && !self.composer.trim().is_empty()
+            && self.contexts.is_empty()
+            && self.ag.images.is_empty()
+            && self.comp.arquivos.is_empty()
+            && !crate::t3::paridade_b::comando_barra::e_comando_de_barra(&self.composer, false) // T3 #40316
+            && thread.messages.last().is_some_and(|m| m.pending_orientation.is_none())
     }
 
     pub(in crate::desktop) fn steer_turn(&mut self, index: usize) {
@@ -210,13 +223,16 @@ impl Desktop {
         let id = self.threads[index].id.clone();
         let turno = self.cb.bg.novo_turno(&id);
         // Ponto de restauração antes de um turno que pode editar (o checkpoint do t3code). O git da pasta (que pode estar
-        // no Drive) roda em segundo plano, um por turno, e o turno só começa depois dele (ou do prazo dele).
+        // no Drive) roda em segundo plano, um por turno. O turno espera por ele no máximo `espera_do_ponto`; depois
+        // começa sem ponto e avisa (o git termina sozinho e deixa o índice pronto para o próximo turno).
         let editing = !matches!(self.threads[index].target, Target::Bot { .. }) && self.threads[index].access_kind() != "read" && self.threads[index].work_mode() != "plan";
         if editing {
             let reference = crate::t3::checkpoint::ref_name(&id, self.threads[index].messages.len());
             let cwd = PathBuf::from(&self.threads[index].cwd);
             let wake = ctx.clone();
-            self.background(ctx, move || crate::t3::checkpoint::capture(&cwd, &reference), move |d, point| {
+            let espera = self.cb.bg.espera_do_ponto;
+            let capturar = move || no_maximo(espera, move || crate::t3::checkpoint::capture(&cwd, &reference)).unwrap_or_else(|| Err(passou_do_prazo(espera)));
+            self.background(ctx, capturar, move |d, point| {
                 if !d.cb.bg.abrindo_ainda(&id, turno) {
                     return; // parado enquanto o git rodava
                 }
@@ -345,6 +361,21 @@ impl Desktop {
         }
         self.save_threads();
     }
+}
+
+/// Espera `trabalho` no máximo `prazo`. Depois disso volta `None` e o trabalho termina sozinho na thread dele.
+pub(in crate::desktop) fn no_maximo<T: Send + 'static>(prazo: std::time::Duration, trabalho: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(trabalho());
+    });
+    rx.recv_timeout(prazo).ok()
+}
+
+/// O aviso do turno que começou sem esperar o ponto de restauração.
+fn passou_do_prazo(espera: std::time::Duration) -> String {
+    let quanto = if espera.as_secs() >= 1 { format!("{} s", espera.as_secs()) } else { format!("{} ms", espera.as_millis()) };
+    format!("o git da pasta passou de {quanto} e o turno começou sem esperar. Pasta grande ou no Google Drive: o próximo ponto sai mais rápido.")
 }
 
 /// A sessão aberta e a pasta do executor, ou o motivo de não ter aberto.

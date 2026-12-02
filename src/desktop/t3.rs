@@ -470,7 +470,10 @@ impl Desktop {
                 }
                 self.related_ui(ui);
                 // v0.2.2: o texto do vídeo; @ arquivos, $ habilidades e / comandos continuam (e aparecem no menu ao digitar).
-                let hint = dica_do_compositor(target.as_ref().filter(|_| running).map(|t| t.label()), target.is_some());
+                let mut hint = dica_do_compositor(target.as_ref().filter(|_| running).map(|t| t.label()), target.is_some());
+                if can_steer && let Some(destino) = &target {
+                    hint = format!("{} está trabalhando… Enter direciona, Ctrl+Enter põe na fila", destino.label());
+                }
                 self.edit_banner(ui);
                 self.chips_do_compositor(ui);
                 let picked = self.menu_keys(ui);
@@ -763,12 +766,25 @@ impl Desktop {
                             }
                         } else {
                             let ready = (has_text || self.ditado_bloqueia_envio()) && target.is_some(); // ENCAIXE o-voz-ui
-                            let tip = if running { "Pôr na fila (Enter): vai quando o turno atual terminar" } else { "Enviar (Enter) · nova linha com Shift+Enter" };
+                            let orientar = current.filter(|&index| self.pode_orientar(index));
+                            let tip = match (orientar, running) {
+                                (Some(_), _) => "Direcionar o agente (Enter) · Ctrl+Enter põe na fila",
+                                (None, true) => "Pôr na fila (Enter): vai quando o turno atual terminar",
+                                (None, false) => "Enviar (Enter) · nova linha com Shift+Enter",
+                            };
                             let clicked = botao_redondo(ui, Icon::ArrowUp, REDONDO, true, false, ready).on_hover_text(tip).clicked();
                             if (clicked || enter) && ready && !self.ditado_enviar_depois(ui.ctx()) {
                                 let fundo = matches!(intencao, Some(crate::t3::editor_rico::IntencaoEnvio::Fundo));
-                                if self.apply_edit(ui.ctx()) && !self.send_many(ui.ctx()) { // ENCAIXE interface: a edição inválida não envia
-                                    self.send(ui.ctx());
+                                if self.apply_edit(ui.ctx()) { // ENCAIXE interface: a edição inválida não envia
+                                    let alternativo = matches!(intencao, Some(crate::t3::editor_rico::IntencaoEnvio::Alternativo));
+                                    match orientar.filter(|_| !alternativo) {
+                                        Some(index) => self.steer_turn(index),
+                                        None => {
+                                            if !self.send_many(ui.ctx()) {
+                                                self.send(ui.ctx());
+                                            }
+                                        }
+                                    }
                                 }
                                 if fundo && current.is_none() && self.current.is_some() {
                                     self.new_thread();
@@ -781,7 +797,7 @@ impl Desktop {
                         if let Some(index) = current
                             && can_steer && !self.composer.trim().is_empty() && self.contexts.is_empty() && self.ag.images.is_empty() && self.comp.arquivos.is_empty()
                             && !crate::t3::paridade_b::comando_barra::e_comando_de_barra(&self.composer, false) // ENCAIXE paridade-b: T3 #40316
-                            && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Ctrl+Shift+Enter).").clicked()
+                            && (small_btn(ui, "Orientar").on_hover_text("Envia a orientação para o turno em andamento (Enter).").clicked()
                                 || ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Enter)))
                         {
                             self.steer_turn(index);

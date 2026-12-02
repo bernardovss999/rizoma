@@ -158,7 +158,8 @@ fn ler_windows() -> ConteudoArea {
             if !handle.is_null() {
                 let ptr = GlobalLock(handle) as *const u8;
                 let tam = GlobalSize(handle);
-                if !ptr.is_null() && tam > 40 && tam < 32 * 1024 * 1024 {
+                // Uma tela 4K em 32 bits passa de 32 MiB sem compressão.
+                if !ptr.is_null() && tam > 40 && tam < 160 * 1024 * 1024 {
                     let dib = std::slice::from_raw_parts(ptr, tam);
                     conteudo.imagem_png = dib_para_png(dib);
                 }
@@ -184,8 +185,16 @@ fn dib_para_png(dib: &[u8]) -> Option<Vec<u8>> {
     let planos = u16::from_le_bytes(dib[12..14].try_into().ok()?);
     let bits = u16::from_le_bytes(dib[14..16].try_into().ok()?);
     let compressao = u32::from_le_bytes(dib[16..20].try_into().ok()?);
-    if planos != 1 || compressao != 0 || !(bits == 24 || bits == 32) || largura <= 0 {
+    // 3 = BI_BITFIELDS, o bitmap de muitas capturas de tela: só nas máscaras comuns (BGRA).
+    let bitfields = compressao == 3 && bits == 32;
+    if planos != 1 || !(compressao == 0 || bitfields) || !(bits == 24 || bits == 32) || largura <= 0 {
         return None;
+    }
+    if bitfields {
+        let mascara = |i: usize| dib.get(40 + i * 4..44 + i * 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+        if (mascara(0), mascara(1), mascara(2)) != (Some(0x00FF_0000), Some(0x0000_FF00), Some(0x0000_00FF)) {
+            return None;
+        }
     }
     let de_baixo = altura_bruta > 0;
     let altura = altura_bruta.unsigned_abs();
@@ -193,7 +202,9 @@ fn dib_para_png(dib: &[u8]) -> Option<Vec<u8>> {
     if largura > 8000 || altura > 8000 {
         return None;
     }
-    let pixels = &dib[bi_size..];
+    // Com o cabeçalho de 40 bytes, as três máscaras ficam entre ele e os pixels.
+    let mascaras = if bitfields && bi_size == 40 { 12 } else { 0 };
+    let pixels = dib.get(bi_size + mascaras..)?;
     let linha = ((largura as usize * bits as usize + 31) / 32) * 4;
     if pixels.len() < linha * altura as usize {
         return None;
@@ -211,6 +222,10 @@ fn dib_para_png(dib: &[u8]) -> Option<Vec<u8>> {
             rgba[i + 3] = if bits == 32 { linha_src[s + 3] } else { 255 };
         }
     }
+    // Alfa zerado em todos os pontos é o byte sem uso do bitmap, não uma imagem invisível.
+    if rgba.chunks_exact(4).all(|ponto| ponto[3] == 0) {
+        rgba.chunks_exact_mut(4).for_each(|ponto| ponto[3] = 255);
+    }
     let imagem = image::RgbaImage::from_raw(largura, altura, rgba)?;
     let mut png = Vec::new();
     image::DynamicImage::ImageRgba8(imagem)
@@ -218,3 +233,7 @@ fn dib_para_png(dib: &[u8]) -> Option<Vec<u8>> {
         .ok()?;
     Some(png)
 }
+
+#[cfg(all(test, windows))]
+#[path = "../../tests/regression/imagem_da_area_em_bitfields_nao_cola.rs"]
+mod bitfields;

@@ -6,6 +6,20 @@ Aplicativo nativo em Rust da Sett Company: um ambiente de agentes de código ins
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.5 — 28/11/2026
+
+Sem projeto, imagens pela área de transferência e direção do agente por mensagem.
+
+Correções: a conversa criada com “Sem projeto” deixa de ser gravada no projeto anterior e aparece como “Sem projeto”; Ctrl+V volta a anexar imagem (o egui-winit não entrega o apertar do Ctrl+V, então o app passa a reconhecer o soltar da tecla), inclusive capturas em bitmap BI_BITFIELDS ou grandes; Ctrl+C com o ponteiro sobre uma imagem, ou “Copiar imagem” no botão direito, copia a imagem.
+
+Mudança: com o agente trabalhando, Enter agora direciona o turno em andamento e Ctrl+Enter põe a mensagem na fila (antes era o contrário). Mensagem com anexo, `/comando`, provedor sem canal de orientação ou orientação ainda sem confirmação continuam indo para a fila.
+
+### v0.2.4 — 28/11/2026
+
+O Rizoma volta a responder no modo Criar quando a pasta é grande ou está no Google Drive.
+
+Correções: o ponto de restauração passa a guardar o índice do último ponto fora da pasta, e o `git add` só relê os arquivos que mudaram (antes relia a pasta inteira a cada mensagem; no vault do Drive, 8.823 arquivos fora do git, e o turno não começava); o turno espera o ponto no máximo 10 s e, depois disso, começa sem ele e avisa na conversa; a conferência do fim do turno usa o mesmo índice; dois pontos na mesma pasta não leem o Drive ao mesmo tempo.
+
 ### v0.2.3 — 26/11/2026
 
 Correção do envio de pedidos (Perguntar a várias IAs e modo Criar) e do rascunho na barra lateral.

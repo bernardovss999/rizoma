@@ -618,6 +618,11 @@ pub fn prompt(request: &str, context: Option<&Context>, project: &str) -> String
     )
 }
 
+/// O que aparece quando não há título do projeto: o identificador, ou "Sem projeto" quando ele é vazio.
+pub fn rotulo_do_projeto(id: &str) -> &str {
+    if id.is_empty() { "Sem projeto" } else { id }
+}
+
 /// As threads em grupos por projeto, na ordem do projeto mais recente; dentro do grupo, a mais recente
 /// primeiro. As datas são `aaaa-mm-dd hh:mm:ss`, então a ordem de texto é a ordem do tempo.
 /// As arquivadas ficam de fora (ver `archived_list`); as fixadas sobem ao topo do próprio projeto.
