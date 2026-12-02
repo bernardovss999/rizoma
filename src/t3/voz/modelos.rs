@@ -391,9 +391,6 @@ pub fn navegar(busca: &str, so_baixados: bool, ordem: Ordem, baixado: impl Fn(&M
     lista
 }
 
-/// Idiomas oferecidos nas Configurações (código do Whisper, nome); vazio = detectar.
-pub const IDIOMAS: [(&str, &str); 6] = [("pt", "Português"), ("en", "Inglês"), ("es", "Espanhol"), ("fr", "Francês"), ("it", "Italiano"), ("", "Detectar sozinho")];
-
 #[cfg(test)]
 mod tests {
     use super::*;

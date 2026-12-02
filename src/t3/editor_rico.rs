@@ -141,16 +141,6 @@ pub fn agrupar_desfazer(anterior: Option<TipoMudanca>, agora: TipoMudanca) -> (O
     (Some(agora), fecha)
 }
 
-pub fn tipo_da_troca(antes: &str, depois: &str) -> TipoMudanca {
-    if depois.starts_with(antes) && depois.len() > antes.len() {
-        TipoMudanca::Inserir
-    } else if antes.starts_with(depois) && antes.len() > depois.len() {
-        TipoMudanca::Apagar
-    } else {
-        TipoMudanca::Outra
-    }
-}
-
 /// O nome da primeira linguagem conhecida num bloco cercado. Sem nome, ou nome fora da lista, não marca.
 pub fn linguagem_do_bloco(texto: &str) -> Option<&'static str> {
     let mut resto = texto;
@@ -321,7 +311,6 @@ struct Marcador {
     recuo: String,
     tipo: TipoLista,
     fim: usize,
-    coluna_conteudo: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -356,7 +345,6 @@ fn ler_marcador(linha: &str) -> Option<Marcador> {
                 recuo,
                 tipo: TipoLista::Ordenada { numero, delim },
                 fim: recuo_bytes + i + 1 + espaco,
-                coluna_conteudo: 0,
             });
         }
     }
@@ -370,7 +358,6 @@ fn ler_marcador(linha: &str) -> Option<Marcador> {
                 recuo,
                 tipo: TipoLista::Tarefa,
                 fim: recuo_bytes + 2 + 3 + espaco,
-                coluna_conteudo: 0,
             });
         }
     }
@@ -383,7 +370,6 @@ fn ler_marcador(linha: &str) -> Option<Marcador> {
                 recuo,
                 tipo: TipoLista::Marca { bala },
                 fim: recuo_bytes + bala.len_utf8() + espaco,
-                coluna_conteudo: 0,
             });
         }
     }

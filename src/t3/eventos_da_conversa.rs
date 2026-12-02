@@ -83,17 +83,6 @@ pub enum TipoTarefa {
     Subagente,
 }
 
-impl TipoTarefa {
-    pub fn nome(self) -> &'static str {
-        match self {
-            Self::Comando => "command",
-            Self::Monitor => "monitor",
-            Self::Tarefa => "background_task",
-            Self::Subagente => "subagent",
-        }
-    }
-}
-
 pub fn tipo_de_nome(kind: &str) -> TipoTarefa {
     match kind.trim().to_ascii_lowercase().as_str() {
         "command" | "comando" => TipoTarefa::Comando,

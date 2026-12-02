@@ -110,20 +110,8 @@ impl ClosedViews {
         None
     }
 
-    /// `defer`: manda a visão ao fim da fila (a que não pôde ser reaberta agora).
-    pub fn defer(&mut self, view: &ClosedView) {
-        if let Some(at) = self.entries.iter().position(|e| e == view) {
-            let item = self.entries.remove(at);
-            self.entries.push(item);
-        }
-    }
-
     pub fn len(&self) -> usize {
         self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 }
 

@@ -39,10 +39,7 @@ pub enum AcaoErro {
 pub enum CodigoErro {
     MicrofoneBloqueado,
     RascunhoIndisponivel,
-    JaGravando,
     Indisponivel,
-    AindaTranscrevendo,
-    IdiomaSemSuporte,
     NaoComecou,
     Interrompido,
     NaoTerminou,
@@ -59,10 +56,7 @@ impl CodigoErro {
         match self {
             CodigoErro::MicrofoneBloqueado => "Microfone bloqueado",
             CodigoErro::RascunhoIndisponivel => "Rascunho indisponível",
-            CodigoErro::JaGravando => "Já está gravando",
             CodigoErro::Indisponivel => "Ditado indisponível",
-            CodigoErro::AindaTranscrevendo => "Ainda transcrevendo",
-            CodigoErro::IdiomaSemSuporte => "Idioma sem suporte",
             CodigoErro::NaoComecou => "Não começou",
             CodigoErro::Interrompido => "Gravação interrompida",
             CodigoErro::NaoTerminou => "Não terminou",
@@ -78,19 +72,12 @@ impl CodigoErro {
 pub mod mensagens {
     pub const PERMISSAO: &str = "O ditado precisa de acesso ao microfone. Libere em Configurações do Windows › Privacidade › Microfone e tente de novo.";
     pub const RASCUNHO_INDISPONIVEL: &str = "Este rascunho não está mais disponível.";
-    pub const JA_GRAVANDO: &str = "Outra gravação de voz já está ativa.";
-    pub const INDISPONIVEL: &str = "A transcrição de voz não está disponível.";
     pub const NAO_COMECOU: &str = "Não consegui começar a gravar.";
-    pub const NAO_PREPAROU: &str = "Não consegui preparar a transcrição.";
     pub const NAO_TERMINOU: &str = "Não consegui terminar a gravação.";
     pub const RASCUNHO_MUDOU: &str = "O rascunho mudou durante o ditado. O texto não foi inserido.";
     pub const SEM_FALA: &str = "Nenhuma fala foi detectada.";
     pub const INTERROMPIDA: &str = "A gravação de voz foi interrompida.";
-    pub const NAO_TRANSCREVEU: &str = "Não consegui transcrever esta gravação.";
-    pub const AINDA_TRANSCREVENDO: &str = "A transcrição ainda está terminando. Tente de novo em instantes.";
-    pub const IDIOMA: &str = "A transcrição não está disponível para este idioma.";
     pub const DESCONECTADO: &str = "O microfone foi desconectado.";
-    pub const MICROFONE_FALHOU: &str = "O processamento do microfone falhou.";
     pub const LIMPEZA_FALHOU: &str = "A limpeza do texto falhou: entrou o texto original.";
 }
 

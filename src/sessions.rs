@@ -38,8 +38,6 @@
 //!   o OpenCode manda um por etapa). A entrada de todos os provedores já inclui o cache lido e escrito.
 //! - `Request::isolated` ignora a configuração global do usuário (hooks, MCP, instruções). Sem isso, os hooks do vault
 //!   gravam um registro de cada sessão em `06-registros/` e o OpenCode lê as instruções do vault.
-#![allow(dead_code)]
-
 use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
@@ -967,12 +965,9 @@ pub struct Warm {
     key: String,
     child: Option<Child>,
     input: Sender<Value>,
-    born: Clock,
 }
 
 impl Warm {
-    pub fn age_secs(&self) -> f64 { self.born.elapsed().as_secs_f64() }
-
     /// O processo serve para este pedido: mesmos argumentos, ambiente e pasta, e ainda vivo.
     pub fn fits(&mut self, req: &Request) -> bool {
         let alive = self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
@@ -1011,7 +1006,7 @@ pub fn prewarm(req: &Request) -> Res<Warm> {
     let (child, input) = launch(&plan)?;
     let input = input.ok_or("Canal ao vivo indisponível.")?;
     let _ = input.send(live::initialize_frame());
-    Ok(Warm { key: warm_key(&plan), child: Some(child), input, born: Clock::now() })
+    Ok(Warm { key: warm_key(&plan), child: Some(child), input })
 }
 
 /// Começa a sessão usando o processo pré-aquecido quando ele serve; senão abre outro (e o pré-aquecido é encerrado).

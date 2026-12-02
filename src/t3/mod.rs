@@ -1,6 +1,8 @@
 //! Lógica do Início no estilo do t3code (https://github.com/pingdotgg/t3code), portada para Rust sem interface.
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT. Cada arquivo lista as origens.
-#![allow(dead_code)]
+// Parte da lógica portada só é exercida pelos testes (a janela usa um subconjunto): fora dos testes o aviso de código
+// sem uso fica desligado neste módulo; na compilação de testes ele vale e pega o que não é usado nem testado.
+#![cfg_attr(not(test), allow(dead_code))]
 
 pub mod boas_vindas;
 pub mod captura_janela;

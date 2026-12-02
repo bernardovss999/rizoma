@@ -363,7 +363,10 @@ pub enum Atividade {
     Ociosa,
 }
 
+/// Os estados do turno no vocabulário do t3code; alguns (`NaFila`, `Preparando`, `Comecando`, `Cancelado`) ainda não são
+/// produzidos pelo motor local, mas as perguntas de baixo (`em_andamento`, `parada`...) já os tratam.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum EstadoTurno {
     NaFila,
     Preparando,
