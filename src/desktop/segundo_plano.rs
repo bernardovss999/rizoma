@@ -66,8 +66,11 @@ impl Bg {
     ) {
         let (tx, wake) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let value = work();
-            let _ = tx.send(Box::new(move |desktop: &mut Desktop| done(desktop, value)));
+            let fecho: Done = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+                Ok(value) => Box::new(move |desktop: &mut Desktop| done(desktop, value)),
+                Err(_) => Box::new(Desktop::trabalho_em_segundo_plano_caiu),
+            };
+            let _ = tx.send(fecho);
             wake.request_repaint();
         });
     }
@@ -77,8 +80,11 @@ impl Bg {
     pub(super) fn spawn_sem_contexto<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut Desktop, T) + Send + 'static) {
         let (tx, wake) = (self.tx.clone(), self.janela.clone());
         std::thread::spawn(move || {
-            let value = work();
-            let _ = tx.send(Box::new(move |desktop: &mut Desktop| done(desktop, value)));
+            let fecho: Done = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+                Ok(value) => Box::new(move |desktop: &mut Desktop| done(desktop, value)),
+                Err(_) => Box::new(Desktop::trabalho_em_segundo_plano_caiu),
+            };
+            let _ = tx.send(fecho);
             if let Some(wake) = wake {
                 wake.request_repaint();
             }
@@ -117,6 +123,14 @@ impl Desktop {
         for done in self.cb.bg.ready() {
             done(self);
         }
+    }
+
+    /// O trabalho em segundo plano entrou em pânico (o gancho já gravou em `falhas.log`): sem o `done` ninguém soltaria
+    /// as travas e a janela de escolha ficaria "aberta" para sempre.
+    fn trabalho_em_segundo_plano_caiu(&mut self) {
+        self.cb.bg.dialog = false;
+        self.cb.bg.wt_busy = false;
+        self.notice("Uma tarefa em segundo plano falhou. Tente de novo.", true);
     }
 
     /// Abre o diálogo de arquivo, pasta ou imagem sem travar a janela; `done` recebe o caminho escolhido (cancelar não chama).
