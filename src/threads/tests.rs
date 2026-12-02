@@ -70,6 +70,8 @@ fn thread(id: &str, project: &str, updated: &str) -> Thread {
         marked_unread: false,
         forked_from: String::new(),
         group: String::new(),
+        participants: Vec::new(),
+        sessions: Default::default(),
         import_metadata: None,
     }
 }

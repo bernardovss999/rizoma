@@ -82,6 +82,10 @@ impl Desktop {
                         }
                     }
                 }
+                let participantes = std::mem::take(&mut self.t3.varias_novas);
+                if !participantes.is_empty() {
+                    self.t3.varias.clear(); // a escolha vale só para este pedido
+                }
                 self.threads.push(Thread {
                     id: id.clone(),
                     title: threads::title_from(&request),
@@ -117,6 +121,8 @@ impl Desktop {
                     marked_unread: false,
                     forked_from: String::new(),
                     group: String::new(),
+                    participants: participantes,
+                    sessions: Default::default(),
                     import_metadata: None,
                 });
                 self.current = Some(id);
@@ -129,6 +135,9 @@ impl Desktop {
         let images = std::mem::take(&mut self.ag.images);
         self.composer.clear();
         let running = self.threads[index].running() || self.runs.contains_key(&self.threads[index].id);
+        if !running && self.threads[index].queue.is_empty() {
+            self.escolher_ia_da_mensagem(index, &request);
+        }
         if running || !self.threads[index].queue.is_empty() {
             self.threads[index].enqueue(threads::Queued { text: request, contexts, images, ..Default::default() });
             self.save_threads();
@@ -179,9 +188,28 @@ impl Desktop {
     /// Manda um pedido para a thread `index`: grava a mensagem, tira o ponto de restauração (com edição e git) e
     /// começa a sessão do CLI.
     pub(in crate::desktop) fn dispatch_turn(&mut self, ctx: &egui::Context, index: usize, request: String, contexts: Vec<Context>, images: Vec<String>) {
-        let mentions = crate::t3::composer::mentions(&request);
-        let pedido = crate::t3::selecao::expandir_para_provedor(&request);
-        let mut prompt = threads::prompt_with(&pedido, &contexts, &mentions, &self.threads[index].project);
+        self.dispatch_turn_de(ctx, index, request, contexts, images, false);
+    }
+
+    /// `passagem`: o Rizoma entrega a resposta de uma IA à próxima no chat de várias IAs. `request` já é o texto final
+    /// para o provedor e não entra na conversa como fala da pessoa.
+    pub(in crate::desktop) fn dispatch_turn_de(&mut self, ctx: &egui::Context, index: usize, request: String, contexts: Vec<Context>, images: Vec<String>, passagem: bool) {
+        let multi = self.threads[index].participants.len() >= 2;
+        let mut prompt = if passagem {
+            request.clone()
+        } else {
+            let mentions = crate::t3::composer::mentions(&request);
+            let pedido = crate::t3::selecao::expandir_para_provedor(&request);
+            threads::prompt_with(&pedido, &contexts, &mentions, &self.threads[index].project)
+        };
+        if multi && !passagem {
+            // Um pedido da pessoa abre uma cadeia nova (limite de passagens renovado).
+            self.t3.cadeias.insert(self.threads[index].id.clone(), crate::t3::varias_ias::Cadeia::nova(prompt.clone(), images.clone()));
+            if self.threads[index].session.is_none() {
+                let eu = self.threads[index].target.label().to_owned();
+                prompt = format!("{}\n\n{prompt}", crate::t3::varias_ias::cabecalho(&self.threads[index].participants, &eu));
+            }
+        }
         let notice = std::mem::take(&mut self.threads[index].notice_next);
         if !notice.is_empty() {
             prompt = format!("{notice}\n\n{prompt}");
@@ -196,10 +224,14 @@ impl Desktop {
         }
         let is_current = self.current.as_deref() == Some(self.threads[index].id.as_str());
         let screen = threads::TurnSettings { access: self.access.clone(), mode: self.work_mode(), effort: self.t3.effort.clone(), model: self.t3.model.clone() };
-        let settings = threads::turn_settings(is_current, screen, &self.threads[index]);
+        let mut settings = threads::turn_settings(is_current, screen, &self.threads[index]);
+        if multi {
+            settings.model = self.threads[index].model.clone(); // o modelo é de cada IA, não o da tela
+        }
         // Troca de modelo no meio da thread: um divisor na linha do tempo, como o `modelSwitch` do t3code.
         let previous = self.threads[index].messages.iter().rev().find(|m| m.role == Role::Agent && !m.model.is_empty()).map(|m| m.model.clone());
         if !settings.model.is_empty()
+            && !multi
             && let Some(previous) = previous
             && !previous.eq_ignore_ascii_case(&settings.model)
             && crate::t3::models::versioned_label(&previous, "") != crate::t3::models::versioned_label(&settings.model, "")
@@ -212,11 +244,14 @@ impl Desktop {
         }
         settings.apply(&mut self.threads[index]);
         // Faixa de palavras pedida (ou a do pedido original, num turno de autocorreção): conferida sem chamar modelo.
-        let words = threads::requested_words(&self.threads[index], &request);
-        self.threads[index].messages.push(Message { role: Role::User, text: shown, at: stamp.clone(), ok: Some(true), ..Default::default() });
+        let words = if passagem { None } else { threads::requested_words(&self.threads[index], &request) };
+        if !passagem {
+            self.threads[index].messages.push(Message { role: Role::User, text: shown, at: stamp.clone(), ok: Some(true), ..Default::default() });
+        }
         let idle_ms = self.threads[index].messages.iter().rev().find(|message| message.finished_ms > 0)
             .map(|message| threads::now_ms().saturating_sub(message.finished_ms));
-        self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, idle_ms, ..Default::default() });
+        let author = if multi { self.threads[index].target.label().to_owned() } else { String::new() };
+        self.threads[index].messages.push(Message { role: Role::Agent, at: stamp.clone(), ok: None, idle_ms, author, ..Default::default() });
         self.threads[index].updated = stamp;
         // A mensagem entra no disco antes do git: se ele travar na pasta (Drive), a conversa não fica vazia.
         self.save_threads();

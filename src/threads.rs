@@ -49,6 +49,9 @@ pub struct Message {
     /// A tarefa agendada que mandou esta mensagem (o `scheduledTaskId` do T3).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scheduled_task: String,
+    /// Num chat de várias IAs: o agente que falou nesta mensagem (vazio nos chats de uma IA só).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
     #[serde(default)]
     pub tools: Vec<String>,
     #[serde(default)]
@@ -288,12 +291,37 @@ pub struct Thread {
     /// "Perguntar a várias IAs": as conversas do mesmo pedido em paralelo dividem o mesmo grupo (vazio nas demais).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// "Várias IAs" no mesmo chat: os agentes que participam, na ordem escolhida (vazio = conversa com uma IA só).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participants: Vec<String>,
+    /// Sessão do provedor de cada participante que não é o da vez (a do da vez fica em `session`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sessions: std::collections::BTreeMap<String, String>,
     /// Payload de origem preservado para dados do T3 que ainda não têm campo equivalente no Rizoma.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_metadata: Option<serde_json::Value>,
 }
 
 impl Thread {
+    /// Passa a vez para o participante `label` (chat de várias IAs): guarda a sessão do provedor de quem estava e
+    /// retoma a de `label`, se já falou. O modelo só muda quando o agente muda.
+    pub fn trocar_de_ia(&mut self, label: &str, model: String) {
+        let atual = self.target.label().to_owned();
+        if let Some(session) = self.session.take() {
+            self.sessions.insert(atual.clone(), session);
+        }
+        self.session = self.sessions.remove(label);
+        if atual != label {
+            self.target = Target::Cli { label: label.to_owned() };
+            self.model = model;
+        }
+    }
+
+    /// Os agentes do chat de várias IAs (gancho para a barra lateral mostrar os logos); vazio com uma IA só.
+    pub fn participantes(&self) -> &[String] {
+        if self.participants.len() >= 2 { &self.participants } else { &[] }
+    }
+
     /// Bifurca a conversa a partir da mensagem `upto` (inclusive), como o "fork" do T3: uma conversa nova com o histórico
     /// até ali, sem a sessão do provedor (que continua pertencendo à original). Como não há sessão para retomar, a
     /// próxima mensagem leva o histórico por `handoff::build`. `None` se `upto` não existe ou o turno ainda corre.
@@ -307,6 +335,7 @@ impl Thread {
         // O que fica só no original: sessão, fila, acompanhamento de PR, avisos pendentes, fixar/arquivar.
         fork.id = id;
         fork.session = None;
+        fork.sessions.clear();
         fork.queue.clear();
         fork.settled = false;
         fork.snoozed_until = 0;

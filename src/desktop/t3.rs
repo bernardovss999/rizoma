@@ -236,6 +236,10 @@ pub(super) struct T3State {
     pub padroes: Option<crate::padroes::Padroes>,
     /// "Perguntar a várias IAs": os agentes escolhidos para a próxima conversa (vazio = um só).
     pub(super) varias: Vec<String>,
+    /// Os agentes do chat de várias IAs que o próximo envio vai criar (o envio normal os grava na thread nova).
+    pub(super) varias_novas: Vec<String>,
+    /// A cadeia de passagens entre IAs de cada conversa em andamento (só em memória).
+    pub(super) cadeias: HashMap<String, crate::t3::varias_ias::Cadeia>,
     /// "Editar daqui": (conversa, mensagem) em edição no compositor.
     pub(super) editing: Option<(String, usize)>,
     /// Altura medida de cada mensagem (`thread#n` → assinatura, altura), para não desenhar o que está fora da tela.
@@ -323,6 +327,8 @@ impl Default for T3State {
             model: String::new(),
             padroes: None,
             varias: Vec::new(),
+            varias_novas: Vec::new(),
+            cadeias: HashMap::new(),
             editing: None,
             heights: HashMap::new(),
             drawn: 0,

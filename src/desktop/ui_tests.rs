@@ -19,6 +19,8 @@ mod aviso_do_ponto_de_restauracao_some;
 mod aviso_do_cli_com_titulo_errado;
 #[path = "../../tests/regression/varias_ias_com_t3_json_e_anexos.rs"]
 mod varias_ias_com_t3_json_e_anexos;
+#[path = "../../tests/regression/varias_ias_no_mesmo_chat.rs"]
+mod varias_ias_no_mesmo_chat;
 #[path = "../../tests/regression/continuar_com_esta_deixa_agente_rodando.rs"]
 mod continuar_com_esta_deixa_agente_rodando;
 #[path = "../../tests/regression/worktree_de_outro_projeto.rs"]

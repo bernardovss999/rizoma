@@ -223,6 +223,10 @@ impl Desktop {
                 }
             }
             self.sent_at = Some(now);
+            // Chat de várias IAs: a resposta que acabou de sair vai para a próxima IA (ou a cadeia termina).
+            if self.t3.cadeias.contains_key(&id) {
+                self.avancar_cadeia(ctx, &id, succeeded);
+            }
             // Autocorreção: a verificação reprovou a entrega; o agente recebe o motivo uma vez, na mesma sessão.
             if !succeeded
                 && std::env::var_os("RIZOMA_SEM_AUTOCORRECAO").is_none()
