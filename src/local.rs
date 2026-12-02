@@ -214,6 +214,11 @@ pub fn project_card(title: &str, origins: &[String], description: &str, date: &s
     body
 }
 
+/// A pasta pessoal da pessoa (`USERPROFILE` no Windows, `HOME` nos demais); vazia se nenhuma das duas existir.
+pub(crate) fn home_dir() -> PathBuf {
+    env::var_os("USERPROFILE").or_else(|| env::var_os("HOME")).map(PathBuf::from).unwrap_or_default()
+}
+
 pub fn hidden(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);

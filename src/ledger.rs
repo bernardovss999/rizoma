@@ -123,7 +123,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
@@ -341,22 +341,18 @@ pub fn scan(cache: &mut Cache, sources: &[Source], offset_secs: i64, progress: &
     read
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default()
-}
-
 /// As pastas de histórico: o `projects` de cada conta do Claude e o `sessions` do Codex.
 pub fn sources_for(accounts: &[crate::contas::Account]) -> Vec<Source> {
     let mut out = Vec::new();
     for account in accounts {
         let base = if account.is_default() {
-            std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home().join(".claude"))
+            std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| crate::local::home_dir().join(".claude"))
         } else {
             PathBuf::from(&account.dir)
         };
         out.push(Source { kind: Kind::Claude, account: account.id.clone(), dir: base.join("projects") });
     }
-    let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".codex"));
+    let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| crate::local::home_dir().join(".codex"));
     out.push(Source { kind: Kind::Codex, account: "codex".into(), dir: codex.join("sessions") });
     out
 }

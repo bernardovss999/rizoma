@@ -443,10 +443,6 @@ pub fn hermes_from(config_yaml: Option<&str>, chat_help: Option<&str>) -> Catalo
     }
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default()
-}
-
 fn run_text(exe: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new(exe);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("NO_COLOR", "1");
@@ -459,7 +455,7 @@ fn run_text(exe: &Path, args: &[&str]) -> Option<String> {
 pub fn load(provider: Provider, exe: &Path) -> Catalog {
     match provider {
         Provider::Codex => {
-            let base = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".codex"));
+            let base = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| crate::local::home_dir().join(".codex"));
             let cache = std::fs::read_to_string(base.join("models_cache.json")).ok();
             let config = std::fs::read_to_string(base.join("config.toml")).ok();
             cache.as_deref().and_then(|c| codex_from_cache(c, config.as_deref())).unwrap_or_else(|| {
@@ -479,9 +475,9 @@ pub fn load(provider: Provider, exe: &Path) -> Catalog {
         }
         Provider::ClaudeCode => {
             let help = run_text(exe, &["--help"]).unwrap_or_default();
-            let settings = std::fs::read_to_string(home().join(".claude").join("settings.json")).ok();
+            let settings = std::fs::read_to_string(crate::local::home_dir().join(".claude").join("settings.json")).ok();
             let mut catalog = claude_from_help(&help, settings.as_deref());
-            if let Some(raw) = std::fs::read_to_string(home().join(".claude.json")).ok() {
+            if let Some(raw) = std::fs::read_to_string(crate::local::home_dir().join(".claude.json")).ok() {
                 apply_account_models(&mut catalog, &raw);
             }
             catalog

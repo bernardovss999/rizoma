@@ -38,6 +38,10 @@
 //!   o OpenCode manda um por etapa). A entrada de todos os provedores já inclui o cache lido e escrito.
 //! - `Request::isolated` ignora a configuração global do usuário (hooks, MCP, instruções). Sem isso, os hooks do vault
 //!   gravam um registro de cada sessão em `06-registros/` e o OpenCode lê as instruções do vault.
+//!
+//! Onde está cada parte (a API pública continua toda aqui, por `pub use`): `argumentos` (o `Request` vira linha de comando,
+//! ambiente e `Plan`), `processo` (início, leitura da saída, cancelamento e fechamento do turno), `parsers` (a saída de
+//! cada CLI vira `Event`), `git_diff` (o diff do que mudou) e `tests`; `live` e `job` ficam ao lado, em `src/`.
 use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
