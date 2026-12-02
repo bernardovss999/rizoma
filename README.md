@@ -6,6 +6,16 @@ Aplicativo nativo em Rust da Sett Company: um ambiente de agentes de código ins
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.7 — 02/12/2026
+
+Várias IAs numa conversa só, criar rotina em dois campos e arrumação da conversa e da barra lateral.
+
+Mudanças: o modo **Várias IAs** abre uma única conversa com as IAs marcadas como participantes; cada resposta leva o logo e o nome de quem falou, e quando uma IA termina o turno o Rizoma entrega a resposta à próxima (em sequência, nunca em paralelo; até 4 passagens por pedido; `@Codex` no começo direciona a mensagem; a resposta `[sem acréscimo]` encerra a cadeia; Parar interrompe tudo). **Criar rotina** agora pede só “O que fazer” e “Quando” (todo dia, dias úteis, toda semana, a cada X horas, só uma vez); agente, modelo, projeto, permissões e agenda detalhada ficam em “Opções avançadas”, com os mesmos padrões de antes. O item **Uso** da barra lateral abre um painel lateral, com “Ver detalhes” para a página completa. O seletor de projeto ganhou **Adicionar projeto…**. A barra “Turno anterior / Próximo turno” saiu da conversa (o atalho Alt+↑/↓ continua).
+
+Correções: a fala da IA depois de uma ferramenta começa em parágrafo novo, em vez de grudar na anterior (Claude Code, Grok e Hermes; conversas já gravadas continuam como estavam); a linha “Parando…” só aparece depois de Parar de verdade e não volta numa pergunta nova; na barra lateral, o nome da IA e o título não passam por cima dos botões de fixar e arquivar, e o aviso de arquivada não sobrepõe o botão Desfazer.
+
+Paridade com o T3 Code (referência `dcc96ebd`): links do terminal ignoram o realce `**` e abrem `arquivo, line N`; prévia de CSV reconhece `;` e ignora linhas em branco iniciais; `[^a]` em código recuado ou entre crases fica literal; o trecho da busca não corta emoji composto, bandeira nem acento combinado.
+
 ### v0.2.6 — 01/12/2026
 
 Menos travamentos ao entrar na conversa e rolar.
