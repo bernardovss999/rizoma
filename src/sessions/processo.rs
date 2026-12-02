@@ -82,13 +82,15 @@ pub(super) struct Stream {
     pub(super) started: bool,
     pub(super) done: bool,
     pub(super) any_text: bool,
+    /// Uma ferramenta/subagente veio depois do último texto: a próxima fala é outro bloco (só vale no streaming em pedaços).
+    pub(super) bloco_novo: bool,
     pub(super) last_text: String,
     pub(super) started_at: Option<Clock>,
 }
 
 impl Stream {
     pub(super) fn new(tx: Sender<Event>, wake: Box<dyn Fn() + Send>, blocks: bool) -> Self {
-        Self { tx, wake, blocks, started: false, done: false, any_text: false, last_text: String::new(), started_at: None }
+        Self { tx, wake, blocks, started: false, done: false, any_text: false, bloco_novo: false, last_text: String::new(), started_at: None }
     }
 
     /// Falso quando ninguém mais lê o canal.
@@ -114,10 +116,27 @@ impl Stream {
                     self.any_text = true;
                     Event::Text(separado)
                 } else {
+                    // Em pedaços, a fala depois de uma ferramenta começa um parágrafo novo (como no T3 Code): sem isso
+                    // "…mudar." + "Backup salvo…" saía colado. Pedaços do mesmo bloco seguem sem quebra e a quebra que
+                    // o provedor já mandou (antes ou depois) não é duplicada.
+                    let mut text = text;
+                    if self.bloco_novo && !text.trim().is_empty() {
+                        self.bloco_novo = false;
+                        if !self.last_text.trim().is_empty() {
+                            let antes = self.last_text.trim_end_matches([' ', '\t', '\r']).chars().rev().take_while(|c| *c == '\n').count();
+                            let depois = text.trim_start_matches([' ', '\t', '\r']).chars().take_while(|c| *c == '\n').count();
+                            let falta = 2usize.saturating_sub(antes + depois);
+                            text = format!("{}{text}", "\n".repeat(falta));
+                        }
+                    }
                     self.any_text = true;
                     self.last_text.push_str(&text);
                     Event::Text(text)
                 }
+            }
+            Event::Tool { .. } | Event::Subagent { .. } => {
+                self.bloco_novo = self.any_text;
+                event
             }
             Event::Done { .. } if self.done => return true,
             Event::Done { ok, summary } => {

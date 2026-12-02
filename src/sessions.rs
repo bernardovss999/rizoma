@@ -556,3 +556,6 @@ use git_diff::git;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "../tests/regression/resposta_com_ferramentas_cola_as_falas_numa_frase.rs"]
+mod resposta_com_ferramentas_cola_as_falas_numa_frase;
