@@ -337,14 +337,43 @@ pub fn faixas(texto: &str, consulta: &str) -> Vec<(usize, usize)> {
     saida
 }
 
-/// Janela curta em volta do primeiro achado, para a barra de busca realçar o trecho.
+fn continua_o_grafema(c: char) -> bool {
+    matches!(c, '\u{200d}' | '\u{fe0e}' | '\u{fe0f}' | '\u{20e3}' | '\u{300}'..='\u{36f}' | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0020}'..='\u{e007f}')
+}
+
+fn indicador_regional(c: char) -> bool {
+    ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)
+}
+
+/// O corte entre `chars[i - 1]` e `chars[i]` separaria um grafema (bandeira, emoji composto, letra com acento solto)?
+fn corta_grafema(chars: &[(usize, char)], i: usize) -> bool {
+    if i == 0 || i >= chars.len() {
+        return false;
+    }
+    let (antes, depois) = (chars[i - 1].1, chars[i].1);
+    if continua_o_grafema(depois) || antes == '\u{200d}' {
+        return true;
+    }
+    // Bandeira: duas letras regionais formam um par; um corte depois de quantidade ímpar a parte ao meio.
+    indicador_regional(antes) && indicador_regional(depois) && chars[..i].iter().rev().take_while(|(_, c)| indicador_regional(*c)).count() % 2 == 1
+}
+
+/// Janela curta em volta do primeiro achado, para a barra de busca realçar o trecho. Não corta bandeira, emoji composto
+/// nem acento combinado ao meio (o `buildSearchSnippet` do T3 para entre grafemas).
 pub fn trecho(texto: &str, consulta: &str) -> Option<String> {
     let (ini, fim) = faixas(texto, consulta).into_iter().next()?;
     let chars: Vec<(usize, char)> = texto.char_indices().collect();
     let mut a = chars.iter().position(|(b, _)| *b >= ini).unwrap_or(0);
     let mut z = chars.iter().position(|(b, _)| *b >= fim).unwrap_or(chars.len());
+    let achado_z = z;
     a = a.saturating_sub(24);
     z = (z + 24).min(chars.len());
+    while a > 0 && corta_grafema(&chars, a) {
+        a -= 1;
+    }
+    while z > achado_z && corta_grafema(&chars, z) {
+        z -= 1;
+    }
     let mut s: String = chars[a..z].iter().map(|(_, c)| *c).collect();
     if a > 0 {
         s.insert(0, '…');
@@ -530,3 +559,6 @@ mod anuncio;
 #[cfg(test)]
 #[path = "../../tests/regression/estado-dobra-de-turnos-e-rewind.rs"]
 mod dobra;
+#[cfg(test)]
+#[path = "../../tests/regression/trecho-da-busca-nao-corta-emoji.rs"]
+mod trecho_emoji;
