@@ -155,6 +155,11 @@ impl Desktop {
                                 self.open_project_settings(ui.ctx(), &id);
                                 ui.close();
                             }
+                            // O mesmo caminho do "Adicionar projeto" da paleta: seletor de pasta em segundo plano.
+                            if linha_de_escolha(ui, "Adicionar projeto…", None, false).on_hover_text("Escolher uma pasta do computador como projeto").clicked() {
+                                self.run_action(ui.ctx(), Action::AddFolder);
+                                ui.close();
+                            }
                         });
                         if matches!(self.target, Some(Target::Cli { .. } | Target::Agent { .. })) {
                             let name = if self.sem_projeto_ativo() { "Sem projeto".to_owned() } else { nome_curto(&self.cwd) };

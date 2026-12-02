@@ -9,6 +9,7 @@ impl Desktop {
         let mut changed = false;
         let mut save_now = false;
         let ids: Vec<String> = self.runs.keys().cloned().collect();
+        self.t3.estado.esquecer_paradas_sem_run(&ids.iter().cloned().collect());
         for id in ids {
             let Some(index) = self.thread_index(&id) else {
                 self.runs.remove(&id);

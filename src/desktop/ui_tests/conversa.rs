@@ -330,3 +330,32 @@ fn painel_de_diff_le_o_diff_guardado_em_segundo_plano() {
     // v0.2.2: o arquivo aparece na árvore e na aba do cartão do diff (desenho do vídeo); basta achar um.
     until(&mut h, "o arquivo do diff no painel", |h| h.query_all_by_label_contains("a.rs").next().is_some() && h.state().t3.diff_total().additions == 1);
 }
+
+#[test]
+fn seletor_de_projeto_da_conversa_nova_tem_adicionar_projeto() {
+    let mut h = app(|app| {
+        app.project = "rizoma".into();
+    });
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "rizoma").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Configurar este projeto…").is_some(), "o seletor abriu");
+    assert!(h.query_by_label("Adicionar projeto…").is_some(), "o seletor oferece Adicionar projeto…");
+}
+
+#[test]
+fn conversa_com_varios_pedidos_nao_tem_barra_de_turno_anterior_e_proximo() {
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let mut h = app(|app| {
+        let mut t = thread_in(&cwd, "Conversa longa");
+        for texto in ["resposta um", "segundo pedido", "resposta dois"] {
+            let role = if texto.starts_with("resposta") { crate::threads::Role::Agent } else { crate::threads::Role::User };
+            t.messages.push(crate::threads::Message { role, text: texto.into(), ok: Some(true), ..Default::default() });
+        }
+        app.threads.push(t);
+        app.open_thread("t-ui");
+    });
+    h.run_steps(4);
+    assert!(h.query_by_label("pedido de teste").is_some() || h.query_by_label("segundo pedido").is_some(), "a conversa está na tela");
+    assert!(h.query_by_label("Turno anterior").is_none(), "a barra flutuante de turnos saiu");
+    assert!(h.query_by_label("Próximo turno").is_none(), "a barra flutuante de turnos saiu");
+}
