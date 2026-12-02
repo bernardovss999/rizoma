@@ -54,27 +54,155 @@ fn path_prefix(c: &[char], i: usize) -> usize {
     }
 }
 
-/// Tira pontuação final e fechamentos sem par (`)`, `]`, `}`), como o T3.
-fn trim_closing(value: &[char], path: bool) -> usize {
+fn trim_punct(value: &[char], path: bool) -> usize {
     let mut end = value.len();
     while end > 0 && (if path { ".,;:!?" } else { ".,;!?" }).contains(value[end - 1]) {
         end -= 1;
     }
-    let output = &value[..end];
-    let mut end = output.len();
-    for (open, close) in [('(', ')'), (']', ']'), ('{', '}')].map(|(o, c)| if o == ']' { ('[', c) } else { (o, c) }) {
-        if end == 0 || output[end - 1] != close {
-            continue;
-        }
-        let closes = output.iter().filter(|x| **x == close).count() as isize;
-        let opens = output.iter().filter(|x| **x == open).count() as isize;
-        let mut excess = closes - opens;
-        while excess > 0 && end > 0 && output[end - 1] == close {
-            end -= 1;
-            excess -= 1;
+    end
+}
+
+/// Tira pontuação final, os asteriscos que fecham o realce Markdown em volta (`**https://x**`) e os fechamentos sem
+/// par (`)`, `]`, `}`), de fora para dentro, como o T3 (`trimClosingDelimiters`). `emphasis` são os `*` logo antes do
+/// link; `enclosing`, os que ainda estão abertos mais atrás na linha. Devolve o tamanho que fica.
+fn trim_closing(value: &[char], path: bool, emphasis: &[char], enclosing: &[char]) -> usize {
+    let unpunctuated = trim_punct(value, path);
+    // Só saem as marcas que fecham `**https://x**`; `https://x/?q=*` fica com a sua.
+    let closes = !emphasis.is_empty() && value[..unpunctuated].ends_with(emphasis);
+    let len = if closes { trim_punct(&value[..unpunctuated - emphasis.len()], path) } else { unpunctuated };
+    if len == 0 {
+        return 0;
+    }
+    let output = &value[..len];
+    let excess = |close: char| -> isize {
+        let open = match close {
+            ')' => '(',
+            ']' => '[',
+            _ => '{',
+        };
+        output.iter().filter(|x| **x == close).count() as isize - output.iter().filter(|x| **x == open).count() as isize
+    };
+    // `**(see https://x)**` fecha o realce depois do parêntese, não antes.
+    if !enclosing.is_empty() && output.len() > enclosing.len() && output.ends_with(enclosing) {
+        let inside = &output[..output.len() - enclosing.len()];
+        if inside.last().is_some_and(|c| matches!(c, ')' | ']' | '}') && excess(*c) > 0) {
+            return trim_closing(inside, path, &[], &[]);
         }
     }
-    end
+    // Anda pelo sufixo em ordem, para `[(url)]` sair de fora para dentro.
+    let mut end = output.len();
+    let mut left = [excess(')'), excess(']'), excess('}')];
+    while end > 0 {
+        let slot = match output[end - 1] {
+            ')' => 0,
+            ']' => 1,
+            '}' => 2,
+            _ => break,
+        };
+        if left[slot] <= 0 {
+            break;
+        }
+        left[slot] -= 1;
+        end -= 1;
+    }
+    // Sair de um fechamento pode expor pontuação (`(see https://x/docs.)`) ou os asteriscos (`(**https://x**)`).
+    let peeled = trim_punct(&output[..end], path);
+    if !closes && end < output.len() && !emphasis.is_empty() && output[..peeled].ends_with(emphasis) {
+        return trim_closing(&output[..peeled - emphasis.len()], path, &[], &[]);
+    }
+    peeled
+}
+
+/// Os `*` imediatamente antes de `start`.
+fn emphasis_before(c: &[char], start: usize) -> &[char] {
+    let mut from = start;
+    while from > 0 && c[from - 1] == '*' {
+        from -= 1;
+    }
+    &c[from..start]
+}
+
+/// As marcas de `**veja (https://x)**` ainda abertas em `start`. Uma sequência só abre depois de espaço ou abre-colchete,
+/// como no Markdown (`src/*.ts` e `2*3` não abrem); uma depois de texto fecha a aberta do mesmo tamanho. Código em
+/// crase não tem realce.
+fn opening_emphasis_before(c: &[char], start: usize) -> Vec<char> {
+    let mut text: Vec<char> = c[..start].to_vec();
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == '`'
+            && let Some(close) = text[i + 1..].iter().position(|x| *x == '`')
+        {
+            for x in &mut text[i..=i + 1 + close] {
+                *x = ' ';
+            }
+            i += close + 2;
+        } else {
+            i += 1;
+        }
+    }
+    let mut open: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] != '*' {
+            i += 1;
+            continue;
+        }
+        let from = i;
+        while i < text.len() && text[i] == '*' {
+            i += 1;
+        }
+        let len = i - from;
+        let before = if from == 0 { None } else { Some(text[from - 1]) };
+        let after = text.get(i).copied();
+        if before.is_none_or(|b| b.is_whitespace() || matches!(b, '(' | '[' | '{')) {
+            if after.is_some_and(|a| !a.is_whitespace()) {
+                open.push(len);
+            }
+        } else if open.last() == Some(&len) {
+            open.pop();
+        }
+    }
+    open.last().map(|n| vec!['*'; *n]).unwrap_or_default()
+}
+
+/// O número de `: line 3`, ` on line 3` ou ` line 3` logo depois de um caminho solto (bash, PHP, Perl), ou de
+/// `", line 12` / `' line: 12` depois de um caminho entre aspas (Python, Gradle).
+fn line_after(rest: &[char], quoted: bool) -> Option<u32> {
+    let rest: String = rest.iter().take(32).collect();
+    let tail = if quoted {
+        rest.strip_prefix("\", line ").or_else(|| rest.strip_prefix("' line: "))?
+    } else {
+        let r = rest.strip_prefix(':').or_else(|| rest.strip_prefix(" on")).unwrap_or(&rest);
+        r.strip_prefix(" line ")?
+    };
+    let n = tail.chars().take_while(char::is_ascii_digit).count();
+    if n == 0 || tail[n..].chars().next().is_some_and(|x| x.is_alphanumeric() || x == '_') {
+        return None;
+    }
+    tail[..n].parse().ok()
+}
+
+/// O texto já termina em `:12` ou `:12-14`?
+fn has_position_suffix(text: &[char]) -> bool {
+    let mut k = text.len();
+    while k > 0 && text[k - 1].is_ascii_digit() {
+        k -= 1;
+    }
+    if k == text.len() {
+        return false;
+    }
+    if k > 0 && text[k - 1] == '-' {
+        k -= 1;
+        let mut d = k;
+        while d > 0 && text[d - 1].is_ascii_digit() {
+            d -= 1;
+        }
+        if d == k {
+            return false;
+        }
+        k = d;
+    }
+    k > 0 && text[k - 1] == ':'
 }
 
 fn collect_urls(c: &[char], taken: &[(usize, usize)]) -> Vec<Link> {
@@ -87,7 +215,9 @@ fn collect_urls(c: &[char], taken: &[(usize, usize)]) -> Vec<Link> {
             while j < c.len() && !is_delim(c[j]) {
                 j += 1;
             }
-            let end = i + trim_closing(&c[i..j], false);
+            let emphasis = emphasis_before(c, i);
+            let enclosing = if emphasis.is_empty() { opening_emphasis_before(c, i) } else { Vec::new() };
+            let end = i + trim_closing(&c[i..j], false, emphasis, &enclosing);
             if end > i && !taken.iter().any(|t| overlaps((i, end), *t)) {
                 found.push(Link { kind: LinkKind::Url, text: c[i..end].iter().collect(), start: i, end });
             }
@@ -181,6 +311,13 @@ fn collect_quoted(c: &[char], taken: &[(usize, usize)]) -> Vec<Link> {
         let pos_end = position_end(c, j + 1, 2);
         let mut text: String = c[i + 1..j].iter().collect();
         text.extend(&c[j + 1..pos_end]);
+        if pos_end == j + 1
+            && !has_position_suffix(&c[i + 1..j])
+            && let Some(n) = line_after(&c[j..], true)
+        {
+            // `File "x.py", line 12`: abre na linha que vem depois das aspas.
+            text = format!("{text}:{n}");
+        }
         let start = i + 1;
         let end = start + (j - i - 1) + (pos_end - j - 1) + usize::from(pos_end > j + 1);
         if !taken.iter().any(|t| overlaps((start, end), *t)) && !found.iter().any(|f| overlaps((start, end), (f.start, f.end))) {
@@ -191,17 +328,18 @@ fn collect_quoted(c: &[char], taken: &[(usize, usize)]) -> Vec<Link> {
     found
 }
 
-fn ts_location_follows(c: &[char], i: usize) -> bool {
+/// `cs`: aceita também o `error CS1002` do MSBuild (só com pasta no caminho; `main.cs(1,2)` solto continua texto, como no T3).
+fn ts_location_follows(c: &[char], i: usize, cs: bool) -> bool {
     // `: error TS1234:` ou `: warning TS1234:` logo depois de `(l,c)`.
     let rest: String = c[i..].iter().take(40).collect();
     let Some(r) = rest.strip_prefix(':') else { return false };
     let r = r.trim_start();
-    let Some(r) = r.strip_prefix("error TS").or_else(|| r.strip_prefix("warning TS")) else { return false };
+    let Some(r) = (if cs { &["error TS", "error CS", "warning TS", "warning CS"][..] } else { &["error TS", "warning TS"][..] }).iter().find_map(|m| r.strip_prefix(m)) else { return false };
     let n = r.chars().take_while(char::is_ascii_digit).count();
     n > 0 && r[n..].starts_with(':')
 }
 
-fn paren_position(c: &[char], i: usize) -> Option<usize> {
+fn paren_position(c: &[char], i: usize, cs: bool) -> Option<usize> {
     if c.get(i) != Some(&'(') {
         return None;
     }
@@ -214,7 +352,7 @@ fn paren_position(c: &[char], i: usize) -> Option<usize> {
         return None;
     }
     let end = i + 3 + a + b;
-    ts_location_follows(c, end).then_some(end)
+    ts_location_follows(c, end, cs).then_some(end)
 }
 
 /// Caminho que começa em `i`, ou `None`.
@@ -303,12 +441,12 @@ fn path_at(c: &[char], i: usize) -> Option<usize> {
             let after = name_end + 1 + digits(c, name_end + 1);
             c.get(after) == Some(&':') && digits(c, after + 1) > 0
         };
-        if !pos_follows && paren_position(c, name_end).is_none() {
+        if !pos_follows && paren_position(c, name_end, false).is_none() {
             return None;
         }
         j = name_end;
     }
-    if let Some(e) = paren_position(c, j) {
+    if let Some(e) = paren_position(c, j, segments > 0) {
         return Some(e);
     }
     Some(position_end(c, j, 2))
@@ -326,18 +464,24 @@ fn collect_paths(c: &[char], taken: &[(usize, usize)]) -> Vec<Link> {
             i += 1;
             continue;
         };
-        let end = i + trim_closing(&c[i..raw_end], true);
+        let end = i + trim_closing(&c[i..raw_end], true, emphasis_before(c, i), &[]);
         let mut text: String = c[i..end].iter().collect();
         if end <= i || text.starts_with("http://") || text.starts_with("https://") {
             i = raw_end.max(i + 1);
             continue;
         }
-        if text.ends_with(')') && ts_location_follows(c, end) {
+        if text.ends_with(')') && ts_location_follows(c, end, true) {
             // `(l,c)` do TypeScript vira `:l:c`.
             if let Some(open) = text.rfind('(') {
                 let inner = text[open + 1..text.len() - 1].replace(',', ":");
                 text = format!("{}:{inner}", &text[..open]);
             }
+        }
+        if !has_position_suffix(&c[i..end])
+            && let Some(n) = line_after(&c[end..], false)
+        {
+            // `run.sh: line 3`, `index.php on line 12`: o link cobre só o caminho, mas abre na linha.
+            text = format!("{text}:{n}");
         }
         if !taken.iter().any(|t| overlaps((i, end), *t)) && !found.iter().any(|f| overlaps((i, end), (f.start, f.end))) {
             found.push(Link { kind: LinkKind::Path, text, start: i, end });
@@ -545,3 +689,7 @@ mod terminal_links_clicaveis;
 #[cfg(test)]
 #[path = "../../../tests/regression/terminal-link-na-coluna.rs"]
 mod terminal_link_na_coluna;
+
+#[cfg(test)]
+#[path = "../../../tests/regression/terminal-link-enfase-e-linha.rs"]
+mod terminal_link_enfase_e_linha;

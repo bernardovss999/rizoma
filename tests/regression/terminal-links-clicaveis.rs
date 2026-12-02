@@ -101,7 +101,7 @@ fn fechamentos_sem_par_saem_da_url() {
     for (line, expected) in [
         ("https://example.com/a(b)c)", "https://example.com/a(b)c"),
         ("https://example.com/(docs)", "https://example.com/(docs)"),
-        ("https://example.com/docs)}])", "https://example.com/docs)"),
+        ("https://example.com/docs)}])", "https://example.com/docs"), // T3 02/12/2026: os fechamentos saem de fora para dentro
     ] {
         let links = extract_links(line);
         assert_eq!(links.len(), 1, "{line}");
