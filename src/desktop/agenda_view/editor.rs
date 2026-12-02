@@ -72,7 +72,8 @@ impl Desktop {
         Contexto { candidatas, projetos, agentes, modelos, modelo_padrao, agente_efetivo, modelo_da_conversa, titulo_ligada, branches, sumiu, zona: fuso::zone_label(fuso::offset_at(agora)), agora }
     }
 
-    /// A janela do editor. Fecha com Esc ou Cancelar; um clique fora não perde o rascunho.
+    /// A janela do editor (v0.2.7): "O que fazer" e "Quando" à vista, "Criar rotina" embaixo e todo o resto em "Opções
+    /// avançadas", recolhidas e já com os valores de sempre. Fecha com Esc ou Cancelar; um clique fora não perde o rascunho.
     pub(in crate::desktop) fn editor_de_tarefa(&mut self, ctx: &egui::Context) {
         let Some(mut form) = self.agenda.form.take() else { return };
         let c = self.contexto_do_editor(ctx, &form);
@@ -81,9 +82,9 @@ impl Desktop {
         let carregando_base = form.item.espaco() == Espaco::Worktree && form.item.bound_thread().is_none() && form.item.base_ref.trim().is_empty() && c.branches.is_none() && !self.pasta_do_projeto(&form.item.project).is_empty();
         let altura = (ctx.screen_rect().height() * 0.72).max(280.0);
         let modal = egui::Modal::new(egui::Id::new("tarefa-editor")).show(ctx, |ui| {
-            ui.set_width(560.0_f32.min(ctx.screen_rect().width() - 64.0));
-            ui.label(bold(if form.editing { "Editar tarefa" } else { "Nova tarefa" }, tipo::TITULO_SECAO, c_ink()));
-            ui.label(RichText::new("Rode um prompt automaticamente num intervalo, num horário fixo ou uma vez numa data.").size(tipo::SECUNDARIO).color(c_muted()));
+            ui.set_width(520.0_f32.min(ctx.screen_rect().width() - 64.0));
+            ui.label(bold(if form.editing { "Editar rotina" } else { "Nova rotina" }, tipo::TITULO_SECAO, c_ink()));
+            ui.label(RichText::new("Diga o que fazer e quando. O resto já vem pronto.").size(tipo::SECUNDARIO).color(c_muted()));
             ui.add_space(espaco::S);
             egui::ScrollArea::vertical().id_salt("tarefa-editor-rolagem").max_height(altura).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = espaco::S;
@@ -91,73 +92,27 @@ impl Desktop {
                 if c.sumiu {
                     ui.label(RichText::new("Esta tarefa agendada não existe mais.").size(tipo::META).color(c_perigo()));
                 }
-                // Nome.
-                rotulo(ui, "Nome");
-                ui.add(egui::TextEdit::singleline(&mut form.item.name).id(egui::Id::new("tarefa-nome")).hint_text("ex.: Verificar issues do Sentry").desired_width(largura));
-                // Destino.
-                self.campo_destino(ui, &mut form, &c, largura);
-                // Projeto e espaço de trabalho.
-                ui.columns(2, |cols| {
-                    rotulo(&mut cols[0], "Projeto");
-                    let nome = c.projetos.iter().find(|(id, _)| *id == form.item.project).map(|(_, t)| t.clone()).unwrap_or_else(|| if form.item.project.is_empty() { "Escolha um projeto".into() } else { form.item.project.clone() });
-                    let w = cols[0].available_width();
-                    egui::ComboBox::from_id_salt("tarefa-projeto").selected_text(nome).width(w).show_ui(&mut cols[0], |ui| {
-                        for (id, titulo) in &c.projetos {
-                            if ui.selectable_label(*id == form.item.project, titulo).clicked() {
-                                rascunho::trocar_projeto(&mut form.item, id);
-                            }
-                        }
-                    });
-                    rotulo(&mut cols[1], "Espaço de trabalho");
-                    let w = cols[1].available_width();
-                    let atual = form.item.espaco();
-                    egui::ComboBox::from_id_salt("tarefa-espaco").selected_text(atual.label()).width(w).show_ui(&mut cols[1], |ui| {
-                        for e in Espaco::TODOS {
-                            if ui.selectable_label(e == atual, e.label()).clicked() {
-                                let caminho = form.item.checkout.clone();
-                                form.item.set_espaco(e, &caminho);
-                            }
-                        }
-                    });
-                });
-                match form.item.espaco() {
-                    Espaco::Worktree => self.campo_base(ui, &mut form, &c, largura),
-                    Espaco::Checkout => {
-                        rotulo(ui, "Caminho do checkout");
-                        let mut caminho = form.item.checkout.trim().to_owned();
-                        if ui.add(egui::TextEdit::singleline(&mut caminho).id(egui::Id::new("tarefa-checkout")).hint_text("C:\\caminho\\do\\checkout").desired_width(largura)).changed() {
-                            // Um caminho colado entre aspas (o "Copiar como caminho" do Windows) entra sem elas.
-                            let limpo = caminho.trim().trim_matches('"').to_owned();
-                            form.item.checkout = if limpo.is_empty() { " ".into() } else { limpo };
-                        }
-                    }
-                    Espaco::Raiz => {}
-                }
-                // Prompt.
-                rotulo(ui, "Prompt");
+                // O que fazer.
+                rotulo(ui, "O que fazer");
                 self.compositor_no_texto(ui, &mut form.item.prompt, egui::Id::new("automacao-instrucao"));
-                ui.add(egui::TextEdit::multiline(&mut form.item.prompt).id(egui::Id::new("automacao-instrucao")).hint_text("O que o agente deve fazer a cada execução?").desired_rows(4).desired_width(largura));
-                // Modelo.
-                Self::campo_modelo(ui, &mut form, &c);
-                // Agenda.
-                self.campo_agenda(ui, &mut form, &c);
-                // Extras do Rizoma.
-                ui.checkbox(&mut form.item.catch_up, "Recuperar ao abrir: se o horário passou com o app fechado, roda uma vez (até 12 h)");
-                if form.kind != Kind::Data {
-                    ui.checkbox(&mut form.item.closed_too, "Rodar também com o app fechado (o Agendador do Windows abre o Rizoma)");
+                ui.add(egui::TextEdit::multiline(&mut form.item.prompt).id(egui::Id::new("automacao-instrucao")).hint_text("Ex.: Rode os testes do projeto e me conte o que falhou.").desired_rows(4).desired_width(largura));
+                let sem_pedido = form.item.prompt.trim().is_empty();
+                if !form.error.is_empty() && sem_pedido {
+                    ui.label(RichText::new(&form.error).size(tipo::SECUNDARIO).color(c_perigo()));
                 }
-                // Ativada.
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width((largura - 60.0).max(160.0));
-                        rotulo(ui, "Ativada");
-                        ui.label(RichText::new("Tarefas desativadas continuam salvas, mas não rodam.").size(tipo::SECUNDARIO).color(c_muted()));
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        super::super::ajustes::chave(ui, &mut form.item.enabled, "Ativada");
-                    });
+                ui.add_space(espaco::XS);
+                // Quando.
+                self.campo_quando(ui, &mut form, &c);
+                ui.add_space(espaco::XS);
+                // Tudo o mais.
+                let cab = egui::CollapsingHeader::new(RichText::new("Opções avançadas").size(tipo::SECUNDARIO).color(c_ink())).id_salt("tarefa-avancado").open(Some(form.avancado)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = espaco::S;
+                    self.opcoes_avancadas(ui, &mut form, &c, largura);
                 });
-                if !form.error.is_empty() {
+                if cab.header_response.clicked() {
+                    form.avancado = !form.avancado;
+                }
+                if !form.error.is_empty() && !sem_pedido {
                     ui.label(RichText::new(&form.error).size(tipo::SECUNDARIO).color(c_perigo()));
                 }
             });
@@ -166,11 +121,11 @@ impl Desktop {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let pode = !c.sumiu && !carregando_base;
-                    let texto = if form.editing { "Salvar tarefa" } else { "Criar tarefa" };
-                    if ui.add_enabled(pode, egui::Button::new(RichText::new(texto).color(c_ink()))).clicked() {
+                    let texto = if form.editing { "Salvar rotina" } else { "Criar rotina" };
+                    if ui.add_enabled_ui(pode, |ui| visual::botao_principal(ui, None, texto)).inner.clicked() {
                         salvar = true;
                     }
-                    if outline_button(ui, None, "Cancelar", false).clicked() {
+                    if visual::botao_secundario(ui, None, "Cancelar").clicked() {
                         fechar = true;
                     }
                 });
@@ -183,12 +138,155 @@ impl Desktop {
         if salvar {
             match self.salvar_tarefa(ctx, &form, &c) {
                 Ok(()) => fechar = true,
-                Err(erro) => form.error = erro,
+                Err(erro) => {
+                    // Um aviso sobre o que está recolhido (projeto, pasta, modelo…) abre as opções avançadas.
+                    if !form.item.prompt.trim().is_empty() && simples::problema(&form, c.agora).is_none() {
+                        form.avancado = true;
+                    }
+                    form.error = erro;
+                }
             }
         }
         if !fechar {
             self.agenda.form = Some(form);
         }
+    }
+
+    /// "Quando": as cinco opções em linguagem comum, o campo de cada uma e a frase do que vai acontecer.
+    fn campo_quando(&mut self, ui: &mut Ui, form: &mut Form, c: &Contexto) {
+        rotulo(ui, "Quando");
+        let atual = simples::classificar(form);
+        ui.horizontal_wrapped(|ui| {
+            for (quando, texto) in simples::OPCOES {
+                if chip(ui, texto, atual.mesmo_grupo(quando)).clicked() && !atual.mesmo_grupo(quando) {
+                    simples::escolher(form, quando, c.agora);
+                }
+            }
+            if atual == simples::Quando::Outra {
+                chip(ui, "Personalizada", true);
+            }
+        });
+        let atual = simples::classificar(form);
+        if let simples::Quando::Semana(dia) = atual {
+            ui.horizontal_wrapped(|ui| {
+                rotulo(ui, "Em");
+                for (n, curto, _) in simples::DIAS {
+                    if chip(ui, curto, n == dia).clicked() {
+                        form.item.weekdays = vec![n];
+                    }
+                }
+            });
+        }
+        if atual.tem_hora() {
+            ui.horizontal(|ui| {
+                rotulo(ui, "Às");
+                ui.add(egui::TextEdit::singleline(&mut form.time).id(egui::Id::new("tarefa-hora")).hint_text("09:00").desired_width(64.0));
+                ui.label(RichText::new(&c.zona).size(tipo::META).color(c_muted()));
+            });
+        }
+        match atual {
+            simples::Quando::Horas => {
+                // Mudou nos minutos (Opções avançadas)? O campo de horas acompanha, a menos que se esteja digitando nele.
+                let id_horas = egui::Id::new("tarefa-horas");
+                if !ui.memory(|m| m.has_focus(id_horas))
+                    && let Ok(ms) = rascunho::intervalo_do_campo(&form.interval)
+                    && ms % 3_600_000 == 0
+                {
+                    form.horas = (ms / 3_600_000).to_string();
+                }
+                ui.horizontal(|ui| {
+                    rotulo(ui, "A cada");
+                    if ui.add(egui::TextEdit::singleline(&mut form.horas).id(id_horas).desired_width(48.0)).changed() {
+                        simples::gravar_horas(form);
+                    }
+                    rotulo(ui, "horas");
+                });
+            }
+            simples::Quando::UmaVez => {
+                ui.horizontal_wrapped(|ui| {
+                    rotulo(ui, "Em");
+                    ui.add(egui::TextEdit::singleline(&mut form.date).id(egui::Id::new("tarefa-data")).hint_text("dd/mm/aaaa").desired_width(96.0));
+                    rotulo(ui, "às");
+                    ui.add(egui::TextEdit::singleline(&mut form.time).id(egui::Id::new("tarefa-hora-unica")).hint_text("09:00").desired_width(56.0));
+                    ui.label(RichText::new(&c.zona).size(tipo::META).color(c_muted()));
+                });
+            }
+            _ => {}
+        }
+        match simples::problema(form, c.agora) {
+            Some(erro) => ui.label(RichText::new(erro).size(tipo::SECUNDARIO).color(c_perigo())),
+            None => ui.label(RichText::new(simples::frase(form, &c.zona)).size(tipo::SECUNDARIO).color(c_muted())),
+        };
+    }
+
+    /// As "Opções avançadas": título, onde e com quem roda, agenda detalhada (cron, minutos, dias soltos) e extras.
+    /// Os valores já vêm preenchidos com os padrões de sempre.
+    fn opcoes_avancadas(&mut self, ui: &mut Ui, form: &mut Form, c: &Contexto, largura: f32) {
+        // Título (vazio = o começo do pedido).
+        rotulo(ui, "Título");
+        let sugestao = super::super::rotinas_pagina::resumo_da_instrucao(&form.item.prompt);
+        let dica = if sugestao.is_empty() { "Se ficar vazio, usa o começo do pedido".to_owned() } else { format!("Se ficar vazio: {sugestao}") };
+        ui.add(egui::TextEdit::singleline(&mut form.item.name).id(egui::Id::new("tarefa-nome")).hint_text(dica).desired_width(largura));
+        // Destino.
+        self.campo_destino(ui, form, c, largura);
+        // Projeto e espaço de trabalho.
+        ui.columns(2, |cols| {
+            rotulo(&mut cols[0], "Projeto");
+            let nome = c.projetos.iter().find(|(id, _)| *id == form.item.project).map(|(_, t)| t.clone()).unwrap_or_else(|| if form.item.project.is_empty() { "Escolha um projeto".into() } else { form.item.project.clone() });
+            let w = cols[0].available_width();
+            egui::ComboBox::from_id_salt("tarefa-projeto").selected_text(nome).width(w).show_ui(&mut cols[0], |ui| {
+                for (id, titulo) in &c.projetos {
+                    if ui.selectable_label(*id == form.item.project, titulo).clicked() {
+                        rascunho::trocar_projeto(&mut form.item, id);
+                    }
+                }
+            });
+            rotulo(&mut cols[1], "Espaço de trabalho");
+            let w = cols[1].available_width();
+            let atual = form.item.espaco();
+            egui::ComboBox::from_id_salt("tarefa-espaco").selected_text(atual.label()).width(w).show_ui(&mut cols[1], |ui| {
+                for e in Espaco::TODOS {
+                    if ui.selectable_label(e == atual, e.label()).clicked() {
+                        let caminho = form.item.checkout.clone();
+                        form.item.set_espaco(e, &caminho);
+                    }
+                }
+            });
+        });
+        match form.item.espaco() {
+            Espaco::Worktree => self.campo_base(ui, form, c, largura),
+            Espaco::Checkout => {
+                rotulo(ui, "Caminho do checkout");
+                let mut caminho = form.item.checkout.trim().to_owned();
+                if ui.add(egui::TextEdit::singleline(&mut caminho).id(egui::Id::new("tarefa-checkout")).hint_text("C:\\caminho\\do\\checkout").desired_width(largura)).changed() {
+                    // Um caminho colado entre aspas (o "Copiar como caminho" do Windows) entra sem elas.
+                    let limpo = caminho.trim().trim_matches('"').to_owned();
+                    form.item.checkout = if limpo.is_empty() { " ".into() } else { limpo };
+                }
+            }
+            Espaco::Raiz => {}
+        }
+        // Modelo.
+        Self::campo_modelo(ui, form, c);
+        // Agenda detalhada: cron, minutos e dias soltos (as cinco opções de "Quando" cobrem o resto).
+        ui.label(RichText::new("Agenda detalhada").size(tipo::SECUNDARIO).color(c_ink()));
+        self.campo_agenda(ui, form, c, "-avancado");
+        // Extras do Rizoma.
+        ui.checkbox(&mut form.item.catch_up, "Recuperar ao abrir: se o horário passou com o app fechado, roda uma vez (até 12 h)");
+        if form.kind != Kind::Data {
+            ui.checkbox(&mut form.item.closed_too, "Rodar também com o app fechado (o Agendador do Windows abre o Rizoma)");
+        }
+        // Ativada.
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width((largura - 60.0).max(160.0));
+                rotulo(ui, "Ativada");
+                ui.label(RichText::new("Rotinas desativadas continuam salvas, mas não rodam.").size(tipo::SECUNDARIO).color(c_muted()));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                super::super::ajustes::chave(ui, &mut form.item.enabled, "Ativada");
+            });
+        });
     }
 
     /// O destino (`ScheduledTaskDestination`): o modo e, fora do modo conversa nova, a conversa com busca.
@@ -317,10 +415,8 @@ impl Desktop {
     }
 
     /// A agenda: o seletor (num horário, uma vez, a cada intervalo, cron) e os campos de cada tipo.
-    fn campo_agenda(&mut self, ui: &mut Ui, form: &mut Form, c: &Contexto) {
+    fn campo_agenda(&mut self, ui: &mut Ui, form: &mut Form, c: &Contexto, sufixo: &str) {
         ui.horizontal_wrapped(|ui| {
-            rotulo(ui, "Agenda");
-            ui.add_space(espaco::M);
             for (kind, texto) in MODOS_AGENDA {
                 if chip(ui, texto, form.kind.modo() == kind).clicked() && form.kind.modo() != kind {
                     form.kind = kind;
@@ -349,7 +445,7 @@ impl Desktop {
             Kind::Diaria | Kind::Semanal => {
                 ui.horizontal_wrapped(|ui| {
                     rotulo(ui, "Rodar às");
-                    ui.add(egui::TextEdit::singleline(&mut form.time).id(egui::Id::new("tarefa-hora")).desired_width(56.0));
+                    ui.add(egui::TextEdit::singleline(&mut form.time).id(egui::Id::new(("tarefa-hora", sufixo))).desired_width(56.0));
                     ui.label(RichText::new(&c.zona).size(tipo::META).color(c_muted()));
                     ui.label(RichText::new("em").size(tipo::META).color(c_muted()));
                     for d in rotulos::ORDEM_DIAS {
@@ -380,8 +476,8 @@ impl Desktop {
             Kind::Data => {
                 ui.horizontal(|ui| {
                     rotulo(ui, "Rodar em");
-                    ui.add(egui::TextEdit::singleline(&mut form.date).id(egui::Id::new("tarefa-data")).hint_text("dd/mm/aaaa").desired_width(96.0));
-                    ui.add(egui::TextEdit::singleline(&mut form.time).id(egui::Id::new("tarefa-hora-unica")).hint_text("09:00").desired_width(56.0));
+                    ui.add(egui::TextEdit::singleline(&mut form.date).id(egui::Id::new(("tarefa-data", sufixo))).hint_text("dd/mm/aaaa").desired_width(96.0));
+                    ui.add(egui::TextEdit::singleline(&mut form.time).id(egui::Id::new(("tarefa-hora-unica", sufixo))).hint_text("09:00").desired_width(56.0));
                     ui.label(RichText::new(&c.zona).size(tipo::META).color(c_muted()));
                 });
             }
@@ -414,6 +510,10 @@ impl Desktop {
             && item.thread != form.saved_thread
         {
             item.project = t.project.clone();
+        }
+        // v0.2.7: o título é opcional; sem ele, vale o começo do pedido.
+        if item.name.trim().is_empty() {
+            item.name = super::super::rotinas_pagina::resumo_da_instrucao(&item.prompt);
         }
         let projeto_existe = c.projetos.iter().any(|(id, _)| *id == item.project);
         // A tarefa guarda o modelo resolvido, como o T3 guarda a seleção que o seletor mostrava.
