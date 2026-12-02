@@ -5,7 +5,17 @@ use super::*;
 
 impl Desktop {
     pub(super) fn frame(&mut self, ctx: &egui::Context) {
-        use crate::vigia::stage;
+        let now = self.preparar_quadro(ctx);
+        self.sondar_quadro(ctx, now);
+        if self.entrada.as_ref().is_some_and(|e| e.cobre_o_app()) { return; } // ENCAIXE abertura v0.1.9: nada do app por baixo.
+        self.desenhar_quadro(ctx, now);
+        self.janelas_do_quadro(ctx);
+        #[cfg(feature = "preview")]
+        self.captura_do_quadro(ctx, now);
+    }
+
+    /// Relógio, tema, avisos, troca de página e o movimento do quadro; devolve o instante dele.
+    fn preparar_quadro(&mut self, ctx: &egui::Context) -> f64 {
         self.comp.consumiu = false;
         let now = ctx.input(|input| input.time);
         self.apply_theme(ctx);
@@ -68,6 +78,12 @@ impl Desktop {
         }
         // Sem foco e sem animação, ainda acorda a cada 5 s para os relógios e as sessões.
         ctx.request_repaint_after(Duration::from_secs(5));
+        now
+    }
+
+    /// Recolhe o que as leituras em segundo plano trouxeram e aplica os pedidos de captura (`RIZOMA_PREVIEW_*`).
+    fn sondar_quadro(&mut self, ctx: &egui::Context, now: f64) {
+        use crate::vigia::stage;
         stage("poll");
         self.poll(ctx);
         stage("poll_live");
@@ -107,9 +123,13 @@ impl Desktop {
             self.target = Some(Target::Cli { label: "Claude Code".into() });
             self.send(ctx);
         }
-        // v0.1.6: cada tela é uma folha do ateliê (`atelier.rs`). O papel com grão vai uma vez para a janela inteira, no
-        // fundo; cabeçalho, rodapé, faixa e página ficam sobre ele, sem fundo próprio.
-        if self.entrada.as_ref().is_some_and(|e| e.cobre_o_app()) { return; } // ENCAIXE abertura v0.1.9: nada do app por baixo.
+    }
+
+    /// Cabeçalho, rodapé, faixa de gravura e página, cada tela como uma folha do ateliê (`atelier.rs`).
+    fn desenhar_quadro(&mut self, ctx: &egui::Context, now: f64) {
+        use crate::vigia::stage;
+        // v0.1.6: o papel com grão vai uma vez para a janela inteira, no fundo; cabeçalho, rodapé, faixa e página ficam
+        // sobre ele, sem fundo próprio.
         if self.page == Page::Home { entrada::papel_do_inicio(ctx) } else { atelier::folha(ctx) } // ENCAIXE abertura v0.1.9: Início sem o grão da abertura.
         stage("cabecalho");
         egui::TopBottomPanel::top("header").show_separator_line(false).frame(atelier::sobre_o_papel()).show(ctx, |ui| self.header(ui));
@@ -186,12 +206,21 @@ impl Desktop {
                 pagina::gravura_do_fim(ui);
             });
         });
+    }
+
+    /// Janelas por cima da página: diálogos, agenda e o indicador do ditado.
+    fn janelas_do_quadro(&mut self, ctx: &egui::Context) {
+        use crate::vigia::stage;
         stage("dialogos");
         self.write_dialog(ctx);
         self.project_dialog(ctx);
         self.janelas_da_agenda(ctx); // ENCAIXE automacoes: editor e confirmação das tarefas agendadas.
         self.ditado_quadro(ctx); // ENCAIXE o-voz-ui: ditado a cada quadro (atalho, Esc, captura, indicador global).
-        #[cfg(feature = "preview")]
+    }
+
+    /// Captura de tela do modo `preview`: espera a janela assentar, pede a foto, grava e fecha.
+    #[cfg(feature = "preview")]
+    fn captura_do_quadro(&mut self, ctx: &egui::Context, now: f64) {
         if let Some(captura) = &mut self.screenshot {
             let env = |name: &str| std::env::var(name).ok().and_then(|value| value.parse::<f64>().ok());
             if let Some(screen) = ctx.input(|input| {
