@@ -119,7 +119,7 @@ use crate::threads::{Context, Target, Thread};
 use self::icones::{Icon, icon};
 use crate::tema::{
     c_aviso, c_bright, c_card, c_destaque, c_destaque_hover, c_destaque_texto, c_foco, c_ink, c_line, c_muted, c_paper,
-    c_perigo, c_selecao, c_sobre_destaque, c_sucesso,
+    c_perigo, c_sobre_destaque, c_sucesso,
 };
 use eframe::egui::{
     self, Align, Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame,
@@ -290,8 +290,6 @@ struct Desktop {
     // Harness do Início.
     threads: Vec<Thread>,
     threads_dirty_at: Option<f64>,
-    /// Texto do registro diário, lido uma vez até o próximo turno.
-    atividade_cache: String,
     atividade_pronta: bool,
     /// Agentes criados no Rizoma (`agentes.json`), com CLI e instruções próprios.
     agents: Vec<crate::agentes::Agent>,
@@ -538,7 +536,6 @@ impl Desktop {
             acervo_show: 40,
             threads,
             threads_dirty_at: None,
-            atividade_cache: String::new(),
             atividade_pronta: false,
             agents,
             current: None,

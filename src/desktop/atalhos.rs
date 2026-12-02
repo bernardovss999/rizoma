@@ -87,9 +87,9 @@ pub(super) fn egui_binding(shortcut: &crate::t3::keys::Shortcut) -> Option<(Modi
     Some((modifiers, key))
 }
 
-/// Navegação do t3code: voltar/avançar, reabrir a visão fechada, salto por número, fixar e nova thread por atalho
-/// (`navigationHistory.ts`, `ReopenClosedViewShortcut.tsx`, `threadJumpIndexFromCommand`).
-/// Quantas vezes a navegação por teclas resolveu atalhos (só quando há tecla apertada; os testes provam isso).
+// Navegação do t3code: voltar/avançar, reabrir a visão fechada, salto por número, fixar e nova thread por atalho
+// (`navigationHistory.ts`, `ReopenClosedViewShortcut.tsx`, `threadJumpIndexFromCommand`).
+// Quantas vezes a navegação por teclas resolveu atalhos (só quando há tecla apertada; os testes provam isso).
 // Por thread: cada teste conta só o próprio app (os outros apertam teclas em paralelo).
 thread_local!(pub(in crate::desktop) static NAV_KEYS_RESOLVIDOS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 

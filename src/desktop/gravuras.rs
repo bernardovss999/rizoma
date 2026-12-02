@@ -374,11 +374,6 @@ pub(in crate::desktop) fn vazio_centrado(ui: &mut Ui, placa: Placa, texto: RichT
     });
 }
 
-/// A altura que o cabeçalho reserva para a placa de largura `lado`: a da proporção da imagem, sem passar de 1,1 lado.
-pub(in crate::desktop) fn altura_da_placa_no_cabecalho(placa: Placa, lado: f32) -> f32 {
-    (lado / placa.proporcao()).min(lado * 1.1)
-}
-
 /// Força do grão sobre o cartão: só se percebe de perto, como o papel da abertura (lá a 7 % sobre o fundo inteiro).
 /// v0.1.7: 2 % (era 5 %): o cartão fica quase liso, como os do T3.
 pub(in crate::desktop) const GRAO_ALFA: f32 = 0.02;

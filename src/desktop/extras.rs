@@ -6,7 +6,7 @@
 //! `docs/user/source-control.md`) e a tela de uso com períodos, máquinas, quebra por modelo, tipo de token, economia
 //! de cache e custo por milhão (`docs/user/usage.md`). A lógica sem interface fica em `textgen`, `gitops` e `ledger`.
 
-use super::agentico::{Overlay, ago, divider, mint_button, outline_button, section_title};
+use super::agentico::{Overlay, divider, mint_button, outline_button, section_title};
 use super::icones::Icon;
 use super::*;
 mod acoes_da_thread;
@@ -17,7 +17,6 @@ use crate::ledger::{self, Prices, Row};
 use crate::threads::{self, Message, Role};
 use crate::t3::limits::{self, Window};
 use crate::{gitops, textgen};
-use eframe::egui::{Id, Popup, RectAlign};
 
 /// Os períodos da matriz, como no t3code (24 h, 7, 30 e 90 dias).
 pub(super) const PERIODS: [(i64, &str); 4] = [(1, "24 h"), (7, "7 dias"), (30, "30 dias"), (90, "90 dias")];
@@ -59,8 +58,6 @@ pub(super) struct Extras {
     scan_secs: f64,
     pub period: usize,
     pub host: String,
-    picked: Option<String>,
-    share_edit: Option<String>,
     /// Versão dos dados (linhas e preços): sobe a cada leitura nova; chave da memória da matriz.
     data_gen: u64,
     /// Matrizes já calculadas por (período, máquina, versão dos dados, dia): o Uso não varre o histórico por quadro.
@@ -80,9 +77,6 @@ impl Extras {
     pub(super) fn lendo(&self) -> bool {
         self.loading
     }
-    pub(super) fn lido_em(&self) -> Option<f64> {
-        self.loaded_at
-    }
 }
 
 impl Default for Extras {
@@ -101,8 +95,6 @@ impl Default for Extras {
             scan_secs: 0.0,
             period: 1,
             host: String::new(),
-            picked: None,
-            share_edit: None,
             data_gen: 0,
             matrices: Default::default(),
             matrix_runs: Default::default(),
@@ -359,9 +351,6 @@ impl Desktop {
     }
     pub(super) fn test_git_note(&self) -> String {
         self.ex.git.note.clone()
-    }
-    pub(super) fn test_picked(&self) -> Option<String> {
-        self.ex.picked.clone()
     }
 }
 

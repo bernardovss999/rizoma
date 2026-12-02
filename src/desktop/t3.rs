@@ -13,9 +13,9 @@
 
 use super::barra_lateral::Rename;
 use super::icones::{Icon, icon};
-use super::inicio::{destinos_do_seletor, markdown, plan_name, provider_of, target_logo};
+use super::inicio::{destinos_do_seletor, markdown, provider_of, target_logo};
 use super::*;
-use crate::t3::diff::{self, FileDiff, LineKind};
+use crate::t3::diff::{self, FileDiff};
 use crate::t3::timeline::{StepKind, duration_label, elapsed_label, step_title};
 use crate::threads::Role;
 use eframe::egui::{CornerRadius, Id, Key, Modifiers, Popup, RectAlign};

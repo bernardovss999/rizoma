@@ -552,14 +552,6 @@ pub fn gravar_rascunhos(path: &Path, itens: &[(String, Rascunho)]) -> std::io::R
     std::fs::write(path, serde_json::to_string_pretty(itens).unwrap_or_else(|_| "[]".into()))
 }
 
-/// O rascunho mudou de verdade (o `composerDraftContentChanged` do T3, sem os bytes da imagem).
-pub fn rascunho_mudou(antes: &Rascunho, depois: &Rascunho) -> bool {
-    antes.prompt != depois.prompt
-        || antes.imagens != depois.imagens
-        || antes.arquivos.len() != depois.arquivos.len()
-        || antes.arquivos.iter().zip(&depois.arquivos).any(|(a, b)| a.id != b.id)
-}
-
 /// Id do rascunho de anexo de uma pergunta, no formato do T3 (`questionAttachmentDraftId`), sem o ambiente remoto.
 pub fn id_rascunho_pergunta(thread_id: &str, pedido: &str, pergunta: &str) -> String {
     format!("question-{thread_id}-{pedido}-{pergunta}")
