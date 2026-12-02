@@ -67,6 +67,7 @@ pub(super) struct Form {
 
 impl Form {
     /// Um formulário ligado a uma conversa (modelos prontos e testes antigos).
+    #[cfg(test)]
     pub(super) fn new(thread: String) -> Self {
         let item = Agendado { thread, hour: 8, minute: 0, enabled: true, weekdays: vec![1, 2, 3, 4, 5], ..Default::default() };
         Self::from_item(item, false)
@@ -120,6 +121,7 @@ impl Form {
     }
 
     /// Valida e monta a automação com um fuso fixo (`offset_secs`).
+    #[cfg(test)]
     pub(super) fn build(&self, now_ms: i64, offset_secs: i64) -> std::result::Result<Agendado, String> {
         self.build_no_fuso(now_ms, &|_| offset_secs)
     }
@@ -236,13 +238,6 @@ pub(super) struct AgendaUi {
     adopted: bool,
     /// Vazio = todos os projetos.
     project_filter: String,
-    issue_title: String,
-    issue_body: String,
-    issue_url: String,
-    issue_note: String,
-    issue_filter: crate::contratos::issues::ListState,
-    issue_open: Option<String>,
-    issue_comment: String,
     /// Branches por pasta (seletor de branch base) e as leituras em andamento.
     branches: HashMap<String, std::result::Result<Vec<(String, bool)>, String>>,
     branches_pending: std::collections::HashSet<String>,
@@ -294,13 +289,6 @@ impl Default for AgendaUi {
             active: Vec::new(),
             adopted: false,
             project_filter: String::new(),
-            issue_title: String::new(),
-            issue_body: String::new(),
-            issue_url: String::new(),
-            issue_note: String::new(),
-            issue_filter: crate::contratos::issues::ListState::Open,
-            issue_open: None,
-            issue_comment: String::new(),
             branches: HashMap::new(),
             branches_pending: Default::default(),
             project_sync_ms: 0,
@@ -321,18 +309,6 @@ pub(super) fn parse_time(text: &str) -> Option<(u8, u8)> {
     };
     let (h, m): (u8, u8) = (h.parse().ok()?, m.parse().ok()?);
     (h < 24 && m < 60).then_some((h, m))
-}
-
-/// A célula "Próxima" do histórico antigo.
-pub(super) fn next_label(a: &Agendado, now_ms: i64, offset_secs: i64) -> String {
-    if !a.enabled {
-        return "pausada".into();
-    }
-    match a.next_run(now_ms, offset_secs) {
-        Some(t) if t <= now_ms + 30_000 => "agora".into(),
-        Some(t) => agenda::when_label(t, now_ms, offset_secs),
-        None => "—".into(),
-    }
 }
 
 /// O estado de uma execução, na cor do tema.

@@ -227,6 +227,7 @@ pub(in crate::desktop) fn comando_da_previa(ctx: &egui::Context, cwd: &str, coma
 }
 
 /// O zoom atual da prévia da pasta (em %).
+#[cfg(test)]
 pub(in crate::desktop) fn zoom_da_previa(ctx: &egui::Context, cwd: &str) -> u32 {
     travar(&estado(ctx, cwd)).zoom
 }

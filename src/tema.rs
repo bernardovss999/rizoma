@@ -12,7 +12,7 @@
 //! de papéis e as cores de estado vêm do t3code; `papeis()` reúne os papéis com contraste WCAG provado nos testes.
 
 use eframe::egui::Color32;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 pub const MODOS: [&str; 3] = ["light", "dark", "system"];
 
@@ -36,8 +36,10 @@ pub struct Paleta {
 // As cores da Sett, como estão no `:root` de https://www.sett.company/styles.css (publicado em 21/11/2026, igual à
 // cópia `repos/sett-digi-/styles.css`, linhas 21 a 37).
 /// `--ink: #1a2c35` (styles.css:21), o azul profundo.
+#[cfg(test)]
 pub const SETT_INK: Color32 = Color32::from_rgb(0x1a, 0x2c, 0x35);
 /// `--paper: #fbfaf7` (styles.css:22).
+#[cfg(test)]
 pub const SETT_PAPER: Color32 = Color32::from_rgb(0xfb, 0xfa, 0xf7);
 /// `--cyan: #72f5eb` (styles.css:23), a menta da marca.
 pub const SETT_CYAN: Color32 = Color32::from_rgb(0x72, 0xf5, 0xeb);
@@ -45,12 +47,16 @@ pub const SETT_CYAN: Color32 = Color32::from_rgb(0x72, 0xf5, 0xeb);
 #[allow(dead_code)]
 pub const SETT_VERDE: Color32 = Color32::from_rgb(0x21, 0x98, 0x80);
 /// `--verde-texto: #177b69` (styles.css:26), o verde que lê como texto no claro.
+#[cfg(test)]
 pub const SETT_VERDE_TEXTO: Color32 = Color32::from_rgb(0x17, 0x7b, 0x69);
 /// `--menta-claro: #c4fbf6` (styles.css:30).
+#[cfg(test)]
 pub const SETT_MENTA_CLARO: Color32 = Color32::from_rgb(0xc4, 0xfb, 0xf6);
 /// `--texto-2-claro: #4a5d66` (styles.css:34).
+#[cfg(test)]
 pub const SETT_TEXTO_2_CLARO: Color32 = Color32::from_rgb(0x4a, 0x5d, 0x66);
 /// `--texto-2-escuro: #b5c4c9` (styles.css:35).
+#[cfg(test)]
 pub const SETT_TEXTO_2_ESCURO: Color32 = Color32::from_rgb(0xb5, 0xc4, 0xc9);
 
 // Cores de estado do t3code (`apps/web/src/index.css`): o site da Sett não tem sucesso, perigo nem aviso.
@@ -365,14 +371,14 @@ pub fn definir_escuro(escuro: bool) {
     #[cfg(test)]
     ESCURO_DO_TESTE.with(|c| c.set(escuro));
     #[cfg(not(test))]
-    ESCURO.store(escuro, Ordering::Relaxed);
+    ESCURO.store(escuro, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn escuro() -> bool {
     #[cfg(test)]
     return ESCURO_DO_TESTE.with(|c| c.get());
     #[cfg(not(test))]
-    ESCURO.load(Ordering::Relaxed)
+    ESCURO.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn ativa() -> Paleta {
@@ -496,19 +502,9 @@ pub fn c_add_fg() -> Color32 {
 pub fn c_del_fg() -> Color32 {
     apoio(escuro()).del_fg
 }
-pub fn c_add_bg() -> Color32 {
-    apoio(escuro()).add_bg
-}
-pub fn c_del_bg() -> Color32 {
-    apoio(escuro()).del_bg
-}
 pub fn c_link() -> Color32 {
     apoio(escuro()).link
 }
-pub fn c_obsidian() -> Color32 {
-    apoio(escuro()).obsidian
-}
-
 /// Luminância relativa (WCAG), para provar contraste nos testes.
 pub fn luminancia(c: Color32) -> f32 {
     let f = |v: u8| {

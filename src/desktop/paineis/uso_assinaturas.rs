@@ -171,6 +171,7 @@ pub(in crate::desktop) fn linha_de_limite(ui: &mut Ui, nome: &str, usado: f64, d
 /// Uma linha de "Fontes que não li agora", em português. O leitor de fontes (`fontes::PROBE_PY`) devolve
 /// `Fonte: TipoDaExceção: mensagem` do Python; a tela mostra a fonte e o motivo, sem o nome da exceção nem a mensagem
 /// em inglês. Tipo desconhecido vira uma frase genérica (a exceção crua continua na dica do mouse).
+#[cfg(test)]
 pub(in crate::desktop) fn erro_de_fonte(bruto: &str) -> String {
     let (fonte, resto) = match bruto.split_once(": ") {
         Some((fonte, resto)) if resto.contains(": ") || resto.ends_with("Error") || resto.contains("Error") => (fonte.trim(), resto),

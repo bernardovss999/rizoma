@@ -1,6 +1,7 @@
 //! Lógica das Configurações, sem desenho. Portada do T3 Code v0.1.11 (settings, modelos, notificações, editor, MCP
 //! local, preços de uso, busca). Não pinta a tela e não troca a paleta padrão.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 /// Páginas locais. Dispositivo, nuvem, pareamento, Clerk e telemetria ficam de fora.
@@ -248,6 +249,7 @@ pub fn mover_na_ordem(ordem: &mut Vec<String>, id: &str, subir: bool) {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Habilidade {
     pub nome: String,
@@ -257,6 +259,7 @@ pub struct Habilidade {
 }
 
 /// Busca local de habilidades do provedor (`providerSkillSearch`): menor pontuação vem primeiro.
+#[cfg(test)]
 pub fn buscar_habilidades<'a>(itens: &'a [Habilidade], consulta: &str, limite: usize) -> Vec<&'a Habilidade> {
     let q = consulta.trim().to_lowercase();
     let ativos: Vec<_> = itens.iter().filter(|h| h.invocavel && !h.nome.trim().is_empty()).collect();
@@ -271,6 +274,7 @@ pub fn buscar_habilidades<'a>(itens: &'a [Habilidade], consulta: &str, limite: u
     ranqueados.into_iter().take(limite).map(|(_, h)| h).collect()
 }
 
+#[cfg(test)]
 fn pontuar_habilidade(h: &Habilidade, q: &str) -> Option<i32> {
     let mut melhor = None;
     let campos = [
@@ -296,6 +300,7 @@ fn pontuar_habilidade(h: &Habilidade, q: &str) -> Option<i32> {
     melhor
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TomProvedor {
     Desligado,
@@ -313,6 +318,7 @@ pub struct VistaProvedor<'a> {
     pub conta: &'a str,
 }
 
+#[cfg(test)]
 pub fn tom_do_provedor(v: &VistaProvedor<'_>) -> TomProvedor {
     if !v.ligado {
         return TomProvedor::Desligado;
@@ -421,6 +427,7 @@ pub struct PrecoUso {
     pub cache_escrita: Option<f64>,
 }
 
+#[cfg(test)]
 pub fn edicao_de_preco_valida(anterior: &str, proximo: &str) -> bool {
     let ok = proximo.trim().is_empty()
         || proximo.trim().chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | 'e' | 'E' | '+' | '-'));
@@ -504,6 +511,7 @@ pub fn portao_mcp_local(ligado: bool) -> PortaoMcpLocal {
     if ligado { PortaoMcpLocal::Aberto } else { PortaoMcpLocal::Desligado }
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservacaoThread {
     pub atencao: Option<String>,
@@ -513,6 +521,7 @@ pub struct ObservacaoThread {
     pub despertar_fundo: bool,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcaoAviso {
     Nada,
@@ -521,6 +530,7 @@ pub enum AcaoAviso {
     AdiarConclusao,
 }
 
+#[cfg(test)]
 #[derive(Default)]
 pub struct PortaoAvisos {
     tratados: BTreeMap<String, i64>,
@@ -528,6 +538,7 @@ pub struct PortaoAvisos {
     vistos: BTreeMap<String, Vec<String>>,
 }
 
+#[cfg(test)]
 impl PortaoAvisos {
     pub fn observar(
         &mut self,
@@ -596,11 +607,13 @@ impl PortaoAvisos {
 }
 
 /// Contagem de seletores de modelo abertos (`modelPickerVisibility`).
+#[cfg(test)]
 #[derive(Default)]
 pub struct VisibilidadeDoSeletor {
     abertos: u32,
 }
 
+#[cfg(test)]
 impl VisibilidadeDoSeletor {
     pub fn registrar(&mut self) {
         self.abertos = self.abertos.saturating_add(1);

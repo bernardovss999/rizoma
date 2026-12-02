@@ -125,6 +125,7 @@ const LADO_MAXIMO: u32 = 4096;
 
 /// Decodifica o PNG do encaixe. `None` (arquivo ausente, formato que não é PNG, imagem vazia) = substituto. O que sai é
 /// sempre sem matiz: máscara branca (gravura) ou tons de cinza (o resto, inclusive a logo).
+#[cfg(test)]
 pub fn decodificar(encaixe: Encaixe, bytes: Option<&[u8]>) -> Option<Decodificada> {
     decodificar_ate(encaixe, bytes, LADO_MAXIMO)
 }
@@ -291,6 +292,7 @@ pub struct Imagens {
 
 impl Imagens {
     /// Sem imagem nenhuma: tudo em substituto (testes e prévia sem imagens).
+    #[cfg(test)]
     pub fn vazias() -> Self {
         Self { prontas: HashMap::new(), rx: None, faltam: 0 }
     }

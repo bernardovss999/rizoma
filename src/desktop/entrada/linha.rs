@@ -621,6 +621,7 @@ fn janela(t: f32, de: f32, ate: f32) -> f32 {
 }
 
 /// A cena inteira em `t`, o instante da abertura (0 a `DURACAO`).
+#[cfg(test)]
 pub fn cena(t: f32, c: &Composicao) -> Cena {
     let mut cena = Cena::vazia();
     cena_em(t, c, &mut cena);

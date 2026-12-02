@@ -170,6 +170,7 @@ impl Capitulo {
     pub(in crate::desktop) const TODOS: [Capitulo; 10] = [Semente, Conversa, Olhar, Rede, Maos, Portal, Arquivo, Oficina, Escada, Nuvens];
 
     /// O algarismo romano do capítulo. As nuvens não têm: passam entre os capítulos.
+    #[cfg(test)]
     pub(in crate::desktop) fn numero(self) -> &'static str {
         match self {
             Semente => "I",
@@ -186,6 +187,7 @@ impl Capitulo {
     }
 
     /// O nome, como na tabela.
+    #[cfg(test)]
     pub(in crate::desktop) fn nome(self) -> &'static str {
         match self {
             Semente => "A semente",
@@ -202,6 +204,7 @@ impl Capitulo {
     }
 
     /// O nome dentro de uma frase, em minúscula ("Uso, *o portal*").
+    #[cfg(test)]
     pub(in crate::desktop) fn no_titulo(self) -> String {
         let nome = self.nome();
         let mut letras = nome.chars();
@@ -209,6 +212,7 @@ impl Capitulo {
     }
 
     /// A epígrafe: uma linha, na voz da abertura (calma, curta, sem prometer nada que o app não faça).
+    #[cfg(test)]
     pub(in crate::desktop) fn epigrafe(self) -> &'static str {
         match self {
             Semente => "Toda raiz começa num pedido.",
@@ -271,6 +275,7 @@ pub(in crate::desktop) const ESCADA: f64 = 8.0;
 /// Sem gesto por tanto tempo, e nada rodando, a folha passa às nuvens (segundos). O casco já acorda a cada 5 s.
 pub(in crate::desktop) const OCIO: f64 = 90.0;
 /// Virar a página: a legenda nova entra em 0,35 s.
+#[cfg(test)]
 const VIRADA: f32 = 0.35;
 
 /// O que o casco sabe neste quadro para escolher o capítulo.
@@ -404,6 +409,7 @@ pub(in crate::desktop) fn job_titulo(partes: &[(&str, bool)], tamanho: f32, c: &
 
 /// O título de uma página: o nome de sempre em romano, o capítulo em itálico na cor de gravura ("Uso, *o portal*") e o
 /// complemento em cinza, no corpo do texto, na mesma linha. Sem capítulo (fora do casco), só o nome e o complemento.
+#[cfg(test)]
 pub(in crate::desktop) fn job_cabecalho(frase: &str, capitulo: Option<Capitulo>, complemento: &str, c: &Cores) -> LayoutJob {
     let no_titulo = capitulo.map(Capitulo::no_titulo).unwrap_or_default();
     let mut partes = vec![(frase, false)];
@@ -420,6 +426,7 @@ pub(in crate::desktop) fn job_cabecalho(frase: &str, capitulo: Option<Capitulo>,
 
 /// O título da página no cabeçalho (`masthead`), com o capítulo da página que o casco abriu neste quadro. Quebra na
 /// largura da coluna e é um rótulo de verdade (leitores de tela e os testes de clique leem a frase inteira).
+#[cfg(test)]
 pub(in crate::desktop) fn cabecalho(ui: &mut Ui, frase: &str, complemento: &str) -> egui::Response {
     let capitulo = livro(ui.ctx()).pagina;
     let mut job = job_cabecalho(frase, capitulo, complemento, &cores());
@@ -431,9 +438,11 @@ pub(in crate::desktop) fn cabecalho(ui: &mut Ui, frase: &str, complemento: &str)
 // ── legenda ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// O tamanho da legenda: o degrau secundário da escala, que na serifa lê como o rodapé de estado ao lado.
+#[cfg(test)]
 pub(in crate::desktop) const LEGENDA: f32 = tipo::SECUNDARIO;
 
 /// A legenda de um capítulo: o algarismo na cor de gravura, o nome em cinza e, com `epigrafe`, a epígrafe em itálico.
+#[cfg(test)]
 pub(in crate::desktop) fn job_legenda(capitulo: Capitulo, epigrafe: bool, c: &Cores, alfa: f32) -> LayoutJob {
     let formato = |familia: &str, cor: Color32| TextFormat { font_id: font(LEGENDA, familia), color: cor.gamma_multiply(alfa), ..Default::default() };
     let mut job = LayoutJob::default();
@@ -452,6 +461,7 @@ pub(in crate::desktop) fn job_legenda(capitulo: Capitulo, epigrafe: bool, c: &Co
 /// O fólio da folha, no rodapé: a legenda do capítulo de agora. Leva a epígrafe quando ainda sobram `folga` px para o
 /// resto do rodapé; senão fica só o capítulo, com a epígrafe na dica do mouse; sem lugar nem para isso, sai. Quando o
 /// capítulo muda, a legenda nova entra devagar (a página vira; a folha é a mesma).
+#[cfg(test)]
 pub(in crate::desktop) fn legenda(ui: &mut Ui, folga: f32) {
     let livro = livro(ui.ctx());
     let Some(capitulo) = livro.capitulo else { return };
@@ -517,18 +527,21 @@ pub(in crate::desktop) fn raio_da_pilula(altura: f32) -> u8 {
 // ── faixa de gravura ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A altura da faixa da base. v0.1.7: zero — a tira recortada da oficina saiu de todas as telas (pedido do Bernardo:
-/// "as gravuras estão minúsculas e cortadas"); a oficina aparece inteira no Início vazio ([`oficina_inteira`]).
+/// "as gravuras estão minúsculas e cortadas"); a oficina inteira (`caixa_da_oficina`) só é medida nos testes.
 pub(in crate::desktop) fn altura_da_faixa(_janela: f32) -> f32 {
     0.0
 }
 
 /// Largura máxima da oficina inteira (a coluna da conversa).
+#[cfg(test)]
 pub(in crate::desktop) const OFICINA_MAX: f32 = 840.0;
 /// Abaixo desta largura de coluna a oficina não aparece (ficaria pequena demais para ler a gravura).
+#[cfg(test)]
 pub(in crate::desktop) const OFICINA_MIN: f32 = 280.0;
 
 /// A caixa da oficina inteira numa coluna de `largura`: a largura toda (até [`OFICINA_MAX`]) e a altura da proporção da
 /// imagem, sem corte. `None` em coluna estreita.
+#[cfg(test)]
 pub(in crate::desktop) fn caixa_da_oficina(largura: f32, imagem: Vec2) -> Option<Vec2> {
     if !largura.is_finite() || largura < OFICINA_MIN || imagem.x <= 0.0 || imagem.y <= 0.0 {
         return None;
@@ -538,36 +551,18 @@ pub(in crate::desktop) fn caixa_da_oficina(largura: f32, imagem: Vec2) -> Option
 }
 
 /// Abaixo desta altura visível a oficina não encolhe mais para caber: fica no tamanho natural, mais abaixo na rolagem.
+#[cfg(test)]
 pub(in crate::desktop) const OFICINA_ALTURA_MIN: f32 = 150.0;
 
 /// A caixa da oficina que cabe em `visivel` px de altura até o pé da janela: a natural, se couber; senão, encolhida
 /// inteira (proporção da imagem) até a altura visível, para não aparecer cortada pela borda de baixo.
+#[cfg(test)]
 pub(in crate::desktop) fn caixa_da_oficina_visivel(largura: f32, imagem: Vec2, visivel: f32) -> Option<Vec2> {
     let natural = caixa_da_oficina(largura, imagem)?;
     if natural.y <= visivel || visivel < OFICINA_ALTURA_MIN {
         return Some(natural);
     }
     Some(vec2(visivel * imagem.x / imagem.y, visivel))
-}
-
-/// A oficina inteira, sem corte e na proporção dela, ocupando a largura da coluna no estado vazio do Início, na cor de
-/// gravura do tema. Encolhe para caber no que resta da janela; ocupa o espaço no layout.
-pub(in crate::desktop) fn oficina_inteira(ui: &mut Ui) {
-    let Some(oficina) = na_placa(ui.ctx(), Imagem::Oficina) else { return };
-    let [w, h] = oficina.textura.size();
-    let visivel = ui.clip_rect().bottom() - ui.cursor().top() - espaco::L;
-    let Some(tamanho) = caixa_da_oficina_visivel(ui.available_width(), vec2(w as f32, h as f32), visivel) else { return };
-    let c = cores();
-    let m = motion::get(ui.ctx());
-    let chegada = if m.on { ease_out_cubic(progress(m.now, oficina.chegou, 0.6)) } else { 1.0 };
-    if chegada < 1.0 {
-        ui.ctx().request_repaint();
-    }
-    ui.vertical_centered(|ui| {
-        let (rect, _) = ui.allocate_exact_size(tamanho, Sense::hover());
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        ui.painter().image(oficina.textura.id(), rect, uv, c.gravura.gamma_multiply(c.forca_da_faixa * chegada));
-    });
 }
 
 /// O deslocamento da respiração agora, em px: ±[`RESPIRO`] num ciclo de 6 s, só quando o app já anima em repouso
