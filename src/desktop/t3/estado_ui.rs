@@ -25,6 +25,9 @@ pub(in crate::desktop) struct Estado {
     dobras_abertas: HashSet<String>,
     pub(super) voltar: Option<(String, usize)>,
     pub(super) pular: Option<usize>,
+    /// O pedido em foco (conversa, mensagem): `pular` é consumido pela rolagem no mesmo quadro, então "Turno anterior",
+    /// "Próximo turno" e Alt+↑/↓ partem deste.
+    turno_em_foco: Option<(String, usize)>,
     pub(super) ir_ao_fim: bool,
     /// Quadro atual da timeline, para a dobra e a marca não serem recalculadas a cada mensagem.
     quadro: Option<Quadro>,
@@ -38,6 +41,17 @@ struct Quadro {
 }
 
 impl Estado {
+    /// Vai para o pedido `mensagem` da conversa `id`: a rolagem pula até ele e a navegação por turnos parte dele.
+    pub(in crate::desktop) fn ir_ao_turno(&mut self, id: &str, mensagem: usize) {
+        self.pular = Some(mensagem);
+        self.turno_em_foco = Some((id.to_owned(), mensagem));
+    }
+
+    /// O pedido em foco desta conversa (o último escolhido; um salto pendente vale mais).
+    pub(in crate::desktop) fn turno_atual(&self, id: &str) -> Option<usize> {
+        self.pular.or_else(|| self.turno_em_foco.as_ref().filter(|(c, _)| c == id).map(|(_, m)| *m))
+    }
+
     pub(in crate::desktop) fn anotar_parada(&mut self, id: &str) {
         self.parada_em.entry(id.to_owned()).or_insert_with(Instant::now);
     }
@@ -215,7 +229,7 @@ impl Desktop {
             return;
         }
         let id = self.threads[index].id.clone();
-        let atual = self.t3.estado.pular.and_then(|msg| pontos.iter().position(|p| p.mensagem == msg));
+        let atual = self.t3.estado.turno_atual(&id).and_then(|msg| pontos.iter().position(|p| p.mensagem == msg));
         let mut escolher: Option<usize> = None;
         egui::Area::new(Id::new(("minimapa", &id))).order(egui::Order::Foreground).fixed_pos(pos2(rect.right() - 20.0, rect.top() + 12.0)).show(ui.ctx(), |ui| {
             ui.set_width(16.0);
@@ -254,7 +268,7 @@ impl Desktop {
             });
         });
         if let Some(mensagem) = escolher {
-            self.t3.estado.pular = Some(mensagem);
+            self.t3.estado.ir_ao_turno(&id, mensagem);
             ui.ctx().request_repaint();
         }
     }
@@ -271,9 +285,10 @@ impl Desktop {
             return;
         }
         let pedidos: Vec<usize> = self.threads[index].messages.iter().enumerate().filter(|(_, m)| m.role == Role::User).map(|(i, _)| i).collect();
-        let atual = self.t3.estado.pular.and_then(|msg| pedidos.iter().position(|p| *p == msg));
+        let atual = self.t3.estado.turno_atual(&self.threads[index].id).and_then(|msg| pedidos.iter().position(|p| *p == msg));
         if let Some(i) = logica::turno_adjacente(atual, pedidos.len(), baixo && !cima) {
-            self.t3.estado.pular = Some(pedidos[i]);
+            let id = self.threads[index].id.clone();
+            self.t3.estado.ir_ao_turno(&id, pedidos[i]);
         }
     }
 
@@ -623,3 +638,7 @@ pub(in crate::desktop) fn texto_realcado(ui: &mut Ui, texto: &str, consulta: &st
 pub(in crate::desktop) fn realcar_trecho(ui: &mut Ui, trecho: &str, consulta: &str) {
     texto_realcado(ui, trecho, consulta, tipo::META);
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/turno-anterior-proximo-volta-ao-primeiro.rs"]
+mod turno_anterior_proximo_volta_ao_primeiro;
