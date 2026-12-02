@@ -96,7 +96,7 @@ impl Desktop {
                         };
                         ui.label(display(title, size, c_ink()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if close_button(ui).on_hover_text("Fechar (Esc)").clicked() {
+                            if labeled(close_button(ui).on_hover_text("Fechar (Esc)"), "Fechar").clicked() {
                                 close = true;
                             }
                             if which == Overlay::Uso {
@@ -142,7 +142,7 @@ impl Desktop {
                                 icon(ui.painter(), r, Icon::Refresh, c_muted());
                                 ui.label(RichText::new(text).size(tipo::CONTROLE).color(c_muted()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.add(egui::Label::new(RichText::new("Abrir a aba inteira").size(tipo::CONTROLE).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
+                                    if ui.add(egui::Label::new(RichText::new("Ver detalhes").size(tipo::CONTROLE).color(crate::tema::c_link()).underline()).sense(Sense::click())).clicked() {
                                         self.page = Page::Apps;
                                         close = true;
                                     }
