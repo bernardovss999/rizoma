@@ -52,7 +52,9 @@ pub fn analisar_tabela(texto: &str, separador: char) -> Vec<Vec<String>> {
                 celula.push('"');
                 chars.next();
             }
-            '"' => aspas = !aspas,
+            // Aspa no meio de uma célula (`5" tubo`) é texto; só abre célula entre aspas no começo dela.
+            '"' if aspas || celula.is_empty() => aspas = !aspas,
+            '"' => celula.push('"'),
             c if c == separador && !aspas => linha.push(std::mem::take(&mut celula)),
             '\r' if !aspas => {}
             '\n' if !aspas => {
@@ -71,6 +73,124 @@ pub fn analisar_tabela(texto: &str, separador: char) -> Vec<Vec<String>> {
 
 pub fn separador(caminho: &str) -> char {
     if extensao(caminho) == "tsv" { '\t' } else { ',' }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Aspas {
+    Fora,
+    Dentro,
+    Fechada,
+}
+
+/// `createCsvPreviewDetector` do T3: acha `,` ou `;` olhando os primeiros registros (fora de aspas) e comparando-os
+/// com o cabeçalho até um deles separar os dois; empate duradouro fica com a vírgula. O Excel em português grava `;`.
+pub fn detectar_separador_csv(texto: &str) -> char {
+    struct Detector {
+        cab_virgulas: usize,
+        cab_pontos: usize,
+        virgulas: usize,
+        pontos: usize,
+        no_cabecalho: bool,
+        registros: usize,
+        com_conteudo: bool,
+        aspas: Aspas,
+        inicio_com_aspas: bool,
+        inicio_de_campo: bool,
+        depois_de_cr: bool,
+    }
+    impl Detector {
+        fn fim_de_registro(&mut self) -> Option<char> {
+            let (conteudo, virgulas, pontos) = (self.com_conteudo, self.virgulas, self.pontos);
+            self.com_conteudo = false;
+            self.virgulas = 0;
+            self.pontos = 0;
+            if !conteudo {
+                return None;
+            }
+            if self.no_cabecalho {
+                self.no_cabecalho = false;
+                self.cab_virgulas = virgulas;
+                self.cab_pontos = pontos;
+                return (pontos == 0).then_some(',');
+            }
+            self.registros += 1;
+            if pontos != self.cab_pontos {
+                return Some(',');
+            }
+            (self.cab_virgulas == 0 || virgulas != self.cab_virgulas).then_some(';')
+        }
+    }
+    let mut d = Detector { cab_virgulas: 0, cab_pontos: 0, virgulas: 0, pontos: 0, no_cabecalho: true, registros: 0, com_conteudo: false, aspas: Aspas::Fora, inicio_com_aspas: false, inicio_de_campo: true, depois_de_cr: false };
+    for c in texto.trim_start_matches('\u{feff}').chars() {
+        if d.depois_de_cr {
+            d.depois_de_cr = false;
+            if c == '\n' {
+                continue;
+            }
+        }
+        if d.aspas == Aspas::Dentro {
+            d.com_conteudo = true;
+            if c == '"' {
+                d.aspas = Aspas::Fechada;
+            }
+            continue;
+        }
+        if d.aspas == Aspas::Fechada {
+            if c == '"' {
+                d.aspas = Aspas::Dentro;
+                continue;
+            }
+            d.aspas = Aspas::Fora;
+            // O primeiro campo do registro tem aspas com qualquer separador; o que vem depois do fecho decide.
+            if d.inicio_com_aspas {
+                d.inicio_com_aspas = false;
+                if c == ',' || c == ';' {
+                    return c;
+                }
+            }
+        }
+        if c == '\n' || c == '\r' {
+            if let Some(achado) = d.fim_de_registro() {
+                return achado;
+            }
+            d.depois_de_cr = c == '\r';
+            d.inicio_de_campo = true;
+            continue;
+        }
+        let inicio_do_registro = !d.com_conteudo;
+        d.com_conteudo = true;
+        if c == '"' && d.inicio_de_campo {
+            d.aspas = Aspas::Dentro;
+            d.inicio_com_aspas = inicio_do_registro;
+        } else if c == ',' {
+            d.virgulas += 1;
+        } else if c == ';' {
+            d.pontos += 1;
+        }
+        d.inicio_de_campo = c == ',' || c == ';';
+    }
+    // Fim da amostra (completa): fecha o registro em andamento.
+    if (d.no_cabecalho || d.com_conteudo) && d.aspas != Aspas::Dentro && let Some(achado) = d.fim_de_registro() {
+        return achado;
+    }
+    if d.registros > 0 || d.no_cabecalho {
+        return ',';
+    }
+    if d.cab_pontos > d.cab_virgulas { ';' } else { ',' }
+}
+
+/// O separador de um arquivo da tabela: `.tsv` é tabulação; `.csv`, o que `detectar_separador_csv` achar.
+pub fn separador_do_texto(caminho: &str, texto: &str) -> char {
+    if extensao(caminho) == "tsv" { '\t' } else { detectar_separador_csv(texto) }
+}
+
+/// A tabela de um arquivo `.csv`/`.tsv`: separador achado e linhas em branco antes do cabeçalho ignoradas (o cabeçalho é
+/// a primeira linha com texto).
+pub fn tabela_do_arquivo(caminho: &str, texto: &str) -> Vec<Vec<String>> {
+    let mut tabela = analisar_tabela(texto, separador_do_texto(caminho, texto));
+    let em_branco = tabela.iter().take_while(|l| l.iter().all(String::is_empty)).count();
+    tabela.drain(..em_branco);
+    tabela
 }
 
 /// Largura de cada coluna em caracteres (limitada a `max`).
@@ -370,6 +490,10 @@ mod tests_salvar {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/regression/csv-ponto-e-virgula-virava-uma-coluna.rs"]
+mod csv_ponto_e_virgula;
 
 #[cfg(test)]
 mod tests {

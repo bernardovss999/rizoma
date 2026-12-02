@@ -97,7 +97,7 @@ fn aviso(ui: &mut Ui, msg: &str) {
 }
 
 fn tabela(ui: &mut Ui, caminho: &Path, extra: &Extra) {
-    let t = arq::analisar_tabela(&texto(extra), arq::separador(&caminho.to_string_lossy()));
+    let t = arq::tabela_do_arquivo(&caminho.to_string_lossy(), &texto(extra));
     if t.is_empty() {
         return aviso(ui, "Tabela vazia.");
     }
