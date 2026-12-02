@@ -188,7 +188,10 @@ pub fn abrir_rtf(bytes: &[u8]) -> Result<Vec<Pagina>, ErroRtf> {
     macro_rules! emite {
         ($v:expr, $pular:expr) => {{
             if sobra > 0 {
-                sobra -= 1;
+                #[allow(unused_assignments)] // em alguns pontos de uso o contador é zerado logo depois
+                {
+                    sobra -= 1;
+                }
             } else if !$pular {
                 let bytes_pendentes = std::mem::take(&mut s.bytes);
                 if !bytes_pendentes.is_empty() {

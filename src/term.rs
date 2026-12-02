@@ -1,15 +1,18 @@
 //! Execução de comandos e sessões interativas em PTY para o terminal embutido do Início.
 
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     path::Path,
-    process::{Child, Command, Stdio},
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc},
     thread,
 };
 
+#[cfg(test)]
+use std::{io::{BufRead, BufReader}, process::{Child, Command, Stdio}};
+
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Line {
     Out(String),
@@ -21,6 +24,7 @@ pub enum Line {
 /// Quantas linhas de saída o terminal guarda (o t3code guarda 5.000 por terminal; as mais antigas saem primeiro).
 pub const MAX_LINES: usize = 5000;
 
+#[cfg(test)]
 /// O programa e os argumentos para rodar `command` com o shell escolhido em `RIZOMA_TERMINAL_SHELL` (nome do
 /// executável ou caminho completo, sem aspas nem argumentos; o equivalente do `T3CODE_TERMINAL_SHELL`). Vazio ou
 /// ausente = PowerShell. `bash`, `sh`, `zsh` e `fish` recebem `-c`; `cmd` recebe `/D /C`; `pwsh` e `powershell` os
@@ -39,11 +43,13 @@ pub fn shell_invocation(shell: Option<&str>, command: &str) -> (String, Vec<Stri
     (shell.to_owned(), args)
 }
 
+#[cfg(test)]
 pub struct Run {
     pub lines: mpsc::Receiver<Line>,
     child: Arc<Mutex<Option<Child>>>,
 }
 
+#[cfg(test)]
 impl Run {
     /// Para o comando e os processos que ele abriu.
     pub fn kill(&self) {
@@ -56,12 +62,14 @@ impl Run {
     }
 }
 
+#[cfg(test)]
 impl Drop for Run {
     fn drop(&mut self) {
         self.kill();
     }
 }
 
+#[cfg(test)]
 /// Os argumentos do PowerShell para rodar `command` com a saída em UTF-8.
 pub fn shell_args(command: &str) -> Vec<String> {
     vec![
@@ -73,9 +81,11 @@ pub fn shell_args(command: &str) -> Vec<String> {
     ]
 }
 
+#[cfg(test)]
 /// O maior tamanho de uma linha do terminal. Uma barra de progresso com `\r` e sem `\n` não pode virar um `Vec` sem fim.
 const LINHA_MAX: usize = 8 * 1024 * 1024;
 
+#[cfg(test)]
 /// Lê linhas separadas por `\n` (o `\n` sai), cortando em `teto` bytes o que passar disso e descartando o resto da linha.
 pub(crate) fn linhas_com_teto(source: impl Read, teto: usize, mut on_line: impl FnMut(&[u8]) -> bool) {
     let mut reader = BufReader::new(source);
@@ -103,6 +113,7 @@ pub(crate) fn linhas_com_teto(source: impl Read, teto: usize, mut on_line: impl 
     }
 }
 
+#[cfg(test)]
 fn pump(reader: impl Read + Send + 'static, sender: mpsc::Sender<Line>, wake: Arc<dyn Fn() + Send + Sync>, error: bool) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         linhas_com_teto(reader, LINHA_MAX, |line| {
@@ -117,6 +128,7 @@ fn pump(reader: impl Read + Send + 'static, sender: mpsc::Sender<Line>, wake: Ar
     })
 }
 
+#[cfg(test)]
 /// Roda `command` em `cwd` usando o shell informado (`None` = PowerShell padrão). `wake` é chamado a cada linha nova.
 pub(crate) fn run_with_shell(command: &str, cwd: &Path, chosen: Option<&str>, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Run> {
     if command.trim().is_empty() {
@@ -155,6 +167,7 @@ pub(crate) fn run_with_shell(command: &str, cwd: &Path, chosen: Option<&str>, wa
     Ok(Run { lines, child: slot })
 }
 
+#[cfg(test)]
 /// Roda `command` em `cwd`. `wake` é chamado a cada linha nova.
 pub fn run(command: &str, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Run> {
     let chosen = std::env::var("RIZOMA_TERMINAL_SHELL").ok();
@@ -511,12 +524,7 @@ fn pump_pty(
     if !pending.is_empty() { emit_legacy_text(&sender, String::from_utf8_lossy(&pending).into_owned()); }
 }
 
-/// Abre um shell interativo em PTY/ConPTY. `wake` é chamado quando o buffer muda.
-pub fn start_session(cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Session> {
-    start_session_with(std::env::var("RIZOMA_TERMINAL_SHELL").ok(), cwd, wake)
-}
-
-/// Como `start_session`, com o shell dado (`None` = PowerShell).
+/// Abre um shell interativo em PTY/ConPTY com o shell dado (`None` = PowerShell). `wake` é chamado quando o buffer muda.
 pub fn start_session_with(chosen: Option<String>, cwd: &Path, wake: impl Fn() + Send + Sync + 'static) -> crate::local::Result<Session> {
     let (program, args) = session_invocation(chosen.as_deref());
     let program = resolve_session_program(&program);

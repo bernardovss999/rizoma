@@ -662,6 +662,7 @@ pub(crate) fn report_save_error(texto: String) {
     }
 }
 
+#[cfg(test)]
 pub fn load(path: &Path) -> Vec<Thread> {
     fs::read_to_string(path)
         .ok()
@@ -690,7 +691,9 @@ enum DiskMsg {
     /// A lista de threads; quem serializa é a thread de gravação, não a da janela. Várias mensagens seguidas
     /// viram uma só gravação: a última vence.
     Write { path: PathBuf, body: Vec<Thread> },
-    /// Um comando da orquestração (`orquestracao`), executado em ordem pela thread de gravação.
+    /// Um comando da orquestração (`orquestracao`), executado em ordem pela thread de gravação. Só os testes o enfileiram
+    /// (`enviar_comando`); fora deles a orquestração chama `ponte::despachar` direto.
+    #[cfg_attr(not(test), allow(dead_code))]
     Comando { path: PathBuf, envelope: crate::orquestracao::Envelope },
     /// Espera a gravação que já está na fila (o `on_exit` não pode sair antes disso).
     Flush(mpsc::Sender<()>),
@@ -763,6 +766,7 @@ fn disk_loop(rx: mpsc::Receiver<DiskMsg>) {
     }
 }
 
+#[cfg(test)]
 /// Envia um comando da orquestração para a thread de gravação (a janela não toca o disco).
 pub fn enviar_comando(path: &Path, id: String, comando: crate::orquestracao::Comando) -> crate::local::Result<()> {
     disk_sender()
@@ -795,6 +799,7 @@ pub fn take_save_error() -> Option<String> {
     save_error_slot().lock().ok().and_then(|mut slot| slot.take())
 }
 
+#[cfg(test)]
 pub(crate) fn save_writer_id() -> Option<thread::ThreadId> {
     writer_slot().lock().ok().and_then(|id| *id)
 }

@@ -14,7 +14,9 @@
 //! - Toda gravação é leitura-alteração-gravação sob trava ([`update`]): o motor e a janela nunca apagam o que o outro
 //!   acabou de gravar.
 
-use crate::rotinas::calendario::{self, Quando, dia_da_semana};
+#[cfg(test)]
+use crate::rotinas::calendario;
+use crate::rotinas::calendario::{Quando, dia_da_semana};
 use crate::rotinas::{armazem, ponte};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -477,10 +479,12 @@ impl Agendado {
         if short.is_empty() { "Automação sem nome".into() } else { short }
     }
 
+    #[cfg(test)]
     pub fn describe(&self) -> String {
         self.describe_at(crate::ledger::local_offset_secs())
     }
 
+    #[cfg(test)]
     pub fn describe_at(&self, offset_secs: i64) -> String {
         let at = format!("{:02}:{:02}", self.hour, self.minute);
         let when = match self.freq() {
@@ -534,6 +538,7 @@ impl Agendado {
         Cron::parse(self.cron.trim()).ok().and_then(|cron| cron.windows_days())
     }
 
+    #[cfg(test)]
     pub fn last_run(&self) -> Option<&Execucao> {
         self.runs.last()
     }
@@ -666,6 +671,7 @@ pub fn of_project<'a>(list: &'a [Agendado], project: &str) -> Vec<&'a Agendado> 
     list.iter().filter(|a| a.project == project).collect()
 }
 
+#[cfg(test)]
 /// Automações ligadas a uma conversa.
 pub fn of_thread<'a>(list: &'a [Agendado], thread: &str) -> Vec<&'a Agendado> {
     list.iter().filter(|a| a.thread == thread).collect()
@@ -680,10 +686,6 @@ pub fn due(a: &Agendado, now_ms: i64, offset_secs: i64) -> bool {
 pub use crate::rotinas::calendario::civil;
 
 #[cfg(test)]
-pub(crate) fn days_for_tests(y: i64, m: u32, d: u32) -> i64 {
-    calendario::days_from_civil(y, m, d)
-}
-
 /// "20/11" ou "20/11/2026" + hora e minuto → ms UTC. Sem ano: o próximo 20/11 a partir de hoje.
 pub fn parse_date(text: &str, hour: u8, minute: u8, now_ms: i64, offset_secs: i64) -> Option<i64> {
     let parts: Vec<&str> = text.trim().split(['/', '-', '.']).map(str::trim).collect();

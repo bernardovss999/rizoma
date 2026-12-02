@@ -577,6 +577,8 @@ pub fn share_dir(data_dir: &Path) -> PathBuf {
     value
 }
 
+// Chamada só por `history_ui` (desktop/extras), hoje fora do fluxo; fica porque `share_dir` depende dela para reler a pasta.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn set_share_dir(data_dir: &Path, dir: &str) -> Result<(), String> {
     let dir = dir.trim();
     fs::write(data_dir.join("uso-pasta.txt"), dir).map_err(|e| e.to_string())?;
