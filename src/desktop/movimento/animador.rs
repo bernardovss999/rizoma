@@ -50,18 +50,6 @@ pub fn pular_para(ctx: &Context, id: Id, valor: f32) {
     ctx.data_mut(|d| d.insert_temp(id, Transicao::parada(valor)));
 }
 
-/// O valor de agora, sem mudar o alvo (`None` se o id nunca animou).
-pub fn valor_de(ctx: &Context, id: Id) -> Option<f32> {
-    let agora = ctx.input(|i| i.time);
-    ctx.data(|d| d.get_temp::<Transicao>(id)).map(|t| t.valor(agora))
-}
-
-/// A transição de `id` ainda está andando?
-pub fn em_movimento(ctx: &Context, id: Id) -> bool {
-    let agora = ctx.input(|i| i.time);
-    ctx.data(|d| d.get_temp::<Transicao>(id)).is_some_and(|t| !t.terminou(agora))
-}
-
 #[derive(Clone, Copy, Debug)]
 struct MolaNoTempo {
     mola: Mola,

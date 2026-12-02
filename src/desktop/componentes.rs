@@ -38,24 +38,6 @@ pub(in crate::desktop) fn bold(text: impl Into<String>, size: f32, color: Color3
     RichText::new(text).font(font(tamanho, "dm-bold")).color(color)
 }
 
-/// Selo “ao vivo”: pisca quando um arquivo vigiado acabou de mudar.
-pub(in crate::desktop) fn live_badge(ui: &mut Ui, app: &Desktop) {
-    let m = motion::get(ui.ctx());
-    let fresh = (m.now - app.live_at) < 4.0 && !app.live_note.is_empty();
-    let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-    let glow = if fresh { 0.5 + 0.5 * ((m.now * 6.0) as f32).sin() } else { 0.0 };
-    ui.painter().circle_filled(dot.center(), 4.5 + glow * 1.5, if app.fontes.is_some() { c_sucesso() } else { c_line() });
-    let text = match (&app.fontes, fresh) {
-        (Some(_), true) => format!("ao vivo · {}", app.live_note),
-        (Some(fontes), false) => format!("ao vivo · lido às {}", fontes.read_at.rsplit(' ').next().unwrap_or("")),
-        (None, _) => "lendo as fontes…".into(),
-    };
-    ui.label(RichText::new(text).size(tipo::CONTROLE).color(if fresh { c_sucesso() } else { c_muted() }));
-    if fresh {
-        ui.ctx().request_repaint();
-    }
-}
-
 /// Botão do egui com hover que muda de cor aos poucos. A cor usa o hover do quadro anterior.
 pub(in crate::desktop) fn animated_button(ui: &mut Ui, text: RichText, fill: (Color32, Color32), stroke: Option<(Color32, Color32)>, radius: u8) -> egui::Response {
     let id = ui.next_auto_id().with("animated-button");
@@ -69,11 +51,6 @@ pub(in crate::desktop) fn animated_button(ui: &mut Ui, text: RichText, fill: (Co
 
 /// Raio dos controles (`--control-radius` do t3code: 0.5rem), o `raio::CONTROLE` da biblioteca.
 pub(super) const CONTROL_RADIUS: u8 = raio::CONTROLE;
-/// Borda de um controle sob o mouse: a linha neutra escurece um pouco, sem trocar de cor.
-pub(in crate::desktop) fn hover_line(hover: f32) -> Color32 {
-    mix(c_line(), mix(c_line(), c_ink(), 0.35), hover)
-}
-
 /// Botão principal: a única superfície com a cor de destaque cheia. v0.1.6: é a pílula do ateliê (`atelier::pilula`),
 /// cheia no destaque do tema, sem degradê, com o texto que se lê sobre ele nos dois temas.
 pub(in crate::desktop) fn primary(ui: &mut Ui, label: impl Into<String>) -> egui::Response {
@@ -137,7 +114,7 @@ pub(in crate::desktop) fn effort_track(ui: &mut Ui, current: &str, efforts: &[St
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let mut x = rect.left();
     let mut chosen = None;
-    for (index, ((id, label), width)) in options.iter().zip(widths).enumerate() {
+    for ((id, label), width) in options.iter().zip(widths) {
         let piece = Rect::from_min_size(pos2(x, rect.top()), vec2(width, height));
         let on = current == id;
         if on {
@@ -219,15 +196,6 @@ pub(in crate::desktop) fn tag(ui: &mut Ui, text: &str, fill: Color32, color: Col
     // v0.2.2: selo em pílula, como os do vídeo.
     ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, fill);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
-}
-
-/// Barra de uso de 0 a 100 %. v0.2.2: a barra fina do vídeo (4 px, trilho `#262626`, preenchimento branco); a cor não
-/// sobe mais de menta para âmbar e coral (o número ao lado diz o quanto).
-pub(in crate::desktop) fn usage_bar(ui: &mut Ui, pct: f64, width: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
-    let fraction = (pct / 100.0).clamp(0.0, 1.0) as f32;
-    let barra = Rect::from_center_size(rect.center(), vec2(rect.width(), visual::medida::BARRA));
-    visual::pintar_barra_fina(ui.painter(), barra, fraction);
 }
 
 /// O corpo de uma página: uma coluna centralizada de até `largura::PAGINA`, com margem mínima de 24 px, alinhada com

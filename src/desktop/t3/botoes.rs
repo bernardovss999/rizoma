@@ -299,11 +299,3 @@ pub(in crate::desktop) fn ghost_button_rotulado(ui: &mut Ui, which: Icon, label:
     ui.painter().galley_with_override_text_color(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, color);
     labeled(response, rotulo)
 }
-
-/// `+1.2k −3` em verde e vermelho (`formatCompactDiffCount` do t3code).
-pub(in crate::desktop) fn stat_text(ui: &mut Ui, adds: u32, dels: u32, size: f32) {
-    let (mais, menos) = crate::t3::markdown_conversa::rotulo_diff(adds as u64, dels as u64);
-    ui.spacing_mut().item_spacing.x = 6.0;
-    ui.label(RichText::new(mais).monospace().size(size).color(crate::tema::c_add_fg()));
-    ui.label(RichText::new(menos).monospace().size(size).color(crate::tema::c_del_fg()));
-}

@@ -22,17 +22,6 @@ const RECUO_ESQUERDO: f32 = 24.0;
 /// Recuo dos controles: o último botão fica no eixo da engrenagem da barra de cima.
 const RECUO_DIREITO: f32 = 22.0;
 
-/// O título de cada página na migalha.
-pub(in crate::desktop) fn titulo_da_pagina(page: Page) -> &'static str {
-    match page {
-        Page::Home => "Início",
-        Page::Memory => "Memória",
-        Page::Auto | Page::Graph => "Bots e automações",
-        Page::Apps => "Uso",
-        Page::Settings => "Configurações",
-    }
-}
-
 /// Um pedaço da migalha: texto puro ou um menu (texto + seta, abre um popup).
 pub(in crate::desktop) enum Migalha<'a> {
     Texto(&'a str),
