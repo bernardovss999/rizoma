@@ -86,7 +86,8 @@ fn editor_guarda_o_rascunho_com_clique_fora_e_fecha_com_esc() {
     let mut h = app(&dir, Page::Auto, |a| a.threads.push(conversa("t1", "Conversa")));
     h.get_by_label("Nova tarefa").click();
     h.run_steps(3);
-    assert_eq!(h.get_all_by_label("Nova tarefa").count(), 2, "o botão e o título da janela");
+    h.get_by_label("Nova rotina"); // v0.2.7: o título da janela agora diz "rotina"; o botão da lista segue "Nova tarefa"
+    assert_eq!(h.get_all_by_label("Nova tarefa").count(), 1, "o botão da lista");
     h.state_mut().agenda.form.as_mut().unwrap().item.name = "Meu rascunho".into();
     let fora = egui::pos2(3.0, 3.0);
     h.input_mut().events.push(egui::Event::PointerMoved(fora));
@@ -115,7 +116,7 @@ fn nova_tarefa_cria_conversa_nova_no_projeto() {
         form.item.prompt = "Olhe os erros novos".into();
     }
     h.run_steps(8); // a janela do editor acha a altura nos primeiros quadros
-    h.get_by_label("Criar tarefa").click();
+    h.get_by_label("Criar rotina").click();
     h.run_steps(3);
     assert!(h.state().agenda.form.is_none(), "{:?}", h.state().agenda.form.as_ref().map(|f| f.error.clone()));
     let salvo = &ler(&dir)[0];
@@ -125,16 +126,18 @@ fn nova_tarefa_cria_conversa_nova_no_projeto() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// "Add a title, prompt, project, and model.": sem título, não salva e o editor fica aberto com o aviso.
+// "Add a title, prompt, project, and model.": sem projeto, não salva e o editor fica aberto com o aviso (que abre as
+// opções avançadas, onde o projeto se escolhe). v0.2.7: o título deixou de ser obrigatório (sai do começo do pedido).
 #[test]
-fn salvar_sem_titulo_mostra_o_aviso_do_t3() {
+fn salvar_sem_projeto_mostra_o_aviso_do_t3() {
     let dir = temp_dir("incompleta");
     let mut h = app(&dir, Page::Auto, |a| a.threads.push(conversa("t1", "Conversa")));
     h.get_by_label("Nova tarefa").click();
     h.run_steps(3);
     h.state_mut().agenda.form.as_mut().unwrap().item.prompt = "faça".into();
+    h.state_mut().agenda.form.as_mut().unwrap().item.project = "inexistente".into();
     h.run_steps(8);
-    h.get_by_label("Criar tarefa").click();
+    h.get_by_label("Criar rotina").click();
     h.run_steps(3);
     assert!(h.state().agenda.form.is_some());
     h.get_by_label_contains("Adicione um título, um prompt, um projeto e um modelo.");
@@ -156,7 +159,9 @@ fn tarefa_ligada_nao_oferece_escolha_de_modelo() {
     h.run_steps(2);
     h.get_by_label("Editar").click();
     h.run_steps(3);
-    h.get_by_label("Editar tarefa");
+    h.get_by_label("Editar rotina");
+    h.get_by_label("Opções avançadas").click(); // v0.2.7: o modelo mora nas opções avançadas, recolhidas
+    h.run_steps(3);
     let nome_do_modelo = crate::ecosystem::pretty("gpt-5.5");
     let travado = h.get_by_label_contains(&nome_do_modelo);
     assert!(travado.accesskit_node().is_disabled(), "o modelo da conversa aparece travado");
@@ -177,7 +182,7 @@ fn editor_de_tarefa_apagada_avisa_e_nao_salva() {
     h.state_mut().agenda.cache = None;
     h.run_steps(3);
     h.get_by_label("Esta tarefa agendada não existe mais.");
-    assert!(h.get_by_label("Salvar tarefa").accesskit_node().is_disabled());
+    assert!(h.get_by_label("Salvar rotina").accesskit_node().is_disabled());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -497,7 +502,7 @@ fn editar_so_o_titulo_mantem_a_proxima_execucao() {
     form.item.name = "Depois".into();
     h.state_mut().agenda.form = Some(form);
     h.run_steps(8);
-    h.get_by_label("Salvar tarefa").click();
+    h.get_by_label("Salvar rotina").click();
     h.run_steps(3);
     let salvo = &ler(&dir)[0];
     assert_eq!((salvo.name.as_str(), salvo.last_ms), ("Depois", 12_345), "a agenda não mudou: a contagem fica");
@@ -506,7 +511,7 @@ fn editar_so_o_titulo_mantem_a_proxima_execucao() {
     form.time = "08:15".into();
     h.state_mut().agenda.form = Some(form);
     h.run_steps(8);
-    h.get_by_label("Salvar tarefa").click();
+    h.get_by_label("Salvar rotina").click();
     h.run_steps(3);
     let salvo = &ler(&dir)[0];
     assert!(salvo.last_ms > 12_345 && (salvo.hour, salvo.minute) == (8, 15));
@@ -544,7 +549,7 @@ fn linha_mostra_a_conversa_e_o_painel_abre_o_editor() {
     h.get_by_label("Editar Revisão").click();
     h.run_steps(3);
     assert_eq!(h.state().agenda.form.as_ref().map(|f| f.item.id.as_str()), Some("a1"));
-    h.get_by_label("Editar tarefa");
+    h.get_by_label("Editar rotina");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

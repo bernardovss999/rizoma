@@ -4,7 +4,10 @@
 //!
 //! - `motor.rs`: a ligação com o motor, disparo, fila de uma ocorrência por vez, thread nova, desfecho do turno.
 //! - `lista.rs`: a lista (linha, interruptor, menu, apagar com confirmação), histórico e modelos (extras do Rizoma).
-//! - `editor.rs`: o editor (nome, destino, projeto, espaço de trabalho, branch base, prompt, modelo, agenda).
+//! - `editor.rs`: o editor em dois níveis (v0.2.7): "O que fazer" e "Quando" à vista; título, destino, projeto, espaço
+//!   de trabalho, branch base, modelo, agenda detalhada e extras ficam em "Opções avançadas", recolhidas.
+//! - `simples.rs`: as cinco opções de "Quando" em linguagem comum (todo dia, dias úteis, toda semana, a cada X horas,
+//!   só uma vez), derivadas do mesmo formulário e sem mudar o formato salvo.
 //! - `conversa.rs`: a seção Automações dos detalhes da conversa e a mensagem de automação dobrada.
 //!
 //! Portions adapted from t3code, Copyright (c) 2026 T3 Tools Inc., MIT —
@@ -63,6 +66,10 @@ pub(super) struct Form {
     pub saved_once: Option<i64>,
     /// A tarefa como estava ao abrir, para manter a próxima execução quando a agenda não muda.
     pub original: Option<Agendado>,
+    /// "A cada X horas" do editor simples: o número inteiro de horas, como digitado (a agenda guarda minutos).
+    pub horas: String,
+    /// As "Opções avançadas" do editor abertas (começam recolhidas).
+    pub avancado: bool,
 }
 
 impl Form {
@@ -117,7 +124,8 @@ impl Form {
         if item.weekdays.is_empty() {
             item.weekdays = if kind == Kind::Diaria { (0..7).collect() } else { vec![1, 2, 3, 4, 5] };
         }
-        Self { item, editing, kind, time, date, cron, error: String::new(), interval, saved_thread, saved_once, original }
+        let horas = simples::horas_do_intervalo(&interval);
+        Self { item, editing, kind, time, date, cron, error: String::new(), interval, saved_thread, saved_once, original, horas, avancado: false }
     }
 
     /// Valida e monta a automação com um fuso fixo (`offset_secs`).
@@ -133,7 +141,7 @@ impl Form {
         a.name = a.name.trim().to_owned();
         a.model = a.model.trim().to_owned();
         if a.prompt.is_empty() {
-            return Err("Escreva a instrução que vai rodar.".into());
+            return Err("Escreva a instrução: o que a rotina deve fazer.".into());
         }
         if a.thread.is_empty() && a.project.is_empty() {
             return Err("Escolha o projeto ou a conversa.".into());
@@ -338,6 +346,7 @@ mod conversa;
 pub(super) use conversa::rotulo_da_fila;
 mod editor;
 mod lista;
+mod simples;
 pub(in crate::desktop) use lista::Acao;
 mod motor;
 #[cfg(test)]
@@ -469,7 +478,7 @@ mod tests {
         assert!(h.state().agenda.form.is_some(), "o modelo abriu o formulário");
         assert_eq!(h.state().agenda.form.as_ref().unwrap().item.name, agenda::MODELOS[0].name);
         h.run_steps(8); // a janela do editor acha a altura nos primeiros quadros
-        h.get_by_label("Criar tarefa").click();
+        h.get_by_label("Criar rotina").click();
         h.run_steps(4);
         assert!(h.state().agenda.form.is_none(), "salvou e fechou o formulário: {:?}", h.state().agenda.form.as_ref().map(|f| f.error.clone()));
         let saved = agenda::load(&dir.join(agenda::FILE));
@@ -679,6 +688,10 @@ mod automacoes_tela_e_conversa;
 pub(super) fn vazio_da_agenda(ui: &mut Ui) {
     gravuras::vazio(ui, gravuras::Placa::Mao, RichText::new("Nenhuma tarefa agendada").size(13.0).color(c_ink()));
 }
+
+#[cfg(test)]
+#[path = "../../tests/regression/rotina_simples_dois_campos.rs"]
+mod rotina_simples_dois_campos;
 
 #[cfg(test)]
 #[path = "../../tests/regression/leitura_com_erro_nao_esvazia_a_lista_da_tela.rs"]
