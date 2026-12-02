@@ -1,4 +1,4 @@
-//! Bug: "Próximo turno"/"Turno anterior" perdiam o turno atual (o salto era consumido pela rolagem) e sempre voltavam ao primeiro.
+//! Bug: "Próximo turno"/"Turno anterior" perdiam o turno atual (o salto era consumido pela rolagem) e sempre voltavam ao primeiro. (v0.2.7: a barra some; Alt+↑/↓ e o minimapa seguem usando este foco.)
 use super::Estado;
 use crate::t3::estado_conversa::turno_adjacente;
 

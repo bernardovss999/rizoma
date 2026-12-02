@@ -25,8 +25,8 @@ pub(in crate::desktop) struct Estado {
     dobras_abertas: HashSet<String>,
     pub(super) voltar: Option<(String, usize)>,
     pub(super) pular: Option<usize>,
-    /// O pedido em foco (conversa, mensagem): `pular` é consumido pela rolagem no mesmo quadro, então "Turno anterior",
-    /// "Próximo turno" e Alt+↑/↓ partem deste.
+    /// O pedido em foco (conversa, mensagem): `pular` é consumido pela rolagem no mesmo quadro, então
+    /// o minimapa e Alt+↑/↓ partem deste.
     turno_em_foco: Option<(String, usize)>,
     pub(super) ir_ao_fim: bool,
     /// Quadro atual da timeline, para a dobra e a marca não serem recalculadas a cada mensagem.
@@ -50,6 +50,29 @@ impl Estado {
     /// O pedido em foco desta conversa (o último escolhido; um salto pendente vale mais).
     pub(in crate::desktop) fn turno_atual(&self, id: &str) -> Option<usize> {
         self.pular.or_else(|| self.turno_em_foco.as_ref().filter(|(c, _)| c == id).map(|(_, m)| *m))
+    }
+
+    /// A linha "Parando…" desta conversa, ou `None`. Só existe depois que a pessoa pediu para parar (ou forçou).
+    pub(in crate::desktop) fn linha_de_parada_de(&mut self, id: &str, tem_run: bool) -> Option<logica::LinhaParada> {
+        let forcando = self.forcando.get(id).is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
+        if !forcando {
+            self.forcando.remove(id);
+        }
+        if !tem_run && !forcando {
+            self.parada_em.remove(id);
+            return None;
+        }
+        // Uma run comum não está parando: a linha só existe depois do Stop (ou da parada forçada).
+        if !forcando && !self.parada_em.contains_key(id) {
+            return None;
+        }
+        let decorrido = self.parada_em.get(id).map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+        Some(logica::linha_parada(decorrido, forcando, true))
+    }
+
+    /// Esquece os pedidos de parada das conversas que já não rodam (o pedido de uma run velha não vale para a próxima).
+    pub(in crate::desktop) fn esquecer_paradas_sem_run(&mut self, rodando: &HashSet<String>) {
+        self.parada_em.retain(|id, _| rodando.contains(id));
     }
 
     pub(in crate::desktop) fn anotar_parada(&mut self, id: &str) {
@@ -250,23 +273,6 @@ impl Desktop {
                 }
             }
         });
-        egui::Area::new(Id::new(("minimapa-turnos", &id))).order(egui::Order::Foreground).fixed_pos(pos2(rect.left() + 8.0, rect.bottom() - 8.0)).pivot(Align2::LEFT_BOTTOM).show(ui.ctx(), |ui| {
-            Frame::new().fill(c_card()).stroke(Stroke::new(1.0_f32, c_line())).corner_radius(raio::LINHA).inner_margin(margem(espaco::XS, espaco::XXS)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if ghost_button(ui, Icon::ArrowUp, "Turno anterior").clicked()
-                        && let Some(i) = logica::turno_adjacente(atual, pontos.len(), false)
-                    {
-                        escolher = Some(pontos[i].mensagem);
-                    }
-                    if ghost_button(ui, Icon::ChevronDown, "Próximo turno").clicked() {
-                        let i = if atual.is_none() { (!pontos.is_empty()).then_some(0) } else { logica::turno_adjacente(atual, pontos.len(), true) };
-                        if let Some(i) = i {
-                            escolher = Some(pontos[i].mensagem);
-                        }
-                    }
-                });
-            });
-        });
         if let Some(mensagem) = escolher {
             self.t3.estado.ir_ao_turno(&id, mensagem);
             ui.ctx().request_repaint();
@@ -293,16 +299,7 @@ impl Desktop {
     }
 
     fn linha_de_parada(&mut self, id: &str, tem_run: bool) -> Option<logica::LinhaParada> {
-        let forcando = self.t3.estado.forcando.get(id).is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
-        if !forcando {
-            self.t3.estado.forcando.remove(id);
-        }
-        if !tem_run && !forcando {
-            self.t3.estado.parada_em.remove(id);
-            return None;
-        }
-        let decorrido = self.t3.estado.parada_em.get(id).map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
-        Some(logica::linha_parada(decorrido, forcando, true))
+        self.t3.estado.linha_de_parada_de(id, tem_run)
     }
 
     fn forcar_parada(&mut self, index: usize) {
@@ -642,3 +639,7 @@ pub(in crate::desktop) fn realcar_trecho(ui: &mut Ui, trecho: &str, consulta: &s
 #[cfg(test)]
 #[path = "../../../tests/regression/turno-anterior-proximo-volta-ao-primeiro.rs"]
 mod turno_anterior_proximo_volta_ao_primeiro;
+
+#[cfg(test)]
+#[path = "../../../tests/regression/parando-aparece-ao-perguntar.rs"]
+mod parando_aparece_ao_perguntar;
