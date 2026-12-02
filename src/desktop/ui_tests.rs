@@ -29,6 +29,8 @@ mod digito_no_compositor_marca_opcao;
 mod habilidades_lidas_na_janela;
 #[path = "../../tests/regression/leitura_do_git_trava_o_commit.rs"]
 mod leitura_do_git_trava_o_commit;
+#[path = "../../tests/regression/tarefa_em_segundo_plano_que_cai_trava_a_janela_de_escolha.rs"]
+mod tarefa_em_segundo_plano_que_cai_trava_a_janela_de_escolha;
 use egui_kittest::{Harness, kittest::Queryable};
 use std::time::Duration;
 
