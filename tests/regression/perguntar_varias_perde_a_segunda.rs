@@ -22,17 +22,14 @@ fn segunda_conversa_nao_e_gravada_sem_a_mensagem() {
     limpar_fotos_da_gravacao();
     h.get_by_label("Enviar").click();
     h.run_steps(4);
+    // v0.2.7: as IAs dividem uma conversa só. A regra que segue valendo: nenhuma gravação leva a conversa sem a mensagem.
     let fotos = fotos_da_gravacao();
-    let mut viu_duas = false;
+    assert!(!fotos.is_empty(), "não gravou a conversa");
     for foto in &fotos {
-        if foto.len() >= 2 {
-            assert!(foto.iter().all(|n| *n >= 1), "conversa gravada sem a mensagem: {fotos:?}");
-            viu_duas = true;
-            break;
-        }
+        assert!(foto.iter().all(|n| *n >= 1), "conversa gravada sem a mensagem: {fotos:?}");
     }
-    assert!(viu_duas, "não gravou as duas conversas: {fotos:?}");
     let threads = &h.state().threads;
-    assert_eq!(threads.len(), 2);
-    assert!(threads.iter().all(|t| t.messages.iter().any(|m| m.role == crate::threads::Role::User && m.text.contains("Explique o projeto"))));
+    assert_eq!(threads.len(), 1, "uma conversa com as duas IAs");
+    assert_eq!(threads[0].participants.len(), 2);
+    assert!(threads[0].messages.iter().any(|m| m.role == crate::threads::Role::User && m.text.contains("Explique o projeto")));
 }

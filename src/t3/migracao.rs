@@ -358,6 +358,8 @@ fn make_thread(
         forked_from: String::new(),
         import_metadata: None,
         group: String::new(),
+        participants: Vec::new(),
+        sessions: Default::default(),
         settled: false,
         snoozed_until: 0,
         marked_unread: false,

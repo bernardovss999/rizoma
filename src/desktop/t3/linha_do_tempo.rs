@@ -321,12 +321,14 @@ impl Desktop {
             // superfície cheia de menta.
             // v0.2.2: o ladrilho do vídeo (logo cinza num quadrado arredondado), no lugar do disco.
             let (tile, _) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::hover());
-            super::ladrilho_do_logo(ui.painter(), target_logo(&thread.target), tile);
+            // Chat de várias IAs: quem falou nesta mensagem (o alvo da conversa é só o da vez).
+            let quem = if message.author.is_empty() { thread.target.clone() } else { Target::Cli { label: message.author.clone() } };
+            super::ladrilho_do_logo(ui.painter(), target_logo(&quem), tile);
             ui.vertical(|ui| {
                 ui.set_width(lane - AVATAR - espaco::M);
                 ui.horizontal(|ui| {
                     ui.set_min_height(AVATAR);
-                    ui.label(RichText::new(thread.target.label()).font(font(tipo::TITULO_SECAO, "dm-bold")).color(c_ink()));
+                    ui.label(RichText::new(quem.label()).font(font(tipo::TITULO_SECAO, "dm-bold")).color(c_ink()));
                     if let Some(origem) = crate::t3::selecao::rotulo_de_origem(crate::threads::Role::Agent, None) {
                         ui.label(RichText::new(origem).size(tipo::META).color(c_muted()));
                     }

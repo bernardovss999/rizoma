@@ -115,6 +115,7 @@ impl Desktop {
 
     pub(in crate::desktop) fn stop_run(&mut self, index: usize) {
         self.t3.estado.anotar_parada(&self.threads[index].id);
+        self.t3.cadeias.remove(&self.threads[index].id); // Parar encerra também a cadeia entre as IAs
         let thread = &self.threads[index];
         if let Some(session) = self.runs.get(&thread.id).and_then(|run| run.session.as_ref()) {
             session.cancel();

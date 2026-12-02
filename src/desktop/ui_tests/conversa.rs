@@ -185,10 +185,11 @@ fn conversa_nova_nasce_em_criar_com_acesso_total() {
     assert_eq!(h.state().t3.effort, "medium");
 }
 
-/// P2 (t3code): "Perguntar a várias IAs" manda o mesmo pedido para dois agentes, uma conversa para cada, no mesmo grupo,
-/// e as abas no topo trocam entre elas. Os executáveis não existem: o turno falha sem rodar nada de verdade.
+/// v0.2.7: "Várias IAs" abre UMA conversa com as IAs marcadas como participantes (antes: uma conversa por agente, em
+/// grupo, e as abas). O pedido vai para a primeira; a outra entra pela cadeia de passagens. Os executáveis não
+/// existem: o turno falha sem rodar nada de verdade.
 #[test]
-fn perguntar_a_varias_ias_cria_uma_conversa_por_agente_no_mesmo_grupo() {
+fn perguntar_a_varias_ias_cria_uma_conversa_com_todas_as_ias_como_participantes() {
     let fake = |label: &str| crate::harness::Harness {
         label: label.into(),
         delivery: crate::harness::Delivery::Cli { exe: std::env::temp_dir().join("rizoma-nao-existe.exe"), style: crate::harness::Style::Claude },
@@ -206,15 +207,16 @@ fn perguntar_a_varias_ias_cria_uma_conversa_por_agente_no_mesmo_grupo() {
     h.get_by_label("Enviar").click();
     h.run_steps(6);
     let threads = &h.state().threads;
-    assert_eq!(threads.len(), 2, "uma conversa por agente");
-    assert!(!threads[0].group.is_empty() && threads[0].group == threads[1].group, "as duas no mesmo grupo");
-    let labels: Vec<String> = threads.iter().map(|t| t.target.label().to_string()).collect();
-    assert_eq!(labels, ["Agente A", "Agente B"]);
-    assert!(threads.iter().all(|t| t.messages.first().is_some_and(|m| m.text.contains("Explique o projeto"))));
+    assert_eq!(threads.len(), 1, "uma conversa só, com as duas IAs");
+    assert_eq!(threads[0].participants, ["Agente A", "Agente B"]);
+    assert!(threads[0].group.is_empty(), "não é mais um grupo de conversas separadas");
+    assert_eq!(threads[0].participantes(), ["Agente A", "Agente B"]);
+    assert_eq!(threads[0].target.label(), "Agente A", "o pedido vai para a primeira IA");
+    assert!(threads[0].messages.first().is_some_and(|m| m.text.contains("Explique o projeto")));
+    assert_eq!(threads[0].messages.iter().filter(|m| m.role == crate::threads::Role::User).count(), 1);
+    assert!(threads[0].messages.iter().any(|m| m.role == crate::threads::Role::Agent && m.author == "Agente A"), "a fala leva o autor");
     assert!(h.state().t3.varias.is_empty(), "a escolha vale só para este pedido");
-    h.get_by_label_contains("Agente B ·").click();
-    h.run_steps(3);
-    assert_eq!(h.state().current.as_deref(), Some(h.state().threads[1].id.as_str()), "a aba abre a outra resposta");
+    assert_eq!(h.state().current.as_deref(), Some(h.state().threads[0].id.as_str()), "a conversa abre");
 }
 
 /// P3 (t3code): "Editar" num pedido anterior põe o texto no compositor; ao enviar, a conversa volta para antes dele

@@ -1,5 +1,5 @@
-//! "Perguntar a várias IAs" na janela (lógica em `src/t3/varias_ias.rs`): o botão do compositor, o envio em paralelo
-//! (uma conversa por agente, cada uma no executor local de turnos) e as abas no topo da conversa do grupo.
+//! "Várias IAs" na janela (lógica em `src/t3/varias_ias.rs`): o botão do compositor, o envio (UMA conversa com as IAs
+//! como participantes, turnos em sequência no executor local) e as abas das conversas antigas em grupo.
 
 use super::*;
 use crate::t3::varias_ias;
@@ -21,7 +21,7 @@ impl Desktop {
         let text = varias_ias::button_label(chosen);
         // v0.2.2: chip do vídeo: contorno quando desligado, pílula branca "Várias IAs · 3" quando há escolha.
         let pill = super::t3::chip_varias(ui, &text, chosen >= 2)
-            .on_hover_text("Perguntar a várias IAs: o mesmo pedido vai em paralelo para 2 ou 3 agentes, cada um na sua conversa.");
+            .on_hover_text("Perguntar a várias IAs: 2 ou 3 agentes no mesmo chat: cada um recebe a resposta do outro e continua (use @Nome para escolher quem responde primeiro).");
         Popup::menu(&pill).align(RectAlign::TOP_END).gap(6.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_min_width(240.0);
             ui.label(bold("Perguntar a várias IAs", 12.5, c_muted()));
@@ -31,7 +31,7 @@ impl Desktop {
                     self.notice(format!("No máximo {} agentes por pedido.", varias_ias::MAX), true);
                 }
             }
-            ui.label(RichText::new("Escolha de 2 a 3. Cada um responde na sua conversa; as abas mostram as respostas lado a lado.").size(12.0).color(c_muted()));
+            ui.label(RichText::new("Escolha de 2 a 3. Ficam no mesmo chat e passam a vez entre si, uma de cada vez.").size(12.0).color(c_muted()));
             if !self.t3.varias.is_empty() && small_btn(ui, "Só um agente").clicked() {
                 self.t3.varias.clear();
                 ui.close();
@@ -60,38 +60,74 @@ impl Desktop {
             self.notice("Lendo o t3.json do projeto…", false);
             return true;
         }
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let group = varias_ias::new_group(nanos);
-        // Os anexos viram contexto uma vez, antes do laço: todas as IAs recebem os mesmos.
-        self.compositor_fundir();
-        let (text, contexts, images) = (self.composer.clone(), self.contexts.clone(), self.ag.images.clone());
+        // Uma conversa só, com as IAs marcadas como participantes: o envio normal cria a thread (anexos, worktree, t3.json,
+        // ponto de restauração) e a primeira IA responde; as outras entram pela cadeia de passagens.
+        let primeira = targets[0].clone();
         let (target, model) = (self.target.clone(), self.t3.model.clone());
-        let mut first = None;
-        for label in targets {
-            self.current = None;
-            self.t3.new_worktree = false;
-            self.target = Some(Target::Cli { label: label.clone() });
-            // O modelo escolhido por último neste agente (padrões), senão o padrão que ele declara.
-            self.t3.model = self.padroes().models.get(&label).cloned().unwrap_or_default();
-            self.composer = text.clone();
-            self.contexts = contexts.clone();
-            self.ag.images = images.clone();
-            self.send(ctx);
-            if let Some(id) = self.current.clone()
-                && let Some(i) = self.thread_index(&id)
-            {
-                self.threads[i].group = group.clone();
-                first.get_or_insert(id);
+        self.target = Some(Target::Cli { label: primeira.clone() });
+        // O modelo escolhido por último neste agente (padrões), senão o padrão que ele declara.
+        self.t3.model = self.padroes().models.get(&primeira).cloned().unwrap_or_default();
+        self.t3.varias_novas = targets;
+        self.send(ctx);
+        if self.current.is_some() {
+            self.target = target;
+            self.t3.model = model;
+            self.t3.varias.clear();
+            self.t3.varias_novas.clear();
+        } else if !self.cb.bg.wt_busy {
+            self.t3.varias_novas.clear(); // o envio não saiu (erro): a escolha não vaza para uma conversa de uma IA só
+        }
+        true
+    }
+
+    /// Chat de várias IAs: a mensagem da pessoa vai para a IA de `@Nome` no começo, senão para a primeira.
+    pub(super) fn escolher_ia_da_mensagem(&mut self, index: usize, texto: &str) {
+        let participantes = self.threads[index].participants.clone();
+        if participantes.len() < 2 {
+            return;
+        }
+        let alvo = varias_ias::direcionar(&participantes, texto).unwrap_or_else(|| participantes[0].clone());
+        let modelo = self.padroes().models.get(&alvo).cloned().unwrap_or_default();
+        self.threads[index].trocar_de_ia(&alvo, modelo);
+    }
+
+    /// Terminou o turno de uma IA no chat: entrega a resposta à próxima (em sequência, nunca em paralelo) ou encerra a
+    /// cadeia com uma linha curta na conversa.
+    pub(super) fn avancar_cadeia(&mut self, ctx: &egui::Context, id: &str, ok: bool) {
+        let Some(mut cadeia) = self.t3.cadeias.remove(id) else { return };
+        let Some(index) = self.thread_index(id) else { return };
+        let participantes = self.threads[index].participants.clone();
+        // O que a pessoa enfileirou tem a vez; sem dois ou mais participantes não há para quem passar.
+        if participantes.len() < 2 || !self.threads[index].queue.is_empty() {
+            return;
+        }
+        let Some(ultima) = self.threads[index].messages.last().filter(|m| m.role == crate::threads::Role::Agent) else { return };
+        let quem = if ultima.author.is_empty() { self.threads[index].target.label().to_owned() } else { ultima.author.clone() };
+        let (texto, ok) = (ultima.text.clone(), ok && ultima.ok == Some(true));
+        match varias_ias::decidir(&mut cadeia, &participantes, &quem, &texto, ok) {
+            varias_ias::Passo::Passar(para) => {
+                let respostas = varias_ias::respostas_novas(&self.threads[index].messages, &para);
+                let prompt = varias_ias::prompt_de_passagem(&participantes, &para, &cadeia.pedido, &respostas);
+                let imagens = cadeia.images.clone();
+                self.t3.cadeias.insert(id.to_owned(), cadeia);
+                let modelo = self.padroes().models.get(&para).cloned().unwrap_or_default();
+                self.threads[index].trocar_de_ia(&para, modelo);
+                self.dispatch_turn_de(ctx, index, prompt, Vec::new(), imagens, true);
+            }
+            varias_ias::Passo::Encerrar(fim) => {
+                let thread = &mut self.threads[index];
+                // O aviso de "sem acréscimo" não é fala: sai da conversa, a menos que o turno tenha mexido em arquivos.
+                if fim == varias_ias::Fim::SemAcrescimo
+                    && thread.messages.last().is_some_and(|m| m.files.is_empty() && m.diff.is_empty() && varias_ias::e_sem_acrescimo(&m.text))
+                {
+                    thread.messages.pop();
+                }
+                if let Some(nota) = fim.nota() {
+                    thread.messages.push(crate::threads::Message { role: crate::threads::Role::Note, text: nota.into(), at: crate::local::now_stamp(), ok: Some(true), ..Default::default() });
+                }
+                self.save_threads();
             }
         }
-        self.target = target;
-        self.t3.model = model;
-        self.t3.varias.clear();
-        if let Some(id) = first {
-            self.open_thread(&id);
-        }
-        self.save_threads();
-        true
     }
 
     /// "Perguntar a várias IAs" no topo de uma conversa do grupo (v0.2.2, q_025–029): cartão com o título, o pedido

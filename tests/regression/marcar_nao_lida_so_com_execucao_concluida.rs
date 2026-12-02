@@ -47,6 +47,8 @@ fn nova() -> Thread {
             marked_unread: false,
             forked_from: String::new(),
             group: String::new(),
+            participants: Vec::new(),
+            sessions: Default::default(),
             import_metadata: None,
         }
 }

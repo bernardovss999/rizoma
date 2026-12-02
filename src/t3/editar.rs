@@ -34,6 +34,7 @@ pub fn rewind(thread: &mut Thread, at: usize, now: &str) -> Option<Rewind> {
     let removed = thread.messages.len() - at;
     thread.messages.truncate(at);
     thread.session = None;
+    thread.sessions.clear();
     thread.queue.clear();
     thread.adds = 0;
     thread.dels = 0;
