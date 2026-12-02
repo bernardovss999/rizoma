@@ -58,7 +58,12 @@ fn app_so_fica_acessivel_depois_do_fim() {
 
 #[test]
 fn nao_existe_chave_que_desligue_a_abertura() {
-    let paginas = include_str!("../../src/desktop/ajustes/paginas.rs");
+    let paginas = [
+        include_str!("../../src/desktop/ajustes/paginas.rs"),
+        include_str!("../../src/desktop/ajustes/paginas/provedores_modelos.rs"),
+        include_str!("../../src/desktop/ajustes/paginas/secoes_menores.rs"),
+    ]
+    .concat();
     assert!(!paginas.contains("p.abertura"), "a chave da abertura voltou às Configurações");
     let entrada = include_str!("../../src/desktop/entrada.rs");
     let abrir = &entrada[entrada.find("fn abrir_entrada").unwrap()..entrada.find("fn quadro_entrada").unwrap()];

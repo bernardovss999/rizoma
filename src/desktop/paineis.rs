@@ -37,7 +37,9 @@ mod forja_tela; // ENCAIXE v021-bugs: telas de pull requests e issues
 pub(in crate::desktop) use forja_tela::{Forja, PedidoDeConversa, Tela, falha_da_gh, frase_com_acao};
 mod arquivos_visualizador;
 mod previa_aba;
-pub(in crate::desktop) use previa_aba::{abrir_link_na_previa, comando_da_previa, link_local, zoom_da_previa};
+pub(in crate::desktop) use previa_aba::{abrir_link_na_previa, comando_da_previa, link_local};
+#[cfg(test)]
+pub(in crate::desktop) use previa_aba::zoom_da_previa;
 pub(in crate::desktop) use painel_direito::AbaDireita;
 pub(in crate::desktop) use pr_painel::abrir_pr_no_painel;
 #[cfg(test)]
@@ -153,6 +155,7 @@ impl Desktop {
 }
 
 /// As contas que têm dado real neste computador, na ordem da tela. Uma conta sem plano e sem uso não entra.
+#[cfg(test)]
 fn real_accounts(fontes: &Fontes) -> Vec<(&'static str, Option<&'static str>, crate::ecosystem::Logo)> {
     use crate::ecosystem::Logo;
     let mut list = Vec::new();

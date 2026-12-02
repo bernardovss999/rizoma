@@ -154,10 +154,6 @@ fn desenhar_chip_de_arquivo(ui: &mut Ui, nome: &str, caminho: &str) -> egui::Res
     dica_de_caminho(desenhar_chip_sem_dica(ui, nome, Icon::File), caminho)
 }
 
-fn desenhar_chip(ui: &mut Ui, nome: &str, dica: &str, qual: Icon) -> egui::Response {
-    desenhar_chip_sem_dica(ui, nome, qual).on_hover_text(dica)
-}
-
 fn desenhar_chip_sem_dica(ui: &mut Ui, nome: &str, qual: Icon) -> egui::Response {
     let fonte = FontId::proportional(tipo::SECUNDARIO);
     let galley = ui.painter().layout_no_wrap(nome.to_owned(), fonte, c_ink());
@@ -465,6 +461,7 @@ pub(super) fn ampliar(ui: &mut Ui, url: &str, alt: &str) {
     ui.data_mut(|d| d.insert_temp(id(ID_ZOOM), Zoom { urls, alts, indice, zoom: 1.0, pan: Vec2::ZERO }));
 }
 
+#[cfg(test)]
 pub(super) fn fechar_dialogos(ctx: &egui::Context) {
     ctx.data_mut(|d| {
         d.remove::<QuadroAberto>(id(ID_HTML));
