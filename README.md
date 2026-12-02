@@ -6,6 +6,12 @@ Aplicativo nativo em Rust da Sett Company: um ambiente de agentes de código ins
 
 O Rizoma é nomeado por versão (`Rizoma vX.Y.Z`). A versão fica em `Cargo.toml` e aparece no título da janela, no rodapé e em `Rizoma.exe --status`. Cada versão nova ganha uma entrada aqui; o teste `historico_tem_a_versao_atual` falha se a versão do `Cargo.toml` não estiver neste histórico. Ao instalar, o executável anterior é guardado como `Rizoma-v<versão>.exe` na pasta do Rizoma.
 
+### v0.2.6 — 01/12/2026
+
+Menos travamentos ao entrar na conversa e rolar.
+
+Correções: a conversa grudada no fim não força mais um deslocamento infinito na rolagem (causa dos retângulos NaN e do pânico em `hit_test` do egui ao entrar na conversa, rolar até o fim ou usar “Rolar até o fim”); “Próximo turno”, “Turno anterior” e Alt+↑/↓ passam a lembrar o turno em foco (antes voltavam sempre ao primeiro pedido); uma tarefa em segundo plano que cai não deixa mais a janela de escolha e o worktree presos como ocupados, e o app mostra um aviso.
+
 ### v0.2.5 — 28/11/2026
 
 Sem projeto, imagens pela área de transferência e direção do agente por mensagem.
