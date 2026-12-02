@@ -159,15 +159,18 @@ fn preparar(ctx: &Context, id: Id) -> Option<f32> {
             forcar = Some(inercia.atual);
         } else {
             e.inercia = None;
-            // Chegou e devolve ao egui. Seguindo o fim, o infinito vira o fim exato e a área volta a grudar sozinha.
-            forcar = Some(if e.seguindo { f32::INFINITY } else { inercia.atual });
+            // Chegou e devolve ao egui. Seguindo o fim, não força nada: a área continua grudada (`stick_to_bottom`) e o
+            // egui mesmo vai ao fim exato. Nunca `f32::INFINITY` (como era): o egui desenharia o quadro com o topo do
+            // conteúdo em -inf, os retângulos virariam NaN e o `hit_test` dele panicaria (hit_test.rs:365).
+            forcar = if e.seguindo { None } else { Some(inercia.atual) };
             e.seguindo = false;
         }
         ctx.request_repaint();
     }
+    // Rede de segurança: deslocamento não finito nunca chega ao egui.
+    let forcar = forcar.filter(|y| y.is_finite());
     e.visto = match forcar {
-        Some(y) if y.is_finite() => Some(y),
-        Some(_) => e.maximo,
+        Some(y) => Some(y),
         None => egui,
     };
     e.roda = roda_agora;

@@ -149,3 +149,7 @@ mod botao_apertado_encolhe_e_volta_em_mola;
 #[cfg(test)]
 #[path = "../../tests/regression/rotulo-do-seletor-troca-com-largura-animada.rs"]
 mod rotulo_do_seletor_troca_com_largura_animada;
+
+#[cfg(test)]
+#[path = "../../tests/regression/rolagem-ao-fim-com-deslocamento-infinito-derruba-o-hit-test.rs"]
+mod rolagem_ao_fim_com_deslocamento_infinito_derruba_o_hit_test;
