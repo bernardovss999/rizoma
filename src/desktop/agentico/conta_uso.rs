@@ -172,6 +172,15 @@ impl Desktop {
             self.page = Page::Apps;
             return;
         }
+        self.abrir_janela(ctx, which);
+    }
+
+    /// O item "Uso" da barra lateral: abre (ou fecha, num segundo clique) a gaveta de Uso à direita, sem levar à página.
+    pub(in crate::desktop) fn alternar_painel_uso(&mut self, ctx: &egui::Context) {
+        self.abrir_janela(ctx, Overlay::Uso);
+    }
+
+    fn abrir_janela(&mut self, ctx: &egui::Context, which: Overlay) {
         if self.ag.overlay == Some(which) {
             self.close_overlay(ctx);
             return;

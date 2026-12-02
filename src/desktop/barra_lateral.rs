@@ -8,6 +8,12 @@ use eframe::egui::Key;
 use std::collections::HashMap;
 
 mod acoes;
+mod linha;
+
+/// O texto cortado com "…" até caber em `max` (vazio se nem as reticências cabem).
+pub(super) fn elidir_texto(medir: &dyn Fn(&str) -> f32, texto: &str, max: f32) -> String {
+    linha::elidir(medir, texto, max)
+}
 
 fn font_secondary() -> FontId {
     FontId::proportional(tipo::SECUNDARIO)
@@ -450,8 +456,12 @@ impl Desktop {
                             ui.painter().rect_stroke(rect.shrink2(vec2(0.0, 1.0)), CONTROL_RADIUS, Stroke::new(1.5_f32, crate::tema::papeis_lateral().foco), StrokeKind::Inside);
                         }
                         // Sem ícone de balão em cada linha (o t3code mostra só o título): o recuo alinha com o nome do projeto.
-                        let text_x = rect.left() + 32.0;
-                        let max = rect.right() - text_x - 24.0 - if thread.pinned { 16.0 } else { 0.0 };
+                        let varrendo_daqui = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("t3-varredura-origem"))).is_some_and(|o| o == thread.id);
+                        let passando = response.hovered() || ui.rect_contains_pointer(rect) || varrendo_daqui;
+                        // v0.2.7: o título e a meta param antes dos botões de fixar/arquivar e da bolinha (`linha::geometria`).
+                        let geo = linha::geometria(rect, thread.pinned, passando);
+                        let text_x = geo.texto_x;
+                        let max = geo.titulo_max;
                         let target = RenameTarget::Thread(thread.id.clone());
                         let name_rect = Rect::from_min_size(pos2(text_x, rect.top() + 4.0), vec2(max, 24.0));
                         let editing = sidebar_name(ui, &response, name_rect, target.clone(), &thread.title,
@@ -464,41 +474,54 @@ impl Desktop {
                         // Segunda linha: estado (colorido), "Fixada", idade (só com data) e o +/- ou o destino.
                         let small = FontId::proportional(tipo::META);
                         let y = rect.top() + 34.0;
-                        let mut x = text_x;
-                        let part = |ui: &Ui, x: &mut f32, text: &str, color: Color32| {
-                            if *x > text_x {
-                                *x = ui.painter().text(pos2(*x + 5.0, y), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED).right();
-                                *x += 5.0;
-                            }
-                            *x = ui.painter().text(pos2(*x, y), Align2::LEFT_CENTER, text, small.clone(), color).right();
-                        };
+                        let medir = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), small.clone(), SIDE_MUTED).size().x;
                         let snip = busca.trecho(thread);
+                        let mut x = text_x;
                         if let Some(snip) = &snip {
-                            let galley = ui.painter().layout_job(truncado_em_uma_linha(snip, small.clone(), SIDE_MUTED, max));
+                            let galley = ui.painter().layout_job(truncado_em_uma_linha(snip, small.clone(), SIDE_MUTED, geo.meta_max));
                             ui.painter().galley(pos2(text_x, y - galley.size().y / 2.0), galley, SIDE_MUTED);
                         }
+                        // Segunda linha: estado (colorido), idade (só com data) e o destino; o que não cabe é elidido.
+                        let mut partes: Vec<(String, Color32)> = Vec::new();
                         if snip.is_none()
                             && let Some(label) = status.label()
                         {
-                            part(ui, &mut x, label, status_color(status).unwrap_or(SIDE_MUTED));
+                            partes.push((label.to_owned(), status_color(status).unwrap_or(SIDE_MUTED)));
                         }
                         if snip.is_none()
                             && let Some(age) = logica::age_label(now_ms, &thread.updated)
                         {
-                            part(ui, &mut x, &age, SIDE_MUTED);
+                            partes.push((age, SIDE_MUTED));
                             if let Some(espera) = crate::t3::estado_conversa::menor_repintura(now_ms, &[logica::stamp_to_ms(&thread.updated)]) {
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(espera));
                             }
                         }
-                        if snip.is_some() {
-                        } else if thread.adds + thread.dels > 0 {
-                            if x > text_x {
-                                x = ui.painter().text(pos2(x + 5.0, y), Align2::LEFT_CENTER, "·", FontId::proportional(tipo::META), SIDE_MUTED).right() + 5.0;
+                        let com_mudancas = snip.is_none() && thread.adds + thread.dels > 0;
+                        if snip.is_none() && !com_mudancas {
+                            partes.push((thread.target.label().to_owned(), SIDE_MUTED));
+                        }
+                        let textos: Vec<&str> = partes.iter().map(|(t, _)| t.as_str()).collect();
+                        let postas = linha::dispor_meta(&medir, &textos, text_x, geo.meta_max);
+                        for (peca, (_, cor)) in postas.iter().zip(&partes) {
+                            if let Some(sx) = peca.separador_x {
+                                ui.painter().text(pos2(sx, y), Align2::LEFT_CENTER, "·", small.clone(), SIDE_MUTED);
                             }
-                            let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(tipo::META), crate::tema::papeis_lateral().sucesso);
-                            ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(tipo::META), crate::tema::papeis_lateral().perigo);
-                        } else {
-                            part(ui, &mut x, thread.target.label(), SIDE_MUTED);
+                            ui.painter().text(pos2(peca.x, y), Align2::LEFT_CENTER, &peca.texto, small.clone(), *cor);
+                            x = peca.x + peca.largura;
+                        }
+                        if com_mudancas {
+                            let largura_mudancas = ui.painter().layout_no_wrap(format!("+{}", thread.adds), FontId::monospace(tipo::META), SIDE_MUTED).size().x
+                                + 6.0 + ui.painter().layout_no_wrap(format!("−{}", thread.dels), FontId::monospace(tipo::META), SIDE_MUTED).size().x;
+                            if x > text_x {
+                                x += 10.0 + ui.painter().layout_no_wrap("·".to_owned(), small.clone(), SIDE_MUTED).size().x;
+                            }
+                            if x + largura_mudancas <= text_x + geo.meta_max {
+                                if x > text_x {
+                                    ui.painter().text(pos2(x - 5.0, y), Align2::RIGHT_CENTER, "·", small.clone(), SIDE_MUTED);
+                                }
+                                let add = ui.painter().text(pos2(x, y), Align2::LEFT_CENTER, format!("+{}", thread.adds), FontId::monospace(tipo::META), crate::tema::papeis_lateral().sucesso);
+                                ui.painter().text(pos2(add.right() + 6.0, y), Align2::LEFT_CENTER, format!("−{}", thread.dels), FontId::monospace(tipo::META), crate::tema::papeis_lateral().perigo);
+                            }
                         }
                         if let Some(n) = jump_hint {
                             // `THREAD_JUMP_HINT`: com Ctrl apertado, o número do salto (Ctrl+1 a Ctrl+9) aparece na linha.
@@ -507,13 +530,10 @@ impl Desktop {
                             ui.painter().text(kbd.center(), Align2::CENTER_CENTER, (n + 1).to_string(), FontId::proportional(tipo::SELO), PAPER);
                         }
                         let dot = pos2(rect.right() - 12.0, rect.center().y);
-                        let varrendo_daqui = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("t3-varredura-origem"))).is_some_and(|o| o == thread.id);
-                        let row_hover = (response.hovered() || ui.rect_contains_pointer(rect) || varrendo_daqui) && !editing;
+                        let row_hover = passando && !editing;
                         if row_hover {
                             // Ações no hover (como o t3code): fixar e arquivar, no lugar da bolinha de estado.
-                            let size = Vec2::splat(20.0);
-                            let archive = Rect::from_center_size(pos2(rect.right() - 16.0, rect.top() + 17.0), size);
-                            let pin = Rect::from_center_size(pos2(rect.right() - 40.0, rect.top() + 17.0), size);
+                            let (archive, pin) = (geo.arquivar, geo.fixar);
                             let (pin_hit, archive_hit) = (
                                 ui.interact(pin, response.id.with("fixar"), Sense::click()),
                                 ui.interact(archive, response.id.with("arquivar"), Sense::click_and_drag()),
@@ -717,13 +737,20 @@ impl Desktop {
                 let vl = crate::tema::VISUAL_ESCURO;
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), altura::PADRAO + 4.0), Sense::hover());
                 ui.painter().rect_filled(rect, (rect.height() / 2.0) as u8, vl.principal);
-                ui.painter().text(pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, super::desfazer_aviso::resumo(&notice), FontId::proportional(tipo::SECUNDARIO), vl.sobre_principal);
-                let rotulo_desfazer = super::desfazer_aviso::rotulo_botao(&self.t3.keys.label_for("thread.undo"));
-                let largura_desfazer = ui.painter().layout_no_wrap(rotulo_desfazer.clone(), font(tipo::SECUNDARIO, "dm-bold"), PAPER).size().x + 16.0;
-                let button = Rect::from_center_size(pos2(rect.right() - 8.0 - largura_desfazer / 2.0, rect.center().y), vec2(largura_desfazer, altura::PEQUENO));
+                let rotulo_atalho = super::desfazer_aviso::rotulo_botao(&self.t3.keys.label_for("thread.undo"));
+                let fonte_texto = FontId::proportional(tipo::SECUNDARIO);
+                let fonte_botao = font(tipo::SECUNDARIO, "dm-bold");
+                let medir_texto = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), fonte_texto.clone(), PAPER).size().x;
+                let medir_botao = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), fonte_botao.clone(), PAPER).size().x;
+                // v0.2.7: o texto e o botão lado a lado; o que não cabe é elidido (o botão cai para "Desfazer").
+                let disp = super::desfazer_aviso::dispor(&medir_texto, &medir_botao, &super::desfazer_aviso::resumo(&notice), &rotulo_atalho, rect.width());
+                ui.painter().text(pos2(rect.left() + disp.texto_x, rect.center().y), Align2::LEFT_CENTER, &disp.texto, fonte_texto, vl.sobre_principal);
+                let rotulo_desfazer = disp.rotulo;
+                let button = Rect::from_min_size(pos2(rect.left() + disp.botao_x, rect.center().y - altura::PEQUENO / 2.0), vec2(disp.botao_largura, altura::PEQUENO));
                 let hit = ui.interact(button, ui.id().with("desfazer"), Sense::click());
-                ui.painter().text(button.center(), Align2::CENTER_CENTER, &rotulo_desfazer, font(tipo::SECUNDARIO, "dm-bold"), if hit.hovered() { vl.sobre_principal } else { vl.aviso_complemento });
-                if labeled(hit, &rotulo_desfazer).clicked() {
+                ui.painter().text(button.center(), Align2::CENTER_CENTER, &rotulo_desfazer, fonte_botao, if hit.hovered() { vl.sobre_principal } else { vl.aviso_complemento });
+                // O rótulo de acessibilidade segue com o atalho inteiro, mesmo quando o texto visível cai para "Desfazer".
+                if labeled(hit, &rotulo_atalho).clicked() {
                     self.undo_last(ui.ctx());
                 }
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
@@ -757,7 +784,12 @@ impl Desktop {
             icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(icone::PADRAO - 1.0)), which, PALE);
             ui.painter().text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(tipo::CORPO), PAPER);
             if labeled(response, label).clicked() {
-                self.page = page;
+                if page == Page::Apps {
+                    // v0.2.7: "Uso" abre a gaveta à direita (o resumo); a página inteira fica no "Ver detalhes".
+                    self.alternar_painel_uso(ui.ctx());
+                } else {
+                    self.page = page;
+                }
             }
         }
         ui.add_space(espaco::XS);
@@ -839,6 +871,9 @@ impl Desktop {
 #[cfg(test)]
 #[path = "../../tests/regression/lateral-pasta-recolhida-mostra-contagem.rs"]
 mod pasta_recolhida;
+#[cfg(test)]
+#[path = "../../tests/regression/lateral-linha-conversa-passa-dos-botoes.rs"]
+mod linha_passa_dos_botoes;
 
 /// `resolveSidebarSweepKeys`: as threads da faixa entre a origem e o alvo (na ordem da lista) em que a ação vale.
 pub(super) fn faixa_da_varredura(ordenadas: &[String], origem: &str, alvo: &str, pode: impl Fn(&str) -> bool) -> Vec<String> {

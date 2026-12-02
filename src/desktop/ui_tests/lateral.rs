@@ -153,6 +153,38 @@ fn ctrl_u_abre_o_uso_como_no_t3_code() {
     assert!(matches!(h.state().page, Page::Apps), "Ctrl+U leva ao Uso");
 }
 
+/// v0.2.7: o item "Uso" da barra lateral abre a gaveta à direita (não a página); "Ver detalhes" abre a página inteira.
+#[test]
+fn item_uso_da_barra_abre_a_gaveta_e_ver_detalhes_abre_a_pagina() {
+    let mut h = app(|_| {});
+    let uso = |h: &Harness<'static, Desktop>| h.get_all_by_label("Uso").map(|n| n.rect()).min_by(|a, b| a.left().total_cmp(&b.left())).expect("item Uso na barra");
+    h.get_all_by_label("Uso").min_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
+    h.run_steps(6);
+    assert!(matches!(h.state().page, Page::Home), "clicar em Uso não leva direto para a página");
+    assert_eq!(h.state().ag.overlay, Some(super::agentico::Overlay::Uso), "a gaveta de Uso abriu");
+    let gaveta = h.get_by_label("Ver detalhes").rect();
+    assert!(gaveta.left() > 640.0, "a gaveta fica à direita da janela");
+    // Esc fecha.
+    h.input_mut().events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: Some(egui::Key::Escape), pressed: true, repeat: false, modifiers: Default::default() });
+    h.run_steps(4);
+    assert!(h.state().ag.overlay.is_none(), "Esc fecha a gaveta");
+    // De novo; o X fecha.
+    let _ = uso(&h);
+    h.get_all_by_label("Uso").min_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
+    h.run_steps(6);
+    assert!(h.state().ag.overlay.is_some());
+    h.get_by_label("Fechar").click();
+    h.run_steps(6);
+    assert!(h.state().ag.overlay.is_none(), "o X fecha a gaveta");
+    // "Ver detalhes" leva à página inteira e fecha a gaveta.
+    h.get_all_by_label("Uso").min_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
+    h.run_steps(6);
+    h.get_by_label("Ver detalhes").click();
+    h.run_steps(6);
+    assert!(matches!(h.state().page, Page::Apps), "Ver detalhes abre a página de Uso");
+    assert!(h.state().ag.overlay.is_none());
+}
+
 /// X4 (T3 `Sidebar.tsx`): F2 renomeia a thread aberta e Shift+F10 abre o menu dela, sem mouse.
 #[test]
 fn f2_renomeia_e_shift_f10_abre_o_menu_da_thread_aberta() {
