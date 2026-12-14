@@ -20,16 +20,9 @@ fn titulo_manual_da_thread_sobrevive_ao_reabrir() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("threads.json");
     threads::queue_save(&path, &[thread]).unwrap();
-    // `flush_saves` desiste em 5 s (o teto para o app fechar) e a fila de gravação é a mesma de todos os testes: num
-    // runner cheio o arquivo chega depois disso.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let mut reloaded = Vec::new();
-    while reloaded.is_empty() && std::time::Instant::now() < deadline {
-        threads::flush_saves();
-        reloaded = threads::load(&path);
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let _ = std::fs::remove_dir_all(dir);
+    threads::flush_saves();
+    let reloaded = threads::load(&path);
+    std::fs::remove_dir_all(dir).unwrap();
 
     assert_eq!(reloaded[0].id, "t-1");
     assert_eq!(reloaded[0].project, "rizoma");

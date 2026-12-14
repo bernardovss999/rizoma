@@ -810,12 +810,13 @@ pub fn queue_save(path: &Path, threads: &[Thread]) -> crate::local::Result<()> {
     Ok(())
 }
 
-/// Bloqueia até a última versão enfileirada chegar ao disco.
+/// Bloqueia até a última versão enfileirada chegar ao disco, com um teto para o app conseguir fechar.
 pub fn flush_saves() {
     let Some(tx) = disk_sender_if_started() else { return };
     let (done_tx, done_rx) = mpsc::channel();
     if tx.send(DiskMsg::Flush(done_tx)).is_ok() {
-        let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        // Nos testes a fila é uma só para a suíte inteira, e num runner carregado ela passa dos 5 s.
+        let _ = done_rx.recv_timeout(Duration::from_secs(if cfg!(test) { 60 } else { 5 }));
     }
 }
 
