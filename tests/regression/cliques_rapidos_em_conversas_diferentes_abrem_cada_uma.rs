@@ -1,5 +1,6 @@
 // Cliques rápidos em conversas diferentes da barra lateral abrem cada uma; não viram "renomear" (T3 #41258).
-// O egui só conta duplo clique no mesmo ponto, então o caso do macOS não acontece; o teste garante.
+// O egui conta o duplo clique só pelo tempo, mesmo em pontos diferentes: sem conferir a linha, o segundo clique
+// rápido abria o renomear em vez de abrir a outra conversa.
 use crate::desktop::*;
 use eframe::egui::vec2;
 use egui_kittest::{Harness, kittest::Queryable};
@@ -38,8 +39,11 @@ fn segundo_clique_rapido_em_outra_linha_abre_a_conversa() {
     let mut h = app();
     let alfa = h.get_by_label("Alfa conversa").rect().center();
     let beta = h.get_by_label("Beta conversa").rect().center();
+    // Relógio fixo: 100 ms entre os cliques, qualquer que seja o número de passadas que o quadro leve nesta máquina.
+    h.input_mut().time = Some(10.0);
     clicar(&mut h, alfa);
     assert_eq!(h.state().current.as_deref(), Some("t1"));
+    h.input_mut().time = Some(10.1);
     clicar(&mut h, beta);
     h.run_steps(3);
     assert_eq!(h.state().current.as_deref(), Some("t2"), "o clique rápido na outra linha abre a conversa");

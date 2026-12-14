@@ -132,10 +132,26 @@ fn sidebar_name(
         }
         return true;
     }
-    if row.double_clicked() && row.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
-        *rename = Some(Rename::start(target, title));
-        ui.ctx().request_repaint();
-        return true;
+    // O egui conta o duplo clique só pelo tempo, sem olhar onde foi o anterior: renomear exige que o clique anterior
+    // numa linha tenha sido nesta, senão dois cliques rápidos em linhas diferentes renomeiam a segunda.
+    if row.clicked() {
+        let last_clicked = egui::Id::new("t3-linha-clicada");
+        let previous = ui.data(|d| d.get_temp::<RenameTarget>(last_clicked));
+        ui.data_mut(|d| d.insert_temp(last_clicked, target.clone()));
+        // Num quadro lento os dois cliques chegam juntos: aí vale onde caiu o primeiro deles.
+        let releases: Vec<egui::Pos2> = ui.input(|i| i.events.iter().filter_map(|event| match event {
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(*pos),
+            _ => None,
+        }).collect());
+        let previous_on_this_row = match releases.as_slice() {
+            [.., first, _] => row.rect.contains(*first),
+            _ => previous.as_ref() == Some(&target),
+        };
+        if row.double_clicked() && previous_on_this_row && row.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
+            *rename = Some(Rename::start(target, title));
+            ui.ctx().request_repaint();
+            return true;
+        }
     }
     false
 }

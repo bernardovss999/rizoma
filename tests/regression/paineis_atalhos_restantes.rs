@@ -190,6 +190,8 @@ fn nova_thread_sem_projeto_com_mod_alt_n() {
 fn seletor_de_modelo_abre_com_mod_shift_m_e_mod_shift_e() {
     let mut h = app();
     tecla(&mut h, Key::N, MOD); // tela de conversa nova: é onde o seletor existe
+    clis(&mut h); // o seletor de modelo só existe com um CLI de agente, e o runner do CI não tem nenhum instalado
+    h.run_steps(3);
     assert!(!egui::Popup::is_any_open(&h.ctx));
     tecla(&mut h, Key::M, mod_mais(Modifiers::SHIFT));
     assert!(egui::Popup::is_any_open(&h.ctx), "mod+shift+m: modelPicker.toggle abre o seletor");
