@@ -47,26 +47,26 @@ fn clique_no_link_da_descricao_abre_o_arquivo_da_raiz_do_repo() {
         }
         desenhar_prs(ui, &e2, &c2, false)
     });
-    h.run();
-    h.run();
+    // Quadros contados, e não `run()`: ele roda quantos a máquina carregada pedir, e com quatro entre apertar e soltar
+    // o egui já não conta o clique (ou `run()` estoura o teto de quadros).
+    h.run_steps(4);
     // O link de arquivo vira o prefixo ("o principal") e o chip "main.rs" logo à direita, como na conversa; clique de
     // ponteiro de verdade no chip.
     let prefixo = h.get_by_label_contains("o principal").rect();
     let pos = egui::pos2(prefixo.right() + 4.0 + 14.0, prefixo.center().y);
     h.input_mut().events.push(egui::Event::PointerMoved(pos));
-    h.run();
+    h.run_steps(2);
     for pressed in [true, false] {
         h.input_mut().events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
-        h.run();
+        h.step();
     }
+    // O `git rev-parse` roda noutra thread: espera por prazo.
     let pedido = egui::Id::new("t3-arquivos-abrir");
+    let prazo = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut destino = None;
-    for _ in 0..300 {
-        h.run();
+    while destino.is_none() && std::time::Instant::now() < prazo {
+        h.step();
         destino = h.ctx.data(|d| d.get_temp::<String>(pedido));
-        if destino.is_some() {
-            break;
-        }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(destino.as_deref(), Some(format!("{}/src/main.rs", topo.trim().trim_end_matches('/')).as_str()));
